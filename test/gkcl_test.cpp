@@ -70,160 +70,17 @@ TEST_F(TestGKSClosed, inquireAvailableWorkstationTypes)
     Gint numAvailTypes{};
 
     const Gint status = ginqavailwstypes(numWsTypes, start, &wsTypes, &numAvailTypes);
-}
 
-TEST_F(TestGKSClosed, inquireCharacterExpansion)
-{
-    Gfloat value{};
-
-    const Gint status = ginqcharexpan(&value);
-}
-
-TEST_F(TestGKSClosed, inquireCharacterBase)
-{
-    Gpoint value{};
-
-    const Gint status = ginqcharbase(&value);
-}
-
-TEST_F(TestGKSClosed, inquireCharacterHeight)
-{
-    Gfloat value{};
-
-    const Gint status = ginqcharheight(&value);
-}
-
-TEST_F(TestGKSClosed, inquireCharacterSpacing)
-{
-    Gfloat value{};
-
-    const Gint status = ginqcharspace(&value);
-}
-
-TEST_F(TestGKSClosed, inquireCharacterWidth)
-{
-    Gfloat value{};
-
-    const Gint status = ginqcharwidth(&value);
-}
-
-TEST_F(TestGKSClosed, inquireCharacterUpVector)
-{
-    Gpoint value{};
-
-    const Gint status = ginqcharup(&value);
-}
-
-TEST_F(TestGKSClosed, inquireClipRectangle)
-{
-    Gcliprect clipping{};
-
-    const Gint status = ginqclip(&clipping);
-}
-
-TEST_F(TestGKSClosed, inquireCurrentTransform)
-{
-    Gint transform{-1};
-
-    const Gint status = ginqcurrntrannum(&transform);
-}
-
-TEST_F(TestGKSClosed, inquierFillColorIndex)
-{
-    Gint value{};
-
-    const Gint status = ginqfillcolorind(&value);
-}
-
-TEST_F(TestGKSClosed, inquireFillIndex)
-{
-    Gint value{};
-
-    const Gint status = ginqfillind(&value);
-}
-
-TEST_F(TestGKSClosed, inquireFillStyle)
-{
-    Gflinter value{};
-
-    const Gint status = ginqfillstyle(&value);
-}
-
-TEST_F(TestGKSClosed, inquireFillStyleIndex)
-{
-    Gint value{};
-
-    const Gint status = ginqfillstyleind(&value);
-}
-
-TEST_F(TestGKSClosed, inquireGKSLevel)
-{
-    Glevel level{};
-
-    const Gint status = ginqlevelgks(&level);
-}
-
-TEST_F(TestGKSClosed, inquireLineColorIndex)
-{
-    Gint value{};
-
-    const Gint status = ginqlinecolorind(&value);
-}
-
-TEST_F(TestGKSClosed, inquireLineIndex)
-{
-    Gint value{};
-
-    const Gint status = ginqlineind(&value);
-}
-
-TEST_F(TestGKSClosed, inquireLineType)
-{
-    Gint value{};
-
-    const Gint status = ginqlinetype(&value);
-}
-
-TEST_F(TestGKSClosed, inuireMarkerColorIndex)
-{
-    Gint value{};
-
-    const Gint status = ginqmarkercolorind(&value);
-}
-
-TEST_F(TestGKSClosed, inquireMarkerIndex)
-{
-    Gint value{};
-
-    const Gint status = ginqmarkerind(&value);
-}
-
-TEST_F(TestGKSClosed, inquireMarkerSize)
-{
-    Gfloat value{};
-
-    const Gint status = ginqmarkersize(&value);
-}
-
-TEST_F(TestGKSClosed, inquireMarkerType)
-{
-    Gint value{};
-
-    const Gint status = ginqmarkertype(&value);
-}
-
-TEST_F(TestGKSClosed, inquireMaximumTransformNum)
-{
-    Gint value{};
-
-    const Gint status = ginqmaxntrannum(&value);
+    ASSERT_TRUE(expectGksOpen(status, GFN_INQUIRE_AVAILABLE_WORKSTATION_TYPES));
 }
 
 TEST_F(TestGKSClosed, inquireNumTransform)
 {
     Gtran value{};
 
-    const Gint status = ginqntran(0, &value);
+    const Gint status = ginqntran(1, &value);
+
+    ASSERT_TRUE(expectGksOpen(status, GFN_INQUIRE_NORMALIZATION_TRANSFORMATION));
 }
 
 TEST_F(TestGKSClosed, inquireOpenWorkstation)
@@ -234,48 +91,8 @@ TEST_F(TestGKSClosed, inquireOpenWorkstation)
     Gint numIds{0};
 
     const Gint status = ginqopenws(idList.number, start, &idList, &numIds);
-}
 
-TEST_F(TestGKSClosed, inquirePatternSize)
-{
-    Gpoint value{};
-
-    const Gint status = ginqpatheight(&value);
-}
-
-TEST_F(TestGKSClosed, inquirePatternRefPoint)
-{
-    Gpoint refPt{};
-
-    const Gint status = ginqpatrefpt(&refPt);
-}
-
-TEST_F(TestGKSClosed, inquireTextAlignment)
-{
-    Gtxalign value{};
-
-    const Gint status = ginqtextalign(&value);
-}
-
-TEST_F(TestGKSClosed, inquireTextColorIndex)
-{
-    Gint value{};
-
-    const Gint status = ginqtextcolorind(&value);
-}
-
-TEST_F(TestGKSClosed, inqurieTextFontPrecision)
-{
-    Gtxfp value{};
-
-    const Gint status = ginqtextfontprec(&value);
-}
-
-TEST_F(TestGKSClosed, inquireTextIndex)
-{
-    Gint value{};
-
-    const Gint status = ginqtextind(&value);
+    ASSERT_TRUE(expectGksOpen(status, GFN_INQUIRE_SET_OF_OPEN_WORKSTATION));
 }
 
 TEST_F(TestGKSClosed, inquireColorFacilities)
@@ -283,6 +100,8 @@ TEST_F(TestGKSClosed, inquireColorFacilities)
     Gcofac facil{};
 
     const Gint status = ginqcolorfacil(GWSTYPE_TEK4105, 0, NULL, &facil);
+
+    ASSERT_TRUE(expectGksOpen(status, GFN_INQUIRE_COLOR_FACILITIES));
 }
 
 TEST_F(TestGKSClosed, inquireDisplaySize)
@@ -290,6 +109,8 @@ TEST_F(TestGKSClosed, inquireDisplaySize)
     Gdspsize value{};
 
     const Gint status = ginqdisplaysize(GWSTYPE_TEK4105, &value);
+
+    ASSERT_TRUE(expectGksOpen(status, GFN_INQUIRE_DISPLAY_SPACE_SIZE));
 }
 
 TEST_F(TestGKSClosed, inuireFillFacilities)
@@ -302,6 +123,8 @@ TEST_F(TestGKSClosed, inuireFillFacilities)
     Gint numAvailHatches{};
 
     const Gint status = ginqfillfacil(GWSTYPE_TEK4105, numOf(hatchStyles), &numAvailHatches, &facil);
+
+    ASSERT_TRUE(expectGksOpen(status, GFN_INQUIRE_FILL_FACILITIES));
 }
 
 TEST_F(TestGKSClosed, inquireLineFacilities)
@@ -311,15 +134,19 @@ TEST_F(TestGKSClosed, inquireLineFacilities)
     Glnfac value{};
 
     const Gint status = ginqlinefacil(GWSTYPE_TEK4105, numOf(lineTypes), &numLineTypes, &value);
+
+    ASSERT_TRUE(expectGksOpen(status, GFN_INQUIRE_LINE_FACILITIES));
 }
 
 TEST_F(TestGKSClosed, inquireMarkerFacilities)
 {
-    Gint lineTypes[10]{};
-    Gint numLineTypes{};
-    Glnfac value{};
+    Gint markerTypes[10]{};
+    Gint numMarkerTypes{};
+    Gmkfac value{};
 
-    const Gint status = ginqlinefacil(GWSTYPE_TEK4105, numOf(lineTypes), &numLineTypes, &value);
+    const Gint status = ginqmarkerfacil(GWSTYPE_TEK4105, numOf(markerTypes), &numMarkerTypes, &value);
+
+    ASSERT_TRUE(expectGksOpen(status, GFN_INQUIRE_MARKER_FACILITIES));
 }
 
 TEST_F(TestGKSClosed, inquireMaxWorkstationTables)
@@ -327,15 +154,9 @@ TEST_F(TestGKSClosed, inquireMaxWorkstationTables)
     Gwstables tables{-1, -1, -1, -1, -1, -1};
 
     const Gint status = ginqmaxwssttables(GWSTYPE_TEK4105, &tables);
+
+    ASSERT_TRUE(expectGksOpen(status, GFN_INQUIRE_MAXIMUM_LENGTH_OF_WORKSTATION_STATE_TABLES));
 }
-
-TEST_F(TestGKSClosed, inquireWorkstationMaxNum)
-{
-    Gwsmax value{};
-
-    const Gint status = ginqwsmaxnum(&value);
-}
-
 
 TEST_F(TestGKSClosed, inquireSelectNormalizationTransform)
 {
@@ -713,3 +534,73 @@ TEST_F(TestGKSClosed, text)
 
     ASSERT_TRUE(expectError(status, GERROR_NOT_STATE_WSAC_SGOP, GFN_TEXT));
 }
+
+namespace
+{
+template <typename Value, Gint (*Inquiry)(Value *value)>
+Gint inquireValue()
+{
+    Value value{};
+    return Inquiry(&value);
+}
+
+struct ClosedInquiry
+{
+    const char *name;
+    Gint (*call)();
+    GFunction function;
+};
+
+void PrintTo(const ClosedInquiry &inquiry, std::ostream *output)
+{
+    *output << inquiry.name;
+}
+
+class TestClosedInquiry : public TestGKSClosed, public WithParamInterface<ClosedInquiry>
+{
+};
+
+TEST_P(TestClosedInquiry, requiresOpenGks)
+{
+    const ClosedInquiry &inquiry = GetParam();
+
+    const Gint status = inquiry.call();
+
+    ASSERT_TRUE(expectGksOpen(status, inquiry.function));
+}
+
+const ClosedInquiry closedInquiries[] =
+{
+    {"ginqcharexpan", inquireValue<Gfloat, ginqcharexpan>, GFN_INQUIRE_CHARACTER_EXPANSION_FACTOR},
+    {"ginqcharbase", inquireValue<Gpoint, ginqcharbase>, GFN_INQUIRE_CHARACTER_BASE},
+    {"ginqcharheight", inquireValue<Gfloat, ginqcharheight>, GFN_INQUIRE_CHARACTER_HEIGHT},
+    {"ginqcharspace", inquireValue<Gfloat, ginqcharspace>, GFN_INQUIRE_CHARACTER_SPACING},
+    {"ginqcharwidth", inquireValue<Gfloat, ginqcharwidth>, GFN_INQUIRE_CHARACTER_WIDTH},
+    {"ginqcharup", inquireValue<Gpoint, ginqcharup>, GFN_INQUIRE_CHARACTER_UP_VECTOR},
+    {"ginqclip", inquireValue<Gcliprect, ginqclip>, GFN_INQUIRE_CLIPPING},
+    {"ginqcurrntrannum", inquireValue<Gint, ginqcurrntrannum>, GFN_INQUIRE_CURRENT_NORMALIZATION_TRANSFORMATION_NUMBER},
+    {"ginqfillcolorind", inquireValue<Gint, ginqfillcolorind>, GFN_INQUIRE_FILL_COLOR_INDEX},
+    {"ginqfillind", inquireValue<Gint, ginqfillind>, GFN_INQUIRE_FILL_INDEX},
+    {"ginqfillstyle", inquireValue<Gflinter, ginqfillstyle>, GFN_INQUIRE_FILL_STYLE},
+    {"ginqfillstyleind", inquireValue<Gint, ginqfillstyleind>, GFN_INQUIRE_FILL_STYLE_INDEX},
+    {"ginqlevelgks", inquireValue<Glevel, ginqlevelgks>, GFN_INQUIRE_LEVEL_OF_GKS},
+    {"ginqlinecolorind", inquireValue<Gint, ginqlinecolorind>, GFN_INQUIRE_LINE_COLOR_INDEX},
+    {"ginqlineind", inquireValue<Gint, ginqlineind>, GFN_INQUIRE_LINE_INDEX},
+    {"ginqlinetype", inquireValue<Gint, ginqlinetype>, GFN_INQUIRE_LINE_TYPE},
+    {"ginqmarkercolorind", inquireValue<Gint, ginqmarkercolorind>, GFN_INQUIRE_MARKER_COLOR_INDEX},
+    {"ginqmarkerind", inquireValue<Gint, ginqmarkerind>, GFN_INQUIRE_MARKER_INDEX},
+    {"ginqmarkersize", inquireValue<Gfloat, ginqmarkersize>, GFN_INQUIRE_MARKER_SIZE},
+    {"ginqmarkertype", inquireValue<Gint, ginqmarkertype>, GFN_INQUIRE_MARKER_TYPE},
+    {"ginqmaxntrannum", inquireValue<Gint, ginqmaxntrannum>, GFN_INQUIRE_MAXIMUM_NORMALIZATION_TRANSFORMATION_NUMBER},
+    {"ginqpatheight", inquireValue<Gpoint, ginqpatheight>, GFN_INQUIRE_PATTERN_HEGIHT},
+    {"ginqpatrefpt", inquireValue<Gpoint, ginqpatrefpt>, GFN_INQUIRE_PATTERN_REFERENCE_POINT},
+    {"ginqtextalign", inquireValue<Gtxalign, ginqtextalign>, GFN_INQUIRE_TEXT_ALIGNMENT},
+    {"ginqtextcolorind", inquireValue<Gint, ginqtextcolorind>, GFN_INQUIRE_TEXT_COLOR_INDEX},
+    {"ginqtextfontprec", inquireValue<Gtxfp, ginqtextfontprec>, GFN_INQUIRE_TEXT_FONT_PRECISION},
+    {"ginqtextind", inquireValue<Gint, ginqtextind>, GFN_INQUIRE_TEXT_INDEX},
+    {"ginqwsmaxnum", inquireValue<Gwsmax, ginqwsmaxnum>, GFN_INQUIRE_WORKSTATION_MAXIMUM_NUMBERS}
+};
+
+INSTANTIATE_TEST_SUITE_P(StateInquiries, TestClosedInquiry, ValuesIn(closedInquiries),
+    [](const TestParamInfo<ClosedInquiry> &info) { return info.param.name; });
+} // namespace

@@ -51,12 +51,12 @@ TEST_F(TestWSActive, openGKS)
 {
     const Gint status = gopengks(stderr, 0);
 
-    expectError(status, GERROR_NOT_STATE_GKCL, GFN_OPEN_GKS);
+    ASSERT_TRUE(expectError(status, GERROR_NOT_STATE_GKCL, GFN_OPEN_GKS));
 }
 
 TEST_F(TestWSActive, closeGKS)
 {
     const Gint status = gclosegks();
 
-    expectError(status, GERROR_NOT_STATE_GKOP, GFN_CLOSE_GKS);
+    ASSERT_TRUE(expectError(status, GERROR_NOT_STATE_GKOP, GFN_CLOSE_GKS));
 }

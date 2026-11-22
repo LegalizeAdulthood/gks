@@ -30,7 +30,7 @@ TEST_F(TestGKSOpen, activateWorkstation)
 
     const Gint status = gactivatews(wsId);
 
-    expectError(status, GERROR_NOT_STATE_WSOP_WSAC, GFN_ACTIVATE_WORKSTATION);
+    ASSERT_TRUE(expectError(status, GERROR_NOT_STATE_WSOP_WSAC, GFN_ACTIVATE_WORKSTATION));
 }
 
 TEST_F(TestGKSOpen, gclearws)

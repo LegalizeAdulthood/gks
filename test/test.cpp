@@ -1,5 +1,7 @@
 #include <gks/workstation.h>
 
+#include <vector>
+
 #include <error.h>
 #include <TestGKSOpen.h>
 #include <TestWSOpen.h>
@@ -10,9 +12,15 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <ostream>
 #include <string>
 
 using namespace testing;
+
+void PrintTo(const Gpoint &point, std::ostream *output)
+{
+    *output << '(' << point.x << ", " << point.y << ')';
+}
 
 TEST(TestGKS, initiallyClosed)
 {
@@ -49,6 +57,8 @@ TEST(TestGKS, errorFileMustBeNonNull)
 
 TEST(TestGKS, errorHandling)
 {
+    g_recordedErrors.clear();
+
     gerrorhand(GERROR_NOT_STATE_GKCL, GFN_OPEN_GKS, stderr);
 
     ASSERT_TRUE(expectError(GERROR_NOT_STATE_GKCL, GERROR_NOT_STATE_GKCL, GFN_OPEN_GKS));
@@ -552,20 +562,17 @@ TEST_F(TestWSOpen, textExtent)
 
 TEST(TestWorkstation, closeLastWorkstationEntersGGKOPState)
 {
-    gopengks(stderr, 0L);
+    ASSERT_EQ(GERROR_NONE, gopengks(stderr, 0L));
     Gint wsId{0};
     const Gchar *connId{"tek4105"};
     Gint wsType{GWSTYPE_TEK4105};
-    gopenws(wsId, connId, wsType);
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, connId, wsType));
+    ASSERT_EQ(GWSOP, getGksOpState());
 
-    Gopst before{};
-    ginqopst(&before);
-    gclosews(wsId);
-    Gopst after{};
-    ginqopst(&after);
+    const Gint status = gclosews(wsId);
 
-    ASSERT_EQ(GWSOP, before);
-    ASSERT_EQ(GGKOP, after);
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GGKOP, getGksOpState());
 
     gclosegks();
 }
@@ -618,6 +625,7 @@ TEST_F(TestOpenWorkstationError, openLimitExceeded)
 TEST_F(TestOpenWorkstationError, invalidWorkstationType)
 {
     ++wsType;
+
     const Gint status = gopenws(wsId, connId, wsType);
 
     ASSERT_TRUE(expectError(status, GERROR_INVALID_WSTYPE, GFN_OPEN_WORKSTATION));
@@ -807,7 +815,7 @@ TEST_F(TestDeactivateWorkstationError, unknownWorkstationId)
 
 TEST_F(TestDeactivateWorkstationError, workstationNotActivated)
 {
-    // This test requires support for multiple open workstations
+    GTEST_SKIP() << "Requires multiple open workstations";
 }
 
 namespace
@@ -852,7 +860,7 @@ TEST_F(TestClearWorkstationError, unknownWorkstationId)
 
 TEST_F(TestClearWorkstationError, workstationNotActivated)
 {
-    // This test requires support for multiple open workstations
+    GTEST_SKIP() << "Requires multiple open workstations";
 }
 
 namespace
@@ -897,7 +905,7 @@ TEST_F(TestUpdateWorkstationError, unknownWorkstationId)
 
 TEST_F(TestUpdateWorkstationError, workstationNotOpen)
 {
-    // This test requires multiple workstations to be open
+    GTEST_SKIP() << "Requires multiple open workstations";
 }
 
 namespace
@@ -1142,6 +1150,7 @@ TEST_F(TestGKSInitialStateList, markerIndex)
 TEST_F(TestGKSInitialStateList, textHeight)
 {
     Gfloat height{};
+
     const Gint status = ginqcharheight(&height);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1151,6 +1160,7 @@ TEST_F(TestGKSInitialStateList, textHeight)
 TEST_F(TestGKSInitialStateList, charBaseVector)
 {
     Gpoint base{-1.0f, -1.0f};
+
     const Gint status = ginqcharbase(&base);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1161,6 +1171,7 @@ TEST_F(TestGKSInitialStateList, charBaseVector)
 TEST_F(TestGKSInitialStateList, charUpVector)
 {
     Gpoint up{-1.0f, -1.0f};
+
     const Gint status = ginqcharup(&up);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1171,6 +1182,7 @@ TEST_F(TestGKSInitialStateList, charUpVector)
 TEST_F(TestGKSInitialStateList, characterWidth)
 {
     Gfloat width{-1.0f};
+
     const Gint status = ginqcharwidth(&width);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1196,6 +1208,7 @@ TEST_F(TestGKSInitialStateList, textIndex)
 TEST_F(TestGKSInitialStateList, textAlignment)
 {
     Gtxalign align{};
+
     const Gint status = ginqtextalign(&align);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1206,6 +1219,7 @@ TEST_F(TestGKSInitialStateList, textAlignment)
 TEST_F(TestGKSInitialStateList, textFontAndPrecision)
 {
     Gtxfp fontPrec{};
+
     const Gint status = ginqtextfontprec(&fontPrec);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1216,6 +1230,7 @@ TEST_F(TestGKSInitialStateList, textFontAndPrecision)
 TEST_F(TestGKSInitialStateList, charExpansionFactor)
 {
     Gfloat expandFactor{};
+
     const Gint status = ginqcharexpan(&expandFactor);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1225,6 +1240,7 @@ TEST_F(TestGKSInitialStateList, charExpansionFactor)
 TEST_F(TestGKSInitialStateList, charSpacing)
 {
     Gfloat spacing{-1.0f};
+
     const Gint status = ginqcharspace(&spacing);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1234,6 +1250,7 @@ TEST_F(TestGKSInitialStateList, charSpacing)
 TEST_F(TestGKSInitialStateList, fillAreaInteriorStyle)
 {
     Gflinter style{GSOLID};
+
     const Gint status = ginqfillstyle(&style);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1267,6 +1284,7 @@ TEST_F(TestGKSInitialStateList, fillAreaIndex)
 TEST_F(TestGKSInitialStateList, patternHeight)
 {
     Gpoint vec{};
+
     const Gint status = ginqpatheight(&vec);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1277,6 +1295,7 @@ TEST_F(TestGKSInitialStateList, patternHeight)
 TEST_F(TestGKSInitialStateList, patternWidth)
 {
     Gpoint vec{};
+
     const Gint status = ginqpatwidth(&vec);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1287,6 +1306,7 @@ TEST_F(TestGKSInitialStateList, patternWidth)
 TEST_F(TestGKSInitialStateList, patternReferencePoint)
 {
     Gpoint refPt{1.0f, 1.0f};
+
     const Gint status = ginqpatrefpt(&refPt);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1297,6 +1317,7 @@ TEST_F(TestGKSInitialStateList, patternReferencePoint)
 TEST_F(TestGKSInitialStateList, attributeSourceFlags)
 {
     Gasfs asfs{};
+
     const Gint status = ginqasf(&asfs);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1318,6 +1339,7 @@ TEST_F(TestGKSInitialStateList, attributeSourceFlags)
 TEST_F(TestGKSInitialStateList, currentNormalizationTransform)
 {
     Gint transform{-1};
+
     const Gint status = ginqcurrntrannum(&transform);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1356,6 +1378,7 @@ TEST_F(TestGKSSetStateList, aspectSourceFlags)
         GINDIVIDUAL,
         GBUNDLED,
     };
+
     const Gint status = gsetasf(&asfs);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1379,6 +1402,7 @@ TEST_F(TestGKSSetStateList, aspectSourceFlags)
 TEST_F(TestGKSSetStateList, charExpansionFactor)
 {
     const Gfloat expan{0.5f};
+
     const Gint status = gsetcharexpan(expan);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1400,6 +1424,7 @@ TEST_F(TestGKSSetStateList, charHeight)
 TEST_F(TestGKSSetStateList, charSpacing)
 {
     const Gfloat space{0.5f};
+
     const Gint status = gsetcharspace(space);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1411,6 +1436,7 @@ TEST_F(TestGKSSetStateList, charSpacing)
 TEST_F(TestGKSSetStateList, charUpVector)
 {
     Gpoint up{1.0f, 0.0f};
+
     const Gint status = gsetcharup(&up);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1506,6 +1532,7 @@ TEST_F(TestGKSSetStateList, markerSize)
 TEST_F(TestGKSSetStateList, markerColorIndex)
 {
     Gint index{1};
+
     const Gint status = gsetmarkercolorind(index);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1516,6 +1543,7 @@ TEST_F(TestGKSSetStateList, markerColorIndex)
 TEST_F(TestGKSSetStateList, markerIndex)
 {
     Gint index{1};
+
     const Gint status = gsetmarkerind(index);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1536,6 +1564,7 @@ TEST_F(TestGKSSetStateList, normalizationTransform)
 TEST_F(TestGKSSetStateList, textAlignment)
 {
     Gtxalign align{GAH_LEFT, GAV_BOTTOM};
+
     const Gint status = gsettextalign(&align);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1548,6 +1577,7 @@ TEST_F(TestGKSSetStateList, textAlignment)
 TEST_F(TestGKSSetStateList, textColorIndex)
 {
     const Gint color{0};
+
     const Gint status = gsettextcolorind(color);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1558,6 +1588,7 @@ TEST_F(TestGKSSetStateList, textColorIndex)
 TEST_F(TestGKSSetStateList, textFontAndPrecision)
 {
     Gtxfp font{2, GP_STROKE};
+
     const Gint status = gsettextfontprec(&font);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1570,6 +1601,7 @@ TEST_F(TestGKSSetStateList, textFontAndPrecision)
 TEST_F(TestGKSSetStateList, textIndex)
 {
     const Gint index{1};
+
     const Gint status = gsettextind(index);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1624,6 +1656,7 @@ TEST_F(TestGKSSetStateListErrorHandling, characterHeightNegative)
 TEST_F(TestGKSSetStateListErrorHandling, characterUpVector)
 {
     Gpoint up{};
+
     const Gint status = gsetcharup(&up);
 
     ASSERT_TRUE(expectError(status, GERROR_CHAR_UP_LENGTH_ZERO, GFN_SET_CHARACTER_UP_VECTOR));
@@ -1789,6 +1822,7 @@ TEST_F(TestGKSSetStateListErrorHandling, textColor)
 TEST_F(TestGKSSetStateListErrorHandling, textFontAndPrecision)
 {
     Gtxfp fontPrec{0, GP_STROKE};
+
     const Gint status = gsettextfontprec(&fontPrec);
 
     ASSERT_TRUE(expectError(status, GERROR_TEXT_FONT_ZERO, GFN_SET_TEXT_FONT_AND_PRECISION));
@@ -1807,89 +1841,69 @@ TEST_F(TestGKSSetStateListErrorHandling, textIndex)
     ASSERT_EQ(1, value);
 }
 
-TEST_F(TestGKSSetStateListErrorHandling, viewportInvalidIndex)
+namespace
 {
-    Glimit viewport{0.0f, 1.0f, 0.0f, 1.0f};
-    const Gint status = gsetviewport(0, &viewport);
+struct NormalizationLimitCase
+{
+    const char *name;
+    Glimit limits;
+    Gint (*setLimits)(Gint transform, Glimit *limits);
+    Gint transform;
+    GError error;
+    GFunction function;
+};
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_TRAN_NUM, GFN_SET_VIEWPORT));
+void PrintTo(const NormalizationLimitCase &testCase, std::ostream *output)
+{
+    const Glimit &limits = testCase.limits;
+    *output << testCase.name << " (transform " << testCase.transform << ", x = ["
+        << limits.xmin << ", " << limits.xmax << "], y = ["
+        << limits.ymin << ", " << limits.ymax << "])";
 }
 
-TEST_F(TestGKSSetStateListErrorHandling, invalidRectangleXRange)
+class TestInvalidNormalizationLimits : public TestGKSOpen,
+    public WithParamInterface<NormalizationLimitCase>
 {
-    Glimit viewport{1.0f, 0.0f, 0.0f, 1.0f};
-    const Gint status = gsetviewport(1, &viewport);
+};
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_RECT, GFN_SET_VIEWPORT));
+TEST_P(TestInvalidNormalizationLimits, rejectsLimits)
+{
+    const NormalizationLimitCase &testCase = GetParam();
+    Glimit limits = testCase.limits;
+
+    const Gint status = testCase.setLimits(testCase.transform, &limits);
+
+    ASSERT_TRUE(expectError(status, testCase.error, testCase.function));
 }
 
-TEST_F(TestGKSSetStateListErrorHandling, invalidRectangleYRange)
+const NormalizationLimitCase invalidNormalizationLimits[] =
 {
-    Glimit viewport{0.0f, 1.0f, 1.0f, 0.0f};
-    const Gint status = gsetviewport(1, &viewport);
+    {"ViewportInvalidIndex", {0.0f, 1.0f, 0.0f, 1.0f}, gsetviewport, 0,
+        GERROR_INVALID_TRAN_NUM, GFN_SET_VIEWPORT},
+    {"InvalidRectangleXRange", {1.0f, 0.0f, 0.0f, 1.0f}, gsetviewport, 1,
+        GERROR_INVALID_RECT, GFN_SET_VIEWPORT},
+    {"InvalidRectangleYRange", {0.0f, 1.0f, 1.0f, 0.0f}, gsetviewport, 1,
+        GERROR_INVALID_RECT, GFN_SET_VIEWPORT},
+    {"ViewportXMinOutOfRange", {-1.0f, 1.0f, 0.0f, 1.0f}, gsetviewport, 1,
+        GERROR_VIEWPORT_NOT_IN_NDC, GFN_SET_VIEWPORT},
+    {"ViewportXMaxOutOfRange", {0.0f, 2.0f, 0.0f, 1.0f}, gsetviewport, 1,
+        GERROR_VIEWPORT_NOT_IN_NDC, GFN_SET_VIEWPORT},
+    {"ViewportYMinOutOfRange", {0.0f, 1.0f, -1.0f, 1.0f}, gsetviewport, 1,
+        GERROR_VIEWPORT_NOT_IN_NDC, GFN_SET_VIEWPORT},
+    {"ViewportYMaxOutOfRange", {0.0f, 1.0f, 0.0f, 2.0f}, gsetviewport, 1,
+        GERROR_VIEWPORT_NOT_IN_NDC, GFN_SET_VIEWPORT},
+    {"WindowInvalidIndex", {0.0f, 1.0f, 0.0f, 1.0f}, gsetwindow, 0,
+        GERROR_INVALID_TRAN_NUM, GFN_SET_WINDOW},
+    {"WindowInvalidXRange", {1.0f, 0.0f, 0.0f, 1.0f}, gsetwindow, 1,
+        GERROR_INVALID_RECT, GFN_SET_WINDOW},
+    {"WindowInvalidYRange", {0.0f, 1.0f, 1.0f, 0.0f}, gsetwindow, 1,
+        GERROR_INVALID_RECT, GFN_SET_WINDOW}
+};
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_RECT, GFN_SET_VIEWPORT));
-}
-
-TEST_F(TestGKSSetStateListErrorHandling, viewportXMinOutOfRange)
-{
-    Glimit viewport{-1.0f, 1.0f, 0.0f, 1.0f};
-
-    const Gint status = gsetviewport(1, &viewport);
-
-    ASSERT_TRUE(expectError(status, GERROR_VIEWPORT_NOT_IN_NDC, GFN_SET_VIEWPORT));
-}
-
-TEST_F(TestGKSSetStateListErrorHandling, viewportXMaxOutOfRange)
-{
-    Glimit viewport{0.0f, 2.0f, 0.0f, 1.0f};
-
-    const Gint status = gsetviewport(1, &viewport);
-
-    ASSERT_TRUE(expectError(status, GERROR_VIEWPORT_NOT_IN_NDC, GFN_SET_VIEWPORT));
-}
-
-TEST_F(TestGKSSetStateListErrorHandling, viewportYMinOutOfRange)
-{
-    Glimit viewport{0.0f, 1.0f, -1.0f, 1.0f};
-
-    const Gint status = gsetviewport(1, &viewport);
-
-    ASSERT_TRUE(expectError(status, GERROR_VIEWPORT_NOT_IN_NDC, GFN_SET_VIEWPORT));
-}
-
-TEST_F(TestGKSSetStateListErrorHandling, viewportYMaxOutOfRange)
-{
-    Glimit viewport{0.0f, 1.0f, 0.0f, 2.0f};
-
-    const Gint status = gsetviewport(1, &viewport);
-
-    ASSERT_TRUE(expectError(status, GERROR_VIEWPORT_NOT_IN_NDC, GFN_SET_VIEWPORT));
-}
-
-TEST_F(TestGKSSetStateListErrorHandling, windowInvalidIndex)
-{
-    Glimit window{0.0f, 1.0f, 0.0f, 1.0f};
-    const Gint status = gsetwindow(0, &window);
-
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_TRAN_NUM, GFN_SET_WINDOW));
-}
-
-TEST_F(TestGKSSetStateListErrorHandling, windowInvalidXRange)
-{
-    Glimit window{1.0f, 0.0f, 0.0f, 1.0f};
-    const Gint status = gsetwindow(1, &window);
-
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_RECT, GFN_SET_WINDOW));
-}
-
-TEST_F(TestGKSSetStateListErrorHandling, windowInvalidYRange)
-{
-    Glimit window{0.0f, 1.0f, 1.0f, 0.0f};
-    const Gint status = gsetwindow(1, &window);
-
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_RECT, GFN_SET_WINDOW));
-}
+INSTANTIATE_TEST_SUITE_P(WindowAndViewport, TestInvalidNormalizationLimits,
+    ValuesIn(invalidNormalizationLimits),
+    [](const TestParamInfo<NormalizationLimitCase> &info) { return info.param.name; });
+} // namespace
 
 namespace
 {
@@ -1904,6 +1918,7 @@ TEST_F(TestWorkstationDependentStateList, connectionIdAndType)
 {
     Gwsct ct{};
     Gint numCt{};
+
     const Gint status = ginqwsconntype(wsId, 0, &numCt, &ct);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1916,6 +1931,7 @@ TEST_F(TestWorkstationDependentStateList, colorIndices)
     Gint colors[16]{-1};
     Gint numIndices{};
     Gintlist indices{numOf(colors), colors};
+
     const Gint status = ginqcolorindices(wsId, numOf(colors), 0, &indices, &numIndices);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1936,6 +1952,7 @@ class TestSetWorkstationDependentState : public TestWSOpen
 TEST_F(TestSetWorkstationDependentState, colorRepresentation)
 {
     Gcobundl rep{0.5f, 0.5f, 0.5f};
+
     const Gint status = gsetcolorrep(wsId, 0, &rep);
 
     ASSERT_EQ(GERROR_NONE, status);
@@ -1960,6 +1977,7 @@ TEST_F(TestSetWorkstationDependentStateErrorHandling, getColorIndices)
     Gint colors[16]{};
     Gint numIndices{};
     Gintlist indices{};
+
     const Gint status = ginqcolorindices(wsId + 1, numOf(colors), 0, &indices, &numIndices);
 
     ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_INQUIRE_COLOR_INDICES));
@@ -1989,6 +2007,7 @@ TEST_F(TestSetWorkstationDependentStateErrorHandling, getConnectionAndType)
     Gwsct ct{};
     Gint buffSize{};
     Gint numCts{};
+
     const Gint status = ginqwsconntype(wsId + 1, buffSize, &numCts, &ct);
 
     ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_INQUIRE_WORKSTATION_CONNECTION_AND_TYPE));
@@ -1997,6 +2016,7 @@ TEST_F(TestSetWorkstationDependentStateErrorHandling, getConnectionAndType)
 TEST_F(TestSetWorkstationDependentStateErrorHandling, getWorkstationTransformationWSNotOpen)
 {
     Gwsti transform{};
+
     const Gint status = ginqwstran(wsId + 1, &transform);
 
     ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_INQUIRE_WORKSTATION_TRANSFORMATION));
@@ -2005,6 +2025,7 @@ TEST_F(TestSetWorkstationDependentStateErrorHandling, getWorkstationTransformati
 TEST_F(TestSetWorkstationDependentStateErrorHandling, setColorRepresentationBadIndex)
 {
     Gcobundl rep{0.5f, 0.5f, 0.5f};
+
     const Gint status = gsetcolorrep(wsId, -1, &rep);
 
     ASSERT_TRUE(expectError(status, GERROR_INVALID_COLOR_INDEX, GFN_SET_COLOR_REPRESENTATION));
@@ -2063,44 +2084,261 @@ private:
     int &released;
 };
 
-TEST_F(TestGKSOpen, workstationOpenFailureCanBeRetried)
+class TestWorkstationLifecycle : public TestGKSOpen
 {
+protected:
+    static constexpr Gint id = 17;
     int released = 0;
-    bool fail = true;
-    gks::setWorkstationFactoryForTest([&](const Gconn *)
-        -> std::unique_ptr<gks::Workstation>
+    bool fail = false;
+
+    void SetUp() override
     {
-        if (fail)
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *connection)
+            -> std::unique_ptr<gks::Workstation>
         {
-            return nullptr;
-        }
-        return std::make_unique<RecordingWorkstation>(released);
-    });
-    struct ResetFactory
+            if (fail)
+            {
+                return nullptr;
+            }
+            return std::make_unique<RecordingWorkstation>(released);
+        });
+    }
+
+    void TearDown() override
     {
-        ~ResetFactory() { gks::setWorkstationFactoryForTest({}); }
-    } resetFactory;
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(id));
+        }
+        gks::setWorkstationFactoryForTest({});
 
-    constexpr Gint id = 17;
-    EXPECT_TRUE(expectError(gopenws(id, "recording", GWSTYPE_TEK4105),
-        GERROR_WS_CANT_OPEN, GFN_OPEN_WORKSTATION));
+        TestGKSOpen::TearDown();
+    }
+
+    Gint open()
+    {
+        return gopenws(id, "recording", GWSTYPE_TEK4105);
+    }
+};
+
+TEST_F(TestWorkstationLifecycle, failedOpenReportsConnectionError)
+{
+    fail = true;
+
+    const Gint status = open();
+
+    EXPECT_TRUE(expectError(status, GERROR_WS_CANT_OPEN, GFN_OPEN_WORKSTATION));
+}
+
+TEST_F(TestWorkstationLifecycle, failedOpenPreservesOperatingState)
+{
+    fail = true;
+
+    open();
+
     EXPECT_EQ(GGKOP, getGksOpState());
+}
 
+TEST_F(TestWorkstationLifecycle, failedOpenDoesNotPublishId)
+{
+    fail = true;
     Gint listedId = -1;
     Gint count = -1;
     Gintlist ids{0, &listedId};
-    ASSERT_EQ(GERROR_NONE, ginqopenws(1, 0, &ids, &count));
-    EXPECT_EQ(0, count);
+    ASSERT_EQ(GERROR_WS_CANT_OPEN, open());
 
+    const Gint status = ginqopenws(1, 0, &ids, &count);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(0, count);
+}
+
+TEST_F(TestWorkstationLifecycle, retryPublishesSameIdAfterFailedOpen)
+{
+    fail = true;
+    ASSERT_EQ(GERROR_WS_CANT_OPEN, open());
     fail = false;
-    ASSERT_EQ(GERROR_NONE, gopenws(id, "recording", GWSTYPE_TEK4105));
+    Gint listedId = -1;
+    Gint count = -1;
+    Gintlist ids{0, &listedId};
+
+    const Gint status = open();
+
+    ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ(GWSOP, getGksOpState());
     ASSERT_EQ(GERROR_NONE, ginqopenws(1, 0, &ids, &count));
-    EXPECT_EQ(1, count);
+    ASSERT_EQ(1, count);
     EXPECT_EQ(id, listedId);
-    EXPECT_EQ(0, released);
-    EXPECT_EQ(GERROR_NONE, gclosews(id));
-    EXPECT_EQ(1, released);
-    EXPECT_EQ(GGKOP, getGksOpState());
 }
+
+TEST_F(TestWorkstationLifecycle, closeReleasesBackendOnce)
+{
+    ASSERT_EQ(GERROR_NONE, open());
+    ASSERT_EQ(0, released);
+
+    const Gint status = gclosews(id);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1, released);
+}
+
+class PolylineWorkstation : public gks::Workstation
+{
+public:
+    struct Line
+    {
+        std::vector<Gpoint> points;
+        Gint type;
+        Gint colorIndex;
+    };
+
+    std::vector<Line> lines;
+
+    void polyline(const std::vector<Gpoint> &points, Gint type, Gint colorIndex) override
+    {
+        lines.push_back({points, type, colorIndex});
+    }
+};
+
+class TestPolylineDispatch : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 17;
+    PolylineWorkstation *workstation = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *connection)
+        {
+            std::unique_ptr<PolylineWorkstation> backend = std::make_unique<PolylineWorkstation>();
+            workstation = backend.get();
+            return backend;
+        });
+        ASSERT_EQ(GERROR_NONE, gopenws(wsId, "recording", GWSTYPE_TEK4105));
+    }
+
+    void TearDown() override
+    {
+        gks::setWorkstationFactoryForTest({});
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+};
+
+TEST_F(TestPolylineDispatch, rejectsOutputWithoutActiveWorkstation)
+{
+    Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+
+    const Gint status = gpolyline(numOf(points), points);
+
+    EXPECT_TRUE(expectError(status, GERROR_NOT_STATE_WSAC_SGOP, GFN_POLYLINE));
+    EXPECT_TRUE(workstation->lines.empty());
+}
+
+TEST_F(TestPolylineDispatch, rejectsTooFewPoints)
+{
+    Gpoint points[]{{0.0f, 0.0f}};
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+
+    const Gint status = gpolyline(numOf(points), points);
+
+    EXPECT_TRUE(expectError(status, GERROR_INVALID_NUM_POINTS, GFN_POLYLINE));
+    EXPECT_TRUE(workstation->lines.empty());
+}
+
+TEST_F(TestPolylineDispatch, dispatchesLineAttributes)
+{
+    Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(0));
+
+    const Gint status = gpolyline(numOf(points), points);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(1u, workstation->lines.size());
+    EXPECT_EQ(GLN_DASHED, workstation->lines.front().type);
+    EXPECT_EQ(0, workstation->lines.front().colorIndex);
+}
+
+using PolylinePaths = std::vector<std::vector<Gpoint>>;
+
+struct ClippingCase
+{
+    const char *name;
+    Gclip clipping;
+    PolylinePaths expected;
+};
+
+void PrintTo(const ClippingCase &testCase, std::ostream *output)
+{
+    *output << testCase.name << ": " << PrintToString(testCase.expected);
+}
+
+class TestPolylineClipping : public TestPolylineDispatch, public WithParamInterface<ClippingCase>
+{
+protected:
+    void SetUp() override
+    {
+        TestPolylineDispatch::SetUp();
+        if (HasFatalFailure())
+        {
+            return;
+        }
+
+        Glimit window{0.0f, 4.0f, 0.0f, 4.0f};
+        Glimit viewport{0.25f, 0.75f, 0.25f, 0.75f};
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetwindow(2, &window));
+        ASSERT_EQ(GERROR_NONE, gsetviewport(2, &viewport));
+        ASSERT_EQ(GERROR_NONE, gselntran(2));
+        ASSERT_EQ(GERROR_NONE, gsetclip(GetParam().clipping));
+    }
+};
+
+TEST_P(TestPolylineClipping, dispatchesExpectedNdcPaths)
+{
+    Gpoint points[]{{-2.0f, 2.0f}, {2.0f, 2.0f}, {6.0f, 2.0f},
+        {6.0f, 3.0f}, {2.0f, 3.0f}};
+    const PolylinePaths &expected = GetParam().expected;
+
+    const Gint status = gpolyline(numOf(points), points);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(expected.size(), workstation->lines.size());
+    for (size_t path = 0; path < expected.size(); ++path)
+    {
+        const std::vector<Gpoint> &actual = workstation->lines[path].points;
+        SCOPED_TRACE(PrintToString(actual));
+        ASSERT_EQ(expected[path].size(), actual.size());
+        for (size_t point = 0; point < actual.size(); ++point)
+        {
+            SCOPED_TRACE(point);
+            EXPECT_FLOAT_EQ(expected[path][point].x, actual[point].x);
+            EXPECT_FLOAT_EQ(expected[path][point].y, actual[point].y);
+        }
+    }
+}
+
+const ClippingCase clippingCases[] =
+{
+    {"Clipped", GCLIP,
+        {{{0.25f, 0.5f}, {0.5f, 0.5f}, {0.75f, 0.5f}},
+         {{0.75f, 0.625f}, {0.5f, 0.625f}}}},
+    {"Unclipped", GNOCLIP,
+        {{{0.0f, 0.5f}, {0.5f, 0.5f}, {1.0f, 0.5f},
+          {1.0f, 0.625f}, {0.5f, 0.625f}}}}
+};
+
+INSTANTIATE_TEST_SUITE_P(ClippingModes, TestPolylineClipping, ValuesIn(clippingCases),
+    [](const TestParamInfo<ClippingCase> &info) { return info.param.name; });
 } // namespace
