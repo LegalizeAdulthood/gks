@@ -1,6 +1,6 @@
-#include "TestWSOpen.h"
+#include <TestWSOpen.h>
 
-#include "error.h"
+#include <error.h>
 
 #include <gtest/gtest.h>
 

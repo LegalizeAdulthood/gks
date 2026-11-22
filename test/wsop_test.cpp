@@ -1,5 +1,5 @@
-#include "error.h"
-#include "TestWSOpen.h"
+#include <error.h>
+#include <TestWSOpen.h>
 
 #include <gks/gks.h>
 #include <gks/gkserror.h>

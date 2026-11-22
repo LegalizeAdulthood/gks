@@ -1,9 +1,13 @@
+#include <gks/workstation.h>
+
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 
 #include <algorithm>
 #include <functional>
 #include <numeric>
+#include <string>
+#include <utility>
 
 template <typename T, size_t N>
 Gint numOf(T (&ary)[N])
@@ -19,29 +23,19 @@ enum
     MAX_ACTIVE_WS = 1,
     MAX_SEGMENT_ASSOC = 0,
     MAX_NUM_TRANSFORMS = 2,
-    MAX_NUM_COLORS = 64,
-    MAX_WS_TYPES = 1
+    MAX_NUM_COLORS = 64
 };
 
 struct GGKSDescription
 {
     Glevel level;
-    Gint numWsTypes;
-    const Gwstype *wsTypes;
     Gwsmax wsmax;
     Gint numTrans;
-};
-
-static const Gwstype g_wsTypes[MAX_WS_TYPES] =
-{
-    GWSTYPE_TEK4105
 };
 
 static GGKSDescription g_gksDescription =
 {
     GLMA,
-    numOf(g_wsTypes),
-    g_wsTypes,
     { MAX_OPEN_WS, MAX_ACTIVE_WS, MAX_SEGMENT_ASSOC },
     MAX_NUM_TRANSFORMS
 };
@@ -307,72 +301,83 @@ static Gtxfp g_availTextFontPrecs[] =
     {1, GP_STRING}
 };
 
-static const GWSDesc g_wsDesc[MAX_WS_TYPES] =
+struct WorkstationType
 {
-    // Tektronix 4105
+    Gwstype id;
+    GWSDesc description;
+    gks::WorkstationFactory open;
+};
+
+static const WorkstationType g_workstationTypes[] =
+{
     {
-        // Gdspsize display space size
+        GWSTYPE_TEK4105,
         {
-            GDC_OTHER,
-            {1.0f, 1.0f},
-            {640, 480}
-        },
-        // Gwstables bundle table sizes
-        {
-            0,      // line
-            0,      // marker
-            0,      // text
-            0,      // fill area
-            0,      // pattern
-            16      // color
-        },
-        // Glnfac line facilities
-        {
-            {numOf(g_availLineTypes), g_availLineTypes},
-            1,
-            1.0f,
-            1.0f,
-            1.0f,
-            1
-        },
-        // Gmkfac marker facilities
-        {
-            {numOf(g_availMarkerTypes), g_availMarkerTypes},
-            1,
-            1.0f,
-            1.0f,
-            1.0f,
-            1
-        },
-        // Gtxfac text facilities
-        {
-            numOf(g_availTextFontPrecs),
-            g_availTextFontPrecs,
-            1,
-            1.0f,
-            1.0f,
-            1,
-            1.0f,
-            1.0f,
-            1
-        },
+            // Gdspsize display space size
+            {
+                GDC_OTHER,
+                {1.0f, 1.0f},
+                {640, 480}
+            },
+            // Gwstables bundle table sizes
+            {
+                0,      // line
+                0,      // marker
+                0,      // text
+                0,      // fill area
+                0,      // pattern
+                16      // color
+            },
+            // Glnfac line facilities
+            {
+                {numOf(g_availLineTypes), g_availLineTypes},
+                1,
+                1.0f,
+                1.0f,
+                1.0f,
+                1
+            },
+            // Gmkfac marker facilities
+            {
+                {numOf(g_availMarkerTypes), g_availMarkerTypes},
+                1,
+                1.0f,
+                1.0f,
+                1.0f,
+                1
+            },
+            // Gtxfac text facilities
+            {
+                numOf(g_availTextFontPrecs),
+                g_availTextFontPrecs,
+                1,
+                1.0f,
+                1.0f,
+                1,
+                1.0f,
+                1.0f,
+                1
+            },
 
-        // num available fill area interior styles, fill area style indices
-        numOf(g_availFillAreaIntStyles), g_availFillAreaIntStyles,
-        // available fill area hatch styles
-        { 0, nullptr },
-        // num fill area bundles
-        1,
+            // num available fill area interior styles, fill area style indices
+            numOf(g_availFillAreaIntStyles), g_availFillAreaIntStyles,
+            // available fill area hatch styles
+            { 0, nullptr },
+            // num fill area bundles
+            1,
 
-        // Gcofac color facilities
-        {16, GCOLOR, 16}
+            // Gcofac color facilities
+            {16, GCOLOR, 16}
+        },
+        [](const Gconn *) { return std::make_unique<gks::Workstation>(); }
     }
 };
 
 struct GWSState
 {
     Gint id;
-    const Gconn *connId;
+    std::string connection;
+    bool hasConnection;
     Gwstype type;
     //- category OUTPUT, OUTIN, MO, WISS
     // workstation state
@@ -386,6 +391,7 @@ struct GWSState
     Gcobundl colorTable[MAX_NUM_COLORS];
     //-- deferral mode
     Gwsti transform;
+    std::unique_ptr<gks::Workstation> backend;
     //- category INPUT, OUTIN
     //-- locator
     //-- stroke
@@ -395,28 +401,37 @@ struct GWSState
     //-- string
 };
 
-static const GWSState g_initialWsState =
+static GWSState initialWsState()
 {
-    0,
-    NULL,
-    0,
-    {
-        0
-    },
-    {
-        GNOTPENDING,
+    return {
+        0,
+        {},
+        false,
+        0,
         {
-            { 0.0f, 1.0f, 0.0f, 1.0f },
-            { 0.0f, 1.0f, 0.0f, 1.0f },
+            0
         },
         {
-            { 0.0f, 1.0f, 0.0f, 1.0f },
-            { 0.0f, 1.0f, 0.0f, 1.0f },
+            GNOTPENDING,
+            {
+                { 0.0f, 1.0f, 0.0f, 1.0f },
+                { 0.0f, 1.0f, 0.0f, 1.0f },
+            },
+            {
+                { 0.0f, 1.0f, 0.0f, 1.0f },
+                { 0.0f, 1.0f, 0.0f, 1.0f },
+            }
         }
-    }
-};
+    };
+}
 
-static GWSState g_wsState[1];
+static GWSState g_wsState[MAX_OPEN_WS];
+static gks::WorkstationFactory g_testWorkstationFactory;
+
+void gks::setWorkstationFactoryForTest(WorkstationFactory factory)
+{
+    g_testWorkstationFactory = std::move(factory);
+}
 
 namespace
 {
@@ -496,7 +511,7 @@ Gint setGksValue(T &dest, T *source, GFunction fn, const std::function<GError()>
 }
 
 template <typename T>
-Gint getWorkstationValue(T *dest, const T &source, GFunction fn, const std::function<GError()> &check = noError)
+Gint getWorkstationValue(T *dest, const std::function<const T &()> &source, GFunction fn, const std::function<GError()> &check)
 {
     if (g_opState == GGKCL || g_opState == GGKOP)
     {
@@ -509,12 +524,12 @@ Gint getWorkstationValue(T *dest, const T &source, GFunction fn, const std::func
         return error;
     }
 
-    *dest = source;
+    *dest = source();
     return GERROR_NONE;
 }
 
 template <typename T>
-Gint setWorkstationValue(T &dest, const T *source, GFunction fn, const std::function<GError()> &check = noError)
+Gint setWorkstationValue(const std::function<T &()> &dest, const T *source, GFunction fn, const std::function<GError()> &check = noError)
 {
     if (g_opState == GGKCL || g_opState == GGKOP)
     {
@@ -527,25 +542,37 @@ Gint setWorkstationValue(T &dest, const T *source, GFunction fn, const std::func
         return error;
     }
 
-    dest = *source;
+    dest() = *source;
     return GERROR_NONE;
 }
 
-inline bool wsTypeIsValid(Gwstype wsType)
+const WorkstationType *findWorkstationType(Gwstype wsType)
 {
-    const Gwstype *const end = std::cend(g_wsTypes);
-    return std::find(std::cbegin(g_wsTypes), end, wsType) != end;
+    const auto end = std::cend(g_workstationTypes);
+    const auto entry = std::find_if(std::cbegin(g_workstationTypes), end,
+        [wsType](const WorkstationType &type) { return type.id == wsType; });
+    return entry == end ? nullptr : entry;
 }
 
-inline GError checkWsType(Gwstype wsType)
+template <typename Body>
+Gint inquireWorkstationType(Gwstype wsType, GFunction fn, const Body &body)
 {
-    return wsTypeIsValid(wsType) ? GERROR_NONE : GERROR_INVALID_WSTYPE;
+    const auto *type = findWorkstationType(wsType);
+    return inquireGKSValue([&] { body(type->description); }, fn,
+        [type] { return type ? GERROR_NONE : GERROR_INVALID_WSTYPE; });
 }
 
-inline bool wsIsOpen(Gint wsId)
+GWSState *findWorkstation(Gint wsId)
 {
-    const Gint *const end = std::cend(g_gksState.openWs);
-    return std::find(std::cbegin(g_gksState.openWs), end, wsId) != end;
+    const auto end = std::end(g_wsState);
+    const auto entry = std::find_if(std::begin(g_wsState), end,
+        [wsId](const GWSState &state) { return state.backend && state.id == wsId; });
+    return entry == end ? nullptr : entry;
+}
+
+bool wsIsOpen(Gint wsId)
+{
+    return findWorkstation(wsId) != nullptr;
 }
 
 inline bool wsIsActive(Gint wsId)
@@ -632,9 +659,13 @@ Gint ginqavailwstypes(Gint bufSize, Gint start, Gintlist *wsTypes, Gint *numType
     return inquireGKSValue(
         [=]
         {
-            *numTypes = g_gksDescription.numWsTypes;
-            wsTypes->number = *numTypes;
-            std::copy_n(g_gksDescription.wsTypes, g_gksDescription.numWsTypes, wsTypes->integers);
+            *numTypes = numOf(g_workstationTypes);
+            const Gint offset = std::clamp(start, 0, *numTypes);
+            wsTypes->number = std::clamp(bufSize, 0, *numTypes - offset);
+            for (Gint i = 0; i < wsTypes->number; ++i)
+            {
+                wsTypes->integers[i] = g_workstationTypes[offset + i].id;
+            }
         },
         GFN_INQUIRE_AVAILABLE_WORKSTATION_TYPES);
 }
@@ -758,7 +789,17 @@ Gint ginqntran(Gint num, Gtran *value)
 
 Gint ginqopenws(Gint maxIds, Gint start, Gintlist *wsids, Gint *actualIds)
 {
-    return inquireGKSValue([=] { *actualIds = 0; }, GFN_INQUIRE_SET_OF_OPEN_WORKSTATION);
+    return inquireGKSValue([=]
+        {
+            *actualIds = g_gksState.numOpenWs;
+            const Gint offset = std::clamp(start, 0, *actualIds);
+            const Gint count = std::clamp(maxIds, 0, *actualIds - offset);
+            wsids->number = count;
+            if (count > 0)
+            {
+                std::copy_n(g_gksState.openWs + offset, count, wsids->integers);
+            }
+        }, GFN_INQUIRE_SET_OF_OPEN_WORKSTATION);
 }
 
 Gint ginqopst(Gopst *value)
@@ -811,42 +852,39 @@ Gint ginqwsmaxnum(Gwsmax *value)
 
 Gint ginqcolorfacil(Gwstype wsType, Gint buffSize, Gint *numColorIndices, Gcofac *value)
 {
-    return inquireGKSValue(
-        [wsType, numColorIndices, value]
+    return inquireWorkstationType(wsType, GFN_INQUIRE_COLOR_FACILITIES,
+        [numColorIndices, value](const GWSDesc &desc)
         {
-            *numColorIndices = g_wsDesc[wsType - 1].colorFacilities.colors;
-            *value = g_wsDesc[wsType - 1].colorFacilities;
-        },
-        GFN_INQUIRE_COLOR_FACILITIES, [wsType] { return checkWsType(wsType); });
+            *numColorIndices = desc.colorFacilities.colors;
+            *value = desc.colorFacilities;
+        });
 }
 
 Gint ginqdisplaysize(Gwstype wsType, Gdspsize *value)
 {
-    return inquireGKSValue(value, g_wsDesc[wsType - 1].displaySpaceSize, GFN_INQUIRE_DISPLAY_SPACE_SIZE,
-        [wsType] { return checkWsType(wsType); });
+    return inquireWorkstationType(wsType, GFN_INQUIRE_DISPLAY_SPACE_SIZE,
+        [value](const GWSDesc &desc) { *value = desc.displaySpaceSize; });
 }
 
 Gint ginqfillfacil(Gwstype wsType, Gint buffSize, Gint *facilSize, Gflfac *value)
 {
-    return inquireGKSValue(
-        [wsType, facilSize, value]
+    return inquireWorkstationType(wsType, GFN_INQUIRE_FILL_FACILITIES,
+        [facilSize, value](const GWSDesc &desc)
         {
-            const GWSDesc *desc = &g_wsDesc[wsType - 1];
-            value->n_interiors = desc->numAvailFillAreaIntStyles;
-            std::copy_n(desc->availFillAreaIntStyles, desc->numAvailFillAreaIntStyles, value->interiors);
-            *facilSize = desc->availFillAreaHatchStyles.number;
-            std::copy_n(desc->availFillAreaHatchStyles.integers, desc->availFillAreaHatchStyles.number, value->hatches);
-            value->predefined = desc->numFillAreaBundles;
-        },
-        GFN_INQUIRE_FILL_FACILITIES, [wsType] { return checkWsType(wsType); });
+            value->n_interiors = desc.numAvailFillAreaIntStyles;
+            std::copy_n(desc.availFillAreaIntStyles, desc.numAvailFillAreaIntStyles, value->interiors);
+            *facilSize = desc.availFillAreaHatchStyles.number;
+            std::copy_n(desc.availFillAreaHatchStyles.integers, desc.availFillAreaHatchStyles.number, value->hatches);
+            value->predefined = desc.numFillAreaBundles;
+        });
 }
 
 Gint ginqlinefacil(Gwstype wsType, Gint buffSize, Gint *numLineTypes, Glnfac *value)
 {
-    return inquireGKSValue(
-        [wsType, buffSize, numLineTypes, value]
+    return inquireWorkstationType(wsType, GFN_INQUIRE_LINE_FACILITIES,
+        [buffSize, numLineTypes, value](const GWSDesc &desc)
         {
-            const Glnfac &facil = g_wsDesc[wsType - 1].lineFacilities;
+            const Glnfac &facil = desc.lineFacilities;
             *numLineTypes = facil.types.number;
             const int numToCopy = std::min(buffSize, facil.types.number);
             std::copy_n(facil.types.integers, numToCopy, value->types.integers);
@@ -855,16 +893,14 @@ Gint ginqlinefacil(Gwstype wsType, Gint buffSize, Gint *numLineTypes, Glnfac *va
             value->min_width = facil.min_width;
             value->max_width = facil.max_width;
             value->predefined = facil.predefined;
-        },
-        GFN_INQUIRE_LINE_FACILITIES, [wsType] { return checkWsType(wsType); });
+        });
 }
 
 Gint ginqmarkerfacil(Gwstype wsType, Gint buffSize, Gint *numMarkerTypes, Gmkfac *value)
 {
-    return inquireGKSValue(
-        [wsType, buffSize, numMarkerTypes, value]
+    return inquireWorkstationType(wsType, GFN_INQUIRE_MARKER_FACILITIES,
+        [buffSize, numMarkerTypes, value](const GWSDesc &desc)
         {
-            const GWSDesc &desc = g_wsDesc[wsType - 1];
             const Gmkfac &facil = desc.markerFacilities;
             *numMarkerTypes = facil.types.number;
             const int numToCopy = std::min(buffSize, facil.types.number);
@@ -875,16 +911,14 @@ Gint ginqmarkerfacil(Gwstype wsType, Gint buffSize, Gint *numMarkerTypes, Gmkfac
             value->min_size = facil.min_size;
             value->max_size = facil.max_size;
             value->predefined = facil.predefined;
-        },
-        GFN_INQUIRE_MARKER_FACILITIES, [wsType] { return checkWsType(wsType); });
+        });
 }
 
 Gint ginqtextfacil(Gwstype wsType, Gint buffSize, Gint *numFontPrecs, Gtxfac *value)
 {
-    return inquireGKSValue(
-        [wsType, buffSize, numFontPrecs, value]
+    return inquireWorkstationType(wsType, GFN_INQUIRE_TEXT_FACILITIES,
+        [buffSize, numFontPrecs, value](const GWSDesc &desc)
         {
-            const GWSDesc &desc = g_wsDesc[wsType - 1];
             const Gtxfac &facil = desc.textFacilities;
             *numFontPrecs = facil.fps;
             const int numToCopy = std::min(buffSize, facil.fps);
@@ -897,14 +931,13 @@ Gint ginqtextfacil(Gwstype wsType, Gint buffSize, Gint *numFontPrecs, Gtxfac *va
             value->min_exp = facil.min_exp;
             value->max_exp = facil.max_exp;
             value->predefined = facil.predefined;
-        },
-        GFN_INQUIRE_TEXT_FACILITIES, [wsType] { return checkWsType(wsType); });
+        });
 }
 
 Gint ginqmaxwssttables(Gwstype wsType, Gwstables *value)
 {
-    return inquireGKSValue(value, g_wsDesc[wsType - 1].tableSizes,
-        GFN_INQUIRE_MAXIMUM_LENGTH_OF_WORKSTATION_STATE_TABLES, [wsType] { return checkWsType(wsType); });
+    return inquireWorkstationType(wsType, GFN_INQUIRE_MAXIMUM_LENGTH_OF_WORKSTATION_STATE_TABLES,
+        [value](const GWSDesc &desc) { *value = desc.tableSizes; });
 }
 
 ////////////////////////////////////////////////////////////////
@@ -1082,12 +1115,13 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
         gerrorhand(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, GFN_OPEN_WORKSTATION, g_errFile);
         return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
     }
-    if (!wsTypeIsValid(wsType))
+    const auto *type = findWorkstationType(wsType);
+    if (!type)
     {
         gerrorhand(GERROR_INVALID_WSTYPE, GFN_OPEN_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSTYPE;
     }
-    if (wsId < 0 || wsId >= g_gksDescription.wsmax.open)
+    if (wsId < 0)
     {
         gerrorhand(GERROR_INVALID_WSID, GFN_OPEN_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
@@ -1098,14 +1132,34 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
         return GERROR_WS_IS_OPEN;
     }
 
-    g_opState = GWSOP;
-    const int i = g_gksState.numOpenWs;
-    g_gksState.openWs[i] = wsId;
-    g_wsState[i] = g_initialWsState;
-    g_wsState[i].id = wsId;
-    g_wsState[i].connId = connId;
-    g_wsState[i].type = wsType;
-    ++g_gksState.numOpenWs;
+    if (g_gksState.numOpenWs == g_gksDescription.wsmax.open)
+    {
+        gerrorhand(GERROR_MAX_OPEN_WS_EXCEEDED, GFN_OPEN_WORKSTATION, g_errFile);
+        return GERROR_MAX_OPEN_WS_EXCEEDED;
+    }
+
+    const auto slot = std::find_if(std::begin(g_wsState), std::end(g_wsState),
+        [](const GWSState &ws) { return !ws.backend; });
+    auto &state = *slot;
+    state = initialWsState();
+    state.id = wsId;
+    state.hasConnection = connId != nullptr;
+    state.connection = connId ? connId : "";
+    state.type = wsType;
+    const auto &open = g_testWorkstationFactory ? g_testWorkstationFactory : type->open;
+    state.backend = open(state.hasConnection ? state.connection.c_str() : nullptr);
+    if (!state.backend)
+    {
+        state = {};
+        gerrorhand(GERROR_WS_CANT_OPEN, GFN_OPEN_WORKSTATION, g_errFile);
+        return GERROR_WS_CANT_OPEN;
+    }
+
+    g_gksState.openWs[g_gksState.numOpenWs++] = wsId;
+    if (g_opState == GGKOP)
+    {
+        g_opState = GWSOP;
+    }
     return GERROR_NONE;
 }
 
@@ -1116,7 +1170,7 @@ Gint gclosews(Gint wsId)
         gerrorhand(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_CLOSE_WORKSTATION, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
     }
-    if (wsId < 0 || wsId >= g_gksDescription.wsmax.open)
+    if (wsId < 0)
     {
         gerrorhand(GERROR_INVALID_WSID, GFN_CLOSE_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
@@ -1132,6 +1186,9 @@ Gint gclosews(Gint wsId)
         return GERROR_WS_NOT_OPEN;
     }
 
+    auto &state = *findWorkstation(wsId);
+    state.backend.reset();
+    state = {};
     std::stable_partition(&g_gksState.openWs[0], &g_gksState.openWs[g_gksState.numOpenWs],
         [wsId](Gint value) { return value != wsId; });
     --g_gksState.numOpenWs;
@@ -1152,7 +1209,7 @@ Gint gactivatews(Gint wsId)
         gerrorhand(GERROR_NOT_STATE_WSOP_WSAC, GFN_ACTIVATE_WORKSTATION, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC;
     }
-    if (wsId < 0 || wsId >= g_gksDescription.wsmax.open)
+    if (wsId < 0)
     {
         gerrorhand(GERROR_INVALID_WSID, GFN_ACTIVATE_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
@@ -1181,7 +1238,7 @@ Gint gclearws(Gint wsId, Gclrflag flag)
         gerrorhand(GERROR_NOT_STATE_WSOP_WSAC, GFN_CLEAR_WORKSTATION, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC;
     }
-    if (wsId < 0 || wsId >= g_gksDescription.wsmax.open)
+    if (wsId < 0)
     {
         gerrorhand(GERROR_INVALID_WSID, GFN_CLEAR_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
@@ -1201,7 +1258,7 @@ Gint gdeactivatews(Gint wsId)
         gerrorhand(GERROR_NOT_STATE_WSAC, GFN_DEACTIVATE_WORKSTATION, g_errFile);
         return GERROR_NOT_STATE_WSAC;
     }
-    if (wsId < 0 || wsId >= g_gksDescription.wsmax.open)
+    if (wsId < 0)
     {
         gerrorhand(GERROR_INVALID_WSID, GFN_DEACTIVATE_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
@@ -1228,7 +1285,7 @@ Gint gupdatews(Gint wsId, Gregen flag)
         gerrorhand(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_UPDATE_WORKSTATION, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
     }
-    if (wsId < 0 || wsId >= g_gksDescription.wsmax.open)
+    if (wsId < 0)
     {
         gerrorhand(GERROR_INVALID_WSID, GFN_UPDATE_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
@@ -1263,7 +1320,9 @@ Gint ginqcolorindices(Gint wsId, Gint sizeIndices, Gint start, Gintlist *indices
 
 Gint ginqcolorrep(Gint wsId, Gint index, Gcobundl *value)
 {
-    return getWorkstationValue(value, g_wsState[0].colorTable[index], GFN_INQUIRE_COLOR_REPRESENTATION,
+    return getWorkstationValue<Gcobundl>(value,
+        [=]() -> const Gcobundl & { return findWorkstation(wsId)->colorTable[index]; },
+        GFN_INQUIRE_COLOR_REPRESENTATION,
         [wsId, index]
         {
             if (!wsIsOpen(wsId))
@@ -1303,14 +1362,17 @@ Gint ginqwsconntype(Gint wsId, Gint buffSize, Gint *ctSize, Gwsct *ct)
     }
 
     *ctSize = 1;
-    ct->conn = g_wsState[0].connId;
-    ct->type = g_wsState[0].type;
+    const auto &state = *findWorkstation(wsId);
+    ct->conn = state.hasConnection ? state.connection.c_str() : nullptr;
+    ct->type = state.type;
     return GERROR_NONE;
 }
 
 Gint ginqwstran(Gint wsId, Gwsti *value)
 {
-    return getWorkstationValue(value, g_wsState[wsId].transform, GFN_INQUIRE_WORKSTATION_TRANSFORMATION,
+    return getWorkstationValue<Gwsti>(value,
+        [=]() -> const Gwsti & { return findWorkstation(wsId)->transform; },
+        GFN_INQUIRE_WORKSTATION_TRANSFORMATION,
         [wsId] { return wsIsOpen(wsId) ? GERROR_NONE : GERROR_WS_NOT_OPEN; });
 }
 
@@ -1318,7 +1380,9 @@ Gint ginqwstran(Gint wsId, Gwsti *value)
 
 Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
 {
-    return setWorkstationValue(g_wsState[wsId].colorTable[index], value, GFN_SET_COLOR_REPRESENTATION,
+    return setWorkstationValue<Gcobundl>(
+        [=]() -> Gcobundl & { return findWorkstation(wsId)->colorTable[index]; },
+        value, GFN_SET_COLOR_REPRESENTATION,
         [wsId, index]
         {
             if (!wsIsOpen(wsId))
@@ -1335,7 +1399,9 @@ Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
 
 Gint gsetwsviewport(Gint wsId, Glimit *value)
 {
-    return setWorkstationValue(g_wsState[0].transform.current.v, value, GFN_SET_WORKSTATION_VIEWPORT,
+    return setWorkstationValue<Glimit>(
+        [=]() -> Glimit & { return findWorkstation(wsId)->transform.current.v; },
+        value, GFN_SET_WORKSTATION_VIEWPORT,
         [wsId, value]
         {
             if (!wsIsOpen(wsId))
@@ -1346,7 +1412,7 @@ Gint gsetwsviewport(Gint wsId, Glimit *value)
             {
                 return GERROR_INVALID_RECT;
             }
-            const Gpoint &size = g_wsDesc[0].displaySpaceSize.device;
+            const Gpoint &size = findWorkstationType(findWorkstation(wsId)->type)->description.displaySpaceSize.device;
             if (value->xmin < 0 || value->xmin >= size.x || value->xmax < 0 || value->xmax >= size.x ||
                 value->ymin < 0 || value->ymin >= size.y || value->ymax < 0 || value->ymax >= size.y)
             {
@@ -1358,7 +1424,9 @@ Gint gsetwsviewport(Gint wsId, Glimit *value)
 
 Gint gsetwswindow(Gint wsId, Glimit *value)
 {
-    return setWorkstationValue(g_wsState[0].transform.current.w, value, GFN_SET_WORKSTATION_WINDOW,
+    return setWorkstationValue<Glimit>(
+        [=]() -> Glimit & { return findWorkstation(wsId)->transform.current.w; },
+        value, GFN_SET_WORKSTATION_WINDOW,
         [wsId, value]{
             if (!wsIsOpen(wsId))
             {

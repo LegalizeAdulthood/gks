@@ -1,6 +1,6 @@
-#include "TestGKSOpen.h"
+#include <TestGKSOpen.h>
 
-#include "error.h"
+#include <error.h>
 
 #include <gks/gks.h>
 

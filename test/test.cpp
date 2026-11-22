@@ -1,6 +1,8 @@
-#include "error.h"
-#include "TestGKSOpen.h"
-#include "TestWSOpen.h"
+#include <gks/workstation.h>
+
+#include <error.h>
+#include <TestGKSOpen.h>
+#include <TestWSOpen.h>
 
 #include <gks/gks.h>
 
@@ -602,14 +604,15 @@ TEST_F(TestOpenWorkstationError, workstationIdNegative)
     ASSERT_TRUE(expectError(status, GERROR_INVALID_WSID, GFN_OPEN_WORKSTATION));
 }
 
-TEST_F(TestOpenWorkstationError, workstationIdTooLarge)
+TEST_F(TestOpenWorkstationError, openLimitExceeded)
 {
-    const Gint maxOpenWorkstations{1};
-    wsId = maxOpenWorkstations;
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, connId, wsType));
+    wsId = 17;
 
     const Gint status = gopenws(wsId, connId, wsType);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_WSID, GFN_OPEN_WORKSTATION));
+    ASSERT_TRUE(expectError(status, GERROR_MAX_OPEN_WS_EXCEEDED, GFN_OPEN_WORKSTATION));
+    EXPECT_EQ(GERROR_NONE, gclosews(0));
 }
 
 TEST_F(TestOpenWorkstationError, invalidWorkstationType)
@@ -671,14 +674,13 @@ TEST_F(TestCloseWorkstationError, workstationIdNegative)
     ASSERT_TRUE(expectError(status, GERROR_INVALID_WSID, GFN_CLOSE_WORKSTATION));
 }
 
-TEST_F(TestCloseWorkstationError, workstationIdTooLarge)
+TEST_F(TestCloseWorkstationError, unknownWorkstationId)
 {
-    const Gint maxOpenWorkstations{1};
-    Gint badWsId{maxOpenWorkstations};
+    Gint badWsId{17};
 
     const Gint status = gclosews(badWsId);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_WSID, GFN_CLOSE_WORKSTATION));
+    ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_CLOSE_WORKSTATION));
 }
 
 TEST_F(TestCloseWorkstationError, workstationIsActive)
@@ -731,14 +733,14 @@ TEST_F(TestActivateWorkstationError, workstationIdNegative)
     ASSERT_TRUE(expectError(status, GERROR_INVALID_WSID, GFN_ACTIVATE_WORKSTATION));
 }
 
-TEST_F(TestActivateWorkstationError, workstationIdTooLarge)
+TEST_F(TestActivateWorkstationError, unknownWorkstationId)
 {
     const Gint maxOpenWorkstations{1};
     const Gint badWsId{maxOpenWorkstations};
 
     const Gint status = gactivatews(badWsId);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_WSID, GFN_ACTIVATE_WORKSTATION));
+    ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_ACTIVATE_WORKSTATION));
 }
 
 TEST_F(TestActivateWorkstationError, workstationIsActive)
@@ -794,14 +796,13 @@ TEST_F(TestDeactivateWorkstationError, workstationIdNegative)
     ASSERT_EQ(GWSAC, getGksOpState());
 }
 
-TEST_F(TestDeactivateWorkstationError, workstationIdTooLarge)
+TEST_F(TestDeactivateWorkstationError, unknownWorkstationId)
 {
-    const Gint maxOpenWorkstations{1};
-    Gint badWsId{maxOpenWorkstations};
+    Gint badWsId{17};
 
     const Gint status = gdeactivatews(badWsId);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_WSID, GFN_DEACTIVATE_WORKSTATION));
+    ASSERT_TRUE(expectError(status, GERROR_WS_NOT_ACTIVE, GFN_DEACTIVATE_WORKSTATION));
 }
 
 TEST_F(TestDeactivateWorkstationError, workstationNotActivated)
@@ -840,14 +841,13 @@ TEST_F(TestClearWorkstationError, workstationIdNegative)
     ASSERT_TRUE(expectError(status, GERROR_INVALID_WSID, GFN_CLEAR_WORKSTATION));
 }
 
-TEST_F(TestClearWorkstationError, workstationIdTooLarge)
+TEST_F(TestClearWorkstationError, unknownWorkstationId)
 {
-    const Gint maxOpenWorkstations{1};
-    Gint badWsId{maxOpenWorkstations};
+    Gint badWsId{17};
 
     const Gint status = gclearws(badWsId, GALWAYS);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_WSID, GFN_CLEAR_WORKSTATION));
+    ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_CLEAR_WORKSTATION));
 }
 
 TEST_F(TestClearWorkstationError, workstationNotActivated)
@@ -886,14 +886,13 @@ TEST_F(TestUpdateWorkstationError, workstationIdNegative)
     ASSERT_TRUE(expectError(status, GERROR_INVALID_WSID, GFN_UPDATE_WORKSTATION));
 }
 
-TEST_F(TestUpdateWorkstationError, workstationIdTooLarge)
+TEST_F(TestUpdateWorkstationError, unknownWorkstationId)
 {
-    const Gint maxOpenWorkstations{1};
-    Gint badWsId{maxOpenWorkstations};
+    Gint badWsId{17};
 
     const Gint status = gupdatews(badWsId, GPERFORM);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_WSID, GFN_UPDATE_WORKSTATION));
+    ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_UPDATE_WORKSTATION));
 }
 
 TEST_F(TestUpdateWorkstationError, workstationNotOpen)
@@ -2051,3 +2050,57 @@ TEST_F(TestSetWorkstationDependentStateErrorHandling, setWindowInvalidYRange)
 
     ASSERT_TRUE(expectError(status, GERROR_INVALID_RECT, GFN_SET_WORKSTATION_WINDOW));
 }
+
+namespace
+{
+class RecordingWorkstation : public gks::Workstation
+{
+public:
+    explicit RecordingWorkstation(int &released) : released(released) {}
+    ~RecordingWorkstation() override { ++released; }
+
+private:
+    int &released;
+};
+
+TEST_F(TestGKSOpen, workstationOpenFailureCanBeRetried)
+{
+    int released = 0;
+    bool fail = true;
+    gks::setWorkstationFactoryForTest([&](const Gconn *)
+        -> std::unique_ptr<gks::Workstation>
+    {
+        if (fail)
+        {
+            return nullptr;
+        }
+        return std::make_unique<RecordingWorkstation>(released);
+    });
+    struct ResetFactory
+    {
+        ~ResetFactory() { gks::setWorkstationFactoryForTest({}); }
+    } resetFactory;
+
+    constexpr Gint id = 17;
+    EXPECT_TRUE(expectError(gopenws(id, "recording", GWSTYPE_TEK4105),
+        GERROR_WS_CANT_OPEN, GFN_OPEN_WORKSTATION));
+    EXPECT_EQ(GGKOP, getGksOpState());
+
+    Gint listedId = -1;
+    Gint count = -1;
+    Gintlist ids{0, &listedId};
+    ASSERT_EQ(GERROR_NONE, ginqopenws(1, 0, &ids, &count));
+    EXPECT_EQ(0, count);
+
+    fail = false;
+    ASSERT_EQ(GERROR_NONE, gopenws(id, "recording", GWSTYPE_TEK4105));
+    EXPECT_EQ(GWSOP, getGksOpState());
+    ASSERT_EQ(GERROR_NONE, ginqopenws(1, 0, &ids, &count));
+    EXPECT_EQ(1, count);
+    EXPECT_EQ(id, listedId);
+    EXPECT_EQ(0, released);
+    EXPECT_EQ(GERROR_NONE, gclosews(id));
+    EXPECT_EQ(1, released);
+    EXPECT_EQ(GGKOP, getGksOpState());
+}
+} // namespace
