@@ -3,5 +3,11 @@
   "version": "1.0.0.0",
   "dependencies": [
     "gtest"
-  ]
+  ],
+  "features": {
+    "x11": {
+      "description": "Build the X11 Xlib workstation",
+      "dependencies": ["libx11"]
+    }
+  }
 }

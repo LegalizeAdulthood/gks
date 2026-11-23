@@ -2,6 +2,10 @@
 #include <gks/tek4014.h>
 #include <gks/polyline.h>
 
+#ifdef GKS_HAVE_X11
+#include <gks/x11_workstation.h>
+#endif
+
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 
@@ -392,7 +396,23 @@ static const WorkstationType g_workstationTypes[] =
         },
         gks::openTek4014,
         {0.0f, gks::tek4014Width - 1.0f, 0.0f, gks::tek4014Height - 1.0f}
-    }
+    },
+#ifdef GKS_HAVE_X11
+    {
+        GWSTYPE_X11,
+        {
+            {GDC_OTHER, {1.0f, 1.0f}, {gks::x11Width, gks::x11Height}},
+            {0, 0, 0, 0, 0, 2},
+            {{numOf(g_availLineTypes), g_availLineTypes}, 1, 1.0f, 1.0f, 1.0f, 1},
+            {},
+            {},
+            0, nullptr, {0, nullptr}, 0,
+            {2, GMONOCHROME, 2}
+        },
+        gks::openX11,
+        {0.0f, gks::x11Width - 1.0f, 0.0f, gks::x11Height - 1.0f}
+    },
+#endif
 };
 
 struct GWSState

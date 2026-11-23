@@ -1,7 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/polyline.h>
 
-#include <algorithm>
 #include <cstdio>
 #include <utility>
 
@@ -68,15 +67,12 @@ public:
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex) override
     {
-        const Glimit &window = transform.w;
-        const Glimit &viewport = transform.v;
-        const Gfloat scale = std::min(
-            (viewport.xmax - viewport.xmin) / (window.xmax - window.xmin),
-            (viewport.ymax - viewport.ymin) / (window.ymax - window.ymin));
-        gks::forEachClippedPolyline(points, window,
-            [&](const std::vector<Gpoint> &path)
+        gks::forEachDevicePolyline(points, transform,
+            [&](const std::vector<Gpoint> &devicePoints)
             {
-                drawPath(path, window, viewport, scale, lineType, colorIndex);
+                prepareOutput();
+                protocol->polyline(devicePoints, lineType, colorIndex, pending);
+                hasDrawing = true;
             });
     }
 
@@ -126,23 +122,6 @@ private:
             protocol->resynchronize(pending);
             needsRecovery = false;
         }
-    }
-
-    void drawPath(const std::vector<Gpoint> &path, const Glimit &window,
-        const Glimit &viewport, Gfloat scale, Gint lineType, Gint colorIndex)
-    {
-        std::vector<Gpoint> devicePoints;
-        devicePoints.reserve(path.size());
-        for (const Gpoint &point : path)
-        {
-            devicePoints.push_back({
-                viewport.xmin + (point.x - window.xmin) * scale,
-                viewport.ymin + (point.y - window.ymin) * scale
-            });
-        }
-        prepareOutput();
-        protocol->polyline(devicePoints, lineType, colorIndex, pending);
-        hasDrawing = true;
     }
 
     std::unique_ptr<gks::TerminalByteSink> sink;

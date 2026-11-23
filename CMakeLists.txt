@@ -10,6 +10,12 @@ include(target_folder)
 
 include(CTest)
 
+set(GKS_ENABLE_X11 OFF)
+if("x11" IN_LIST VCPKG_MANIFEST_FEATURES)
+    set(GKS_ENABLE_X11 ON)
+    find_package(X11 REQUIRED)
+endif()
+
 set_cxx_standard(17)
 
 add_subdirectory(gks)

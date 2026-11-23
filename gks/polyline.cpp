@@ -76,3 +76,28 @@ void gks::forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit
         visit(run);
     }
 }
+
+void gks::forEachDevicePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+    const PolylineVisitor &visit)
+{
+    const Glimit &window = transform.w;
+    const Glimit &viewport = transform.v;
+    const Gfloat scale = std::min(
+        (viewport.xmax - viewport.xmin) / (window.xmax - window.xmin),
+        (viewport.ymax - viewport.ymin) / (window.ymax - window.ymin));
+
+    forEachClippedPolyline(points, window,
+        [&](const std::vector<Gpoint> &path)
+        {
+            std::vector<Gpoint> devicePoints;
+            devicePoints.reserve(path.size());
+            for (const Gpoint &point : path)
+            {
+                devicePoints.push_back({
+                    viewport.xmin + (point.x - window.xmin) * scale,
+                    viewport.ymin + (point.y - window.ymin) * scale
+                });
+            }
+            visit(devicePoints);
+        });
+}

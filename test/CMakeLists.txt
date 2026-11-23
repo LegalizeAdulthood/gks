@@ -17,4 +17,16 @@ add_executable(test-gks
 target_include_directories(test-gks PRIVATE . ../gks/private)
 target_link_libraries(test-gks PUBLIC gks GTest::gtest_main)
 target_folder(test-gks "Tests")
+
 gtest_discover_tests(test-gks)
+
+if(GKS_ENABLE_X11)
+    target_compile_definitions(test-gks PRIVATE GKS_HAVE_X11)
+
+    add_executable(test-gks-x11 x11_test.cpp TestGKSOpen.cpp error.cpp)
+    target_include_directories(test-gks-x11 PRIVATE .)
+    target_link_libraries(test-gks-x11 PRIVATE gks GTest::gtest_main X11::X11)
+    target_folder(test-gks-x11 "Tests")
+    add_test(NAME gks-x11 COMMAND test-gks-x11)
+    set_tests_properties(gks-x11 PROPERTIES SKIP_REGULAR_EXPRESSION "No X11 display")
+endif()

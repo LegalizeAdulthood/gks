@@ -1,0 +1,11 @@
+#pragma once
+
+#include <gks/workstation.h>
+
+namespace gks
+{
+inline constexpr Gint x11Width = 640;
+inline constexpr Gint x11Height = 480;
+
+std::unique_ptr<Workstation> openX11(const Gconn *connection);
+}

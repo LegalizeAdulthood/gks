@@ -13,6 +13,12 @@ add_library(gks
 target_include_directories(gks PUBLIC include PRIVATE private)
 target_folder(gks "Libraries")
 
+if(GKS_ENABLE_X11)
+    target_sources(gks PRIVATE x11_workstation.cpp private/gks/x11_workstation.h)
+    target_compile_definitions(gks PRIVATE GKS_HAVE_X11)
+    target_link_libraries(gks PRIVATE X11::X11)
+endif()
+
 add_library(gks-error gkserror.cpp)
 target_link_libraries(gks-error PUBLIC gks)
 target_folder(gks-error "Libraries")

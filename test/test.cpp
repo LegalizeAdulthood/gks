@@ -91,8 +91,13 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
     const Gint status = ginqavailwstypes(numWsTypes, start, &wsTypes, &numAvailTypes);
 
     ASSERT_EQ(GERROR_NONE, status);
+#ifdef GKS_HAVE_X11
+    ASSERT_EQ(3, numAvailTypes);
+    ASSERT_EQ(GWSTYPE_X11, wsTypes.integers[2]);
+#else
     ASSERT_EQ(2, numAvailTypes);
-    ASSERT_EQ(2, wsTypes.number);
+#endif
+    ASSERT_EQ(numAvailTypes, wsTypes.number);
     ASSERT_EQ(GWSTYPE_TEK4105, wsTypes.integers[0]);
     ASSERT_EQ(GWSTYPE_TEK4014, wsTypes.integers[1]);
 }
