@@ -97,18 +97,20 @@ struct TekColorProfile
     std::string_view setup;
     std::string_view restore;
     ColorCoordinates (*encodeColor)(const Gcobundl &color);
-    bool graphicText;
+    Gint graphicGlyphWidth;
+    Gint graphicGlyphHeight;
+    std::string_view graphicTextSetup;
 };
 
 constexpr TekColorProfile tek4105{
     gks::tek4105Width, gks::tek4105Height, gks::tek4105Colors.data(), gks::tek4105ColorCount,
-    "", "", "", toTektronixHls, true
+    "", "", "", toTektronixHls, 5, 7, {}
 };
 
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
     // Give view 1 a four-bit surface and select RGB with opaque overlay.
-    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, false
+    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1"
 };
 
 struct GraphicTextLayout
@@ -156,9 +158,9 @@ std::optional<Gint> graphicTextQuarterTurn(const gks::Text &text, Gfloat scale, 
 std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
     const Gtran &transform, const TekColorProfile &profile)
 {
-    // The 4105 documents a fixed uppercase glyph cell. Keep other
+    // Both terminals document fixed-size glyphs. Keep other
     // characters on the stroke path until their native metrics are known.
-    if (!profile.graphicText || text.font.font != 1 || text.font.prec != GP_STRING
+    if (text.font.font != 1 || text.font.prec != GP_STRING
         || text.expansion != 1 || text.spacing != 0 || text.path != GTP_RIGHT
         || text.string.empty() || text.string.size() > static_cast<std::size_t>(profile.width)
         || !std::all_of(text.string.begin(), text.string.end(),
@@ -172,12 +174,14 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
 
     const Gfloat scale = gks::workstationScale(transform);
     const Gfloat requested = std::hypot(text.up.x, text.up.y) * scale;
-    if (!(requested >= 7 - graphicTextTolerance && requested <= 21 + graphicTextTolerance))
+    const Gint unitHeight = profile.graphicGlyphHeight;
+    if (!(requested >= unitHeight - graphicTextTolerance
+        && requested <= 3 * unitHeight + graphicTextTolerance))
     {
         return std::nullopt;
     }
-    const Gint multiple = static_cast<Gint>(std::lround(requested / 7));
-    const Gint height = multiple * 7;
+    const Gint multiple = static_cast<Gint>(std::lround(requested / unitHeight));
+    const Gint height = multiple * unitHeight;
     if (std::abs(requested - height) > graphicTextTolerance)
     {
         return std::nullopt;
@@ -191,7 +195,7 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
 
     const Gpoint base = graphicTextDirections[*turn];
     const Gpoint up{-base.y, base.x};
-    const Gint pitch = 6 * multiple;
+    const Gint pitch = (profile.graphicGlyphWidth + 1) * multiple;
     const Gint advance = pitch * static_cast<Gint>(text.string.size());
     const Gint right = advance - multiple;
     const Gfloat shiftX = text.alignment.hor == GAH_CENTER ? advance / 2.0f
@@ -302,8 +306,10 @@ public:
         extent = layout->extent;
         if (output)
         {
-            // MG affects alphatext only. RW, RA and TG in configure()
-            // establish the pixel mapping, background and surface palette.
+            // RW, RA and TG establish the view and palette. The 4205 also
+            // needs string precision and overstrike. The 4105's MG command
+            // applies to alphatext, so its Graphic Text setup is empty.
+            output->append(profile.graphicTextSetup);
             output->append("\x1bMN0\x1bMR");
             appendInteger(layout->rotation, *output);
             output->append("0\x1bMC0");

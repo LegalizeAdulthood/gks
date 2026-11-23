@@ -684,7 +684,7 @@ TEST_P(TestTekColorText, reportsStrokeAndOutlineFontFacilities)
     const Gint status = ginqtextfacil(GetParam().type, numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(GetParam().type == GWSTYPE_TEK4105 ? 11 : 10, count);
+    ASSERT_EQ(11, count);
     ASSERT_EQ(count, facilities.fps);
     EXPECT_EQ(-51, fonts[9].font);
     EXPECT_EQ(GP_STROKE, fonts[9].prec);
@@ -694,19 +694,23 @@ INSTANTIATE_TEST_SUITE_P(ColorTerminals, TestTekColorText, testing::Values(
     ColorTerminalCase{GWSTYPE_TEK4105, tek4105Setup},
     ColorTerminalCase{GWSTYPE_TEK4205, tek4205Setup}));
 
-class TestTek4105GraphicText : public TestTek4105
+class TestTekGraphicTextBase : public TestTekCapture
 {
 protected:
+    explicit TestTekGraphicTextBase(Gwstype type) : TestTekCapture(type),
+        is4205(type == GWSTYPE_TEK4205) {}
+
+    const bool is4205;
     Gpoint anchor{0.25f, 0.25f};
 
     void SetUp() override
     {
-        ASSERT_NO_FATAL_FAILURE(TestTek4105::SetUp());
+        ASSERT_NO_FATAL_FAILURE(TestTekCapture::SetUp());
         Glimit viewport{0, 100, 0, 100};
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
-        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.07f));
-        ASSERT_EQ(GERROR_NONE, gsettextcolorind(3));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(is4205 ? 0.09f : 0.07f));
+        ASSERT_EQ(GERROR_NONE, gsettextcolorind(is4205 ? 15 : 3));
     }
 
     void draw()
@@ -716,29 +720,38 @@ protected:
     }
 };
 
-TEST_F(TestTek4105GraphicText, emitsNativeGlyphsAtPositionedOrigins)
+class TestTekGraphicText : public TestTekGraphicTextBase,
+    public testing::WithParamInterface<ColorTerminalCase>
+{
+public:
+    TestTekGraphicText() : TestTekGraphicTextBase(GetParam().type) {}
+};
+
+TEST_P(TestTekGraphicText, emitsNativeGlyphsAtPositionedOrigins)
 {
     ASSERT_NO_FATAL_FAILURE(draw());
 
-    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes +
-        "\x1bMN0\x1bMR00\x1bMC070\x1bMT3"
-        "\x1bLF\x20\x65\x66\x20\x46\x1bLT1A"
-        "\x1bLF\x20\x67\x66\x20\x47\x1bLT1B"}), readOutput());
+    const std::string states = is4205 ? "\x1bMQ1\x1bMG1\x1bMN0\x1bMR00\x1bMC090\x1bMT?"
+        : "\x1bMN0\x1bMR00\x1bMC070\x1bMT3";
+    const std::string second = is4205 ? "\x1bLF\x20\x65\x66\x20\x48\x1bLT1B"
+        : "\x1bLF\x20\x67\x66\x20\x47\x1bLT1B";
+    EXPECT_EQ((TerminalBytes{GetParam().setup.bytes + states +
+        "\x1bLF\x20\x65\x66\x20\x46\x1bLT1A" + second}), readOutput());
 }
 
-TEST_F(TestTek4105GraphicText, reportsNativeCellExtents)
+TEST_P(TestTekGraphicText, reportsNativeCellExtents)
 {
     Gextent extent{};
 
     const Gint status = ginqtextextent(wsId, &anchor, "AB", &extent);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_FLOAT_EQ(0.37f, extent.concat.x);
-    EXPECT_FLOAT_EQ(0.36f, extent.corner_3.x);
-    EXPECT_FLOAT_EQ(0.32f, extent.corner_3.y);
+    EXPECT_FLOAT_EQ(is4205 ? 0.41f : 0.37f, extent.concat.x);
+    EXPECT_FLOAT_EQ(is4205 ? 0.40f : 0.36f, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(is4205 ? 0.34f : 0.32f, extent.corner_3.y);
 }
 
-TEST_F(TestTek4105GraphicText, emitsTheCardinalRotation)
+TEST_P(TestTekGraphicText, emitsTheCardinalRotation)
 {
     Gpoint up{-1, 0};
     ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
@@ -748,7 +761,7 @@ TEST_F(TestTek4105GraphicText, emitsTheCardinalRotation)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMRE:0"));
 }
 
-TEST_F(TestTek4105GraphicText, replaysUsingTheRealizedSizeAtTheNewViewport)
+TEST_P(TestTekGraphicText, replaysUsingTheRealizedSizeAtTheNewViewport)
 {
     ASSERT_NO_FATAL_FAILURE(draw());
     Glimit viewport{0, 200, 0, 200};
@@ -757,20 +770,22 @@ TEST_F(TestTek4105GraphicText, replaysUsingTheRealizedSizeAtTheNewViewport)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     EXPECT_NE(std::string::npos, readOutput().bytes.find(
-        "\x1b\x0c\x1bMN0\x1bMR00\x1bMC0>0\x1bMT3"));
+        is4205 ? "\x1b\x0c\x1bMQ1\x1bMG1\x1bMN0\x1bMR00\x1bMC0A20\x1bMT?"
+            : "\x1b\x0c\x1bMN0\x1bMR00\x1bMC0>0\x1bMT3"));
 }
 
-TEST_F(TestTek4105GraphicText, usesTheUpdatedSurfacePalette)
+TEST_P(TestTekGraphicText, usesTheUpdatedSurfacePalette)
 {
     Gcobundl rgb{1, 0, 0};
-    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &rgb));
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, is4205 ? 15 : 3, &rgb));
 
     ASSERT_NO_FATAL_FAILURE(draw());
 
-    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bTG143G8C2F4\x1bMN0"));
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(
+        is4205 ? "\x1bTG14?F400\x1bMQ1" : "\x1bTG143G8C2F4\x1bMN0"));
 }
 
-TEST_F(TestTek4105GraphicText, fallsBackWhenACharacterWouldBeClipped)
+TEST_P(TestTekGraphicText, fallsBackWhenACharacterWouldBeClipped)
 {
     anchor.x = 0.95f;
 
@@ -778,17 +793,29 @@ TEST_F(TestTek4105GraphicText, fallsBackWhenACharacterWouldBeClipped)
 
     const TerminalBytes output = readOutput();
     EXPECT_EQ(std::string::npos, output.bytes.find("\x1bLT"));
-    EXPECT_NE(std::string::npos, output.bytes.find("\x1bML3\x1bLF"));
+    EXPECT_NE(std::string::npos, output.bytes.find(is4205 ? "\x1bML?\x1bLF" : "\x1bML3\x1bLF"));
 }
 
-TEST_F(TestTek4105GraphicText, reportsNativeStringPrecision)
+TEST_P(TestTekGraphicText, usesVectorsForTheOtherModelsSmallestHeight)
+{
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(is4205 ? 0.07f : 0.09f));
+
+    ASSERT_NO_FATAL_FAILURE(draw());
+
+    const TerminalBytes output = readOutput();
+    EXPECT_EQ(std::string::npos, output.bytes.find("\x1bLT"));
+    EXPECT_NE(std::string::npos,
+        output.bytes.find(is4205 ? "\x1bML?\x1bLF" : "\x1bML3\x1bLF"));
+}
+
+TEST_P(TestTekGraphicText, reportsNativeStringPrecision)
 {
     Gtxfp fonts[11]{};
     Gtxfac facilities{};
     facilities.fp_list = fonts;
     Gint count = 0;
 
-    const Gint status = ginqtextfacil(GWSTYPE_TEK4105, numOf(fonts), &count, &facilities);
+    const Gint status = ginqtextfacil(GetParam().type, numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
     ASSERT_EQ(11, count);
@@ -796,6 +823,10 @@ TEST_F(TestTek4105GraphicText, reportsNativeStringPrecision)
     EXPECT_EQ(1, fonts[count - 1].font);
     EXPECT_EQ(GP_STRING, fonts[count - 1].prec);
 }
+
+INSTANTIATE_TEST_SUITE_P(ColorTerminals, TestTekGraphicText, testing::Values(
+    ColorTerminalCase{GWSTYPE_TEK4105, tek4105Setup},
+    ColorTerminalCase{GWSTYPE_TEK4205, tek4205Setup}));
 
 enum class GraphicTextFallback
 {
@@ -809,9 +840,11 @@ void PrintTo(GraphicTextFallback value, std::ostream *output)
     *output << names[static_cast<int>(value)];
 }
 
-class TestTek4105GraphicTextFallback : public TestTek4105GraphicText,
+class TestTek4105GraphicTextFallback : public TestTekGraphicTextBase,
     public testing::WithParamInterface<GraphicTextFallback>
 {
+public:
+    TestTek4105GraphicTextFallback() : TestTekGraphicTextBase(GWSTYPE_TEK4105) {}
 };
 
 TEST_P(TestTek4105GraphicTextFallback, usesVectorsForAnUnrealizableRequest)
