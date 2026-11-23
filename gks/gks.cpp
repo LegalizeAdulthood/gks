@@ -341,6 +341,11 @@ WorkstationType x11WorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_X11, gks::x11Width,
         gks::x11Height, gks::openX11);
     type.description.textFacilities = gks::x11TextFacilities();
+    const gks::X11FillFacilities fill = gks::x11FillFacilities();
+    type.description.numAvailFillAreaIntStyles = fill.interiors;
+    type.description.availFillAreaIntStyles = fill.styles;
+    type.description.availFillAreaHatchStyles = fill.hatches;
+    type.description.numFillAreaBundles = fill.bundles;
     return type;
 }
 #endif
@@ -406,7 +411,8 @@ struct RetainedPolymarker
     Gint colorIndex;
 };
 
-using RetainedPrimitive = std::variant<RetainedPolyline, RetainedPolymarker, gks::Text>;
+using RetainedPrimitive =
+    std::variant<RetainedPolyline, RetainedPolymarker, gks::Text, gks::FillArea>;
 
 struct GWSState
 {
@@ -922,12 +928,13 @@ Gint ginqdisplaysize(Gwstype wsType, Gdspsize *value)
 Gint ginqfillfacil(Gwstype wsType, Gint buffSize, Gint *facilSize, Gflfac *value)
 {
     return inquireWorkstationType(wsType, GFN_INQUIRE_FILL_FACILITIES,
-        [facilSize, value](const GWSDesc &desc)
+        [buffSize, facilSize, value](const GWSDesc &desc)
         {
             value->n_interiors = desc.numAvailFillAreaIntStyles;
             std::copy_n(desc.availFillAreaIntStyles, desc.numAvailFillAreaIntStyles, value->interiors);
             *facilSize = desc.availFillAreaHatchStyles.number;
-            std::copy_n(desc.availFillAreaHatchStyles.integers, desc.availFillAreaHatchStyles.number, value->hatches);
+            std::copy_n(desc.availFillAreaHatchStyles.integers,
+                std::max(0, std::min(buffSize, *facilSize)), value->hatches);
             value->predefined = desc.numFillAreaBundles;
         });
 }
@@ -1058,13 +1065,13 @@ Gint gsetclip(Gclip value)
 Gint gsetfillcolorind(Gint value)
 {
     return setGksValue(g_gksState.currentFillColorIndex, value, GFN_SET_FILL_AREA_COLOR_INDEX,
-        [value] { return value < 0 || value > 1 ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE; });
+        [value] { return value < 0 || value >= MAX_NUM_COLORS ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE; });
 }
 
 Gint gsetfillind(Gint value)
 {
     return setGksValue(g_gksState.currentFillIndex, value, GFN_SET_FILL_AREA_INDEX,
-        [value] { return value < 1 || value > 1 ? GERROR_INVALID_FILL_INDEX : GERROR_NONE; });
+        [value] { return value < 1 ? GERROR_INVALID_FILL_INDEX : GERROR_NONE; });
 }
 
 Gint gsetfillstyle(Gflinter value)
@@ -1438,6 +1445,11 @@ void drawPrimitive(gks::Workstation &backend, const gks::Text &text, const Gtran
     backend.drawText(text, transform);
 }
 
+void drawPrimitive(gks::Workstation &backend, const gks::FillArea &area, const Gtran &transform)
+{
+    backend.fillArea(area, transform);
+}
+
 void drawRetainedPrimitive(gks::Workstation &backend, const RetainedPrimitive &primitive,
     const Gtran &transform)
 {
@@ -1701,21 +1713,6 @@ Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
     return GERROR_NONE;
 }
 
-Gint gfillarea(Gint numPoints, Gpoint *points)
-{
-    if (g_opState != GWSAC && g_opState != GSGOP)
-    {
-        gerrorhand(GERROR_NOT_STATE_WSAC_SGOP, GFN_FILL_AREA, g_errFile);
-        return GERROR_NOT_STATE_WSAC_SGOP;
-    }
-    if (numPoints < 3)
-    {
-        gerrorhand(GERROR_INVALID_NUM_POINTS, GFN_FILL_AREA, g_errFile);
-        return GERROR_INVALID_NUM_POINTS;
-    }
-    return GERROR_NONE;
-}
-
 Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
 {
     if (g_opState != GWSAC && g_opState != GSGOP)
@@ -1815,6 +1812,40 @@ void dispatchPolyline(const std::vector<Gpoint> &points)
 }
 
 } // namespace
+
+Gint gfillarea(Gint numPoints, Gpoint *points)
+{
+    if (g_opState != GWSAC && g_opState != GSGOP)
+    {
+        gerrorhand(GERROR_NOT_STATE_WSAC_SGOP, GFN_FILL_AREA, g_errFile);
+        return GERROR_NOT_STATE_WSAC_SGOP;
+    }
+    if (numPoints < 3)
+    {
+        gerrorhand(GERROR_INVALID_NUM_POINTS, GFN_FILL_AREA, g_errFile);
+        return GERROR_INVALID_NUM_POINTS;
+    }
+    if (!points)
+    {
+        gerrorhand(GERROR_C_NULLPTR, GFN_FILL_AREA, g_errFile);
+        return GERROR_C_NULLPTR;
+    }
+
+    constexpr Gflinter bundledInteriors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH, GHATCH};
+    constexpr Gint bundledStyles[]{1, 1, 1, -1, -10};
+    const Gint index = g_gksState.currentFillIndex;
+    const Gint bundle = index >= 1 && index <= numOf(bundledStyles) ? index - 1 : 0;
+    const Gasfs &asf = g_gksState.asfs;
+    const Gtran &transform = currentNormalization();
+    dispatchPrimitive(gks::FillArea{
+        normalizePoints(numPoints, points, transform),
+        g_gksState.clipping == GCLIP ? std::optional<Glimit>(transform.v) : std::nullopt,
+        asf.fl_inter == GBUNDLED ? bundledInteriors[bundle] : g_gksState.currentFillStyle,
+        asf.fl_style == GBUNDLED ? bundledStyles[bundle] : g_gksState.currentFillStyleIndex,
+        asf.fl_color == GBUNDLED ? 1 : g_gksState.currentFillColorIndex
+    });
+    return GERROR_NONE;
+}
 
 Gint gpolyline(Gint numPoints, Gpoint *points)
 {

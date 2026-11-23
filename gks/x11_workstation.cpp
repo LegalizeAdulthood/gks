@@ -5,7 +5,9 @@
 #include <X11/Xlib.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <limits>
 #include <utility>
@@ -15,6 +17,25 @@ namespace
 using DisplayConnection = std::unique_ptr<Display, decltype(&XCloseDisplay)>;
 
 constexpr int fullArc = 360 * 64;
+
+struct FillPattern
+{
+    unsigned int size;
+    std::uint16_t rows[16];
+};
+
+#include <gks/x11_fill_patterns.inc>
+
+constexpr Gint fillPatternCount = sizeof(fillPatterns) / sizeof(fillPatterns[0]);
+
+const FillPattern &fillPattern(Gflinter style, Gint index)
+{
+    if (style == GHATCH)
+    {
+        return fillPatterns[index <= -1 && index >= -fillPatternCount ? -index - 1 : 0];
+    }
+    return fillPatterns[index >= 1 && index <= fillPatternCount ? index - 1 : 0];
+}
 
 XSegment markerSegment(int x, int y, int dx, int dy)
 {
@@ -202,6 +223,74 @@ public:
         return true;
     }
 
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        const gks::MarkerPixelClip bounds =
+            gks::markerPixelClip(transform, clip, scale, width, height);
+        if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+        {
+            return;
+        }
+
+        std::vector<XPoint> vertices;
+        const bool encoded = encodeFillVertices(area.points, transform, scale, vertices);
+        const bool nativeClip = fitsXCoordinate(bounds.left) && fitsXCoordinate(bounds.top);
+        const bool hollow = area.interior == GHOLLOW
+            || (area.interior != GSOLID && area.interior != GPATTERN && area.interior != GHATCH);
+        if (hollow && (!encoded || !nativeClip))
+        {
+            std::vector<Gpoint> outline = area.points;
+            outline.push_back(outline.front());
+            const gks::PolylineVisitor draw = [&](const std::vector<Gpoint> &path)
+            {
+                polyline(path, transform, GLN_SOLID, area.colorIndex);
+            };
+            if (clip)
+            {
+                gks::forEachClippedPolyline(outline, *clip, draw);
+            }
+            else
+            {
+                draw(outline);
+            }
+            return;
+        }
+
+        Display *connection = display.get();
+        XSetForeground(connection, graphics, area.colorIndex == 0 ? background : foreground);
+        const Pixmap pattern = applyFillPattern(area);
+        if (nativeClip)
+        {
+            setGraphicsClip(bounds);
+        }
+        if (hollow)
+        {
+            vertices.push_back(vertices.front());
+            XDrawLines(connection, backing, graphics, vertices.data(),
+                static_cast<int>(vertices.size()), CoordModeOrigin);
+        }
+        else if (encoded && nativeClip)
+        {
+            XSetFillRule(connection, graphics, EvenOddRule);
+            XFillPolygon(connection, backing, graphics, vertices.data(),
+                static_cast<int>(vertices.size()), Complex, CoordModeOrigin);
+        }
+        else
+        {
+            fillScanlines(area, transform, bounds, scale);
+        }
+
+        XSetClipMask(connection, graphics, None);
+        if (pattern != None)
+        {
+            XSetFillStyle(connection, graphics, FillSolid);
+            XFreePixmap(connection, pattern);
+        }
+        markDrawn();
+    }
+
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
         const Glimit *clip = text.clip ? &*text.clip : nullptr;
@@ -314,6 +403,92 @@ public:
     }
 
 private:
+    bool encodeFillVertices(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gfloat scale, std::vector<XPoint> &vertices) const
+    {
+        // Leave room for the request header and the closing line vertex.
+        const long requestSize = XMaxRequestSize(display.get());
+        if (requestSize <= 4 || points.size() > static_cast<std::size_t>(requestSize - 4))
+        {
+            return false;
+        }
+        vertices.reserve(points.size() + 1);
+        for (const Gpoint &point : points)
+        {
+            const Gpoint device = gks::mapWorkstationPoint(point, transform, scale);
+            const double x = std::round(device.x);
+            const double y = height - 1 - std::round(device.y);
+            if (!fitsXCoordinate(x) || !fitsXCoordinate(y))
+            {
+                return false;
+            }
+            vertices.push_back({static_cast<short>(x), static_cast<short>(y)});
+        }
+        return true;
+    }
+
+    Pixmap applyFillPattern(const gks::FillArea &area)
+    {
+        if (area.interior != GHATCH && area.interior != GPATTERN)
+        {
+            return None;
+        }
+
+        const FillPattern &pattern = fillPattern(area.interior, area.styleIndex);
+        char bits[32]{};
+        const unsigned int stride = (pattern.size + 7) / 8;
+        for (unsigned int row = 0; row < pattern.size; ++row)
+        {
+            for (unsigned int byte = 0; byte < stride; ++byte)
+            {
+                bits[row * stride + byte] = static_cast<char>(pattern.rows[row] >> (8 * byte));
+            }
+        }
+
+        Display *connection = display.get();
+        XSetTSOrigin(connection, graphics, 0, 0);
+        if (area.interior == GHATCH)
+        {
+            const Pixmap stipple =
+                XCreateBitmapFromData(connection, backing, bits, pattern.size, pattern.size);
+            if (stipple != None)
+            {
+                XSetStipple(connection, graphics, stipple);
+                XSetFillStyle(connection, graphics, FillStippled);
+            }
+            return stipple;
+        }
+
+        const Pixmap tile = XCreatePixmapFromBitmapData(connection, backing, bits,
+            pattern.size, pattern.size, foreground, background, DefaultDepth(connection, screen));
+        if (tile != None)
+        {
+            XSetTile(connection, graphics, tile);
+            XSetFillStyle(connection, graphics, FillTiled);
+        }
+        return tile;
+    }
+
+    void fillScanlines(const gks::FillArea &area, const Gtran &transform,
+        const gks::MarkerPixelClip &bounds, Gfloat scale)
+    {
+        gks::forEachFillSpan(area.points, transform, area.clip ? &*area.clip : nullptr,
+            [&](const std::vector<Gpoint> &span)
+            {
+                const Gpoint a = gks::mapWorkstationPoint(span.front(), transform, scale);
+                const Gpoint b = gks::mapWorkstationPoint(span.back(), transform, scale);
+                const double x = std::max(bounds.left, std::ceil(static_cast<double>(a.x)));
+                const double end = std::min(bounds.right + 1, std::ceil(static_cast<double>(b.x)));
+                const double y = height - 1 - std::round(a.y);
+                if (x < end && y >= bounds.top && y <= bounds.bottom
+                    && fitsXCoordinate(x) && fitsXCoordinate(y))
+                {
+                    XFillRectangle(display.get(), backing, graphics, static_cast<int>(x),
+                        static_cast<int>(y), static_cast<unsigned int>(end - x), 1);
+                }
+            });
+    }
+
     struct NativeText
     {
         XFontStruct *font;
@@ -472,6 +647,21 @@ private:
     bool hasDrawing = false;
 };
 } // namespace
+
+gks::X11FillFacilities gks::x11FillFacilities()
+{
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
+    static std::array<Gint, fillPatternCount> hatchStyles = []
+    {
+        std::array<Gint, fillPatternCount> styles{};
+        for (Gint i = 0; i < fillPatternCount; ++i)
+        {
+            styles[i] = -1 - i;
+        }
+        return styles;
+    }();
+    return {4, interiors, {fillPatternCount, hatchStyles.data()}, 5};
+}
 
 Gtxfac gks::x11TextFacilities()
 {

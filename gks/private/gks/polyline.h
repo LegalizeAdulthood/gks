@@ -15,6 +15,10 @@ void forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit &cli
 Gfloat workstationScale(const Gtran &transform);
 Gpoint mapWorkstationPoint(const Gpoint &point, const Gtran &transform, Gfloat scale);
 
+// Scan a polygon at device-row spacing. Visitors receive NDC spans.
+void forEachFillSpan(const std::vector<Gpoint> &contour, const Gtran &transform,
+    const Glimit *clip, const PolylineVisitor &visit);
+
 // Clip against the workstation window and map each path into its viewport.
 void forEachDevicePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
     const PolylineVisitor &visit);

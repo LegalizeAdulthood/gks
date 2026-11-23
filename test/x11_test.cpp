@@ -755,6 +755,159 @@ TEST_F(TestX11Text, replaysTheRetainedLayoutAfterRemapping)
     EXPECT_EQ(background(), pixelAt(25, lineY - 25));
 }
 
+class TestX11Fill : public TestX11
+{
+protected:
+    void SetUp() override
+    {
+        TestX11::SetUp();
+        if (HasFatalFailure() || IsSkipped())
+        {
+            return;
+        }
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void draw(Gflinter style, Gint index = 1)
+    {
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.25f},
+            {0.75f, 0.75f}, {0.25f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(style));
+        ASSERT_EQ(GERROR_NONE, gsetfillstyleind(index));
+        ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_F(TestX11Fill, realizesTheBundledInterior)
+{
+    Gasfs flags{};
+    ASSERT_EQ(GERROR_NONE, ginqasf(&flags));
+    flags.fl_inter = GBUNDLED;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&flags));
+    ASSERT_EQ(GERROR_NONE, gsetfillind(2));
+
+    ASSERT_NO_FATAL_FAILURE(draw(GHOLLOW));
+
+    EXPECT_EQ(foreground(), pixelAt(50, lineY - 50));
+}
+
+TEST_F(TestX11Fill, drawsSolidInterior)
+{
+    ASSERT_NO_FATAL_FAILURE(draw(GSOLID));
+
+    EXPECT_EQ(foreground(), pixelAt(50, lineY - 50));
+    EXPECT_EQ(background(), pixelAt(24, lineY - 50));
+}
+
+TEST_F(TestX11Fill, closesTheHollowOutline)
+{
+    ASSERT_NO_FATAL_FAILURE(draw(GHOLLOW));
+
+    EXPECT_EQ(foreground(), pixelAt(25, lineY - 50));
+    EXPECT_EQ(background(), pixelAt(50, lineY - 50));
+}
+
+TEST_F(TestX11Fill, tilesTheIndexedPattern)
+{
+    ASSERT_NO_FATAL_FAILURE(draw(GSOLID));
+
+    ASSERT_NO_FATAL_FAILURE(draw(GPATTERN));
+
+    const int row = ((lineY - 50) / 4) * 4 + 1;
+    EXPECT_EQ(foreground(), pixelAt(48, row));
+    EXPECT_EQ(background(), pixelAt(50, row));
+}
+
+TEST_F(TestX11Fill, stippleLeavesZeroCellsTransparent)
+{
+    ASSERT_NO_FATAL_FAILURE(draw(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(0));
+
+    ASSERT_NO_FATAL_FAILURE(draw(GHATCH, -1));
+
+    const int row = ((lineY - 50) / 4) * 4 + 1;
+    EXPECT_EQ(background(), pixelAt(48, row));
+    EXPECT_EQ(foreground(), pixelAt(50, row));
+}
+
+TEST_F(TestX11Fill, clipsTheSolidInterior)
+{
+    Glimit clip{0.25f, 0.5f, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+
+    ASSERT_NO_FATAL_FAILURE(draw(GSOLID));
+
+    EXPECT_EQ(foreground(), pixelAt(49, lineY - 50));
+    EXPECT_EQ(background(), pixelAt(51, lineY - 50));
+}
+
+TEST_F(TestX11Fill, clipsAHollowOutlineWithoutAddingAnEdge)
+{
+    Glimit clip{0.25f, 0.5f, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+
+    ASSERT_NO_FATAL_FAILURE(draw(GHOLLOW));
+
+    EXPECT_EQ(foreground(), pixelAt(49, lineY - 25));
+    EXPECT_EQ(background(), pixelAt(51, lineY - 25));
+    EXPECT_EQ(background(), pixelAt(50, lineY - 50));
+}
+
+TEST_F(TestX11Fill, replaysTheRetainedInteriorAndColor)
+{
+    ASSERT_NO_FATAL_FAILURE(draw(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(0));
+    Glimit viewport{20, 120, 0, 100};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(background(), pixelAt(30, lineY - 50));
+    EXPECT_EQ(foreground(), pixelAt(80, lineY - 50));
+}
+
+TEST_F(TestX11Fill, fillsVisibleSpansWhenVerticesExceedXCoordinates)
+{
+    Gpoint points[]{{-0.1f, 0.25f}, {1000.0f, 0.25f},
+        {1000.0f, 0.75f}, {-0.1f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(foreground(), pixelAt(50, lineY - 50));
+    EXPECT_EQ(background(), pixelAt(101, lineY - 50));
+}
+
+TEST_F(TestGKSOpen, reportsXgksFillFacilitiesWithABoundedHatchList)
+{
+    Gflinter styles[4]{};
+    Gint hatches[]{0, 0, 99};
+    Gflfac facilities{0, styles, hatches, 0};
+    Gint count = 0;
+
+    const Gint status = ginqfillfacil(GWSTYPE_X11, 2, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::vector<Gflinter>{GHOLLOW, GSOLID, GPATTERN, GHATCH}),
+        std::vector<Gflinter>(styles, styles + facilities.n_interiors));
+    EXPECT_EQ(20, count);
+    EXPECT_EQ(5, facilities.predefined);
+    EXPECT_EQ(-1, hatches[0]);
+    EXPECT_EQ(-2, hatches[1]);
+    EXPECT_EQ(99, hatches[2]);
+}
+
 TEST_F(TestX11, closeDestroysTheWindow)
 {
     const Gint status = gclosews(wsId);

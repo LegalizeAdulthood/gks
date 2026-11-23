@@ -8,6 +8,15 @@
 
 namespace gks
 {
+struct FillArea
+{
+    std::vector<Gpoint> points;
+    std::optional<Glimit> clip;
+    Gflinter interior;
+    Gint styleIndex;
+    Gint colorIndex;
+};
+
 class Workstation
 {
 public:
@@ -19,6 +28,8 @@ public:
         [[maybe_unused]] const Gtran &transform, [[maybe_unused]] const Glimit *clip,
         [[maybe_unused]] Gint type, [[maybe_unused]] Gfloat size,
         [[maybe_unused]] Gint colorIndex, [[maybe_unused]] Gfloat deviceRadius) { return false; }
+    virtual void fillArea([[maybe_unused]] const FillArea &area,
+        [[maybe_unused]] const Gtran &transform) {}
     virtual void drawText([[maybe_unused]] const Text &text,
         [[maybe_unused]] const Gtran &transform) {}
     virtual bool textExtent([[maybe_unused]] const Text &text,

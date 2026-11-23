@@ -3,7 +3,6 @@
 #include <gks/stroke_text.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <utility>
 
@@ -66,52 +65,6 @@ bool containsContour(const std::vector<Gpoint> &points, const Glimit &window, co
             return containsExtent(window, point, 0.0f)
                 && (!clip || containsExtent(*clip, point, 0.0f));
         });
-}
-
-void forEachFillSpan(const std::vector<Gpoint> &contour, const Gtran &transform,
-    const Glimit *clip, const gks::PolylineVisitor &visit)
-{
-    if (contour.size() < 3)
-    {
-        return;
-    }
-
-    const Gfloat scale = gks::workstationScale(transform);
-    const Gfloat originY = transform.v.ymin;
-    const Glimit &window = transform.w;
-    const auto [low, high] = std::minmax_element(contour.begin(), contour.end(),
-        [](const Gpoint &a, const Gpoint &b) { return a.y < b.y; });
-    const Gfloat bottom = std::max(low->y, clip ? std::max(window.ymin, clip->ymin) : window.ymin);
-    const Gfloat top = std::min(high->y, clip ? std::min(window.ymax, clip->ymax) : window.ymax);
-    if (!(scale > 0 && bottom <= top))
-    {
-        return;
-    }
-
-    const int first = static_cast<int>(std::ceil(originY + (bottom - window.ymin) * scale));
-    const int last = static_cast<int>(std::floor(originY + (top - window.ymin) * scale));
-    std::vector<Gfloat> crossings;
-    crossings.reserve(contour.size());
-    // Scan at device-row spacing, with one intersection per shared vertex.
-    for (int row = first; row <= last; ++row)
-    {
-        const Gfloat y = window.ymin + (row - originY) / scale;
-        crossings.clear();
-        for (std::size_t i = 0, j = contour.size() - 1; i < contour.size(); j = i++)
-        {
-            const Gpoint &a = contour[j];
-            const Gpoint &b = contour[i];
-            if ((a.y > y) != (b.y > y))
-            {
-                crossings.push_back(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
-            }
-        }
-        std::sort(crossings.begin(), crossings.end());
-        for (std::size_t i = 1; i < crossings.size(); i += 2)
-        {
-            visit({{crossings[i - 1], y}, {crossings[i], y}});
-        }
-    }
 }
 
 class CharacterTerminal : public gks::Workstation
@@ -229,7 +182,7 @@ public:
                 }
                 if (!native)
                 {
-                    forEachFillSpan(points, transform, clip, draw);
+                    gks::forEachFillSpan(points, transform, clip, draw);
                 }
             }
             draw(points);
