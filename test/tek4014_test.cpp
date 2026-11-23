@@ -35,18 +35,20 @@ void PrintTo(const TerminalBytes &value, std::ostream *output)
     }
 }
 
-class TestTek4014 : public TestGKSOpen
+class TestTekCapture : public TestGKSOpen
 {
 protected:
     static constexpr Gint wsId = 17;
     std::string path;
 
+    explicit TestTekCapture(Gwstype type) : type(type) {}
+
     void SetUp() override
     {
         TestGKSOpen::SetUp();
-        path = std::string("tek4014-")
+        path = std::string("tek-capture-")
             + testing::UnitTest::GetInstance()->current_test_info()->name() + ".tek";
-        ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_TEK4014));
+        ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), type));
     }
 
     void TearDown() override
@@ -70,7 +72,115 @@ protected:
         EXPECT_TRUE(input.is_open());
         return {{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()}};
     }
+
+private:
+    Gwstype type;
 };
+
+class TestTek4014 : public TestTekCapture
+{
+public:
+    TestTek4014() : TestTekCapture(GWSTYPE_TEK4014) {}
+};
+
+class TestTek4105 : public TestTekCapture
+{
+public:
+    TestTek4105() : TestTekCapture(GWSTYPE_TEK4105) {}
+};
+
+const TerminalBytes tek4105Setup{
+    "\x1b%!0\x1bLV0\x1bRW\x20\x60\x60\x20\x40\x22\x6f\x79\x23\x57"
+    "\x1bMV0\x1bRA100\x1bTG1B0"
+    "0000" "10F40" "2G8C2F4" "3O0C2F4" "40C2F4" "5R<C2F4" "6C<C2F4" "7K4C2F4"
+};
+
+TEST_F(TestTek4105, configuresGraphicsWindowAndPalette)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_EQ(tek4105Setup, output);
+}
+
+TEST_F(TestTek4105, drawsWithExplicitColorIndexAndFullAddresses)
+{
+    Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(7));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes +
+        "\x1bML7\x1bLF\x20\x60\x60\x20\x40\x1bLG\x22\x6f\x79\x22\x59"}),
+        readOutput());
+}
+
+TEST_F(TestTek4105, programsPaletteUsingTektronixHls)
+{
+    Gcobundl red{1.0f, 0.0f, 0.0f};
+
+    const Gint status = gsetcolorrep(wsId, 7, &red);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes + "\x1bTG147G8C2F4"}), readOutput());
+}
+
+TEST_F(TestTek4105, clearsTheGraphicsPage)
+{
+    const Gint status = gclearws(wsId, GALWAYS);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes + "\x1b\x0c"}), readOutput());
+}
+
+TEST_F(TestTek4105, returnsToAnsiDialogOnClose)
+{
+    const Gint status = gclosews(wsId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes + "\x1f\x1bLV1\x1b%!1"}), readOutput());
+}
+
+TEST_F(TestTek4105, reportsEightGraphicsColorIndices)
+{
+    Gint values[8]{};
+    Gintlist indices{0, values};
+    Gint count = 0;
+
+    const Gint status = ginqcolorindices(wsId, numOf(values), 0, &indices, &count);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(8, count);
+    ASSERT_EQ(8, indices.number);
+    EXPECT_EQ(7, values[7]);
+}
+
+TEST_F(TestTek4105, colorIndexInquiryHonorsSliceLength)
+{
+    Gint values[]{-1, -1};
+    Gintlist indices{0, values};
+    Gint count = 0;
+
+    const Gint status = ginqcolorindices(wsId, 1, 7, &indices, &count);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(8, count);
+    EXPECT_EQ(1, indices.number);
+    EXPECT_EQ(7, values[0]);
+    EXPECT_EQ(-1, values[1]);
+}
+
+TEST_F(TestTek4105, rejectsOutOfRangePaletteComponents)
+{
+    Gcobundl invalid{1.5f, 0.0f, 0.0f};
+
+    const Gint status = gsetcolorrep(wsId, 7, &invalid);
+
+    EXPECT_TRUE(expectError(status, GERROR_INVALID_COLOR, GFN_SET_COLOR_REPRESENTATION));
+}
 
 TEST_F(TestTek4014, opensInAlphaMode)
 {

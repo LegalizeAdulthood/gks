@@ -1,3 +1,5 @@
+#include <workstation_test_support.h>
+
 #include <gks/workstation.h>
 
 #include <vector>
@@ -233,10 +235,10 @@ TEST_F(TestWorkstationDescTable, colorFacilities)
     const Gint status = ginqcolorfacil(wsType, buffSize, &numColors, &facil);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(16, numColors);
-    ASSERT_EQ(16, facil.colors);
+    ASSERT_EQ(8, numColors);
+    ASSERT_EQ(8, facil.colors);
     ASSERT_EQ(GCOLOR, facil.coavail);
-    ASSERT_EQ(16, facil.predefined);
+    ASSERT_EQ(8, facil.predefined);
 }
 
 TEST_F(TestWorkstationDescTable, displaySpaceSize)
@@ -247,8 +249,8 @@ TEST_F(TestWorkstationDescTable, displaySpaceSize)
 
     ASSERT_EQ(GERROR_NONE, status);
     ASSERT_EQ(GDC_OTHER, size.units);
-    ASSERT_EQ(640, size.raster.x);
-    ASSERT_EQ(480, size.raster.y);
+    ASSERT_EQ(480, size.raster.x);
+    ASSERT_EQ(360, size.raster.y);
 }
 
 TEST_F(TestWorkstationDescTable, fillAreaFacilities)
@@ -263,9 +265,8 @@ TEST_F(TestWorkstationDescTable, fillAreaFacilities)
     const Gint status = ginqfillfacil(wsType, numOf(hatchStyles), &numAvailHatches, &facil);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(1, facil.n_interiors);
-    ASSERT_EQ(GHOLLOW, facil.interiors[0]);
-    ASSERT_EQ(1, facil.predefined);
+    ASSERT_EQ(0, facil.n_interiors);
+    ASSERT_EQ(0, facil.predefined);
     ASSERT_EQ(0, numAvailHatches);
 }
 
@@ -299,15 +300,8 @@ TEST_F(TestWorkstationDescTable, markerFacilities)
     const Gint status = ginqmarkerfacil(wsType, numOf(markerTypes), &numMarkerTypes, &facil);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_GE(numMarkerTypes, 5);
-    Gint expectedTypes[]{GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS};
-    std::sort(std::begin(expectedTypes), std::end(expectedTypes));
-    std::sort(markerTypes, markerTypes + numMarkerTypes);
-    ASSERT_TRUE(std::equal(markerTypes, markerTypes + numMarkerTypes, std::begin(expectedTypes)));
-    ASSERT_EQ(1, facil.sizes);
-    ASSERT_EQ(1.0f, facil.nom_size);
-    ASSERT_EQ(1.0f, facil.min_size);
-    ASSERT_EQ(1.0f, facil.max_size);
+    ASSERT_EQ(0, numMarkerTypes);
+    ASSERT_EQ(0, facil.sizes);
 }
 
 TEST_F(TestWorkstationDescTable, textFacilities)
@@ -321,10 +315,8 @@ TEST_F(TestWorkstationDescTable, textFacilities)
     const Gint status = ginqtextfacil(wsType, buffSize, &numFontPrec, &facil);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(1, numFontPrec);
-    ASSERT_EQ(1, facil.fps);
-    ASSERT_EQ(1, facil.fp_list[0].font);
-    ASSERT_EQ(GP_STRING, facil.fp_list[0].prec);
+    ASSERT_EQ(0, numFontPrec);
+    ASSERT_EQ(0, facil.fps);
 }
 
 TEST_F(TestWorkstationDescTable, workstationStateTableLengths)
@@ -339,7 +331,7 @@ TEST_F(TestWorkstationDescTable, workstationStateTableLengths)
     ASSERT_EQ(0, tables.text);
     ASSERT_EQ(0, tables.fill);
     ASSERT_EQ(0, tables.pat);
-    ASSERT_EQ(16, tables.color);
+    ASSERT_EQ(8, tables.color);
 }
 
 namespace
@@ -475,7 +467,7 @@ TEST_F(TestWSOpen, clearworkstation)
     gdeactivatews(wsId);
 }
 
-TEST_F(TestWSOpen, initialWorkstationTransformationIsIdentity)
+TEST_F(TestWSOpen, initialWorkstationTransformUsesFullDeviceViewport)
 {
     Gwsti transform{};
 
@@ -484,17 +476,17 @@ TEST_F(TestWSOpen, initialWorkstationTransformationIsIdentity)
     ASSERT_EQ(GERROR_NONE, status);
     ASSERT_EQ(GNOTPENDING, transform.wstus);
     ASSERT_EQ(0.0f, transform.request.v.xmin);
-    ASSERT_EQ(1.0f, transform.request.v.xmax);
+    ASSERT_EQ(479.0f, transform.request.v.xmax);
     ASSERT_EQ(0.0f, transform.request.v.ymin);
-    ASSERT_EQ(1.0f, transform.request.v.ymax);
+    ASSERT_EQ(359.0f, transform.request.v.ymax);
     ASSERT_EQ(0.0f, transform.request.w.xmin);
     ASSERT_EQ(1.0f, transform.request.w.xmax);
     ASSERT_EQ(0.0f, transform.request.w.ymin);
     ASSERT_EQ(1.0f, transform.request.w.ymax);
     ASSERT_EQ(0.0f, transform.current.v.xmin);
-    ASSERT_EQ(1.0f, transform.current.v.xmax);
+    ASSERT_EQ(479.0f, transform.current.v.xmax);
     ASSERT_EQ(0.0f, transform.current.v.ymin);
-    ASSERT_EQ(1.0f, transform.current.v.ymax);
+    ASSERT_EQ(359.0f, transform.current.v.ymax);
     ASSERT_EQ(0.0f, transform.current.w.xmin);
     ASSERT_EQ(1.0f, transform.current.w.xmax);
     ASSERT_EQ(0.0f, transform.current.w.ymin);
@@ -574,7 +566,7 @@ TEST(TestWorkstation, closeLastWorkstationEntersGGKOPState)
     Gint wsId{0};
     const Gchar *connId{"tek4105"};
     Gint wsType{GWSTYPE_TEK4105};
-    ASSERT_EQ(GERROR_NONE, gopenws(wsId, connId, wsType));
+    ASSERT_EQ(GERROR_NONE, openStubWorkstation(wsId, connId, wsType));
     ASSERT_EQ(GWSOP, getGksOpState());
 
     const Gint status = gclosews(wsId);
@@ -614,17 +606,17 @@ TEST_F(TestOpenWorkstationError, workstationIdNegative)
 {
     wsId = -1;
 
-    const Gint status = gopenws(wsId, connId, wsType);
+    const Gint status = openStubWorkstation(wsId, connId, wsType);
 
     ASSERT_TRUE(expectError(status, GERROR_INVALID_WSID, GFN_OPEN_WORKSTATION));
 }
 
 TEST_F(TestOpenWorkstationError, openLimitExceeded)
 {
-    ASSERT_EQ(GERROR_NONE, gopenws(wsId, connId, wsType));
+    ASSERT_EQ(GERROR_NONE, openStubWorkstation(wsId, connId, wsType));
     wsId = 17;
 
-    const Gint status = gopenws(wsId, connId, wsType);
+    const Gint status = openStubWorkstation(wsId, connId, wsType);
 
     ASSERT_TRUE(expectError(status, GERROR_MAX_OPEN_WS_EXCEEDED, GFN_OPEN_WORKSTATION));
     EXPECT_EQ(GERROR_NONE, gclosews(0));
@@ -634,17 +626,17 @@ TEST_F(TestOpenWorkstationError, invalidWorkstationType)
 {
     wsType = -1;
 
-    const Gint status = gopenws(wsId, connId, wsType);
+    const Gint status = openStubWorkstation(wsId, connId, wsType);
 
     ASSERT_TRUE(expectError(status, GERROR_INVALID_WSTYPE, GFN_OPEN_WORKSTATION));
 }
 
 TEST_F(TestOpenWorkstationError, workstationAlreadyOpen)
 {
-    gopenws(wsId, connId, wsType);
+    openStubWorkstation(wsId, connId, wsType);
     ASSERT_EQ(GWSOP, getGksOpState());
 
-    const Gint status = gopenws(wsId, connId, wsType);
+    const Gint status = openStubWorkstation(wsId, connId, wsType);
 
     ASSERT_TRUE(expectError(status, GERROR_WS_IS_OPEN, GFN_OPEN_WORKSTATION));
 
@@ -1716,7 +1708,7 @@ TEST_F(TestGKSSetStateListErrorHandling, lineColorTooSmall)
 
 TEST_F(TestGKSSetStateListErrorHandling, lineColorTooLarge)
 {
-    const Gint status = gsetlinecolorind(2);
+    const Gint status = gsetlinecolorind(64);
 
     ASSERT_TRUE(expectError(status, GERROR_INVALID_COLOR_INDEX, GFN_SET_POLYLINE_COLOR_INDEX));
     Gint value{};
@@ -1943,7 +1935,7 @@ TEST_F(TestWorkstationDependentStateList, colorIndices)
     const Gint status = ginqcolorindices(wsId, numOf(colors), 0, &indices, &numIndices);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(2, numIndices);
+    ASSERT_EQ(8, numIndices);
     ASSERT_EQ(0, colors[0]);
     ASSERT_EQ(1, colors[1]);
 }

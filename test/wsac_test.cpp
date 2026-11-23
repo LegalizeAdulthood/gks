@@ -1,3 +1,5 @@
+#include <workstation_test_support.h>
+
 #include <error.h>
 
 #include <gks/gks.h>
@@ -30,7 +32,7 @@ void TestWSActive::SetUp()
     ASSERT_EQ(GERROR_NONE, gopengks(stderr, 0));
     const Gchar *connId{"tek4105"};
     const Gint wsType{GWSTYPE_TEK4105};
-    ASSERT_EQ(GERROR_NONE, gopenws(wsId, connId, wsType));
+    ASSERT_EQ(GERROR_NONE, openStubWorkstation(wsId, connId, wsType));
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     ASSERT_EQ(GWSAC, getGksOpState());
 }

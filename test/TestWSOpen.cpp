@@ -1,3 +1,5 @@
+#include <workstation_test_support.h>
+
 #include <TestWSOpen.h>
 
 #include <error.h>
@@ -12,7 +14,7 @@ void TestWSOpen::SetUp()
 
     g_recordedErrors.clear();
     ASSERT_EQ(GERROR_NONE, gopengks(stderr, 0));
-    ASSERT_EQ(GERROR_NONE, gopenws(wsId, connId.c_str(), wsType));
+    ASSERT_EQ(GERROR_NONE, openStubWorkstation(wsId, connId.c_str(), wsType));
 }
 
 void TestWSOpen::TearDown()

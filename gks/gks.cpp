@@ -1,5 +1,6 @@
 #include <gks/workstation.h>
 #include <gks/tek4014.h>
+#include <gks/tek4105.h>
 #include <gks/polyline.h>
 
 #ifdef GKS_HAVE_X11
@@ -288,131 +289,51 @@ struct GWSDesc
     // STRING
 };
 
-static const Gflinter g_availFillAreaIntStyles[] =
-{
-    GHOLLOW
-};
-
-static Gint g_availLineTypes[] =
-{
-    GLN_SOLID
-};
-
-static Gint g_availMarkerTypes[] =
-{
-    GMK_DOT,
-    GMK_PLUS,
-    GMK_STAR,
-    GMK_CIRCLE,
-    GMK_DIAGONAL_CROSS
-};
-
-static Gtxfp g_availTextFontPrecs[] =
-{
-    {1, GP_STRING}
-};
+static Gint g_availLineTypes[] = {GLN_SOLID};
 
 struct WorkstationType
 {
     Gwstype id;
     GWSDesc description;
     gks::WorkstationFactory open;
-    Glimit defaultViewport{0.0f, 1.0f, 0.0f, 1.0f};
+    Glimit defaultViewport;
+    const Gcobundl *defaultColors;
 };
 
-static WorkstationType monochromePolylineWorkstation(Gwstype id, Gint width, Gint height,
-    gks::WorkstationFactory open)
+static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
+    gks::WorkstationFactory open, Gcofac colors = {2, GMONOCHROME, 2},
+    const Gcobundl *defaultColors = nullptr)
 {
     return {
         id,
         {
             {GDC_OTHER, {width - 1.0f, height - 1.0f}, {width, height}},
-            {0, 0, 0, 0, 0, 2},
+            {0, 0, 0, 0, 0, colors.colors},
             {{numOf(g_availLineTypes), g_availLineTypes}, 1, 1.0f, 1.0f, 1.0f, 1},
             {},
             {},
             0, nullptr, {0, nullptr}, 0,
-            {2, GMONOCHROME, 2}
+            colors
         },
         std::move(open),
-        {0.0f, width - 1.0f, 0.0f, height - 1.0f}
+        {0.0f, width - 1.0f, 0.0f, height - 1.0f},
+        defaultColors
     };
 }
 
 static const WorkstationType g_workstationTypes[] =
 {
-    {
-        GWSTYPE_TEK4105,
-        {
-            // Gdspsize display space size
-            {
-                GDC_OTHER,
-                {1.0f, 1.0f},
-                {640, 480}
-            },
-            // Gwstables bundle table sizes
-            {
-                0,      // line
-                0,      // marker
-                0,      // text
-                0,      // fill area
-                0,      // pattern
-                16      // color
-            },
-            // Glnfac line facilities
-            {
-                {numOf(g_availLineTypes), g_availLineTypes},
-                1,
-                1.0f,
-                1.0f,
-                1.0f,
-                1
-            },
-            // Gmkfac marker facilities
-            {
-                {numOf(g_availMarkerTypes), g_availMarkerTypes},
-                1,
-                1.0f,
-                1.0f,
-                1.0f,
-                1
-            },
-            // Gtxfac text facilities
-            {
-                numOf(g_availTextFontPrecs),
-                g_availTextFontPrecs,
-                1,
-                1.0f,
-                1.0f,
-                1,
-                1.0f,
-                1.0f,
-                1
-            },
-
-            // num available fill area interior styles, fill area style indices
-            numOf(g_availFillAreaIntStyles), g_availFillAreaIntStyles,
-            // available fill area hatch styles
-            { 0, nullptr },
-            // num fill area bundles
-            1,
-
-            // Gcofac color facilities
-            {16, GCOLOR, 16}
-        },
-        []([[maybe_unused]] const Gconn *connection)
-        {
-            return std::make_unique<gks::Workstation>();
-        }
-    },
-    monochromePolylineWorkstation(GWSTYPE_TEK4014, gks::tek4014Width,
+    polylineWorkstation(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
+        gks::openTek4105, {gks::tek4105ColorCount, GCOLOR, gks::tek4105ColorCount},
+        gks::tek4105Colors.data()),
+    polylineWorkstation(GWSTYPE_TEK4014, gks::tek4014Width,
         gks::tek4014Height, gks::openTek4014),
 #ifdef GKS_HAVE_X11
-    monochromePolylineWorkstation(GWSTYPE_X11, gks::x11Width,
+    polylineWorkstation(GWSTYPE_X11, gks::x11Width,
         gks::x11Height, gks::openX11),
 #endif
 #ifdef GKS_HAVE_WIN32
-    monochromePolylineWorkstation(GWSTYPE_WIN32, gks::win32Width,
+    polylineWorkstation(GWSTYPE_WIN32, gks::win32Width,
         gks::win32Height, gks::openWin32),
 #endif
 };
@@ -447,6 +368,7 @@ struct GWSState
     Glimit deviceViewport{};
     bool useDefaultViewport = true;
     bool redrawNeeded = false;
+    Gint colorCount = 0;
     //- category INPUT, OUTIN
     //-- locator
     //-- stroke
@@ -1062,7 +984,7 @@ Gint gsetfillstyleind(Gint value)
 Gint gsetlinecolorind(Gint value)
 {
     return setGksValue(g_gksState.currentLineColorIndex, value, GFN_SET_POLYLINE_COLOR_INDEX,
-        [value] { return value < 0 || value > 1 ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE; });
+        [value] { return value < 0 || value >= MAX_NUM_COLORS ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE; });
 }
 
 Gint gsetlineind(Gint value)
@@ -1201,6 +1123,11 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     state.hasConnection = connId != nullptr;
     state.connection = connId ? connId : "";
     state.type = wsType;
+    state.colorCount = type->description.colorFacilities.colors;
+    if (type->defaultColors)
+    {
+        std::copy_n(type->defaultColors, state.colorCount, state.colorTable);
+    }
     state.deviceViewport = type->defaultViewport;
     state.transform.request.v = type->defaultViewport;
     state.transform.current.v = type->defaultViewport;
@@ -1446,8 +1373,13 @@ Gint ginqcolorindices(Gint wsId, Gint sizeIndices, Gint start, Gintlist *indices
         return GERROR_WS_NOT_OPEN;
     }
 
-    *numIndices = 2;
-    std::iota(indices->integers, indices->integers + *numIndices, 0);
+    *numIndices = findWorkstation(wsId)->colorCount;
+    const Gint first = std::clamp(start, 0, *numIndices);
+    indices->number = std::clamp(sizeIndices, 0, *numIndices - first);
+    if (indices->number > 0)
+    {
+        std::iota(indices->integers, indices->integers + indices->number, first);
+    }
     return GERROR_NONE;
 }
 
@@ -1462,7 +1394,7 @@ Gint ginqcolorrep(Gint wsId, Gint index, Gcobundl *value)
             {
                 return GERROR_WS_NOT_OPEN;
             }
-            if (index < 0 || index > 1)
+            if (index < 0 || index >= findWorkstation(wsId)->colorCount)
             {
                 return GERROR_INVALID_COLOR_INDEX;
             }
@@ -1511,23 +1443,38 @@ Gint ginqwstran(Gint wsId, Gwsti *value)
 
 ////////////////////////////////////////////////////////////////
 
+static bool isColorComponent(Gfloat component)
+{
+    return component >= 0.0f && component <= 1.0f;
+}
+
 Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
 {
-    return setWorkstationValue<Gcobundl>(
+    const Gint status = setWorkstationValue<Gcobundl>(
         [=]() -> Gcobundl & { return findWorkstation(wsId)->colorTable[index]; },
         value, GFN_SET_COLOR_REPRESENTATION,
-        [wsId, index]
+        [wsId, index, value]
         {
             if (!wsIsOpen(wsId))
             {
                 return GERROR_WS_NOT_OPEN;
             }
-            if (index < 0 || index > 1)
+            if (index < 0 || index >= findWorkstation(wsId)->colorCount)
             {
                 return GERROR_INVALID_COLOR_INDEX;
             }
+            if (!isColorComponent(value->red) || !isColorComponent(value->green)
+                || !isColorComponent(value->blue))
+            {
+                return GERROR_INVALID_COLOR;
+            }
             return GERROR_NONE;
         });
+    if (status == GERROR_NONE)
+    {
+        findWorkstation(wsId)->backend->setColor(index, *value);
+    }
+    return status;
 }
 
 static void requestTransform(GWSState &state)
@@ -1661,8 +1608,9 @@ void dispatchPolyline(const std::vector<Gpoint> &points)
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
-        state.polylines.push_back({points, g_gksState.currentLineType,
-            g_gksState.currentLineColorIndex});
+        const Gint color = g_gksState.currentLineColorIndex < state.colorCount
+            ? g_gksState.currentLineColorIndex : 1;
+        state.polylines.push_back({points, g_gksState.currentLineType, color});
         drawPolyline(*state.backend, state.polylines.back(), state.transform.current);
     }
 }

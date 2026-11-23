@@ -14,6 +14,8 @@ public:
     virtual ~Workstation() = default;
     virtual void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex) {}
+    virtual void setColor([[maybe_unused]] Gint index,
+        [[maybe_unused]] const Gcobundl &color) {}
     virtual bool clear(Gclrflag flag) { return true; }
     // Report the new client size when a backing surface was resized.
     virtual bool prepareRegeneration([[maybe_unused]] Gipoint &newSize) { return true; }

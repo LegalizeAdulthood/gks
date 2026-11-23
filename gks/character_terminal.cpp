@@ -76,6 +76,12 @@ public:
             });
     }
 
+    void setColor(Gint index, const Gcobundl &color) override
+    {
+        prepareOutput();
+        protocol->setColor(index, color, pending);
+    }
+
     bool clear(Gclrflag flag) override
     {
         if (flag == GCONDITIONALLY && !hasDrawing)

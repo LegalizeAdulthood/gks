@@ -31,6 +31,8 @@ public:
     virtual void resynchronize(std::string &output) = 0;
     virtual void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output) = 0;
+    virtual void setColor([[maybe_unused]] Gint index, [[maybe_unused]] const Gcobundl &color,
+        [[maybe_unused]] std::string &output) {}
     virtual void clear(std::string &output) = 0;
     virtual void close(std::string &output) = 0;
 };
