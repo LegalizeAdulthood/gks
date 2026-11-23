@@ -180,8 +180,8 @@ TEST_F(TestGKSOpen, maximumWorkstationNumbers)
     const Gint status = ginqwsmaxnum(&value);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(1, value.open);
-    ASSERT_EQ(1, value.active);
+    ASSERT_EQ(8, value.open);
+    ASSERT_EQ(8, value.active);
     ASSERT_EQ(0, value.assoc);
 }
 
@@ -613,13 +613,21 @@ TEST_F(TestOpenWorkstationError, workstationIdNegative)
 
 TEST_F(TestOpenWorkstationError, openLimitExceeded)
 {
-    ASSERT_EQ(GERROR_NONE, openStubWorkstation(wsId, connId, wsType));
-    wsId = 17;
+    Gwsmax limits{};
+    ASSERT_EQ(GERROR_NONE, ginqwsmaxnum(&limits));
+    for (Gint id = 0; id < limits.open; ++id)
+    {
+        ASSERT_EQ(GERROR_NONE, openStubWorkstation(id, connId, wsType));
+    }
 
-    const Gint status = openStubWorkstation(wsId, connId, wsType);
+    const Gint status = openStubWorkstation(limits.open, connId, wsType);
 
-    ASSERT_TRUE(expectError(status, GERROR_MAX_OPEN_WS_EXCEEDED, GFN_OPEN_WORKSTATION));
-    EXPECT_EQ(GERROR_NONE, gclosews(0));
+    EXPECT_TRUE(expectError(status, GERROR_MAX_OPEN_WS_EXCEEDED, GFN_OPEN_WORKSTATION));
+
+    for (Gint id = 0; id < limits.open; ++id)
+    {
+        EXPECT_EQ(GERROR_NONE, gclosews(id));
+    }
 }
 
 TEST_F(TestOpenWorkstationError, invalidWorkstationType)
@@ -815,7 +823,14 @@ TEST_F(TestDeactivateWorkstationError, unknownWorkstationId)
 
 TEST_F(TestDeactivateWorkstationError, workstationNotActivated)
 {
-    GTEST_SKIP() << "Requires multiple open workstations";
+    constexpr Gint inactiveId = 17;
+    ASSERT_EQ(GERROR_NONE, openStubWorkstation(inactiveId, "inactive", GWSTYPE_TEK4205));
+
+    const Gint status = gdeactivatews(inactiveId);
+
+    EXPECT_TRUE(expectError(status, GERROR_WS_NOT_ACTIVE, GFN_DEACTIVATE_WORKSTATION));
+
+    EXPECT_EQ(GERROR_NONE, gclosews(inactiveId));
 }
 
 namespace
@@ -858,9 +873,18 @@ TEST_F(TestClearWorkstationError, unknownWorkstationId)
     ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_CLEAR_WORKSTATION));
 }
 
-TEST_F(TestClearWorkstationError, workstationNotActivated)
+TEST_F(TestClearWorkstationError, clearsAnOpenInactiveWorkstation)
 {
-    GTEST_SKIP() << "Requires multiple open workstations";
+    constexpr Gint inactiveId = 17;
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, openStubWorkstation(inactiveId, "inactive", GWSTYPE_TEK4205));
+
+    const Gint status = gclearws(inactiveId, GALWAYS);
+
+    EXPECT_EQ(GERROR_NONE, status);
+
+    EXPECT_EQ(GERROR_NONE, gclosews(inactiveId));
+    EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
 }
 
 namespace
@@ -903,9 +927,15 @@ TEST_F(TestUpdateWorkstationError, unknownWorkstationId)
     ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_UPDATE_WORKSTATION));
 }
 
-TEST_F(TestUpdateWorkstationError, workstationNotOpen)
+TEST_F(TestUpdateWorkstationError, rejectsAnIdClosedWhileAnotherRemainsOpen)
 {
-    GTEST_SKIP() << "Requires multiple open workstations";
+    constexpr Gint closedId = 17;
+    ASSERT_EQ(GERROR_NONE, openStubWorkstation(closedId, "secondary", GWSTYPE_TEK4205));
+    ASSERT_EQ(GERROR_NONE, gclosews(closedId));
+
+    const Gint status = gupdatews(closedId, GPERFORM);
+
+    EXPECT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_UPDATE_WORKSTATION));
 }
 
 namespace
@@ -2356,6 +2386,143 @@ TEST_F(TestPolylineDispatch, retriesReplayAfterFailedUpdate)
     ASSERT_EQ(GERROR_NONE, status);
     ASSERT_EQ(1u, workstation->lines.size());
     EXPECT_FLOAT_EQ(window.xmin, workstation->lines.front().transform.w.xmin);
+}
+
+class TestMultipleWorkstations : public TestGKSOpen
+{
+protected:
+    static constexpr Gint firstId = 17;
+    static constexpr Gint secondId = 42;
+    PolylineWorkstation *first = nullptr;
+    PolylineWorkstation *second = nullptr;
+    std::vector<Gint> openIds;
+    std::vector<Gint> activeIds;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([this](const Gconn *connection)
+        {
+            std::unique_ptr<PolylineWorkstation> backend = std::make_unique<PolylineWorkstation>();
+            PolylineWorkstation *&recording = connection[0] == 'f' ? first : second;
+            recording = backend.get();
+            return backend;
+        });
+        ASSERT_EQ(GERROR_NONE, open(firstId, "first", GWSTYPE_TEK4105));
+        ASSERT_EQ(GERROR_NONE, open(secondId, "second", GWSTYPE_TEK4205));
+    }
+
+    void TearDown() override
+    {
+        gks::setWorkstationFactoryForTest({});
+        for (Gint id : activeIds)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(id));
+        }
+        for (Gint id : openIds)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(id));
+        }
+
+        TestGKSOpen::TearDown();
+    }
+
+    Gint open(Gint id, const Gconn *connection, Gwstype type)
+    {
+        const Gint status = gopenws(id, connection, type);
+        if (status == GERROR_NONE)
+        {
+            openIds.push_back(id);
+        }
+        return status;
+    }
+
+    void activateBoth()
+    {
+        ASSERT_EQ(GERROR_NONE, gactivatews(firstId));
+        activeIds.push_back(firstId);
+        ASSERT_EQ(GERROR_NONE, gactivatews(secondId));
+        activeIds.push_back(secondId);
+    }
+};
+
+TEST_F(TestMultipleWorkstations, dispatchesWithEachWorkstationMapping)
+{
+    Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(secondId, &viewport));
+    ASSERT_NO_FATAL_FAILURE(activateBoth());
+    Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+
+    const Gint status = gpolyline(numOf(points), points);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(1u, first->lines.size());
+    ASSERT_EQ(1u, second->lines.size());
+    EXPECT_FLOAT_EQ(479.0f, first->lines.front().transform.v.xmax);
+    EXPECT_FLOAT_EQ(100.0f, second->lines.front().transform.v.xmax);
+}
+
+TEST_F(TestMultipleWorkstations, deactivationRemovesTheRequestedRecipient)
+{
+    ASSERT_NO_FATAL_FAILURE(activateBoth());
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(firstId));
+    activeIds.erase(activeIds.begin());
+    Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+
+    const Gint status = gpolyline(numOf(points), points);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_TRUE(first->lines.empty());
+    EXPECT_EQ(1u, second->lines.size());
+    EXPECT_EQ(GWSAC, getGksOpState());
+}
+
+TEST_F(TestMultipleWorkstations, colorRepresentationBelongsToTheRequestedWorkstation)
+{
+    Gcobundl color{0.25f, 0.5f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(secondId, 0, &color));
+    Gcobundl firstColor{};
+    Gcobundl secondColor{};
+
+    const Gint firstStatus = ginqcolorrep(firstId, 0, &firstColor);
+    const Gint secondStatus = ginqcolorrep(secondId, 0, &secondColor);
+
+    ASSERT_EQ(GERROR_NONE, firstStatus);
+    ASSERT_EQ(GERROR_NONE, secondStatus);
+    EXPECT_FLOAT_EQ(0.0f, firstColor.red);
+    EXPECT_FLOAT_EQ(color.red, secondColor.red);
+}
+
+TEST_F(TestMultipleWorkstations, closingOnePreservesOtherOpenWorkstation)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(secondId));
+    activeIds.push_back(secondId);
+    ASSERT_EQ(GERROR_NONE, gclosews(firstId));
+    openIds.erase(openIds.begin());
+    Gint listedId = -1;
+    Gintlist ids{0, &listedId};
+    Gint count = 0;
+
+    const Gint status = ginqopenws(1, 0, &ids, &count);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1, count);
+    EXPECT_EQ(secondId, listedId);
+    EXPECT_EQ(GWSAC, getGksOpState());
+}
+
+TEST_F(TestMultipleWorkstations, listsOpenIdsInOpeningOrder)
+{
+    Gint listedId = -1;
+    Gintlist ids{0, &listedId};
+    Gint count = 0;
+
+    const Gint status = ginqopenws(1, 1, &ids, &count);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(2, count);
+    ASSERT_EQ(1, ids.number);
+    EXPECT_EQ(secondId, listedId);
 }
 
 using PolylinePaths = std::vector<std::vector<Gpoint>>;

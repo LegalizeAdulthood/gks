@@ -30,8 +30,7 @@ static Gopst g_opState = GGKCL;
 
 enum
 {
-    MAX_OPEN_WS = 1,
-    MAX_ACTIVE_WS = 1,
+    MAX_WORKSTATIONS = 8,
     MAX_SEGMENT_ASSOC = 0,
     MAX_NUM_TRANSFORMS = 2,
     MAX_NUM_COLORS = 64
@@ -47,16 +46,16 @@ struct GGKSDescription
 static GGKSDescription g_gksDescription =
 {
     GLMA,
-    { MAX_OPEN_WS, MAX_ACTIVE_WS, MAX_SEGMENT_ASSOC },
+    { MAX_WORKSTATIONS, MAX_WORKSTATIONS, MAX_SEGMENT_ASSOC },
     MAX_NUM_TRANSFORMS
 };
 
 struct GGKSState
 {
     Gint numOpenWs;
-    Gint openWs[MAX_OPEN_WS];
+    Gint openWs[MAX_WORKSTATIONS];
     Gint numActiveWs;
-    Gint activeWs[MAX_ACTIVE_WS];
+    Gint activeWs[MAX_WORKSTATIONS];
     Gint currentTransform;
     Gint numTransforms;
     Gtran transforms[MAX_NUM_TRANSFORMS];
@@ -103,9 +102,9 @@ static constexpr Gtran identityNormalization{
 static GGKSState g_initialGksState =
 {
     0,
-    {-1},
+    {},
     0,
-    {-1},
+    {},
     0,
     0,
     {
@@ -406,7 +405,7 @@ static GWSState initialWsState()
     };
 }
 
-static GWSState g_wsState[MAX_OPEN_WS];
+static GWSState g_wsState[MAX_WORKSTATIONS];
 static gks::WorkstationFactory g_testWorkstationFactory;
 
 void gks::setWorkstationFactoryForTest(WorkstationFactory factory)
@@ -558,8 +557,16 @@ bool wsIsOpen(Gint wsId)
 
 inline bool wsIsActive(Gint wsId)
 {
-    const Gint *const last = std::cend(g_gksState.activeWs);
+    const Gint *const last = g_gksState.activeWs + g_gksState.numActiveWs;
     return std::find(std::cbegin(g_gksState.activeWs), last, wsId) != last;
+}
+
+void removeWorkstationId(Gint *ids, Gint &count, Gint wsId)
+{
+    Gint *const end = ids + count;
+    Gint *const entry = std::find(ids, end, wsId);
+    std::move(entry + 1, end, entry);
+    --count;
 }
 
 inline bool rectIsValid(const Glimit *rect)
@@ -1180,10 +1187,7 @@ Gint gclosews(Gint wsId)
     const bool closed = state.backend->close();
     state.backend.reset();
     state = {};
-    std::stable_partition(&g_gksState.openWs[0], &g_gksState.openWs[g_gksState.numOpenWs],
-        [wsId](Gint value) { return value != wsId; });
-    --g_gksState.numOpenWs;
-    g_gksState.openWs[g_gksState.numOpenWs] = -1;
+    removeWorkstationId(g_gksState.openWs, g_gksState.numOpenWs, wsId);
     if (g_gksState.numOpenWs == 0)
     {
         g_opState = GGKOP;
@@ -1280,8 +1284,7 @@ Gint gdeactivatews(Gint wsId)
         return GERROR_WS_NOT_ACTIVE;
     }
 
-    --g_gksState.numActiveWs;
-    g_gksState.activeWs[g_gksState.numActiveWs] = -1;
+    removeWorkstationId(g_gksState.activeWs, g_gksState.numActiveWs, wsId);
     if (g_gksState.numActiveWs == 0)
     {
         g_opState = GWSOP;
