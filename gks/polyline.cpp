@@ -86,11 +86,18 @@ Gfloat gks::workstationScale(const Gtran &transform)
         (viewport.ymax - viewport.ymin) / (window.ymax - window.ymin));
 }
 
+Gpoint gks::mapWorkstationPoint(const Gpoint &point, const Gtran &transform, Gfloat scale)
+{
+    return {
+        transform.v.xmin + (point.x - transform.w.xmin) * scale,
+        transform.v.ymin + (point.y - transform.w.ymin) * scale
+    };
+}
+
 void gks::forEachDevicePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
     const PolylineVisitor &visit)
 {
     const Glimit &window = transform.w;
-    const Glimit &viewport = transform.v;
     const Gfloat scale = workstationScale(transform);
 
     forEachClippedPolyline(points, window,
@@ -100,10 +107,7 @@ void gks::forEachDevicePolyline(const std::vector<Gpoint> &points, const Gtran &
             devicePoints.reserve(path.size());
             for (const Gpoint &point : path)
             {
-                devicePoints.push_back({
-                    viewport.xmin + (point.x - window.xmin) * scale,
-                    viewport.ymin + (point.y - window.ymin) * scale
-                });
+                devicePoints.push_back(mapWorkstationPoint(point, transform, scale));
             }
             visit(devicePoints);
         });

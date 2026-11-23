@@ -8,6 +8,7 @@
 namespace
 {
 constexpr char graphMode = '\x1d';
+constexpr char pointPlotMode = '\x1c';
 constexpr char alphaMode = '\x1f';
 
 void appendAddress(const Gpoint &point, std::string &output)
@@ -27,6 +28,8 @@ void appendAddress(const Gpoint &point, std::string &output)
 class Tek4014Protocol : public gks::TerminalProtocol
 {
 public:
+    explicit Tek4014Protocol(bool enhanced) : enhanced(enhanced) {}
+
     void open(std::string &output) override
     {
         output.push_back(alphaMode);
@@ -49,6 +52,30 @@ public:
         }
     }
 
+    bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
+        std::string &output) override
+    {
+        if (type != GMK_DOT || colorIndex != 1)
+        {
+            return false;
+        }
+
+        if (enhanced)
+        {
+            output.push_back(pointPlotMode);
+            appendAddress(deviceCenter, output);
+            output.push_back(alphaMode);
+        }
+        else
+        {
+            // The first address moves the dark beam. The second writes the dot.
+            output.push_back(graphMode);
+            appendAddress(deviceCenter, output);
+            appendAddress(deviceCenter, output);
+        }
+        return true;
+    }
+
     void clear(std::string &output) override
     {
         output.append("\x1b\x0c");
@@ -58,6 +85,9 @@ public:
     {
         output.push_back(alphaMode);
     }
+
+private:
+    bool enhanced;
 };
 } // namespace
 
@@ -66,8 +96,14 @@ std::unique_ptr<gks::Workstation> gks::openTek4014(const Gconn *connection)
     return openTek4014WithSink(openTerminalByteStream(connection));
 }
 
+std::unique_ptr<gks::Workstation> gks::openTek4014Enhanced(const Gconn *connection)
+{
+    return openCharacterTerminal(openTerminalByteStream(connection),
+        std::make_unique<Tek4014Protocol>(true));
+}
+
 std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
     std::unique_ptr<TerminalByteSink> sink)
 {
-    return openCharacterTerminal(std::move(sink), std::make_unique<Tek4014Protocol>());
+    return openCharacterTerminal(std::move(sink), std::make_unique<Tek4014Protocol>(false));
 }

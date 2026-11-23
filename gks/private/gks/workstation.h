@@ -14,6 +14,11 @@ public:
     virtual ~Workstation() = default;
     virtual void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex) {}
+    // Return false to request the shared vector rendering for this marker.
+    virtual bool drawMarker([[maybe_unused]] const Gpoint &center,
+        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] const Glimit *clip,
+        [[maybe_unused]] Gint type, [[maybe_unused]] Gfloat size,
+        [[maybe_unused]] Gint colorIndex, [[maybe_unused]] Gfloat radius) { return false; }
     virtual void setColor([[maybe_unused]] Gint index,
         [[maybe_unused]] const Gcobundl &color) {}
     virtual bool clear(Gclrflag flag) { return true; }

@@ -129,8 +129,7 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, [[maybe_unused]] Gint lineType,
         Gint colorIndex, std::string &output) override
     {
-        output.append("\x1bML");
-        appendPositiveInteger(colorIndex, output);
+        appendLineColor(colorIndex, output);
         output.append("\x1bLF");
         appendAddress(devicePoints.front(), output);
         for (std::size_t i = 1; i < devicePoints.size(); ++i)
@@ -138,6 +137,28 @@ public:
             output.append("\x1bLG");
             appendAddress(devicePoints[i], output);
         }
+    }
+
+    bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
+        std::string &output) override
+    {
+        // The color terminals share these fixed-size marker definitions.
+        Gint markerNumber;
+        switch (type)
+        {
+        case GMK_DOT: markerNumber = 0; break;
+        case GMK_PLUS: markerNumber = 2; break;
+        case GMK_STAR: markerNumber = 3; break;
+        case GMK_CIRCLE: markerNumber = 4; break;
+        case GMK_DIAGONAL_CROSS: markerNumber = 5; break;
+        default: return false;
+        }
+        appendLineColor(colorIndex, output);
+        output.append("\x1bMM");
+        appendPositiveInteger(markerNumber, output);
+        output.append("\x1bLH");
+        appendAddress(deviceCenter, output);
+        return true;
     }
 
     void setColor(Gint index, const Gcobundl &color, std::string &output) override
@@ -159,6 +180,12 @@ public:
     }
 
 private:
+    static void appendLineColor(Gint colorIndex, std::string &output)
+    {
+        output.append("\x1bML");
+        appendPositiveInteger(colorIndex, output);
+    }
+
     void configure(std::string &output, std::string_view initializeSurface) const
     {
         output.append("\x1b%!0\x1bLV0");

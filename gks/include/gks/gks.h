@@ -24,6 +24,7 @@ typedef Gint Gwstype;
 #define GWSTYPE_X11 3
 #define GWSTYPE_WIN32 4
 #define GWSTYPE_TEK4205 5
+#define GWSTYPE_TEK4014_ENHANCED 6 // Enhanced Graphics Module installed
 
 // Predefined line types
 #define GLN_SOLID 1

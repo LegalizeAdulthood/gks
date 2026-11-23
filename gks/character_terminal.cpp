@@ -49,6 +49,12 @@ bool writeAll(gks::TerminalByteSink &sink, std::string_view remaining)
     return true;
 }
 
+bool containsMarker(const Glimit &limit, const Gpoint &center, Gfloat radius)
+{
+    return center.x - radius >= limit.xmin && center.x + radius <= limit.xmax
+        && center.y - radius >= limit.ymin && center.y + radius <= limit.ymax;
+}
+
 class CharacterTerminal : public gks::Workstation
 {
 public:
@@ -74,6 +80,25 @@ public:
                 protocol->polyline(devicePoints, lineType, colorIndex, pending);
                 hasDrawing = true;
             });
+    }
+
+    bool drawMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
+        Gint type, Gfloat size, Gint colorIndex, Gfloat radius) override
+    {
+        if (size != 1.0f || !containsMarker(transform.w, center, radius)
+            || (clip && !containsMarker(*clip, center, radius)))
+        {
+            return false;
+        }
+
+        prepareOutput();
+        if (!protocol->drawMarker(gks::mapWorkstationPoint(center, transform,
+                gks::workstationScale(transform)), type, colorIndex, pending))
+        {
+            return false;
+        }
+        hasDrawing = true;
+        return true;
     }
 
     void setColor(Gint index, const Gcobundl &color) override

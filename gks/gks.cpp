@@ -341,6 +341,8 @@ static const WorkstationType g_workstationTypes[] =
     polylineWorkstation(GWSTYPE_TEK4205, gks::tek4205Width, gks::tek4205Height,
         gks::openTek4205, {gks::tek4205ColorCount, GCOLOR, gks::tek4205ColorCount},
         gks::tek4205Colors.data()),
+    polylineWorkstation(GWSTYPE_TEK4014_ENHANCED, gks::tek4014Width,
+        gks::tek4014Height, gks::openTek4014Enhanced),
 #ifdef GKS_HAVE_X11
     polylineWorkstation(GWSTYPE_X11, gks::x11Width,
         gks::x11Height, gks::openX11),
@@ -1353,7 +1355,11 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
     }
     for (const Gpoint &center : markers.centers)
     {
-        gks::forEachMarkerStroke(center, markers.type, radius, submitStroke);
+        if (!backend.drawMarker(center, transform, markers.clip ? &*markers.clip : nullptr,
+                markers.type, markers.size, markers.colorIndex, radius))
+        {
+            gks::forEachMarkerStroke(center, markers.type, radius, submitStroke);
+        }
     }
 }
 

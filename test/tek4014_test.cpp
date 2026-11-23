@@ -5,6 +5,7 @@
 #include <gks/gks.h>
 #include <gks/tek4014.h>
 
+#include <algorithm>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -46,8 +47,9 @@ protected:
     void SetUp() override
     {
         TestGKSOpen::SetUp();
-        path = std::string("tek-capture-")
-            + testing::UnitTest::GetInstance()->current_test_info()->name() + ".tek";
+        std::string testName = testing::UnitTest::GetInstance()->current_test_info()->name();
+        std::replace(testName.begin(), testName.end(), '/', '-');
+        path = "tek-capture-" + testName + ".tek";
         ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), type));
     }
 
@@ -108,6 +110,128 @@ const TerminalBytes tek4205Setup{
     "0000" "1F4F4F4" "2F400" "30F40" "400F4" "50F4F4" "6F40F4" "7F4F40"
     "8F4C20" "9C2F40" ":0F4C2" ";0C2F4" "<C20F4" "=F40C2" ">B1B1B1" "?D2D2D2"
 };
+
+struct ColorMarkerCase
+{
+    Gwstype type;
+    TerminalBytes setup;
+};
+
+void PrintTo(const ColorMarkerCase &value, std::ostream *output)
+{
+    *output << (value.type == GWSTYPE_TEK4105 ? "Tektronix 4105" : "Tektronix 4205");
+}
+
+class TestTekColorMarker : public TestTekCapture,
+    public testing::WithParamInterface<ColorMarkerCase>
+{
+public:
+    TestTekColorMarker() : TestTekCapture(GetParam().type) {}
+
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTekCapture::SetUp());
+        Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    }
+
+    void expectVectorMarker() const
+    {
+        const TerminalBytes output = readOutput();
+        EXPECT_EQ(0u, output.bytes.find(GetParam().setup.bytes + "\x1bML1\x1bLF"));
+        EXPECT_EQ(std::string::npos, output.bytes.find("\x1bLH"));
+    }
+};
+
+TEST_P(TestTekColorMarker, drawsNativePlusInTheRequestedColor)
+{
+    Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(2));
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{GetParam().setup.bytes +
+        "\x1bML2\x1bMM2\x1bLH\x20\x6a\x6c\x20\x4c"}), readOutput());
+}
+
+TEST_P(TestTekColorMarker, fallsBackForAScaledMarker)
+{
+    Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2.0f));
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    expectVectorMarker();
+}
+
+TEST_P(TestTekColorMarker, fallsBackForAPartlyClippedMarker)
+{
+    Gpoint center{0.01f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    expectVectorMarker();
+}
+
+TEST_P(TestTekColorMarker, replaysTheNativeMarkerAtTheRemappedPosition)
+{
+    Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    Glimit newViewport{0.0f, 120.0f, 0.0f, 120.0f};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &newViewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{GetParam().setup.bytes +
+        "\x1bML1\x1bMM2\x1bLH\x20\x6a\x6c\x20\x4c"
+        "\x1b\x0c\x1bML1\x1bMM2\x1bLH\x20\x60\x6f\x20\x4f"}), readOutput());
+}
+
+INSTANTIATE_TEST_SUITE_P(ColorTerminals, TestTekColorMarker, testing::Values(
+    ColorMarkerCase{GWSTYPE_TEK4105, tek4105Setup},
+    ColorMarkerCase{GWSTYPE_TEK4205, tek4205Setup}));
+
+class TestTek4014Enhanced : public TestTekCapture
+{
+public:
+    TestTek4014Enhanced() : TestTekCapture(GWSTYPE_TEK4014_ENHANCED) {}
+};
+
+TEST_F(TestTek4014Enhanced, entersAndExitsPointPlotForADot)
+{
+    Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+    Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1f\x1c\x21\x72\x21\x52\x1f"}), readOutput());
+}
+
+TEST_F(TestTek4014, plotsADotWithARepeatedAddress)
+{
+    Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+    Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1f\x1d\x21\x72\x21\x52"
+        "\x21\x72\x21\x52"}), readOutput());
+}
 
 TEST_F(TestTek4205, configuresFourBitGraphicsAndRgbPalette)
 {
