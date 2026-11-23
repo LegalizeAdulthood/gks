@@ -1,14 +1,18 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 
+#include <gks/character_terminal.h>
 #include <gks/gks.h>
+#include <gks/tek4014.h>
 
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iterator>
 #include <ostream>
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -129,5 +133,109 @@ TEST_F(TestTek4014, reportsMonochromeFacilities)
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ(GMONOCHROME, facilities.coavail);
     EXPECT_EQ(2, count);
+}
+class ScriptedByteSink : public gks::TerminalByteSink
+{
+public:
+    TerminalBytes output;
+    std::deque<gks::TerminalWriteResult> writes;
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        if (writes.empty())
+        {
+            output.bytes.append(bytes);
+            return {bytes.size(), false};
+        }
+
+        const gks::TerminalWriteResult result = writes.front();
+        writes.pop_front();
+        output.bytes.append(bytes.substr(0, result.count));
+        return result;
+    }
+};
+
+class TestTek4014WriteRecovery : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 17;
+    ScriptedByteSink *sink = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *connection)
+        {
+            std::unique_ptr<ScriptedByteSink> stream = std::make_unique<ScriptedByteSink>();
+            sink = stream.get();
+            return gks::openTek4014WithSink(std::move(stream));
+        });
+        ASSERT_EQ(GERROR_NONE, gopenws(wsId, "scripted", GWSTYPE_TEK4014));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void TearDown() override
+    {
+        gks::setWorkstationFactoryForTest({});
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+
+        TestGKSOpen::TearDown();
+    }
+
+    Gint drawDiagonal()
+    {
+        Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+        return gpolyline(numOf(points), points);
+    }
+
+    void failMidAddress()
+    {
+        ASSERT_EQ(GERROR_NONE, drawDiagonal());
+        sink->writes = {{3, false}, {0, true}};
+    }
+};
+
+TEST_F(TestTek4014WriteRecovery, sendsOnlyTheUnwrittenBytesAfterShortWrites)
+{
+    ASSERT_EQ(GERROR_NONE, drawDiagonal());
+    sink->writes = {{2, false}, {1, false}};
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1f\x1d\x20\x60\x20\x40\x38\x6b\x38\x4b"}),
+        sink->output);
+}
+
+TEST_F(TestTek4014WriteRecovery, reportsFailureAfterAnIncompleteAddress)
+{
+    ASSERT_NO_FATAL_FAILURE(failMidAddress());
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    EXPECT_TRUE(expectError(status, GERROR_IO_ERROR_WHILE_WRITING_WS,
+        GFN_UPDATE_WORKSTATION));
+}
+
+TEST_F(TestTek4014WriteRecovery, restartsInAlphaModeBeforeDrawingAgain)
+{
+    ASSERT_NO_FATAL_FAILURE(failMidAddress());
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gupdatews(wsId, GPERFORM));
+    sink->output.bytes.clear();
+    Gpoint next[]{{1.0f, 1.0f}, {0.0f, 0.0f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(next), next));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1f\x1f\x1d\x38\x6b\x38\x4b\x20\x60\x20\x40"}),
+        sink->output);
 }
 } // namespace

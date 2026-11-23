@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace
 {
@@ -31,6 +32,12 @@ public:
         output.push_back(alphaMode);
     }
 
+    void resynchronize(std::string &output) override
+    {
+        // Allow for an interrupted escape sequence before selecting alpha mode.
+        output.append(2, alphaMode);
+    }
+
     void polyline(const std::vector<Gpoint> &devicePoints, [[maybe_unused]] Gint lineType,
         [[maybe_unused]] Gint colorIndex, std::string &output) override
     {
@@ -56,6 +63,11 @@ public:
 
 std::unique_ptr<gks::Workstation> gks::openTek4014(const Gconn *connection)
 {
-    return openCharacterTerminal(openTerminalByteStream(connection),
-        std::make_unique<Tek4014Protocol>());
+    return openTek4014WithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
+    std::unique_ptr<TerminalByteSink> sink)
+{
+    return openCharacterTerminal(std::move(sink), std::make_unique<Tek4014Protocol>());
 }

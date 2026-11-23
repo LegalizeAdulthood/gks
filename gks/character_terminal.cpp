@@ -2,7 +2,7 @@
 #include <gks/polyline.h>
 
 #include <algorithm>
-#include <fstream>
+#include <cstdio>
 #include <utility>
 
 namespace
@@ -11,25 +11,44 @@ class StreamByteSink : public gks::TerminalByteSink
 {
 public:
     explicit StreamByteSink(const Gconn *connection)
-        : stream(connection, std::ios::binary)
+        : stream(std::fopen(connection, "wb"), std::fclose)
     {
+        // Counts must describe bytes accepted by the stream, not buffered data.
+        if (stream && std::setvbuf(stream.get(), nullptr, _IONBF, 0) != 0)
+        {
+            stream.reset();
+        }
     }
 
     bool isOpen() const
     {
-        return stream.is_open();
+        return stream != nullptr;
     }
 
-    bool write(std::string_view bytes) override
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
     {
-        stream.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-        stream.flush();
-        return static_cast<bool>(stream);
+        std::clearerr(stream.get());
+        const std::size_t written = std::fwrite(bytes.data(), 1, bytes.size(), stream.get());
+        return {written, std::ferror(stream.get()) != 0};
     }
 
 private:
-    std::ofstream stream;
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> stream;
 };
+
+bool writeAll(gks::TerminalByteSink &sink, std::string_view remaining)
+{
+    while (!remaining.empty())
+    {
+        const gks::TerminalWriteResult result = sink.writeSome(remaining);
+        if (result.failed || result.count == 0 || result.count > remaining.size())
+        {
+            return false;
+        }
+        remaining.remove_prefix(result.count);
+    }
+    return true;
+}
 
 class CharacterTerminal : public gks::Workstation
 {
@@ -67,29 +86,48 @@ public:
         {
             return true;
         }
+        prepareOutput();
         protocol->clear(pending);
+        if (!update())
+        {
+            return false;
+        }
         hasDrawing = false;
-        return update();
+        return true;
     }
 
     bool update() override
     {
-        if (pending.empty())
-        {
-            return true;
-        }
-        const bool written = sink->write(pending);
+        prepareOutput();
+        const bool written = writeAll(*sink, pending);
         pending.clear();
+        if (!written)
+        {
+            // A prefix may already be visible. Discard the batch and resync
+            // before encoding more commands.
+            needsRecovery = true;
+            hasDrawing = true;
+        }
         return written;
     }
 
     bool close() override
     {
+        prepareOutput();
         protocol->close(pending);
         return update();
     }
 
 private:
+    void prepareOutput()
+    {
+        if (needsRecovery)
+        {
+            protocol->resynchronize(pending);
+            needsRecovery = false;
+        }
+    }
+
     void drawPath(const std::vector<Gpoint> &path, const Glimit &window,
         const Glimit &viewport, Gfloat scale, Gint lineType, Gint colorIndex)
     {
@@ -102,6 +140,7 @@ private:
                 viewport.ymin + (point.y - window.ymin) * scale
             });
         }
+        prepareOutput();
         protocol->polyline(devicePoints, lineType, colorIndex, pending);
         hasDrawing = true;
     }
@@ -110,6 +149,7 @@ private:
     std::unique_ptr<gks::TerminalProtocol> protocol;
     std::string pending;
     bool hasDrawing = false;
+    bool needsRecovery = false;
 };
 } // namespace
 

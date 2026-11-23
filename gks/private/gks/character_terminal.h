@@ -2,16 +2,24 @@
 
 #include <gks/workstation.h>
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 
 namespace gks
 {
+struct TerminalWriteResult
+{
+    std::size_t count;
+    bool failed;
+};
+
 class TerminalByteSink
 {
 public:
     virtual ~TerminalByteSink() = default;
-    virtual bool write(std::string_view bytes) = 0;
+    // Report the accepted prefix. A short write can succeed and allow a retry.
+    virtual TerminalWriteResult writeSome(std::string_view bytes) = 0;
 };
 
 class TerminalProtocol
@@ -19,6 +27,8 @@ class TerminalProtocol
 public:
     virtual ~TerminalProtocol() = default;
     virtual void open(std::string &output) = 0;
+    // Reset encoder state and append commands to restore the terminal state.
+    virtual void resynchronize(std::string &output) = 0;
     virtual void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output) = 0;
     virtual void clear(std::string &output) = 0;
