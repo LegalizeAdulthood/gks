@@ -6,6 +6,8 @@
 namespace gks
 {
 // Both operations use the Xgks font metrics and glyph transforms.
-Gextent strokeTextExtent(const Text &text);
-void forEachTextStroke(const Text &text, const PolylineVisitor &visit);
+Gextent strokeTextExtent(const Text &text, bool fill = false);
+bool usesGliFilledFont(const Text &text);
+Gtxfac terminalTextFacilities();
+void forEachTextStroke(const Text &text, const PolylineVisitor &visit, bool fill = false);
 }

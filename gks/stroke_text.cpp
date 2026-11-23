@@ -10,6 +10,7 @@
 namespace
 {
 #include <gks/x11_stroke_fonts.inc>
+#include <gks/gli_fill_font.inc>
 
 struct Glyph
 {
@@ -44,6 +45,8 @@ struct Font
     Gfloat height = 0;
     Gfloat top = 0;
     Gfloat bottom = 0;
+
+    Font() = default;
 
     explicit Font(std::string_view source)
     {
@@ -88,6 +91,94 @@ struct Font
         return glyph.strokes.empty() ? glyphs[' '] : glyph;
     }
 };
+
+struct GliGlyphRecord
+{
+    int offset;
+    int count;
+    int width;
+};
+
+int unpackGliCoordinate(int coordinate)
+{
+    return coordinate > 64 ? 64 - coordinate : coordinate;
+}
+
+Font loadGliFilledFont()
+{
+    std::istringstream source(gliFillFontSource);
+    std::string line;
+    std::getline(source, line); // Number of character records.
+    std::array<GliGlyphRecord, 95> records{};
+    for (GliGlyphRecord &record : records)
+    {
+        std::getline(source, line);
+        std::istringstream fields(line.substr(1));
+        fields >> record.offset >> record.count >> record.width;
+    }
+    int packedCount = 0;
+    source >> packedCount;
+    std::vector<int> packed(packedCount);
+    for (int &value : packed)
+    {
+        source >> value;
+    }
+
+    Font font;
+    for (std::size_t i = 0; i < records.size(); ++i)
+    {
+        const GliGlyphRecord &record = records[i];
+        Glyph &glyph = font.glyphs[' ' + i];
+        for (int j = 0; j < record.count; ++j)
+        {
+            const int value = packed[record.offset - 1 + j];
+            const int coordinates = value % 16384;
+            glyph.addPoint(value < 16384 ? 'm' : 'n',
+                {static_cast<Gfloat>(unpackGliCoordinate(coordinates / 128)),
+                    static_cast<Gfloat>(unpackGliCoordinate(coordinates % 128))});
+        }
+        const Gfloat left = static_cast<int>((glyph.bounds.xmin + glyph.bounds.xmax) / 2)
+            - record.width / 2;
+        for (std::vector<Gpoint> &contour : glyph.strokes)
+        {
+            for (Gpoint &point : contour)
+            {
+                point.x -= left;
+            }
+        }
+        glyph.bounds.xmin = std::min(0.0f, glyph.bounds.xmin - left);
+        glyph.bounds.xmax = static_cast<Gfloat>(record.width);
+    }
+
+    const Gfloat baseline = font.glyphs['A'].bounds.ymin;
+    font.height = font.glyphs['A'].bounds.ymax - baseline;
+    font.width = font.height;
+    font.top = font.glyphs['{'].bounds.ymax - baseline;
+    font.bottom = font.glyphs['{'].bounds.ymin - baseline;
+    for (Glyph &glyph : font.glyphs)
+    {
+        if (glyph.strokes.empty())
+        {
+            continue;
+        }
+        glyph.bounds.ymin -= baseline;
+        glyph.bounds.ymax -= baseline;
+        for (std::vector<Gpoint> &contour : glyph.strokes)
+        {
+            for (Gpoint &point : contour)
+            {
+                point.y -= baseline;
+            }
+        }
+    }
+    return font;
+}
+
+const Font &gliFilledFont()
+{
+    static const Font filled = loadGliFilledFont();
+    return filled;
+}
 
 const Font &strokeFont(Gint number)
 {
@@ -227,9 +318,9 @@ void alignVertical(Layout &layout, Gfloat length, Gfloat spacingY)
     layout.box.ymax = std::max(layout.box.ymax, std::max(start, end));
 }
 
-Layout layoutText(const gks::Text &text)
+Layout layoutText(const gks::Text &text, bool fill)
 {
-    const Font &font = strokeFont(text.font.font);
+    const Font &font = fill ? gliFilledFont() : strokeFont(text.font.font);
     Layout layout{text, font, {}, {}, {}, {}};
     if (text.string.empty())
     {
@@ -276,18 +367,31 @@ Layout layoutText(const gks::Text &text)
 }
 } // namespace
 
-Gextent gks::strokeTextExtent(const Text &text)
+bool gks::usesGliFilledFont(const Text &text)
 {
-    const Layout layout = layoutText(text);
+    return text.font.prec == GP_STROKE && text.font.font == -51;
+}
+
+Gtxfac gks::terminalTextFacilities()
+{
+    static Gtxfp fonts[]{{1, GP_STROKE}, {2, GP_STROKE}, {3, GP_STROKE},
+        {4, GP_STROKE}, {5, GP_STROKE}, {6, GP_STROKE}, {7, GP_STROKE},
+        {8, GP_STROKE}, {9, GP_STROKE}, {-51, GP_STROKE}};
+    return {10, fonts, 0, 0.01f, 1024.0f, 0, 0.001f, 1024.0f, 6};
+}
+
+Gextent gks::strokeTextExtent(const Text &text, bool fill)
+{
+    const Layout layout = layoutText(text, fill);
     const Glimit &box = layout.box;
     return {layout.map(layout.concat), layout.map({box.xmin, box.ymin}),
         layout.map({box.xmax, box.ymin}), layout.map({box.xmax, box.ymax}),
         layout.map({box.xmin, box.ymax})};
 }
 
-void gks::forEachTextStroke(const Text &text, const PolylineVisitor &visit)
+void gks::forEachTextStroke(const Text &text, const PolylineVisitor &visit, bool fill)
 {
-    const Layout layout = layoutText(text);
+    const Layout layout = layoutText(text, fill);
     for (const Placement &placement : layout.glyphs)
     {
         for (const std::vector<Gpoint> &stroke : placement.glyph->strokes)

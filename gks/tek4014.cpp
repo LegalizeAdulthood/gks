@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/stroke_text.h>
 #include <gks/tek4014.h>
 
 #include <algorithm>
@@ -10,6 +11,8 @@ namespace
 constexpr char graphMode = '\x1d';
 constexpr char pointPlotMode = '\x1c';
 constexpr char alphaMode = '\x1f';
+constexpr char storageMode[] = "\x1b`";
+constexpr char writeThroughMode[] = "\x1bp";
 
 void appendAddress(const Gpoint &point, std::string &output)
 {
@@ -39,6 +42,10 @@ public:
     {
         // Allow for an interrupted escape sequence before selecting alpha mode.
         output.append(2, alphaMode);
+        if (usedWriteThrough)
+        {
+            output.append(storageMode);
+        }
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, [[maybe_unused]] Gint lineType,
@@ -76,6 +83,25 @@ public:
         return true;
     }
 
+    bool supportsStrokeText() const override { return !enhanced; }
+
+    void beginText(Gint colorIndex, std::string &output) override
+    {
+        if (colorIndex == 0)
+        {
+            output.append(writeThroughMode);
+            usedWriteThrough = true;
+        }
+    }
+
+    void endText(Gint colorIndex, std::string &output) override
+    {
+        if (colorIndex == 0)
+        {
+            output.append(storageMode);
+        }
+    }
+
     void clear(std::string &output) override
     {
         output.append("\x1b\x0c");
@@ -88,8 +114,14 @@ public:
 
 private:
     bool enhanced;
+    bool usedWriteThrough = false;
 };
 } // namespace
+
+Gtxfac gks::tek4014TextFacilities()
+{
+    return terminalTextFacilities();
+}
 
 std::unique_ptr<gks::Workstation> gks::openTek4014(const Gconn *connection)
 {

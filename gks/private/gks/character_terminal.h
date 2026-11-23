@@ -34,6 +34,11 @@ public:
     virtual bool drawMarker([[maybe_unused]] const Gpoint &deviceCenter,
         [[maybe_unused]] Gint type, [[maybe_unused]] Gint colorIndex,
         [[maybe_unused]] std::string &output) { return false; }
+    virtual bool supportsStrokeText() const { return false; }
+    virtual void beginText([[maybe_unused]] Gint colorIndex,
+        [[maybe_unused]] std::string &output) {}
+    virtual void endText([[maybe_unused]] Gint colorIndex,
+        [[maybe_unused]] std::string &output) {}
     virtual void setColor([[maybe_unused]] Gint index, [[maybe_unused]] const Gcobundl &color,
         [[maybe_unused]] std::string &output) {}
     virtual void clear(std::string &output) = 0;

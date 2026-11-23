@@ -1,6 +1,9 @@
 #include <gks/character_terminal.h>
 #include <gks/polyline.h>
+#include <gks/stroke_text.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <utility>
 
@@ -55,6 +58,52 @@ bool containsMarker(const Glimit &limit, const Gpoint &center, Gfloat radius)
         && center.y - radius >= limit.ymin && center.y + radius <= limit.ymax;
 }
 
+void forEachFillSpan(const std::vector<Gpoint> &contour, const Gtran &transform,
+    const Glimit *clip, const gks::PolylineVisitor &visit)
+{
+    if (contour.size() < 3)
+    {
+        return;
+    }
+
+    const Gfloat scale = gks::workstationScale(transform);
+    const Gfloat originY = transform.v.ymin;
+    const Glimit &window = transform.w;
+    const auto [low, high] = std::minmax_element(contour.begin(), contour.end(),
+        [](const Gpoint &a, const Gpoint &b) { return a.y < b.y; });
+    const Gfloat bottom = std::max(low->y, clip ? std::max(window.ymin, clip->ymin) : window.ymin);
+    const Gfloat top = std::min(high->y, clip ? std::min(window.ymax, clip->ymax) : window.ymax);
+    if (!(scale > 0 && bottom <= top))
+    {
+        return;
+    }
+
+    const int first = static_cast<int>(std::ceil(originY + (bottom - window.ymin) * scale));
+    const int last = static_cast<int>(std::floor(originY + (top - window.ymin) * scale));
+    std::vector<Gfloat> crossings;
+    crossings.reserve(contour.size());
+    // Scan at device-row spacing, with one intersection per shared vertex.
+    for (int row = first; row <= last; ++row)
+    {
+        const Gfloat y = window.ymin + (row - originY) / scale;
+        crossings.clear();
+        for (std::size_t i = 0, j = contour.size() - 1; i < contour.size(); j = i++)
+        {
+            const Gpoint &a = contour[j];
+            const Gpoint &b = contour[i];
+            if ((a.y > y) != (b.y > y))
+            {
+                crossings.push_back(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
+            }
+        }
+        std::sort(crossings.begin(), crossings.end());
+        for (std::size_t i = 1; i < crossings.size(); i += 2)
+        {
+            visit({{crossings[i - 1], y}, {crossings[i], y}});
+        }
+    }
+}
+
 class CharacterTerminal : public gks::Workstation
 {
 public:
@@ -100,6 +149,67 @@ public:
             return false;
         }
         hasDrawing = true;
+        return true;
+    }
+
+    void drawText(const gks::Text &text, const Gtran &transform) override
+    {
+        if (!protocol->supportsStrokeText())
+        {
+            return;
+        }
+
+        bool began = false;
+        const gks::PolylineVisitor encode = [&](const std::vector<Gpoint> &devicePoints)
+        {
+            if (!began)
+            {
+                prepareOutput();
+                protocol->beginText(text.colorIndex, pending);
+                began = true;
+            }
+            protocol->polyline(devicePoints, GLN_SOLID, text.colorIndex, pending);
+        };
+        const gks::PolylineVisitor map = [&](const std::vector<Gpoint> &points)
+        {
+            gks::forEachDevicePolyline(points, transform, encode);
+        };
+        const Glimit *clip = text.clip ? &*text.clip : nullptr;
+        const gks::PolylineVisitor draw = [&](const std::vector<Gpoint> &points)
+        {
+            if (clip)
+            {
+                gks::forEachClippedPolyline(points, *clip, map);
+            }
+            else
+            {
+                map(points);
+            }
+        };
+        const bool filled = gks::usesGliFilledFont(text);
+        gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &points)
+        {
+            if (filled)
+            {
+                forEachFillSpan(points, transform, clip, draw);
+            }
+            draw(points);
+        }, filled);
+        if (began)
+        {
+            protocol->endText(text.colorIndex, pending);
+            hasDrawing = true;
+        }
+    }
+
+    bool textExtent(const gks::Text &text, [[maybe_unused]] const Gtran &transform,
+        Gextent &extent) const override
+    {
+        if (!protocol->supportsStrokeText())
+        {
+            return false;
+        }
+        extent = gks::strokeTextExtent(text, gks::usesGliFilledFont(text));
         return true;
     }
 

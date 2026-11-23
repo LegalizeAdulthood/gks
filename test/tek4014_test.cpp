@@ -394,6 +394,121 @@ TEST_F(TestTek4105, rejectsOutOfRangePaletteComponents)
     EXPECT_TRUE(expectError(status, GERROR_INVALID_COLOR, GFN_SET_COLOR_REPRESENTATION));
 }
 
+class TestTek4014Text : public TestTek4014
+{
+protected:
+    Gpoint anchor{0.25f, 0.25f};
+    const std::string glyphA{
+        "\x1d\x21\x66\x21\x40\x20\x79\x20\x59"
+        "\x1d\x21\x66\x21\x40\x20\x79\x21\x48"
+        "\x1d\x20\x7d\x20\x5c\x20\x7d\x21\x45"
+    };
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4014::SetUp());
+        Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.2f));
+    }
+
+    void plotA()
+    {
+        ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_F(TestTek4014, reportsTheStrokeAndFilledOutlineFonts)
+{
+    Gtxfp fonts[10]{};
+    Gint count = 0;
+    Gtxfac facilities{};
+    facilities.fp_list = fonts;
+
+    const Gint status = ginqtextfacil(GWSTYPE_TEK4014, numOf(fonts), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(10, count);
+    ASSERT_EQ(count, facilities.fps);
+    EXPECT_EQ(1, fonts[0].font);
+    EXPECT_EQ(GP_STROKE, fonts[0].prec);
+    EXPECT_EQ(-51, fonts[count - 1].font);
+    EXPECT_EQ(GP_STROKE, fonts[count - 1].prec);
+}
+
+TEST_F(TestTek4014Text, drawsTheGlyphAsSolidStorageVectors)
+{
+    ASSERT_NO_FATAL_FAILURE(plotA());
+
+    EXPECT_EQ((TerminalBytes{"\x1f" + glyphA}), readOutput());
+}
+
+TEST_F(TestTek4014Text, fillsTheGliOutlineFontWithScanlineVectors)
+{
+    Gtxfp font{-51, GP_STROKE};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.4f));
+
+    ASSERT_NO_FATAL_FAILURE(plotA());
+
+    const TerminalBytes output = readOutput();
+    EXPECT_GT(std::count(output.bytes.begin(), output.bytes.end(), '\x1d'), 15);
+}
+
+TEST_F(TestTek4014Text, reportsTheExtentOfTheStrokeGlyph)
+{
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &anchor, "A", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(anchor.x + 0.2f * 80 / 110, extent.concat.x);
+    EXPECT_FLOAT_EQ(anchor.y, extent.concat.y);
+    EXPECT_FLOAT_EQ(anchor.x, extent.corner_1.x);
+    EXPECT_FLOAT_EQ(anchor.y + 0.2f * 105 / 160, extent.corner_3.y);
+}
+
+TEST_F(TestTek4014Text, usesWriteThroughForBackgroundText)
+{
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(0));
+
+    ASSERT_NO_FATAL_FAILURE(plotA());
+
+    EXPECT_EQ((TerminalBytes{"\x1f\x1bp" + glyphA + "\x1b`"}), readOutput());
+}
+
+TEST_F(TestTek4014Text, clipsGlyphStrokesAtTheNormalizationViewport)
+{
+    Glimit viewport{0.0f, 0.5f, 0.0f, 1.0f};
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    anchor.x = 0.96f;
+
+    ASSERT_NO_FATAL_FAILURE(plotA());
+
+    EXPECT_EQ((TerminalBytes{"\x1f"
+        "\x1d\x21\x60\x21\x52\x20\x79\x21\x50"
+        "\x1d\x20\x7d\x21\x51\x20\x7d\x21\x52"}), readOutput());
+}
+
+TEST_F(TestTek4014Text, replaysTheRetainedLayoutAfterRemapping)
+{
+    ASSERT_NO_FATAL_FAILURE(plotA());
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.4f));
+    Glimit viewport{0.0f, 120.0f, 0.0f, 120.0f};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1f" + glyphA + "\x1b\x0c"
+        "\x1d\x21\x6e\x21\x47\x20\x7e\x20\x5e"
+        "\x1d\x21\x6e\x21\x47\x20\x7e\x21\x4f"
+        "\x1d\x21\x63\x21\x41\x21\x63\x21\x4c"}), readOutput());
+}
+
 TEST_F(TestTek4014, drawsPlusMarkerAsSeparateVectors)
 {
     Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};

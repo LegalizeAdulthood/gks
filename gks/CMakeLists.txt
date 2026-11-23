@@ -5,6 +5,10 @@ add_library(gks
     gks.cpp
     marker.cpp
     polyline.cpp
+    stroke_text.cpp
+    private/gks/stroke_text.h
+    private/gks/x11_stroke_fonts.inc
+    private/gks/gli_fill_font.inc
     tek4014.cpp
     tek_color.cpp
     private/gks/character_terminal.h
@@ -19,10 +23,6 @@ add_library(gks
 target_include_directories(gks PUBLIC include PRIVATE private)
 target_folder(gks "Libraries")
 
-if(GKS_ENABLE_X11 OR GKS_ENABLE_WIN32)
-    target_sources(gks PRIVATE stroke_text.cpp private/gks/stroke_text.h
-        private/gks/x11_stroke_fonts.inc)
-endif()
 
 if(GKS_ENABLE_X11)
     target_sources(gks PRIVATE x11_workstation.cpp private/gks/x11_workstation.h)

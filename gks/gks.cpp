@@ -353,13 +353,20 @@ WorkstationType win32WorkstationType()
 }
 #endif
 
+WorkstationType tek4014WorkstationType()
+{
+    WorkstationType type = polylineWorkstation(GWSTYPE_TEK4014, gks::tek4014Width,
+        gks::tek4014Height, gks::openTek4014);
+    type.description.textFacilities = gks::tek4014TextFacilities();
+    return type;
+}
+
 static const WorkstationType g_workstationTypes[] =
 {
     polylineWorkstation(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
         gks::openTek4105, {gks::tek4105ColorCount, GCOLOR, gks::tek4105ColorCount},
         gks::tek4105Colors.data()),
-    polylineWorkstation(GWSTYPE_TEK4014, gks::tek4014Width,
-        gks::tek4014Height, gks::openTek4014),
+    tek4014WorkstationType(),
     polylineWorkstation(GWSTYPE_TEK4205, gks::tek4205Width, gks::tek4205Height,
         gks::openTek4205, {gks::tek4205ColorCount, GCOLOR, gks::tek4205ColorCount},
         gks::tek4205Colors.data()),
