@@ -553,14 +553,14 @@ TEST_F(TestWSOpen, setWorkstationWindow)
     ASSERT_EQ(ymax, transform.current.w.ymax);
 }
 
-TEST_F(TestWSOpen, textExtent)
+TEST_F(TestWSOpen, textExtentReportsUnsupportedRealization)
 {
     Gpoint pos{0.1f, 0.1f};
     Gextent value{};
 
     const Gint status = ginqtextextent(wsId, &pos, "Hello, World!", &value);
 
-    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_TRUE(expectError(status, GERROR_FONT_PREC_NOT_SUPPORTED, GFN_INQUIRE_TEXT_EXTENT));
 }
 
 TEST(TestWorkstation, closeLastWorkstationEntersGGKOPState)

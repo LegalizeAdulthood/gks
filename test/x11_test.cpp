@@ -5,6 +5,7 @@
 #include <X11/Xutil.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <thread>
@@ -374,6 +375,195 @@ TEST_F(TestX11Marker, fallsBackWhenNativeDiagonalsCollapse)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     EXPECT_EQ(foreground(), pixelAt(markerX + 1, markerY + 1));
+}
+
+class TestX11TextPath : public TestX11, public testing::WithParamInterface<Gtxpath>
+{
+};
+
+TEST_P(TestX11TextPath, concatenatesAlongTheSelectedPath)
+{
+    Gpoint anchor{0.5f, 0.5f};
+    Gextent extent{};
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
+    ASSERT_EQ(GERROR_NONE, gsettextpath(GetParam()));
+
+    const Gint status = ginqtextextent(wsId, &anchor, "A", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    // Xgks font 1 A extends to (80,105) in a (110,160) nominal cell.
+    constexpr Gfloat width = 0.1f * 80 / 110;
+    constexpr Gfloat height = 0.1f * 105 / 160;
+    switch (GetParam())
+    {
+    case GTP_LEFT:
+        EXPECT_FLOAT_EQ(anchor.x - width, extent.concat.x);
+        EXPECT_FLOAT_EQ(anchor.y, extent.concat.y);
+        break;
+    case GTP_UP:
+        EXPECT_FLOAT_EQ(anchor.x, extent.concat.x);
+        EXPECT_FLOAT_EQ(anchor.y + height, extent.concat.y);
+        break;
+    case GTP_DOWN:
+        EXPECT_FLOAT_EQ(anchor.x, extent.concat.x);
+        // NORMAL is TOP for downward text. The font top is 125 units.
+        EXPECT_FLOAT_EQ(anchor.y - 0.1f * 125 / 160, extent.concat.y);
+        break;
+    default:
+        EXPECT_FLOAT_EQ(anchor.x + width, extent.concat.x);
+        EXPECT_FLOAT_EQ(anchor.y, extent.concat.y);
+        break;
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Paths, TestX11TextPath,
+    testing::Values(GTP_RIGHT, GTP_LEFT, GTP_UP, GTP_DOWN));
+
+TEST_F(TestX11, textExtentUsesCharacterUpAndTheNormalizationTransform)
+{
+    Gpoint anchor{3.0f, 4.0f};
+    Gpoint up{2.0f, 0.0f};
+    Gextent extent{};
+    Glimit world{0.0f, 10.0f, 0.0f, 20.0f};
+    Glimit ndc{0.125f, 0.875f, 0.0f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &world));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &ndc));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(2.0f));
+
+    const Gint status = ginqtextextent(wsId, &anchor, "A", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NEAR(anchor.x, extent.concat.x, 1e-5f);
+    EXPECT_NEAR(anchor.y - 2.0f * 80 / 110, extent.concat.y, 1e-5f);
+    EXPECT_NEAR(anchor.x + 2.0f * 105 / 160, extent.corner_3.x, 1e-5f);
+}
+
+TEST_F(TestX11, textExtentCentersExpandedGlyphsWithSpacing)
+{
+    Gpoint anchor{0.5f, 0.5f};
+    Gtxalign align{GAH_CENTER, GAV_CAP};
+    Gextent extent{};
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
+    ASSERT_EQ(GERROR_NONE, gsetcharexpan(1.5f));
+    ASSERT_EQ(GERROR_NONE, gsetcharspace(0.25f));
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&align));
+
+    const Gint status = ginqtextextent(wsId, &anchor, "AA", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    constexpr Gfloat halfWidth = 0.1f * 1.5f * (80.0f / 110 + 0.25f);
+    EXPECT_FLOAT_EQ(anchor.x - halfWidth, extent.corner_1.x);
+    EXPECT_FLOAT_EQ(anchor.x + halfWidth, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(anchor.y, extent.corner_3.y);
+}
+
+TEST_F(TestX11, textExtentUsesTheSelectedBundledFont)
+{
+    Gpoint anchor{0.5f, 0.5f};
+    Gextent individual{};
+    Gextent bundled{};
+    Gasfs aspects{};
+    Gtxfp font{2, GP_STROKE};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "i", &individual));
+    ASSERT_EQ(GERROR_NONE, ginqasf(&aspects));
+    aspects.tx_fp = GBUNDLED;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+    ASSERT_EQ(GERROR_NONE, gsettextind(2));
+
+    const Gint status = ginqtextextent(wsId, &anchor, "i", &bundled);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(individual.concat.x, bundled.concat.x);
+    EXPECT_FLOAT_EQ(individual.corner_3.y, bundled.corner_3.y);
+}
+
+TEST_F(TestX11, reportsTheNineXgksStrokeFonts)
+{
+    Gtxfp fonts[9]{};
+    Gint count{};
+    Gtxfac facilities{};
+    facilities.fp_list = fonts;
+
+    const Gint status = ginqtextfacil(GWSTYPE_X11, numOf(fonts), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(9, count);
+    ASSERT_EQ(count, facilities.fps);
+    for (Gint i = 0; i < count; ++i)
+    {
+        EXPECT_EQ(i + 1, fonts[i].font);
+        EXPECT_EQ(GP_STROKE, fonts[i].prec);
+    }
+}
+
+class TestX11Text : public TestX11
+{
+protected:
+    Gpoint anchor{0.25f, 0.25f};
+
+    void SetUp() override
+    {
+        TestX11::SetUp();
+        if (HasFatalFailure() || IsSkipped())
+        {
+            return;
+        }
+        Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.2f));
+    }
+};
+
+TEST_F(TestX11Text, drawsTheReferenceGlyphAtTheInquiredExtent)
+{
+    Gextent extent{};
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "A", &extent));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const int left = static_cast<int>(std::lround(extent.corner_1.x * 100));
+    const int right = static_cast<int>(std::lround(extent.corner_3.x * 100));
+    const int top = static_cast<int>(std::lround(extent.corner_3.y * 100));
+    EXPECT_EQ(foreground(), pixelAt(left, lineY - 25));
+    EXPECT_EQ(foreground(), pixelAt(right, lineY - 25));
+    EXPECT_EQ(foreground(), pixelAt((left + right) / 2, lineY - top));
+    EXPECT_EQ(background(), pixelAt(left - 1, lineY - 25));
+}
+
+TEST_F(TestX11Text, clipsGlyphStrokesAtTheNormalizationViewport)
+{
+    Glimit viewport{0.0f, 0.5f, 0.0f, 1.0f};
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    anchor.x = 0.96f;
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(foreground(), pixelAt(48, lineY - 25));
+    EXPECT_EQ(background(), pixelAt(55, lineY - 25));
+}
+
+TEST_F(TestX11Text, replaysTheRetainedLayoutAfterRemapping)
+{
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.4f));
+    Glimit viewport{0.0f, 120.0f, 0.0f, 120.0f};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(foreground(), pixelAt(30, lineY - 30));
+    EXPECT_EQ(foreground(), pixelAt(47, lineY - 30));
+    EXPECT_EQ(background(), pixelAt(65, lineY - 30));
+    EXPECT_EQ(background(), pixelAt(25, lineY - 25));
 }
 
 TEST_F(TestX11, closeDestroysTheWindow)

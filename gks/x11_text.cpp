@@ -1,0 +1,314 @@
+#include <gks/x11_text.h>
+#include <gks/x11_workstation.h>
+
+#include <algorithm>
+#include <array>
+#include <sstream>
+#include <string_view>
+
+// The stroke data and layout are adapted from Xgks. See the IBM notice
+// in x11_stroke_fonts.inc.
+namespace
+{
+#include <gks/x11_stroke_fonts.inc>
+
+struct Glyph
+{
+    Glimit bounds{};
+    std::vector<std::vector<Gpoint>> strokes;
+
+    void addPoint(char operation, Gpoint point)
+    {
+        if (strokes.empty())
+        {
+            bounds = {point.x, point.x, point.y, point.y};
+        }
+        else
+        {
+            bounds.xmin = std::min(bounds.xmin, point.x);
+            bounds.xmax = std::max(bounds.xmax, point.x);
+            bounds.ymin = std::min(bounds.ymin, point.y);
+            bounds.ymax = std::max(bounds.ymax, point.y);
+        }
+        if (operation == 'm' || strokes.empty())
+        {
+            strokes.emplace_back();
+        }
+        strokes.back().push_back(point);
+    }
+};
+
+struct Font
+{
+    std::array<Glyph, 256> glyphs;
+    Gfloat width = 0;
+    Gfloat height = 0;
+    Gfloat top = 0;
+    Gfloat bottom = 0;
+
+    explicit Font(std::string_view source)
+    {
+        std::istringstream input{std::string(source)};
+        Glyph *glyph = nullptr;
+        for (std::string line; std::getline(input, line);)
+        {
+            if (line.size() >= 3 && line[0] == 'C')
+            {
+                const unsigned char code = line.size() == 3
+                    ? static_cast<unsigned char>(line[2])
+                    : static_cast<unsigned char>(128 + static_cast<unsigned char>(line[3]));
+                glyph = &glyphs[code];
+                *glyph = {};
+            }
+            else if (glyph && !line.empty() && (line[0] == 'm' || line[0] == 'n'))
+            {
+                std::istringstream coordinates(line.substr(2));
+                Gpoint point{};
+                if (coordinates >> point.x >> point.y)
+                {
+                    glyph->addPoint(line[0], point);
+                }
+            }
+        }
+
+        // Equivalents of mkfont.c's nominal metrics and synthesized space.
+        for (const Glyph &entry : glyphs)
+        {
+            const Glimit &bounds = entry.bounds;
+            width = std::max(width, bounds.xmax - bounds.xmin);
+            height = std::max(height, bounds.ymax - bounds.ymin);
+            top = std::max(top, bounds.ymax);
+            bottom = std::min(bottom, bounds.ymin);
+        }
+        glyphs[' '].bounds = {0, glyphs['N'].bounds.xmax, 0, glyphs['N'].bounds.ymax};
+    }
+
+    const Glyph &get(unsigned char character) const
+    {
+        const Glyph &glyph = glyphs[character];
+        return glyph.strokes.empty() ? glyphs[' '] : glyph;
+    }
+};
+
+const Font &strokeFont(Gint number)
+{
+    static const std::array<Font, 9> fonts{Font(fontSources[0]), Font(fontSources[1]),
+        Font(fontSources[2]), Font(fontSources[3]), Font(fontSources[4]), Font(fontSources[5]),
+        Font(fontSources[6]), Font(fontSources[7]), Font(fontSources[8])};
+    return fonts[number >= 1 && number <= static_cast<Gint>(fonts.size()) ? number - 1 : 0];
+}
+
+Gfloat horizontalReference(const Glimit &box, Gtxhor alignment)
+{
+    switch (alignment)
+    {
+    case GAH_CENTER: return (box.xmin + box.xmax) / 2;
+    case GAH_RIGHT: return box.xmax;
+    default: return box.xmin;
+    }
+}
+
+Gfloat fontAlignment(const Font &font, Gtxver alignment)
+{
+    switch (alignment)
+    {
+    case GAV_TOP: return font.top;
+    case GAV_CAP: return font.glyphs['A'].bounds.ymax;
+    case GAV_HALF: return font.glyphs['a'].bounds.ymax;
+    case GAV_BOTTOM: return font.bottom;
+    default: return 0;
+    }
+}
+
+struct Placement
+{
+    const Glyph *glyph;
+    Gpoint origin;
+};
+
+struct Layout
+{
+    const gks::Text &text;
+    const Font &font;
+    std::vector<Placement> glyphs;
+    Glimit box;
+    Gpoint alignment;
+    Gpoint concat;
+
+    Gpoint map(Gpoint point) const
+    {
+        const Gfloat x = (point.x - alignment.x) * text.expansion / font.width;
+        const Gfloat y = (point.y - alignment.y) / font.height;
+        return {text.anchor.x + x * text.base.x + y * text.up.x,
+            text.anchor.y + x * text.base.y + y * text.up.y};
+    }
+};
+
+Gpoint nextOrigin(Gpoint point, const Glimit &current, const Glimit &next,
+    Gtxpath path, Gfloat spacingX, Gfloat spacingY)
+{
+    switch (path)
+    {
+    case GTP_LEFT: point.x -= next.xmax + spacingX; break;
+    case GTP_UP: point.y += current.ymax - next.ymin + spacingY; break;
+    case GTP_DOWN: point.y -= next.ymax - current.ymin + spacingY; break;
+    default: point.x += current.xmax + spacingX; break;
+    }
+    return point;
+}
+
+void alignHorizontal(Layout &layout, Gfloat length)
+{
+    const gks::Text &text = layout.text;
+    const Glimit &first = layout.glyphs.front().glyph->bounds;
+    const bool left = text.path == GTP_LEFT;
+    const Gfloat start = left ? first.xmax : first.xmin;
+    const Gfloat end = left ? first.xmax - length : length;
+    Glimit alignmentBox = layout.box;
+    alignmentBox.xmin = std::min(start, end);
+    alignmentBox.xmax = std::max(start, end);
+    const Gtxhor horizontal = text.alignment.hor == GAH_NORMAL
+        ? (left ? GAH_RIGHT : GAH_LEFT) : text.alignment.hor;
+    layout.alignment.x = horizontal == GAH_LEFT && !left
+        ? 0 : horizontalReference(alignmentBox, horizontal);
+    layout.alignment.y = fontAlignment(layout.font, text.alignment.ver);
+
+    layout.concat = {end, layout.alignment.y};
+    if (horizontal == GAH_CENTER)
+    {
+        layout.concat.x = layout.alignment.x;
+    }
+    else if (horizontal == (left ? GAH_LEFT : GAH_RIGHT))
+    {
+        layout.concat.x = start;
+    }
+    layout.box.xmin = std::min(layout.box.xmin, alignmentBox.xmin);
+    layout.box.xmax = std::max(layout.box.xmax, alignmentBox.xmax);
+}
+
+void alignVertical(Layout &layout, Gfloat length, Gfloat spacingY)
+{
+    const gks::Text &text = layout.text;
+    const Glimit &first = layout.glyphs.front().glyph->bounds;
+    const bool up = text.path == GTP_UP;
+    const Gfloat start = up ? first.ymin : first.ymax;
+    const Gfloat end = up ? length : first.ymax - length;
+    const Gtxhor horizontal = text.alignment.hor == GAH_NORMAL
+        ? GAH_CENTER : text.alignment.hor;
+    const Gtxver vertical = text.alignment.ver == GAV_NORMAL
+        ? (up ? GAV_BASE : GAV_TOP) : text.alignment.ver;
+    Glimit alignmentBox = layout.box;
+    alignmentBox.xmin = 0;
+    layout.alignment.x = horizontalReference(alignmentBox, horizontal);
+    layout.concat = {layout.alignment.x, end};
+    switch (vertical)
+    {
+    case GAV_TOP:
+        layout.alignment.y = up ? length : layout.font.top;
+        layout.concat.y = up ? start : end;
+        break;
+    case GAV_CAP:
+        layout.alignment.y = up ? length + spacingY : fontAlignment(layout.font, GAV_CAP);
+        layout.concat.y = up ? start : end;
+        break;
+    case GAV_HALF:
+        layout.alignment.y = up ? length / 2 : first.ymax - length / 2;
+        layout.concat.y = layout.alignment.y;
+        break;
+    case GAV_BOTTOM:
+        layout.alignment.y = (up ? 0 : end) + layout.font.bottom;
+        layout.concat.y = up ? end : start;
+        break;
+    default:
+        layout.alignment.y = up ? 0 : end;
+        layout.concat.y = up ? end : start;
+        break;
+    }
+    layout.box.ymin = std::min(layout.box.ymin, std::min(start, end));
+    layout.box.ymax = std::max(layout.box.ymax, std::max(start, end));
+}
+
+Layout layoutText(const gks::Text &text)
+{
+    const Font &font = strokeFont(text.font.font);
+    Layout layout{text, font, {}, {}, {}, {}};
+    if (text.string.empty())
+    {
+        return layout;
+    }
+
+    const Gfloat spacingX = font.width * text.spacing;
+    const Gfloat spacingY = font.height * text.spacing;
+    const bool vertical = text.path == GTP_UP || text.path == GTP_DOWN;
+    Gfloat length = 0;
+    Gpoint origin{};
+    const Glyph *previous = nullptr;
+    layout.glyphs.reserve(text.string.size());
+    for (unsigned char character : text.string)
+    {
+        const Glyph &glyph = font.get(character);
+        const Glimit &bounds = glyph.bounds;
+        if (previous)
+        {
+            origin = nextOrigin(origin, previous->bounds, bounds, text.path, spacingX, spacingY);
+            layout.box.xmin = std::min(layout.box.xmin, origin.x + bounds.xmin);
+            layout.box.xmax = std::max(layout.box.xmax, origin.x + bounds.xmax);
+            layout.box.ymin = std::min(layout.box.ymin, origin.y + bounds.ymin);
+            layout.box.ymax = std::max(layout.box.ymax, origin.y + bounds.ymax);
+        }
+        else
+        {
+            layout.box = bounds;
+        }
+        length += vertical ? bounds.ymax - bounds.ymin + spacingY : bounds.xmax + spacingX;
+        layout.glyphs.push_back({&glyph, origin});
+        previous = &glyph;
+    }
+
+    if (vertical)
+    {
+        alignVertical(layout, length, spacingY);
+    }
+    else
+    {
+        alignHorizontal(layout, length);
+    }
+    return layout;
+}
+} // namespace
+
+Gtxfac gks::x11TextFacilities()
+{
+    static Gtxfp fonts[]{{1, GP_STROKE}, {2, GP_STROKE}, {3, GP_STROKE},
+        {4, GP_STROKE}, {5, GP_STROKE}, {6, GP_STROKE}, {7, GP_STROKE},
+        {8, GP_STROKE}, {9, GP_STROKE}};
+    return {9, fonts, 0, 0.01f, 1024.0f, 0, 0.001f, 1024.0f, 6};
+}
+
+Gextent gks::x11TextExtent(const Text &text)
+{
+    const Layout layout = layoutText(text);
+    const Glimit &box = layout.box;
+    return {layout.map(layout.concat), layout.map({box.xmin, box.ymin}),
+        layout.map({box.xmax, box.ymin}), layout.map({box.xmax, box.ymax}),
+        layout.map({box.xmin, box.ymax})};
+}
+
+void gks::forEachX11TextStroke(const Text &text, const PolylineVisitor &visit)
+{
+    const Layout layout = layoutText(text);
+    for (const Placement &placement : layout.glyphs)
+    {
+        for (const std::vector<Gpoint> &stroke : placement.glyph->strokes)
+        {
+            std::vector<Gpoint> points;
+            points.reserve(stroke.size());
+            for (const Gpoint &point : stroke)
+            {
+                points.push_back(layout.map(
+                    {point.x + placement.origin.x, point.y + placement.origin.y}));
+            }
+            visit(points);
+        }
+    }
+}

@@ -80,6 +80,7 @@ struct GGKSState
     Gint currentTextColorIndex;
     Gint currentTextIndex;
     Gtxalign currentTextAlign;
+    Gtxpath currentTextPath;
     Gtxfp currentTextFontPrec;
     Gfloat currentCharExpandFactor;
     Gfloat currentCharSpacing;
@@ -136,6 +137,7 @@ static GGKSState g_initialGksState =
     1,
     1,
     { GAH_NORMAL, GAV_NORMAL },
+    GTP_RIGHT,
     { 1, GP_STRING },
     1.0f,
     0.0f,
@@ -331,6 +333,16 @@ static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
     };
 }
 
+#ifdef GKS_HAVE_X11
+WorkstationType x11WorkstationType()
+{
+    WorkstationType type = polylineWorkstation(GWSTYPE_X11, gks::x11Width,
+        gks::x11Height, gks::openX11);
+    type.description.textFacilities = gks::x11TextFacilities();
+    return type;
+}
+#endif
+
 static const WorkstationType g_workstationTypes[] =
 {
     polylineWorkstation(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
@@ -344,8 +356,7 @@ static const WorkstationType g_workstationTypes[] =
     polylineWorkstation(GWSTYPE_TEK4014_ENHANCED, gks::tek4014Width,
         gks::tek4014Height, gks::openTek4014Enhanced),
 #ifdef GKS_HAVE_X11
-    polylineWorkstation(GWSTYPE_X11, gks::x11Width,
-        gks::x11Height, gks::openX11),
+    x11WorkstationType(),
 #endif
 #ifdef GKS_HAVE_WIN32
     polylineWorkstation(GWSTYPE_WIN32, gks::win32Width,
@@ -369,7 +380,7 @@ struct RetainedPolymarker
     Gint colorIndex;
 };
 
-using RetainedPrimitive = std::variant<RetainedPolyline, RetainedPolymarker>;
+using RetainedPrimitive = std::variant<RetainedPolyline, RetainedPolymarker, gks::Text>;
 
 struct GWSState
 {
@@ -834,6 +845,11 @@ Gint ginqpatwidth(Gpoint *value)
     return inquireGKSValue(value, g_gksState.currentPatWidthVec, GFN_INQUIRE_PATTERN_WIDTH);
 }
 
+Gint ginqtextpath(Gtxpath *value)
+{
+    return inquireGKSValue(value, g_gksState.currentTextPath, GFN_INQUIRE_TEXT_PATH);
+}
+
 Gint ginqtextalign(Gtxalign *value)
 {
     return inquireGKSValue(value, g_gksState.currentTextAlign, GFN_INQUIRE_TEXT_ALIGNMENT);
@@ -972,8 +988,14 @@ Gint gsetcharexpan(Gfloat value)
 
 Gint gsetcharheight(Gfloat value)
 {
-    return setGksValue(g_gksState.currentCharHeight, value, GFN_SET_CHARACTER_HEIGHT,
-        [value] { return value <= 0.0f ? GERROR_CHAR_HEIGHT_NOT_POSITIVE : GERROR_NONE; });
+    const Gint status = setGksValue(g_gksState.currentCharHeight, value, GFN_SET_CHARACTER_HEIGHT,
+        [value] { return value > 0.0f && std::isfinite(value)
+            ? GERROR_NONE : GERROR_CHAR_HEIGHT_NOT_POSITIVE; });
+    if (status == GERROR_NONE)
+    {
+        g_gksState.currentCharWidth = value;
+    }
+    return status;
 }
 
 Gint gsetcharspace(Gfloat value)
@@ -983,8 +1005,23 @@ Gint gsetcharspace(Gfloat value)
 
 Gint gsetcharup(Gpoint *value)
 {
-    return setGksValue(g_gksState.currentCharUp, value, GFN_SET_CHARACTER_UP_VECTOR,
-        [value] { return value->x == 0.0f && value->y == 0.0f ? GERROR_CHAR_UP_LENGTH_ZERO : GERROR_NONE; });
+    const double length = value ? std::hypot(static_cast<double>(value->x), value->y) : 0;
+    const Gint status = setGksValue(g_gksState.currentCharUp, value, GFN_SET_CHARACTER_UP_VECTOR,
+        [value, length]
+        {
+            if (!value)
+            {
+                return GERROR_C_NULLPTR;
+            }
+            return length > 0.0 && std::isfinite(length)
+                ? GERROR_NONE : GERROR_CHAR_UP_LENGTH_ZERO;
+        });
+    if (status == GERROR_NONE)
+    {
+        g_gksState.currentCharBase = {static_cast<Gfloat>(value->y / length),
+            static_cast<Gfloat>(-value->x / length)};
+    }
+    return status;
 }
 
 Gint gsetclip(Gclip value)
@@ -1057,6 +1094,13 @@ Gint gsetmarkertype(Gint value)
         [value] { return value == 0 ? GERROR_MARKER_TYPE_ZERO : GERROR_NONE; });
 }
 
+Gint gsettextpath(Gtxpath value)
+{
+    return setGksValue(g_gksState.currentTextPath, value, GFN_SET_TEXT_PATH,
+        [value] { return value >= GTP_RIGHT && value <= GTP_DOWN
+            ? GERROR_NONE : GERROR_INVALID_ENUM; });
+}
+
 Gint gsettextalign(Gtxalign *value)
 {
     return setGksValue(g_gksState.currentTextAlign, value, GFN_SET_TEXT_ALIGNMENT);
@@ -1077,7 +1121,7 @@ Gint gsettextfontprec(Gtxfp *fontPrec)
 Gint gsettextind(Gint value)
 {
     return setGksValue(g_gksState.currentTextIndex, value, GFN_SET_TEXT_INDEX,
-        [value] { return value < 1 || value > 1 ? GERROR_INVALID_TEXT_INDEX : GERROR_NONE; });
+        [value] { return value < 1 ? GERROR_INVALID_TEXT_INDEX : GERROR_NONE; });
 }
 
 Gint gsetviewport(Gint transform, Glimit *value)
@@ -1363,6 +1407,11 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
     }
 }
 
+void drawPrimitive(gks::Workstation &backend, const gks::Text &text, const Gtran &transform)
+{
+    backend.drawText(text, transform);
+}
+
 void drawRetainedPrimitive(gks::Workstation &backend, const RetainedPrimitive &primitive,
     const Gtran &transform)
 {
@@ -1476,17 +1525,6 @@ Gint ginqcolorrep(Gint wsId, Gint index, Gcobundl *value)
             }
             return GERROR_NONE;
         });
-}
-
-Gint ginqtextextent(Gint wsId, Gpoint *pos, const Gchar *text, Gextent *value)
-{
-    if (g_opState == GGKCL || g_opState == GGKOP)
-    {
-        gerrorhand(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_INQUIRE_TEXT_EXTENT, g_errFile);
-        return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
-    }
-
-    return GERROR_NONE;
 }
 
 Gint ginqwsconntype(Gint wsId, Gint buffSize, Gint *ctSize, Gwsct *ct)
@@ -1685,6 +1723,38 @@ const Gtran &currentNormalization()
     return number == 0 ? identityNormalization : g_gksState.transforms[number - 1];
 }
 
+Gpoint normalizeVector(const Gpoint &vector, const Gtran &transform)
+{
+    return {
+        vector.x * (transform.v.xmax - transform.v.xmin) / (transform.w.xmax - transform.w.xmin),
+        vector.y * (transform.v.ymax - transform.v.ymin) / (transform.w.ymax - transform.w.ymin)
+    };
+}
+
+gks::Text makeText(const Gpoint &anchor, const Gchar *string, const Gtran &transform)
+{
+    constexpr Gfloat bundleSpacing[]{0.15f, 0.15f, 0.20f, 0.15f, 0.10f, 0.10f};
+    const Gint index = g_gksState.currentTextIndex;
+    const Gint bundle = index >= 1 && index <= numOf(bundleSpacing) ? index : 1;
+    const Gasfs &asf = g_gksState.asfs;
+    const Gpoint base = g_gksState.currentCharBase;
+    const Gfloat height = g_gksState.currentCharHeight;
+    const Gfloat width = g_gksState.currentCharWidth;
+    return {
+        normalizePoint(anchor, transform),
+        normalizeVector({base.x * width, base.y * width}, transform),
+        normalizeVector({-base.y * height, base.x * height}, transform),
+        string,
+        g_gksState.clipping == GCLIP ? std::optional<Glimit>(transform.v) : std::nullopt,
+        g_gksState.currentTextAlign,
+        g_gksState.currentTextPath,
+        asf.tx_fp == GBUNDLED ? Gtxfp{bundle, GP_STROKE} : g_gksState.currentTextFontPrec,
+        asf.tx_color == GBUNDLED ? 1 : g_gksState.currentTextColorIndex,
+        asf.tx_exp == GBUNDLED ? 1.0f : g_gksState.currentCharExpandFactor,
+        asf.tx_space == GBUNDLED ? bundleSpacing[bundle - 1] : g_gksState.currentCharSpacing
+    };
+}
+
 std::vector<Gpoint> normalizePoints(Gint count, const Gpoint *points, const Gtran &transform)
 {
     std::vector<Gpoint> normalized;
@@ -1770,12 +1840,64 @@ Gint gpolymarker(Gint numPoints, Gpoint *points)
     return GERROR_NONE;
 }
 
+Gint ginqtextextent(Gint wsId, Gpoint *pos, const Gchar *text, Gextent *value)
+{
+    GError error = GERROR_NONE;
+    const GWSState *state = findWorkstation(wsId);
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        error = GERROR_NOT_STATE_WSOP_WSAC_SGOP;
+    }
+    else if (wsId < 0)
+    {
+        error = GERROR_INVALID_WSID;
+    }
+    else if (!state)
+    {
+        error = GERROR_WS_NOT_OPEN;
+    }
+    else if (!pos || !text || !value)
+    {
+        error = GERROR_C_NULLPTR;
+    }
+    else if (!*text)
+    {
+        error = GERROR_INVALID_STRING_CODE;
+    }
+    else
+    {
+        const Gtran &normalization = currentNormalization();
+        Gextent ndc{};
+        if (state->backend->textExtent(makeText(*pos, text, normalization),
+                state->transform.current, ndc))
+        {
+            const Gtran inverse{normalization.v, normalization.w};
+            *value = {normalizePoint(ndc.concat, inverse), normalizePoint(ndc.corner_1, inverse),
+                normalizePoint(ndc.corner_2, inverse), normalizePoint(ndc.corner_3, inverse),
+                normalizePoint(ndc.corner_4, inverse)};
+            return GERROR_NONE;
+        }
+        error = GERROR_FONT_PREC_NOT_SUPPORTED;
+    }
+    gerrorhand(error, GFN_INQUIRE_TEXT_EXTENT, g_errFile);
+    return error;
+}
+
 Gint gtext(Gpoint *start, const Gchar *text)
 {
     if (g_opState != GWSAC && g_opState != GSGOP)
     {
         gerrorhand(GERROR_NOT_STATE_WSAC_SGOP, GFN_TEXT, g_errFile);
         return GERROR_NOT_STATE_WSAC_SGOP;
+    }
+    if (!start || !text)
+    {
+        gerrorhand(GERROR_C_NULLPTR, GFN_TEXT, g_errFile);
+        return GERROR_C_NULLPTR;
+    }
+    if (*text)
+    {
+        dispatchPrimitive(makeText(*start, text, currentNormalization()));
     }
     return GERROR_NONE;
 }

@@ -143,6 +143,7 @@ typedef enum GError
     GERROR_MATH_ERROR = 308,
     // C language binding
     GERROR_C_NULLPTR = 2000,
+    GERROR_INVALID_ENUM = 2000,
 } GError;
 
 // Non-standard
@@ -234,6 +235,8 @@ typedef enum GFunction
     GFN_SET_WORKSTATION_WINDOW,
     GFN_TEXT,
     GFN_UPDATE_WORKSTATION,
+    GFN_SET_TEXT_PATH,
+    GFN_INQUIRE_TEXT_PATH,
 } GFunction;
 
 // Non-standard

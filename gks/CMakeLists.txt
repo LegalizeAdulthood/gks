@@ -13,13 +13,16 @@ add_library(gks
     private/gks/tek4014.h
     private/gks/tek4105.h
     private/gks/tek4205.h
+    private/gks/text.h
     private/gks/workstation.h
     ../doc/Level_ma.txt)
 target_include_directories(gks PUBLIC include PRIVATE private)
 target_folder(gks "Libraries")
 
 if(GKS_ENABLE_X11)
-    target_sources(gks PRIVATE x11_workstation.cpp private/gks/x11_workstation.h)
+    target_sources(gks PRIVATE x11_workstation.cpp x11_text.cpp
+        private/gks/x11_workstation.h private/gks/x11_text.h
+        private/gks/x11_stroke_fonts.inc)
     target_compile_definitions(gks PRIVATE GKS_HAVE_X11)
     target_link_libraries(gks PRIVATE X11::X11)
 endif()

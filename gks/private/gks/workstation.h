@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gks/gks.h>
+#include <gks/text.h>
 
 #include <functional>
 #include <memory>
@@ -19,6 +19,13 @@ public:
         [[maybe_unused]] const Gtran &transform, [[maybe_unused]] const Glimit *clip,
         [[maybe_unused]] Gint type, [[maybe_unused]] Gfloat size,
         [[maybe_unused]] Gint colorIndex, [[maybe_unused]] Gfloat deviceRadius) { return false; }
+    virtual void drawText([[maybe_unused]] const Text &text,
+        [[maybe_unused]] const Gtran &transform) {}
+    virtual bool textExtent([[maybe_unused]] const Text &text,
+        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] Gextent &extent) const
+    {
+        return false;
+    }
     virtual void setColor([[maybe_unused]] Gint index,
         [[maybe_unused]] const Gcobundl &color) {}
     virtual bool clear(Gclrflag flag) { return true; }

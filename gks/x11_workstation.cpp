@@ -1,4 +1,5 @@
 #include <gks/marker.h>
+#include <gks/x11_text.h>
 #include <gks/x11_workstation.h>
 
 #include <X11/Xlib.h>
@@ -185,16 +186,57 @@ public:
             return false;
         }
 
-        XRectangle rectangle{static_cast<short>(bounds.left), static_cast<short>(bounds.top),
-            static_cast<unsigned short>(bounds.right - bounds.left + 1),
-            static_cast<unsigned short>(bounds.bottom - bounds.top + 1)};
         Display *connection = display.get();
-        XSetClipRectangles(connection, graphics, 0, 0, &rectangle, 1, Unsorted);
+        setGraphicsClip(bounds);
         XSetForeground(connection, graphics, colorIndex == 0 ? background : foreground);
         drawXgksMarker(connection, backing, graphics, type, static_cast<int>(x),
             static_cast<int>(y), deviceRadius);
         XSetClipMask(connection, graphics, None);
         markDrawn();
+        return true;
+    }
+
+    void drawText(const gks::Text &text, const Gtran &transform) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const Glimit *clip = text.clip ? &*text.clip : nullptr;
+        const gks::MarkerPixelClip bounds =
+            gks::markerPixelClip(transform, clip, scale, width, height);
+        if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+        {
+            return;
+        }
+
+        const bool nativeClip = fitsXCoordinate(bounds.left) && fitsXCoordinate(bounds.top);
+        if (nativeClip)
+        {
+            setGraphicsClip(bounds);
+        }
+        const gks::PolylineVisitor drawStroke = [&](const std::vector<Gpoint> &points)
+        {
+            polyline(points, transform, GLN_SOLID, text.colorIndex);
+        };
+        gks::forEachX11TextStroke(text, [&](const std::vector<Gpoint> &points)
+        {
+            if (nativeClip || !clip)
+            {
+                drawStroke(points);
+            }
+            else
+            {
+                gks::forEachClippedPolyline(points, *clip, drawStroke);
+            }
+        });
+        if (nativeClip)
+        {
+            XSetClipMask(display.get(), graphics, None);
+        }
+    }
+
+    bool textExtent(const gks::Text &text, [[maybe_unused]] const Gtran &transform,
+        Gextent &extent) const override
+    {
+        extent = gks::x11TextExtent(text);
         return true;
     }
 
@@ -254,6 +296,14 @@ public:
     }
 
 private:
+    void setGraphicsClip(const gks::MarkerPixelClip &bounds)
+    {
+        XRectangle rectangle{static_cast<short>(bounds.left), static_cast<short>(bounds.top),
+            static_cast<unsigned short>(bounds.right - bounds.left + 1),
+            static_cast<unsigned short>(bounds.bottom - bounds.top + 1)};
+        XSetClipRectangles(display.get(), graphics, 0, 0, &rectangle, 1, Unsorted);
+    }
+
     void markDrawn()
     {
         dirty = true;

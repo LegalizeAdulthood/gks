@@ -116,6 +116,14 @@ typedef enum Gtxhor
     GAH_RIGHT
 } Gtxhor;
 
+typedef enum Gtxpath
+{
+    GTP_RIGHT = 1,
+    GTP_LEFT,
+    GTP_UP,
+    GTP_DOWN
+} Gtxpath;
+
 typedef enum Gtxprec
 {
     GP_STRING = 1,
@@ -412,6 +420,7 @@ Gint ginqpatheight(Gpoint *value);
 Gint ginqpatrefpt(Gpoint *value);
 Gint ginqpatwidth(Gpoint *value);
 Gint ginqtextalign(Gtxalign *value);
+Gint ginqtextpath(Gtxpath *value);
 Gint ginqtextcolorind(Gint *value);
 Gint ginqtextfontprec(Gtxfp *value);
 Gint ginqtextind(Gint *value);
@@ -444,6 +453,7 @@ Gint gsetmarkerind(Gint value);
 Gint gsetmarkersize(Gfloat value);
 Gint gsetmarkertype(Gint value);
 Gint gsettextalign(Gtxalign *value);
+Gint gsettextpath(Gtxpath value);
 Gint gsettextcolorind(Gint value);
 Gint gsettextfontprec(Gtxfp *fontPrec);
 Gint gsettextind(Gint value);
