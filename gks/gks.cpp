@@ -1356,7 +1356,7 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
     for (const Gpoint &center : markers.centers)
     {
         if (!backend.drawMarker(center, transform, markers.clip ? &*markers.clip : nullptr,
-                markers.type, markers.size, markers.colorIndex, radius))
+                markers.type, markers.size, markers.colorIndex, deviceRadius))
         {
             gks::forEachMarkerStroke(center, markers.type, radius, submitStroke);
         }

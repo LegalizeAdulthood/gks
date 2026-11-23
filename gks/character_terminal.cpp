@@ -83,8 +83,10 @@ public:
     }
 
     bool drawMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
-        Gint type, Gfloat size, Gint colorIndex, Gfloat radius) override
+        Gint type, Gfloat size, Gint colorIndex, Gfloat deviceRadius) override
     {
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gfloat radius = deviceRadius / scale;
         if (size != 1.0f || !containsMarker(transform.w, center, radius)
             || (clip && !containsMarker(*clip, center, radius)))
         {
@@ -93,7 +95,7 @@ public:
 
         prepareOutput();
         if (!protocol->drawMarker(gks::mapWorkstationPoint(center, transform,
-                gks::workstationScale(transform)), type, colorIndex, pending))
+                scale), type, colorIndex, pending))
         {
             return false;
         }

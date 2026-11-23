@@ -3,12 +3,80 @@
 
 #include <X11/Xlib.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace
 {
 using DisplayConnection = std::unique_ptr<Display, decltype(&XCloseDisplay)>;
+
+constexpr int fullArc = 360 * 64;
+
+XSegment markerSegment(int x, int y, int dx, int dy)
+{
+    return {static_cast<short>(x + dx), static_cast<short>(y + dy),
+        static_cast<short>(x - dx), static_cast<short>(y - dy)};
+}
+
+bool supportsNativeMarker(Gint type, Gfloat radius)
+{
+    switch (type)
+    {
+    case GMK_DOT:
+    case GMK_PLUS:
+    case GMK_CIRCLE:
+        return true;
+    case GMK_STAR:
+    case GMK_DIAGONAL_CROSS:
+        // Xgks truncates offsets. Fall back if both diagonals would coincide.
+        return radius >= 2.0f;
+    default:
+        return false;
+    }
+}
+
+void drawXgksMarker(Display *display, Drawable target, GC gc, Gint type,
+    int x, int y, Gfloat radius)
+{
+    const int left = static_cast<int>(x - radius);
+    const int top = static_cast<int>(y - radius);
+    const unsigned int diameter = static_cast<unsigned int>(2 * radius);
+    switch (type)
+    {
+    case GMK_DOT:
+        XFillArc(display, target, gc, left, top, diameter, diameter, 0, fullArc);
+        break;
+    case GMK_CIRCLE:
+        XDrawArc(display, target, gc, left, top, diameter, diameter, 0, fullArc);
+        break;
+    case GMK_PLUS:
+    {
+        const int offset = static_cast<int>(radius);
+        XSegment segments[]{markerSegment(x, y, -offset, 0), markerSegment(x, y, 0, offset)};
+        XDrawSegments(display, target, gc, segments, 2);
+        break;
+    }
+    default:
+    {
+        // Xgks uses 60-degree diagonals for both the star and the cross.
+        const int dx = static_cast<int>(0.5f * radius);
+        const int dy = static_cast<int>(0.866f * radius);
+        XSegment segments[]{markerSegment(x, y, -static_cast<int>(radius), 0),
+            markerSegment(x, y, dx, dy), markerSegment(x, y, dx, -dy)};
+        if (type == GMK_STAR)
+        {
+            XDrawSegments(display, target, gc, segments, 3);
+        }
+        else
+        {
+            XDrawSegments(display, target, gc, segments + 1, 2);
+        }
+        break;
+    }
+    }
+}
 
 class X11Workstation : public gks::Workstation
 {
@@ -84,9 +152,50 @@ public:
                 }
                 XDrawLines(display.get(), backing, graphics, vertices.data(),
                     static_cast<int>(vertices.size()), CoordModeOrigin);
-                dirty = true;
-                hasDrawing = true;
+                markDrawn();
             });
+    }
+
+    bool drawMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
+        Gint type, [[maybe_unused]] Gfloat size, Gint colorIndex, Gfloat deviceRadius) override
+    {
+        if (!supportsNativeMarker(type, deviceRadius))
+        {
+            return false;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint device = gks::mapWorkstationPoint(center, transform, scale);
+        const double x = std::round(device.x);
+        const double y = height - 1 - std::round(device.y);
+        const double extent = std::ceil(deviceRadius);
+        if (!fitsXCoordinate(x - extent) || !fitsXCoordinate(x + extent)
+            || !fitsXCoordinate(y - extent) || !fitsXCoordinate(y + extent))
+        {
+            return false;
+        }
+
+        const MarkerClip bounds = markerClip(transform, clip, scale);
+        if (!bounds.intersects(x, y, extent))
+        {
+            return true;
+        }
+        if (!fitsXCoordinate(bounds.left) || !fitsXCoordinate(bounds.top))
+        {
+            return false;
+        }
+
+        XRectangle rectangle{static_cast<short>(bounds.left), static_cast<short>(bounds.top),
+            static_cast<unsigned short>(bounds.right - bounds.left + 1),
+            static_cast<unsigned short>(bounds.bottom - bounds.top + 1)};
+        Display *connection = display.get();
+        XSetClipRectangles(connection, graphics, 0, 0, &rectangle, 1, Unsorted);
+        XSetForeground(connection, graphics, colorIndex == 0 ? background : foreground);
+        drawXgksMarker(connection, backing, graphics, type, static_cast<int>(x),
+            static_cast<int>(y), deviceRadius);
+        XSetClipMask(connection, graphics, None);
+        markDrawn();
+        return true;
     }
 
     bool clear(Gclrflag flag) override
@@ -145,6 +254,50 @@ public:
     }
 
 private:
+    struct MarkerClip
+    {
+        double left;
+        double right;
+        double top;
+        double bottom;
+
+        bool intersects(double x, double y, double radius) const
+        {
+            return left <= right && top <= bottom
+                && x + radius >= left && x - radius <= right
+                && y + radius >= top && y - radius <= bottom;
+        }
+    };
+
+    MarkerClip markerClip(const Gtran &transform, const Glimit *clip, Gfloat scale) const
+    {
+        const Glimit &windowClip = transform.w;
+        const Glimit bounds = clip ? Glimit{
+            std::max(windowClip.xmin, clip->xmin), std::min(windowClip.xmax, clip->xmax),
+            std::max(windowClip.ymin, clip->ymin), std::min(windowClip.ymax, clip->ymax)}
+            : windowClip;
+        const Gpoint lower = gks::mapWorkstationPoint({bounds.xmin, bounds.ymin}, transform, scale);
+        const Gpoint upper = gks::mapWorkstationPoint({bounds.xmax, bounds.ymax}, transform, scale);
+        return {
+            std::max(0.0, std::ceil(static_cast<double>(lower.x))),
+            std::min<double>(width - 1, std::floor(upper.x)),
+            std::max(0.0, height - 1 - std::floor(static_cast<double>(upper.y))),
+            std::min<double>(height - 1, height - 1 - std::ceil(lower.y))
+        };
+    }
+
+    void markDrawn()
+    {
+        dirty = true;
+        hasDrawing = true;
+    }
+
+    static bool fitsXCoordinate(double coordinate)
+    {
+        return coordinate >= std::numeric_limits<short>::min()
+            && coordinate <= std::numeric_limits<short>::max();
+    }
+
     void pollEvents()
     {
         XEvent event{};

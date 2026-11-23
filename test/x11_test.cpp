@@ -201,6 +201,181 @@ TEST_F(TestX11, updateReplaysLineAfterWindowResize)
     EXPECT_EQ(foreground(), pixelAt(lineX, attributes.height - 1));
 }
 
+class TestX11Marker : public TestX11
+{
+protected:
+    static constexpr int markerX = 50;
+    int markerY = 0;
+
+    void SetUp() override
+    {
+        TestX11::SetUp();
+        if (HasFatalFailure() || IsSkipped())
+        {
+            return;
+        }
+        Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        markerY = lineY - 50;
+    }
+
+    Gint plotMarker(Gfloat x = 0.5f, Gfloat y = 0.5f)
+    {
+        Gpoint center{x, y};
+        return gpolymarker(1, &center);
+    }
+};
+
+class TestX11NativeShape : public TestX11Marker, public testing::WithParamInterface<Gint>
+{
+protected:
+    void expectNativeRaster()
+    {
+        Display *display = observer.get();
+        constexpr int extent = 17;
+        constexpr int center = 8;
+        const Pixmap expected = XCreatePixmap(display, window, extent, extent,
+            DefaultDepth(display, DefaultScreen(display)));
+        GC gc = XCreateGC(display, expected, 0, nullptr);
+        XSetForeground(display, gc, background());
+        XFillRectangle(display, expected, gc, 0, 0, extent, extent);
+        XSetForeground(display, gc, foreground());
+        XSegment plus[]{{2, 8, 14, 8}, {8, 14, 8, 2}};
+        XSegment star[]{{2, 8, 14, 8}, {11, 13, 5, 3}, {11, 3, 5, 13}};
+        XSegment cross[]{{11, 13, 5, 3}, {11, 3, 5, 13}};
+        switch (GetParam())
+        {
+        case GMK_DOT:
+            XFillArc(display, expected, gc, 7, 7, 2, 2, 0, 360 * 64);
+            break;
+        case GMK_PLUS:
+            XDrawSegments(display, expected, gc, plus, numOf(plus));
+            break;
+        case GMK_STAR:
+            XDrawSegments(display, expected, gc, star, numOf(star));
+            break;
+        case GMK_CIRCLE:
+            XDrawArc(display, expected, gc, 2, 2, 12, 12, 0, 360 * 64);
+            break;
+        case GMK_DIAGONAL_CROSS:
+            XDrawSegments(display, expected, gc, cross, numOf(cross));
+            break;
+        }
+
+        XImage *reference = XGetImage(display, expected, 0, 0, extent, extent,
+            AllPlanes, ZPixmap);
+        XImage *actual = XGetImage(display, window, markerX - center, markerY - center,
+            extent, extent, AllPlanes, ZPixmap);
+        XFreeGC(display, gc);
+        XFreePixmap(display, expected);
+        if (reference && actual)
+        {
+            for (int y = 0; y < extent; ++y)
+            {
+                for (int x = 0; x < extent; ++x)
+                {
+                    EXPECT_EQ(XGetPixel(reference, x, y), XGetPixel(actual, x, y))
+                        << "marker pixel (" << x << ", " << y << ")";
+                }
+            }
+        }
+        else
+        {
+            ADD_FAILURE() << "Cannot read marker images";
+        }
+        if (reference)
+        {
+            XDestroyImage(reference);
+        }
+        if (actual)
+        {
+            XDestroyImage(actual);
+        }
+    }
+};
+
+TEST_P(TestX11NativeShape, matchesTheXgksNativeRasterAtDoubleScale)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GetParam()));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2.0f));
+
+    ASSERT_EQ(GERROR_NONE, plotMarker());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    expectNativeRaster();
+}
+
+INSTANTIATE_TEST_SUITE_P(StandardMarkers, TestX11NativeShape,
+    testing::Values(GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS));
+
+TEST_F(TestX11Marker, drawsWithTheBackgroundColorIndex)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, plotMarker());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(foreground(), pixelAt(markerX, markerY));
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(0));
+
+    ASSERT_EQ(GERROR_NONE, plotMarker());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(background(), pixelAt(markerX, markerY));
+}
+
+TEST_F(TestX11Marker, clipsANativeCircleAtTheWorkstationViewport)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_CIRCLE));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2.0f));
+
+    ASSERT_EQ(GERROR_NONE, plotMarker(0.99f));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(foreground(), pixelAt(93, markerY));
+    EXPECT_EQ(background(), pixelAt(105, markerY));
+}
+
+TEST_F(TestX11Marker, clipsANativeCircleAtTheNormalizationViewport)
+{
+    Glimit viewport{0.0f, 0.5f, 0.0f, 1.0f};
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_CIRCLE));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2.0f));
+
+    ASSERT_EQ(GERROR_NONE, plotMarker(0.98f));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(foreground(), pixelAt(43, markerY));
+    EXPECT_EQ(background(), pixelAt(55, markerY));
+}
+
+TEST_F(TestX11Marker, replaysANativeDotAtTheRemappedPosition)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    ASSERT_EQ(GERROR_NONE, plotMarker());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    Glimit viewport{0.0f, 120.0f, 0.0f, 120.0f};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(foreground(), pixelAt(60, lineY - 61));
+    EXPECT_EQ(background(), pixelAt(markerX, markerY));
+}
+
+TEST_F(TestX11Marker, fallsBackWhenNativeDiagonalsCollapse)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DIAGONAL_CROSS));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(0.25f));
+
+    ASSERT_EQ(GERROR_NONE, plotMarker());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(foreground(), pixelAt(markerX + 1, markerY + 1));
+}
+
 TEST_F(TestX11, closeDestroysTheWindow)
 {
     const Gint status = gclosews(wsId);
