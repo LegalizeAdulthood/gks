@@ -4,7 +4,9 @@
 
 #include <X11/Xlib.h>
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
 #include <limits>
 #include <utility>
 
@@ -89,6 +91,10 @@ public:
 
     ~X11Workstation() override
     {
+        if (nativeFont)
+        {
+            XFreeFont(display.get(), nativeFont);
+        }
         if (graphics)
         {
             XFreeGC(display.get(), graphics);
@@ -198,10 +204,8 @@ public:
 
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
-        const Gfloat scale = gks::workstationScale(transform);
         const Glimit *clip = text.clip ? &*text.clip : nullptr;
-        const gks::MarkerPixelClip bounds =
-            gks::markerPixelClip(transform, clip, scale, width, height);
+        const gks::MarkerPixelClip bounds = textClip(text, transform);
         if (bounds.left > bounds.right || bounds.top > bounds.bottom)
         {
             return;
@@ -211,6 +215,17 @@ public:
         if (nativeClip)
         {
             setGraphicsClip(bounds);
+        }
+        if (const std::optional<NativeText> layout = realizeText(text, transform, nativeClip))
+        {
+            Display *connection = display.get();
+            XSetForeground(connection, graphics, text.colorIndex == 0 ? background : foreground);
+            XSetFont(connection, graphics, layout->font->fid);
+            XDrawString(connection, backing, graphics, layout->x, layout->y,
+                text.string.data(), static_cast<int>(text.string.size()));
+            XSetClipMask(connection, graphics, None);
+            markDrawn();
+            return;
         }
         const gks::PolylineVisitor drawStroke = [&](const std::vector<Gpoint> &points)
         {
@@ -233,10 +248,13 @@ public:
         }
     }
 
-    bool textExtent(const gks::Text &text, [[maybe_unused]] const Gtran &transform,
+    bool textExtent(const gks::Text &text, const Gtran &transform,
         Gextent &extent) const override
     {
-        extent = gks::strokeTextExtent(text);
+        const gks::MarkerPixelClip bounds = textClip(text, transform);
+        const bool nativeClip = fitsXCoordinate(bounds.left) && fitsXCoordinate(bounds.top);
+        const std::optional<NativeText> layout = realizeText(text, transform, nativeClip);
+        extent = layout ? layout->extent : gks::strokeTextExtent(text);
         return true;
     }
 
@@ -296,6 +314,105 @@ public:
     }
 
 private:
+    struct NativeText
+    {
+        XFontStruct *font;
+        int x;
+        int y;
+        Gextent extent;
+    };
+
+    gks::MarkerPixelClip textClip(const gks::Text &text, const Gtran &transform) const
+    {
+        return gks::markerPixelClip(transform, text.clip ? &*text.clip : nullptr,
+            gks::workstationScale(transform), width, height);
+    }
+
+    XFontStruct *selectTextFont(const gks::Text &text, Gfloat scale) const
+    {
+        if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+            || text.expansion != 1 || text.spacing != 0 || text.base.y != 0 || text.up.x != 0
+            || text.base.x <= 0 || text.base.x != text.up.y || text.string.empty()
+            || text.string.size() > 4096
+            || text.alignment.ver == GAV_CAP || text.alignment.ver == GAV_HALF
+            || !std::all_of(text.string.begin(), text.string.end(), [](unsigned char code)
+                { return code >= 32 && code <= 126; }))
+        {
+            return nullptr;
+        }
+
+        if (!fontQueried)
+        {
+            nativeFont = XLoadQueryFont(display.get(), "fixed");
+            fontQueried = true;
+        }
+        if (nativeFont && nativeFont->min_byte1 == 0 && nativeFont->max_byte1 == 0
+            && nativeFont->min_char_or_byte2 <= 32 && nativeFont->max_char_or_byte2 >= 126
+            && nativeFont->max_bounds.width > 0
+            && text.string.size() * nativeFont->max_bounds.width <= std::numeric_limits<short>::max()
+            && std::abs(text.up.y * scale - nativeFont->ascent) <= 0.0001f)
+        {
+            return nativeFont;
+        }
+        return nullptr;
+    }
+
+    std::optional<NativeText> realizeText(const gks::Text &text, const Gtran &transform,
+        bool nativeClip) const
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        XFontStruct *font = nativeClip ? selectTextFont(text, scale) : nullptr;
+        if (!font)
+        {
+            return std::nullopt;
+        }
+
+        int direction = 0;
+        int ascent = 0;
+        int descent = 0;
+        XCharStruct glyphs{};
+        XTextExtents(font, text.string.data(), static_cast<int>(text.string.size()),
+            &direction, &ascent, &descent, &glyphs);
+        if (direction != FontLeftToRight)
+        {
+            return std::nullopt;
+        }
+
+        const Gfloat advance = glyphs.width;
+        const Gfloat horizontal = text.alignment.hor == GAH_CENTER ? advance / 2
+            : text.alignment.hor == GAH_RIGHT ? advance : 0;
+        Gfloat vertical = 0;
+        switch (text.alignment.ver)
+        {
+        case GAV_TOP: vertical = static_cast<Gfloat>(ascent); break;
+        case GAV_BOTTOM: vertical = -static_cast<Gfloat>(descent); break;
+        default: break;
+        }
+        const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
+        const double x = std::round(anchor.x - horizontal);
+        const double y = height - 1 - std::round(anchor.y - vertical);
+        if (!fitsXCoordinate(x) || !fitsXCoordinate(x + advance) || !fitsXCoordinate(y))
+        {
+            return std::nullopt;
+        }
+
+        const auto point = [&](double px, double py) -> Gpoint
+        {
+            return {
+                transform.w.xmin + static_cast<Gfloat>((px - transform.v.xmin) / scale),
+                transform.w.ymin + static_cast<Gfloat>((height - 1 - py - transform.v.ymin) / scale)
+            };
+        };
+        const double left = x + std::min(0, static_cast<int>(glyphs.lbearing));
+        const double right = x + std::max(glyphs.width, glyphs.rbearing);
+        const double bottom = y + std::max(descent, static_cast<int>(glyphs.descent));
+        const double top = y - std::max(ascent, static_cast<int>(glyphs.ascent));
+        const double concat = horizontal == 0 ? x + advance : x + horizontal;
+        return NativeText{font, static_cast<int>(x), static_cast<int>(y),
+            {point(concat, y - vertical), point(left, bottom), point(right, bottom),
+                point(right, top), point(left, top)}};
+    }
+
     void setGraphicsClip(const gks::MarkerPixelClip &bounds)
     {
         XRectangle rectangle{static_cast<short>(bounds.left), static_cast<short>(bounds.top),
@@ -345,6 +462,8 @@ private:
     Window window = None;
     Pixmap backing = None;
     GC graphics = nullptr;
+    mutable XFontStruct *nativeFont = nullptr;
+    mutable bool fontQueried = false;
     int width = gks::x11Width;
     int height = gks::x11Height;
     int requestedWidth = gks::x11Width;
@@ -358,8 +477,8 @@ Gtxfac gks::x11TextFacilities()
 {
     static Gtxfp fonts[]{{1, GP_STROKE}, {2, GP_STROKE}, {3, GP_STROKE},
         {4, GP_STROKE}, {5, GP_STROKE}, {6, GP_STROKE}, {7, GP_STROKE},
-        {8, GP_STROKE}, {9, GP_STROKE}};
-    return {9, fonts, 0, 0.01f, 1024.0f, 0, 0.001f, 1024.0f, 6};
+        {8, GP_STROKE}, {9, GP_STROKE}, {1, GP_STRING}};
+    return {10, fonts, 0, 0.01f, 1024.0f, 0, 0.001f, 1024.0f, 6};
 }
 
 std::unique_ptr<gks::Workstation> gks::openX11(const Gconn *connection)

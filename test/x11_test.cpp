@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <thread>
 
 namespace
@@ -480,7 +481,7 @@ TEST_F(TestX11, textExtentUsesTheSelectedBundledFont)
     EXPECT_FLOAT_EQ(individual.corner_3.y, bundled.corner_3.y);
 }
 
-TEST_F(TestX11, reportsTheNineXgksStrokeFonts)
+TEST_F(TestGKSOpen, reportsTheNineXgksStrokeFonts)
 {
     Gtxfp fonts[9]{};
     Gint count{};
@@ -490,9 +491,9 @@ TEST_F(TestX11, reportsTheNineXgksStrokeFonts)
     const Gint status = ginqtextfacil(GWSTYPE_X11, numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(9, count);
-    ASSERT_EQ(count, facilities.fps);
-    for (Gint i = 0; i < count; ++i)
+    ASSERT_EQ(10, count);
+    ASSERT_EQ(9, facilities.fps);
+    for (Gint i = 0; i < facilities.fps; ++i)
     {
         EXPECT_EQ(i + 1, fonts[i].font);
         EXPECT_EQ(GP_STROKE, fonts[i].prec);
@@ -517,6 +518,194 @@ protected:
         ASSERT_EQ(GERROR_NONE, gsetcharheight(0.2f));
     }
 };
+
+TEST_F(TestX11Text, drawsStringPrecisionUsingTheXlibFont)
+{
+    Display *display = observer.get();
+    XFontStruct *font = XLoadQueryFont(display, "fixed");
+    ASSERT_NE(nullptr, font);
+    const Pixmap reference = XCreatePixmap(display, window, 32, 32,
+        DefaultDepth(display, DefaultScreen(display)));
+    GC gc = XCreateGC(display, reference, 0, nullptr);
+    XSetForeground(display, gc, background());
+    XFillRectangle(display, reference, gc, 0, 0, 32, 32);
+    XSetForeground(display, gc, foreground());
+    XSetFont(display, gc, font->fid);
+    XDrawString(display, reference, gc, 2, 18, "Ag", 2);
+    const Gfloat height = font->ascent / 100.0f;
+    XImage *expected = XGetImage(display, reference, 0, 0, 32, 32, AllPlanes, ZPixmap);
+    XFreeGC(display, gc);
+    XFreePixmap(display, reference);
+    XFreeFont(display, font);
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(height));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "Ag"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_NE(nullptr, expected);
+    XImage *actual = XGetImage(display, window, 23, lineY - 43, 32, 32, AllPlanes, ZPixmap);
+    if (actual)
+    {
+        for (int y = 0; y < 32; ++y)
+        {
+            for (int x = 0; x < 32; ++x)
+            {
+                EXPECT_EQ(XGetPixel(expected, x, y), XGetPixel(actual, x, y))
+                    << "pixel (" << x << ", " << y << ")";
+            }
+        }
+        XDestroyImage(actual);
+    }
+    else
+    {
+        ADD_FAILURE() << "Cannot read the rendered text";
+    }
+    XDestroyImage(expected);
+}
+
+TEST_F(TestX11Text, reportsTheRealizedXlibAdvance)
+{
+    Display *display = observer.get();
+    XFontStruct *font = XLoadQueryFont(display, "fixed");
+    ASSERT_NE(nullptr, font);
+    const Gfloat height = font->ascent / 100.0f;
+    const Gfloat advance = XTextWidth(font, "Ag", 2) / 100.0f;
+    XFreeFont(display, font);
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(height));
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &anchor, "Ag", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(anchor.x + advance, extent.concat.x);
+}
+
+class TestX11NativeText : public TestX11Text
+{
+protected:
+    void SetUp() override
+    {
+        TestX11Text::SetUp();
+        if (HasFatalFailure() || IsSkipped())
+        {
+            return;
+        }
+        XFontStruct *font = XLoadQueryFont(observer.get(), "fixed");
+        ASSERT_NE(nullptr, font);
+        const Gfloat height = font->ascent / 100.0f;
+        XFreeFont(observer.get(), font);
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(height));
+    }
+
+    void draw()
+    {
+        ASSERT_EQ(GERROR_NONE, gtext(&anchor, "HH"));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    std::optional<Gipoint> findInk(int x, int y)
+    {
+        for (int row = y; row < y + 14; ++row)
+        {
+            for (int col = x; col < x + 14; ++col)
+            {
+                if (pixelAt(col, row) == foreground())
+                {
+                    return Gipoint{col, row};
+                }
+            }
+        }
+        return std::nullopt;
+    }
+};
+
+TEST_F(TestX11NativeText, centersTheMeasuredString)
+{
+    XFontStruct *font = XLoadQueryFont(observer.get(), "fixed");
+    ASSERT_NE(nullptr, font);
+    const Gfloat advance = XTextWidth(font, "HH", 2) / 100.0f;
+    XFreeFont(observer.get(), font);
+    Gtxalign align{GAH_CENTER, GAV_BASE};
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&align));
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &anchor, "HH", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NEAR(anchor.x - advance / 2, extent.corner_1.x, 0.0051f);
+    EXPECT_NEAR(anchor.x + advance / 2, extent.corner_3.x, 0.0051f);
+    EXPECT_NEAR(anchor.x, extent.concat.x, 0.0051f);
+}
+
+TEST_F(TestX11NativeText, usesTheRequestedColorIndex)
+{
+    ASSERT_NO_FATAL_FAILURE(draw());
+    const std::optional<Gipoint> ink = findInk(25, lineY - 14 - 25);
+    ASSERT_TRUE(ink.has_value());
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(0));
+
+    ASSERT_NO_FATAL_FAILURE(draw());
+
+    EXPECT_EQ(background(), pixelAt(ink->x, ink->y));
+}
+
+TEST_F(TestX11NativeText, replaysNativeGlyphsAfterViewportTranslation)
+{
+    ASSERT_NO_FATAL_FAILURE(draw());
+    const std::optional<Gipoint> ink = findInk(25, lineY - 14 - 25);
+    ASSERT_TRUE(ink.has_value());
+    Glimit viewport{20, 120, 20, 120};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(background(), pixelAt(ink->x, ink->y));
+    EXPECT_EQ(foreground(), pixelAt(ink->x + 20, ink->y - 20));
+}
+
+TEST_F(TestX11NativeText, keepsNativeMetricsWhenClipped)
+{
+    anchor.x = 0.97f;
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "HH", &extent));
+    ASSERT_NO_FATAL_FAILURE(draw());
+
+    EXPECT_GT(extent.concat.x, 1.0f);
+    EXPECT_TRUE(findInk(97, lineY - 14 - 25).has_value());
+    EXPECT_FALSE(findInk(101, lineY - 14 - 25).has_value());
+}
+
+TEST_F(TestX11NativeText, usesStrokeMetricsForUnsupportedSpacing)
+{
+    Gextent selected{};
+    Gextent strokes{};
+    ASSERT_EQ(GERROR_NONE, gsetcharspace(0.25f));
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "Ag", &selected));
+    Gtxfp stroke{1, GP_STROKE};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&stroke));
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "Ag", &strokes));
+
+    EXPECT_FLOAT_EQ(strokes.concat.x, selected.concat.x);
+    EXPECT_FLOAT_EQ(strokes.corner_3.y, selected.corner_3.y);
+}
+
+TEST_F(TestGKSOpen, reportsNativeStringPrecision)
+{
+    Gtxfp fonts[10]{};
+    Gtxfac facilities{};
+    facilities.fp_list = fonts;
+    Gint count = 0;
+
+    const Gint status = ginqtextfacil(GWSTYPE_X11, numOf(fonts), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(10, count);
+    ASSERT_EQ(count, facilities.fps);
+    EXPECT_EQ(1, fonts[9].font);
+    EXPECT_EQ(GP_STRING, fonts[9].prec);
+}
 
 TEST_F(TestX11Text, drawsTheReferenceGlyphAtTheInquiredExtent)
 {
