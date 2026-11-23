@@ -5,6 +5,9 @@
 #ifdef GKS_HAVE_X11
 #include <gks/x11_workstation.h>
 #endif
+#ifdef GKS_HAVE_WIN32
+#include <gks/win32_workstation.h>
+#endif
 
 #include <gks/gks.h>
 #include <gks/gkserror.h>
@@ -317,6 +320,25 @@ struct WorkstationType
     Glimit defaultViewport{0.0f, 1.0f, 0.0f, 1.0f};
 };
 
+static WorkstationType monochromePolylineWorkstation(Gwstype id, Gint width, Gint height,
+    gks::WorkstationFactory open)
+{
+    return {
+        id,
+        {
+            {GDC_OTHER, {1.0f, 1.0f}, {width, height}},
+            {0, 0, 0, 0, 0, 2},
+            {{numOf(g_availLineTypes), g_availLineTypes}, 1, 1.0f, 1.0f, 1.0f, 1},
+            {},
+            {},
+            0, nullptr, {0, nullptr}, 0,
+            {2, GMONOCHROME, 2}
+        },
+        std::move(open),
+        {0.0f, width - 1.0f, 0.0f, height - 1.0f}
+    };
+}
+
 static const WorkstationType g_workstationTypes[] =
 {
     {
@@ -383,35 +405,15 @@ static const WorkstationType g_workstationTypes[] =
             return std::make_unique<gks::Workstation>();
         }
     },
-    {
-        GWSTYPE_TEK4014,
-        {
-            {GDC_OTHER, {1.0f, 1.0f}, {gks::tek4014Width, gks::tek4014Height}},
-            {0, 0, 0, 0, 0, 2},
-            {{numOf(g_availLineTypes), g_availLineTypes}, 1, 1.0f, 1.0f, 1.0f, 1},
-            {},
-            {},
-            0, nullptr, {0, nullptr}, 0,
-            {2, GMONOCHROME, 2}
-        },
-        gks::openTek4014,
-        {0.0f, gks::tek4014Width - 1.0f, 0.0f, gks::tek4014Height - 1.0f}
-    },
+    monochromePolylineWorkstation(GWSTYPE_TEK4014, gks::tek4014Width,
+        gks::tek4014Height, gks::openTek4014),
 #ifdef GKS_HAVE_X11
-    {
-        GWSTYPE_X11,
-        {
-            {GDC_OTHER, {1.0f, 1.0f}, {gks::x11Width, gks::x11Height}},
-            {0, 0, 0, 0, 0, 2},
-            {{numOf(g_availLineTypes), g_availLineTypes}, 1, 1.0f, 1.0f, 1.0f, 1},
-            {},
-            {},
-            0, nullptr, {0, nullptr}, 0,
-            {2, GMONOCHROME, 2}
-        },
-        gks::openX11,
-        {0.0f, gks::x11Width - 1.0f, 0.0f, gks::x11Height - 1.0f}
-    },
+    monochromePolylineWorkstation(GWSTYPE_X11, gks::x11Width,
+        gks::x11Height, gks::openX11),
+#endif
+#ifdef GKS_HAVE_WIN32
+    monochromePolylineWorkstation(GWSTYPE_WIN32, gks::win32Width,
+        gks::win32Height, gks::openWin32),
 #endif
 };
 

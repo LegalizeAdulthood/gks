@@ -8,6 +8,9 @@
     "x11": {
       "description": "Build the X11 Xlib workstation",
       "dependencies": ["libx11"]
+    },
+    "win32": {
+      "description": "Build the Win32 GDI workstation"
     }
   }
 }

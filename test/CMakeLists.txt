@@ -30,3 +30,13 @@ if(GKS_ENABLE_X11)
     add_test(NAME gks-x11 COMMAND test-gks-x11)
     set_tests_properties(gks-x11 PROPERTIES SKIP_REGULAR_EXPRESSION "No X11 display")
 endif()
+
+if(GKS_ENABLE_WIN32)
+    target_compile_definitions(test-gks PRIVATE GKS_HAVE_WIN32)
+
+    add_executable(test-gks-win32 win32_test.cpp TestGKSOpen.cpp error.cpp)
+    target_include_directories(test-gks-win32 PRIVATE .)
+    target_link_libraries(test-gks-win32 PRIVATE gks GTest::gtest_main gdi32 user32)
+    target_folder(test-gks-win32 "Tests")
+    add_test(NAME gks-win32 COMMAND test-gks-win32)
+endif()

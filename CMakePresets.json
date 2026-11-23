@@ -6,6 +6,7 @@
     "patch": 0
   },
   "configurePresets": [
+
     {
       "name": "project-name-preset",
       "hidden": true,
@@ -17,12 +18,14 @@
         }
       }
     },
+
     {
       "name": "sibling-build-preset",
       "hidden": true,
       "description": "Use a sibling directory for the build based on the preset name",
       "binaryDir": "${sourceDir}/../build-gks-${presetName}"
     },
+
     {
       "name": "vcpkg",
       "hidden": true,
@@ -34,16 +37,52 @@
       "name": "default",
       "displayName": "Configure with default settings",
       "inherits": [ "sibling-build-preset", "project-name-preset", "vcpkg" ]
+    },
+
+    {
+      "name": "win32",
+      "displayName": "Configure with Win32 GDI",
+      "inherits": "default",
+      "cacheVariables": {
+        "VCPKG_MANIFEST_FEATURES": "win32"
+      }
+    },
+
+    {
+      "name": "x11",
+      "displayName": "Configure with X11 Xlib",
+      "inherits": "default",
+      "cacheVariables": {
+        "VCPKG_MANIFEST_FEATURES": "x11"
+      }
     }
+
   ],
   "buildPresets": [
+
     {
       "name": "default",
       "displayName": "Build with default settings",
       "configurePreset": "default"
+    },
+
+    {
+      "name": "win32",
+      "displayName": "Build with Win32 GDI",
+      "inherits": "default",
+      "configurePreset": "win32"
+    },
+
+    {
+      "name": "x11",
+      "displayName": "Build with X11 Xlib",
+      "inherits": "default",
+      "configurePreset": "x11"
     }
+
   ],
   "testPresets": [
+
     {
       "name": "settings",
       "hidden": true,
@@ -52,15 +91,32 @@
         "outputOnFailure": true
       }
     },
+
     {
       "name": "default",
       "displayName": "Test with default settings",
       "inherits": [ "settings" ],
       "configurePreset": "default",
       "configuration": "Debug"
+    },
+
+    {
+      "name": "win32",
+      "displayName": "Test with Win32 GDI",
+      "inherits": "default",
+      "configurePreset": "win32"
+    },
+
+    {
+      "name": "x11",
+      "displayName": "Test with X11 Xlib",
+      "inherits": "default",
+      "configurePreset": "x11"
     }
+
   ],
   "workflowPresets": [
+
     {
       "name": "default",
       "displayName": "Workflow with default settings: configure, build and test",
@@ -78,6 +134,45 @@
           "name": "default"
         }
       ]
+    },
+
+    {
+      "name": "win32",
+      "displayName": "Configure, build and test with Win32 GDI",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "win32"
+        },
+        {
+          "type": "build",
+          "name": "win32"
+        },
+        {
+          "type": "test",
+          "name": "win32"
+        }
+      ]
+    },
+
+    {
+      "name": "x11",
+      "displayName": "Configure, build and test with X11 Xlib",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "x11"
+        },
+        {
+          "type": "build",
+          "name": "x11"
+        },
+        {
+          "type": "test",
+          "name": "x11"
+        }
+      ]
     }
+
   ]
 }

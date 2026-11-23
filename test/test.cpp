@@ -91,15 +91,17 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
     const Gint status = ginqavailwstypes(numWsTypes, start, &wsTypes, &numAvailTypes);
 
     ASSERT_EQ(GERROR_NONE, status);
+    std::vector<Gwstype> expected{GWSTYPE_TEK4105, GWSTYPE_TEK4014};
 #ifdef GKS_HAVE_X11
-    ASSERT_EQ(3, numAvailTypes);
-    ASSERT_EQ(GWSTYPE_X11, wsTypes.integers[2]);
-#else
-    ASSERT_EQ(2, numAvailTypes);
+    expected.push_back(GWSTYPE_X11);
 #endif
+#ifdef GKS_HAVE_WIN32
+    expected.push_back(GWSTYPE_WIN32);
+#endif
+    ASSERT_EQ(expected.size(), numAvailTypes);
     ASSERT_EQ(numAvailTypes, wsTypes.number);
-    ASSERT_EQ(GWSTYPE_TEK4105, wsTypes.integers[0]);
-    ASSERT_EQ(GWSTYPE_TEK4014, wsTypes.integers[1]);
+    EXPECT_EQ(expected, std::vector<Gwstype>(wsTypes.integers,
+        wsTypes.integers + wsTypes.number));
 }
 
 TEST_F(TestGKSOpen, numberOfNormalizationTransforms)

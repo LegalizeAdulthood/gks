@@ -16,6 +16,14 @@ if("x11" IN_LIST VCPKG_MANIFEST_FEATURES)
     find_package(X11 REQUIRED)
 endif()
 
+set(GKS_ENABLE_WIN32 OFF)
+if("win32" IN_LIST VCPKG_MANIFEST_FEATURES)
+    if(NOT WIN32)
+        message(FATAL_ERROR "The win32 feature requires a Windows target")
+    endif()
+    set(GKS_ENABLE_WIN32 ON)
+endif()
+
 set_cxx_standard(17)
 
 add_subdirectory(gks)

@@ -19,6 +19,12 @@ if(GKS_ENABLE_X11)
     target_link_libraries(gks PRIVATE X11::X11)
 endif()
 
+if(GKS_ENABLE_WIN32)
+    target_sources(gks PRIVATE win32_workstation.cpp private/gks/win32_workstation.h)
+    target_compile_definitions(gks PRIVATE GKS_HAVE_WIN32)
+    target_link_libraries(gks PRIVATE gdi32 user32)
+endif()
+
 add_library(gks-error gkserror.cpp)
 target_link_libraries(gks-error PUBLIC gks)
 target_folder(gks-error "Libraries")
