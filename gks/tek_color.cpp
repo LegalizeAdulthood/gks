@@ -7,18 +7,19 @@
 
 namespace
 {
-void appendPositiveInteger(int value, std::string &output)
+void appendInteger(int value, std::string &output)
 {
-    // The upper groups carry six bits, and the last character carries four.
-    if (value >= 1024)
+    // The upper groups carry six magnitude bits; the last also carries the sign.
+    const int magnitude = std::abs(value);
+    if (magnitude >= 1024)
     {
-        output.push_back(static_cast<char>(0x40 | (value >> 10)));
+        output.push_back(static_cast<char>(0x40 | (magnitude >> 10)));
     }
-    if (value >= 16)
+    if (magnitude >= 16)
     {
-        output.push_back(static_cast<char>(0x40 | ((value >> 4) & 0x3f)));
+        output.push_back(static_cast<char>(0x40 | ((magnitude >> 4) & 0x3f)));
     }
-    output.push_back(static_cast<char>(0x30 | (value & 0x0f)));
+    output.push_back(static_cast<char>((value < 0 ? 0x20 : 0x30) | (magnitude & 0x0f)));
 }
 
 void appendAddress(const Gpoint &point, std::string &output)
@@ -94,17 +95,18 @@ struct TekColorProfile
     std::string_view setup;
     std::string_view restore;
     ColorCoordinates (*encodeColor)(const Gcobundl &color);
+    bool strokeText;
 };
 
 constexpr TekColorProfile tek4105{
     gks::tek4105Width, gks::tek4105Height, gks::tek4105Colors.data(), gks::tek4105ColorCount,
-    "", "", "", toTektronixHls
+    "", "", "", toTektronixHls, true
 };
 
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
     // Give view 1 a four-bit surface and select RGB with opaque overlay.
-    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb
+    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, false
 };
 
 class TekColorProtocol : public gks::TerminalProtocol
@@ -123,6 +125,11 @@ public:
     void resynchronize(std::string &output) override
     {
         output.append("\x1f\x1f");
+        if (usedPanel)
+        {
+            // Terminate a panel whose End Panel command may have been lost.
+            output.append("\x1bLE");
+        }
         configure(output, {});
     }
 
@@ -132,11 +139,7 @@ public:
         appendLineColor(colorIndex, output);
         output.append("\x1bLF");
         appendAddress(devicePoints.front(), output);
-        for (std::size_t i = 1; i < devicePoints.size(); ++i)
-        {
-            output.append("\x1bLG");
-            appendAddress(devicePoints[i], output);
-        }
+        appendDrawCommands(devicePoints, output);
     }
 
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
@@ -155,9 +158,32 @@ public:
         }
         appendLineColor(colorIndex, output);
         output.append("\x1bMM");
-        appendPositiveInteger(markerNumber, output);
+        appendInteger(markerNumber, output);
         output.append("\x1bLH");
         appendAddress(deviceCenter, output);
+        return true;
+    }
+
+    bool supportsStrokeText() const override { return profile.strokeText; }
+
+    bool fillTextContour(const std::vector<Gpoint> &devicePoints, Gint colorIndex,
+        std::string &output) override
+    {
+        if (!profile.strokeText || colorIndex < 0 || colorIndex >= profile.colorCount)
+        {
+            return false;
+        }
+
+        appendLineColor(colorIndex, output);
+        output.append("\x1bMP");
+        // A nonpositive fill pattern selects a solid surface color.
+        appendInteger(-colorIndex, output);
+        output.append("\x1bLP");
+        appendAddress(devicePoints.front(), output);
+        appendInteger(0, output);
+        appendDrawCommands(devicePoints, output);
+        output.append("\x1bLE");
+        usedPanel = true;
         return true;
     }
 
@@ -180,10 +206,19 @@ public:
     }
 
 private:
+    static void appendDrawCommands(const std::vector<Gpoint> &devicePoints, std::string &output)
+    {
+        for (std::size_t i = 1; i < devicePoints.size(); ++i)
+        {
+            output.append("\x1bLG");
+            appendAddress(devicePoints[i], output);
+        }
+    }
+
     static void appendLineColor(Gint colorIndex, std::string &output)
     {
         output.append("\x1bML");
-        appendPositiveInteger(colorIndex, output);
+        appendInteger(colorIndex, output);
     }
 
     void configure(std::string &output, std::string_view initializeSurface) const
@@ -201,19 +236,20 @@ private:
     void appendPalette(Gint first, Gint count, std::string &output) const
     {
         output.append("\x1bTG1");
-        appendPositiveInteger(4 * count, output);
+        appendInteger(4 * count, output);
         for (Gint index = first; index < first + count; ++index)
         {
             const ColorCoordinates color = profile.encodeColor(palette[index]);
-            appendPositiveInteger(index, output);
-            appendPositiveInteger(color.first, output);
-            appendPositiveInteger(color.second, output);
-            appendPositiveInteger(color.third, output);
+            appendInteger(index, output);
+            appendInteger(color.first, output);
+            appendInteger(color.second, output);
+            appendInteger(color.third, output);
         }
     }
 
     const TekColorProfile &profile;
     std::vector<Gcobundl> palette;
+    bool usedPanel = false;
 };
 std::unique_ptr<gks::Workstation> openTekColor(const Gconn *connection,
     const TekColorProfile &profile)

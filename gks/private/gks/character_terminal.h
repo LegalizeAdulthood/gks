@@ -37,6 +37,8 @@ public:
     virtual bool supportsStrokeText() const { return false; }
     virtual void beginText([[maybe_unused]] Gint colorIndex,
         [[maybe_unused]] std::string &output) {}
+    virtual bool fillTextContour([[maybe_unused]] const std::vector<Gpoint> &devicePoints,
+        [[maybe_unused]] Gint colorIndex, [[maybe_unused]] std::string &output) { return false; }
     virtual void endText([[maybe_unused]] Gint colorIndex,
         [[maybe_unused]] std::string &output) {}
     virtual void setColor([[maybe_unused]] Gint index, [[maybe_unused]] const Gcobundl &color,

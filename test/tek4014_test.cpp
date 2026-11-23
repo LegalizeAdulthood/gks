@@ -538,6 +538,120 @@ TEST_F(TestTek4014Enhanced, drawsTextAfterLeavingPointPlot)
         readOutput());
 }
 
+class TestTek4105Text : public TestTek4105
+{
+protected:
+    Gpoint anchor{0.25f, 0.25f};
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4105::SetUp());
+        Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.2f));
+    }
+
+    void drawA()
+    {
+        ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+const std::string tek4105GlyphA{
+    "\x1bML3\x1bLF\x20\x68\x69\x20\x48\x1bLG\x20\x65\x66\x20\x46"
+    "\x1bML3\x1bLF\x20\x68\x69\x20\x48\x1bLG\x20\x64\x66\x20\x4a"
+    "\x1bML3\x1bLF\x20\x64\x67\x20\x47\x1bLG\x20\x65\x67\x20\x49"
+};
+
+TEST_F(TestTek4105Text, drawsGlyphStrokesInTheRequestedPaletteIndex)
+{
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(3));
+
+    ASSERT_NO_FATAL_FAILURE(drawA());
+
+    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes + tek4105GlyphA}), readOutput());
+}
+
+TEST_F(TestTek4105Text, fillsAnOutlineGlyphWithAColorPanel)
+{
+    Gtxfp font{-51, GP_STROKE};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(3));
+
+    ASSERT_NO_FATAL_FAILURE(drawA());
+
+    const TerminalBytes output = readOutput();
+    const std::size_t panel = output.bytes.find("\x1bMP#\x1bLP\x20\x67\x6b\x20\x48"
+        "0\x1bLG\x20\x67\x66\x20\x46");
+    ASSERT_NE(std::string::npos, panel);
+    EXPECT_NE(std::string::npos, output.bytes.find("\x1bLE", panel));
+}
+
+TEST_F(TestTek4105Text, fillsAClippedOutlineWithClippedScanlineVectors)
+{
+    Glimit viewport{0.0f, 0.5f, 0.0f, 1.0f};
+    Gtxfp font{-51, GP_STROKE};
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(3));
+    anchor.x = 0.96f;
+
+    ASSERT_NO_FATAL_FAILURE(drawA());
+
+    const TerminalBytes output = readOutput();
+    EXPECT_NE(std::string::npos, output.bytes.find("\x1bML3\x1bLF", tek4105Setup.bytes.size()));
+    EXPECT_EQ(std::string::npos, output.bytes.find("\x1bLP"));
+}
+
+TEST_F(TestTek4105Text, clipsGlyphStrokesAtTheNormalizationViewport)
+{
+    Glimit viewport{0.0f, 0.5f, 0.0f, 1.0f};
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(3));
+    anchor.x = 0.96f;
+
+    ASSERT_NO_FATAL_FAILURE(drawA());
+
+    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes +
+        "\x1bML3\x1bLF\x20\x62\x68\x20\x4c\x1bLG\x20\x64\x66\x20\x4c"
+        "\x1bML3\x1bLF\x20\x65\x67\x20\x4c\x1bLG\x20\x66\x67\x20\x4c"}),
+        readOutput());
+}
+
+TEST_F(TestTek4105Text, replaysRetainedTextWithItsOriginalColor)
+{
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(3));
+    ASSERT_NO_FATAL_FAILURE(drawA());
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(4));
+    Glimit viewport{0.0f, 120.0f, 0.0f, 120.0f};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes + tek4105GlyphA + "\x1b\x0c"
+        "\x1bML3\x1bLF\x20\x6b\x6b\x20\x49\x1bLG\x20\x6a\x67\x20\x47"
+        "\x1bML3\x1bLF\x20\x6b\x6b\x20\x49\x1bLG\x20\x6b\x67\x20\x4b"
+        "\x1bML3\x1bLF\x20\x6d\x68\x20\x48\x1bLG\x20\x6c\x68\x20\x4b"}),
+        readOutput());
+}
+
+TEST_F(TestTek4105Text, reportsTheExtentOfTheStrokeGlyph)
+{
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &anchor, "A", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(anchor.x + 0.2f * 80 / 110, extent.concat.x);
+    EXPECT_FLOAT_EQ(anchor.y + 0.2f * 105 / 160, extent.corner_3.y);
+}
+
 TEST_F(TestTek4014, drawsPlusMarkerAsSeparateVectors)
 {
     Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};

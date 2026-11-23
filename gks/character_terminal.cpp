@@ -52,10 +52,20 @@ bool writeAll(gks::TerminalByteSink &sink, std::string_view remaining)
     return true;
 }
 
-bool containsMarker(const Glimit &limit, const Gpoint &center, Gfloat radius)
+bool containsExtent(const Glimit &limit, const Gpoint &center, Gfloat radius)
 {
     return center.x - radius >= limit.xmin && center.x + radius <= limit.xmax
         && center.y - radius >= limit.ymin && center.y + radius <= limit.ymax;
+}
+
+bool containsContour(const std::vector<Gpoint> &points, const Glimit &window, const Glimit *clip)
+{
+    return points.size() >= 3 && std::all_of(points.begin(), points.end(),
+        [&](const Gpoint &point)
+        {
+            return containsExtent(window, point, 0.0f)
+                && (!clip || containsExtent(*clip, point, 0.0f));
+        });
 }
 
 void forEachFillSpan(const std::vector<Gpoint> &contour, const Gtran &transform,
@@ -136,8 +146,8 @@ public:
     {
         const Gfloat scale = gks::workstationScale(transform);
         const Gfloat radius = deviceRadius / scale;
-        if (size != 1.0f || !containsMarker(transform.w, center, radius)
-            || (clip && !containsMarker(*clip, center, radius)))
+        if (size != 1.0f || !containsExtent(transform.w, center, radius)
+            || (clip && !containsExtent(*clip, center, radius)))
         {
             return false;
         }
@@ -160,7 +170,7 @@ public:
         }
 
         bool began = false;
-        const gks::PolylineVisitor encode = [&](const std::vector<Gpoint> &devicePoints)
+        const auto begin = [&]
         {
             if (!began)
             {
@@ -168,6 +178,10 @@ public:
                 protocol->beginText(text.colorIndex, pending);
                 began = true;
             }
+        };
+        const gks::PolylineVisitor encode = [&](const std::vector<Gpoint> &devicePoints)
+        {
+            begin();
             protocol->polyline(devicePoints, GLN_SOLID, text.colorIndex, pending);
         };
         const gks::PolylineVisitor map = [&](const std::vector<Gpoint> &points)
@@ -191,7 +205,23 @@ public:
         {
             if (filled)
             {
-                forEachFillSpan(points, transform, clip, draw);
+                bool native = false;
+                if (containsContour(points, transform.w, clip))
+                {
+                    begin();
+                    const Gfloat scale = gks::workstationScale(transform);
+                    std::vector<Gpoint> devicePoints;
+                    devicePoints.reserve(points.size());
+                    for (const Gpoint &point : points)
+                    {
+                        devicePoints.push_back(gks::mapWorkstationPoint(point, transform, scale));
+                    }
+                    native = protocol->fillTextContour(devicePoints, text.colorIndex, pending);
+                }
+                if (!native)
+                {
+                    forEachFillSpan(points, transform, clip, draw);
+                }
             }
             draw(points);
         }, filled);

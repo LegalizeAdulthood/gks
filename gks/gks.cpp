@@ -1,4 +1,5 @@
 #include <gks/marker.h>
+#include <gks/stroke_text.h>
 #include <gks/workstation.h>
 #include <gks/tek4014.h>
 #include <gks/tek4105.h>
@@ -361,11 +362,18 @@ WorkstationType tek4014WorkstationType(Gwstype id, gks::WorkstationFactory open)
     return type;
 }
 
+WorkstationType tek4105WorkstationType()
+{
+    WorkstationType type = polylineWorkstation(GWSTYPE_TEK4105, gks::tek4105Width,
+        gks::tek4105Height, gks::openTek4105,
+        {gks::tek4105ColorCount, GCOLOR, gks::tek4105ColorCount}, gks::tek4105Colors.data());
+    type.description.textFacilities = gks::terminalTextFacilities();
+    return type;
+}
+
 static const WorkstationType g_workstationTypes[] =
 {
-    polylineWorkstation(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
-        gks::openTek4105, {gks::tek4105ColorCount, GCOLOR, gks::tek4105ColorCount},
-        gks::tek4105Colors.data()),
+    tek4105WorkstationType(),
     tek4014WorkstationType(GWSTYPE_TEK4014, gks::openTek4014),
     polylineWorkstation(GWSTYPE_TEK4205, gks::tek4205Width, gks::tek4205Height,
         gks::openTek4205, {gks::tek4205ColorCount, GCOLOR, gks::tek4205ColorCount},
@@ -1124,7 +1132,7 @@ Gint gsettextalign(Gtxalign *value)
 Gint gsettextcolorind(Gint value)
 {
     return setGksValue(g_gksState.currentTextColorIndex, value, GFN_SET_TEXT_COLOR_INDEX,
-        [value] { return value < 0 || value > 1 ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE; });
+        [value] { return value < 0 || value >= MAX_NUM_COLORS ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE; });
 }
 
 Gint gsettextfontprec(Gtxfp *fontPrec)
