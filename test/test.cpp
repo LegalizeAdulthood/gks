@@ -91,9 +91,10 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
     const Gint status = ginqavailwstypes(numWsTypes, start, &wsTypes, &numAvailTypes);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(1, numAvailTypes);
-    ASSERT_EQ(1, wsTypes.number);
+    ASSERT_EQ(2, numAvailTypes);
+    ASSERT_EQ(2, wsTypes.number);
     ASSERT_EQ(GWSTYPE_TEK4105, wsTypes.integers[0]);
+    ASSERT_EQ(GWSTYPE_TEK4014, wsTypes.integers[1]);
 }
 
 TEST_F(TestGKSOpen, numberOfNormalizationTransforms)
@@ -343,7 +344,7 @@ public:
     ~TestWorkstationDescTableError() override = default;
 
 protected:
-    Gwstype badWsType{GWSTYPE_TEK4105 + 1};
+    Gwstype badWsType{-1};
 };
 
 } // namespace
@@ -624,7 +625,7 @@ TEST_F(TestOpenWorkstationError, openLimitExceeded)
 
 TEST_F(TestOpenWorkstationError, invalidWorkstationType)
 {
-    ++wsType;
+    wsType = -1;
 
     const Gint status = gopenws(wsId, connId, wsType);
 
@@ -2195,7 +2196,8 @@ public:
 
     std::vector<Line> lines;
 
-    void polyline(const std::vector<Gpoint> &points, Gint type, Gint colorIndex) override
+    void polyline(const std::vector<Gpoint> &points,
+        [[maybe_unused]] const Gtran &transform, Gint type, Gint colorIndex) override
     {
         lines.push_back({points, type, colorIndex});
     }

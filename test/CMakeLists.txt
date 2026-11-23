@@ -4,6 +4,7 @@ include(GoogleTest)
 
 add_executable(test-gks
     test.cpp
+    tek4014_test.cpp
     error.h
     error.cpp
     gkcl_test.cpp

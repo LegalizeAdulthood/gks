@@ -20,6 +20,7 @@ typedef Gint Gwstype;
 
 // Predefined workstation types
 #define GWSTYPE_TEK4105 1
+#define GWSTYPE_TEK4014 2
 
 // Predefined line types
 #define GLN_SOLID 1

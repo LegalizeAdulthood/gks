@@ -1,0 +1,78 @@
+#include <gks/polyline.h>
+
+#include <algorithm>
+
+namespace
+{
+bool clipAxis(double origin, double delta, Gfloat min, Gfloat max,
+    double &enter, double &leave)
+{
+    if (delta == 0.0)
+    {
+        return origin >= min && origin <= max;
+    }
+
+    const double lower = (min - origin) / delta;
+    const double upper = (max - origin) / delta;
+    enter = std::max(enter, std::min(lower, upper));
+    leave = std::min(leave, std::max(lower, upper));
+    return enter <= leave;
+}
+
+bool clipSegment(const Gpoint &first, const Gpoint &last, const Glimit &clip,
+    Gpoint &clippedFirst, Gpoint &clippedLast, double &leave)
+{
+    const double dx = static_cast<double>(last.x) - first.x;
+    const double dy = static_cast<double>(last.y) - first.y;
+    double enter = 0.0;
+    leave = 1.0;
+    if (!clipAxis(first.x, dx, clip.xmin, clip.xmax, enter, leave)
+        || !clipAxis(first.y, dy, clip.ymin, clip.ymax, enter, leave))
+    {
+        return false;
+    }
+
+    clippedFirst = enter == 0.0 ? first : Gpoint{
+        static_cast<Gfloat>(first.x + enter * dx),
+        static_cast<Gfloat>(first.y + enter * dy)};
+    clippedLast = leave == 1.0 ? last : Gpoint{
+        static_cast<Gfloat>(first.x + leave * dx),
+        static_cast<Gfloat>(first.y + leave * dy)};
+    return true;
+}
+} // namespace
+
+void gks::forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit &clip,
+    const PolylineVisitor &visit)
+{
+    std::vector<Gpoint> run;
+    for (size_t i = 1; i < points.size(); ++i)
+    {
+        const Gpoint &first = points[i - 1];
+        const Gpoint &last = points[i];
+        Gpoint clippedFirst;
+        Gpoint clippedLast;
+        double leave;
+        if (clipSegment(first, last, clip, clippedFirst, clippedLast, leave))
+        {
+            if (run.empty())
+            {
+                run.push_back(clippedFirst);
+            }
+            run.push_back(clippedLast);
+            if (leave == 1.0)
+            {
+                continue;
+            }
+        }
+        if (!run.empty())
+        {
+            visit(run);
+            run.clear();
+        }
+    }
+    if (!run.empty())
+    {
+        visit(run);
+    }
+}

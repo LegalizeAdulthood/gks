@@ -12,7 +12,11 @@ class Workstation
 {
 public:
     virtual ~Workstation() = default;
-    virtual void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint colorIndex) {}
+    virtual void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint colorIndex) {}
+    virtual bool clear(Gclrflag flag) { return true; }
+    virtual bool update() { return true; }
+    virtual bool close() { return true; }
 };
 
 // A null result means the backend could not open the connection.

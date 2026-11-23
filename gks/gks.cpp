@@ -1,4 +1,6 @@
 #include <gks/workstation.h>
+#include <gks/tek4014.h>
+#include <gks/polyline.h>
 
 #include <gks/gks.h>
 #include <gks/gkserror.h>
@@ -308,6 +310,7 @@ struct WorkstationType
     Gwstype id;
     GWSDesc description;
     gks::WorkstationFactory open;
+    Glimit defaultViewport{0.0f, 1.0f, 0.0f, 1.0f};
 };
 
 static const WorkstationType g_workstationTypes[] =
@@ -371,7 +374,24 @@ static const WorkstationType g_workstationTypes[] =
             // Gcofac color facilities
             {16, GCOLOR, 16}
         },
-        [](const Gconn *) { return std::make_unique<gks::Workstation>(); }
+        []([[maybe_unused]] const Gconn *connection)
+        {
+            return std::make_unique<gks::Workstation>();
+        }
+    },
+    {
+        GWSTYPE_TEK4014,
+        {
+            {GDC_OTHER, {1.0f, 1.0f}, {gks::tek4014Width, gks::tek4014Height}},
+            {0, 0, 0, 0, 0, 2},
+            {{numOf(g_availLineTypes), g_availLineTypes}, 1, 1.0f, 1.0f, 1.0f, 1},
+            {},
+            {},
+            0, nullptr, {0, nullptr}, 0,
+            {2, GMONOCHROME, 2}
+        },
+        gks::openTek4014,
+        {0.0f, gks::tek4014Width - 1.0f, 0.0f, gks::tek4014Height - 1.0f}
     }
 };
 
@@ -1148,6 +1168,8 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     state.hasConnection = connId != nullptr;
     state.connection = connId ? connId : "";
     state.type = wsType;
+    state.transform.request.v = type->defaultViewport;
+    state.transform.current.v = type->defaultViewport;
     const gks::WorkstationFactory &open = g_testWorkstationFactory
         ? g_testWorkstationFactory : type->open;
     state.backend = open(state.hasConnection ? state.connection.c_str() : nullptr);
@@ -1190,6 +1212,7 @@ Gint gclosews(Gint wsId)
     }
 
     GWSState &state = *findWorkstation(wsId);
+    const bool closed = state.backend->close();
     state.backend.reset();
     state = {};
     std::stable_partition(&g_gksState.openWs[0], &g_gksState.openWs[g_gksState.numOpenWs],
@@ -1199,6 +1222,11 @@ Gint gclosews(Gint wsId)
     if (g_gksState.numOpenWs == 0)
     {
         g_opState = GGKOP;
+    }
+    if (!closed)
+    {
+        gerrorhand(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_CLOSE_WORKSTATION, g_errFile);
+        return GERROR_IO_ERROR_WHILE_WRITING_WS;
     }
     return GERROR_NONE;
 }
@@ -1251,6 +1279,11 @@ Gint gclearws(Gint wsId, Gclrflag flag)
         gerrorhand(GERROR_WS_NOT_OPEN, GFN_CLEAR_WORKSTATION, g_errFile);
         return GERROR_WS_NOT_OPEN;
     }
+    if (!findWorkstation(wsId)->backend->clear(flag))
+    {
+        gerrorhand(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_CLEAR_WORKSTATION, g_errFile);
+        return GERROR_IO_ERROR_WHILE_WRITING_WS;
+    }
     return GERROR_NONE;
 }
 
@@ -1297,6 +1330,11 @@ Gint gupdatews(Gint wsId, Gregen flag)
     {
         gerrorhand(GERROR_WS_NOT_OPEN, GFN_UPDATE_WORKSTATION, g_errFile);
         return GERROR_WS_NOT_OPEN;
+    }
+    if (!findWorkstation(wsId)->backend->update())
+    {
+        gerrorhand(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_UPDATE_WORKSTATION, g_errFile);
+        return GERROR_IO_ERROR_WHILE_WRITING_WS;
     }
     return GERROR_NONE;
 }
@@ -1502,85 +1540,16 @@ Gpoint normalizePoint(const Gpoint &point, const Gtran &transform)
     };
 }
 
-bool clipAxis(double origin, double delta, Gfloat min, Gfloat max,
-    double &enter, double &leave)
-{
-    if (delta == 0.0)
-    {
-        return origin >= min && origin <= max;
-    }
-
-    const double lower = (min - origin) / delta;
-    const double upper = (max - origin) / delta;
-    enter = std::max(enter, std::min(lower, upper));
-    leave = std::min(leave, std::max(lower, upper));
-    return enter <= leave;
-}
-
 void dispatchPolyline(const std::vector<Gpoint> &points)
 {
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
     {
-        gks::Workstation &backend = *findWorkstation(g_gksState.activeWs[i])->backend;
-        backend.polyline(points, g_gksState.currentLineType, g_gksState.currentLineColorIndex);
+        const GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
+        state.backend->polyline(points, state.transform.current,
+            g_gksState.currentLineType, g_gksState.currentLineColorIndex);
     }
 }
 
-bool clipSegment(const Gpoint &first, const Gpoint &last, const Glimit &clip,
-    Gpoint &clippedFirst, Gpoint &clippedLast, double &leave)
-{
-    const double dx = static_cast<double>(last.x) - first.x;
-    const double dy = static_cast<double>(last.y) - first.y;
-    double enter = 0.0;
-    leave = 1.0;
-    if (!clipAxis(first.x, dx, clip.xmin, clip.xmax, enter, leave)
-        || !clipAxis(first.y, dy, clip.ymin, clip.ymax, enter, leave))
-    {
-        return false;
-    }
-
-    clippedFirst = enter == 0.0 ? first : Gpoint{
-        static_cast<Gfloat>(first.x + enter * dx),
-        static_cast<Gfloat>(first.y + enter * dy)};
-    clippedLast = leave == 1.0 ? last : Gpoint{
-        static_cast<Gfloat>(first.x + leave * dx),
-        static_cast<Gfloat>(first.y + leave * dy)};
-    return true;
-}
-
-void dispatchClippedPolyline(const std::vector<Gpoint> &normalized, const Glimit &clip)
-{
-    std::vector<Gpoint> run;
-    for (size_t i = 1; i < normalized.size(); ++i)
-    {
-        const Gpoint &first = normalized[i - 1];
-        const Gpoint &last = normalized[i];
-        Gpoint clippedFirst;
-        Gpoint clippedLast;
-        double leave;
-        if (clipSegment(first, last, clip, clippedFirst, clippedLast, leave))
-        {
-            if (run.empty())
-            {
-                run.push_back(clippedFirst);
-            }
-            run.push_back(clippedLast);
-            if (leave == 1.0)
-            {
-                continue;
-            }
-        }
-        if (!run.empty())
-        {
-            dispatchPolyline(run);
-            run.clear();
-        }
-    }
-    if (!run.empty())
-    {
-        dispatchPolyline(run);
-    }
-}
 } // namespace
 
 Gint gpolyline(Gint numPoints, Gpoint *points)
@@ -1611,7 +1580,7 @@ Gint gpolyline(Gint numPoints, Gpoint *points)
         return GERROR_NONE;
     }
 
-    dispatchClippedPolyline(normalized, transform.v);
+    gks::forEachClippedPolyline(normalized, transform.v, dispatchPolyline);
     return GERROR_NONE;
 }
 
