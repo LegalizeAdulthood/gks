@@ -67,6 +67,43 @@ bool containsContour(const std::vector<Gpoint> &points, const Glimit &window, co
         });
 }
 
+void forEachFillVector(const gks::FillArea &area, const Gtran &transform,
+    const gks::PolylineVisitor &draw)
+{
+    const Glimit *clip = area.clip ? &*area.clip : nullptr;
+    if (area.colorIndex <= 1 && area.interior == GSOLID)
+    {
+        gks::forEachFillSpan(area.points, transform, clip, draw);
+    }
+    else if (area.colorIndex <= 1 && area.interior == GHATCH)
+    {
+        gks::forEachGliHatchSpan(area.points, transform.w, clip, area.styleIndex, draw);
+    }
+    else
+    {
+        // GLI outlines patterns and fills requested in unsupported colors.
+        std::vector<Gpoint> outline = area.points;
+        outline.push_back(outline.front());
+        draw(outline);
+    }
+}
+
+void drawClippedVectors(const std::vector<Gpoint> &points, const Glimit *clip,
+    const Gtran &transform, const gks::PolylineVisitor &encode)
+{
+    if (clip)
+    {
+        gks::forEachClippedPolyline(points, *clip, [&](const std::vector<Gpoint> &path)
+        {
+            gks::forEachDevicePolyline(path, transform, encode);
+        });
+    }
+    else
+    {
+        gks::forEachDevicePolyline(points, transform, encode);
+    }
+}
+
 class CharacterTerminal : public gks::Workstation
 {
 public:
@@ -115,6 +152,37 @@ public:
         return true;
     }
 
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        if (!protocol->supportsVectorFill())
+        {
+            return;
+        }
+
+        const Gint color = area.colorIndex <= 1 ? area.colorIndex : 1;
+        bool began = false;
+        const gks::PolylineVisitor encode = [&](const std::vector<Gpoint> &devicePoints)
+        {
+            if (!began)
+            {
+                prepareOutput();
+                protocol->beginVectors(color, pending);
+                began = true;
+            }
+            protocol->polyline(devicePoints, GLN_SOLID, color, pending);
+        };
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        forEachFillVector(area, transform, [&](const std::vector<Gpoint> &points)
+        {
+            drawClippedVectors(points, clip, transform, encode);
+        });
+        if (began)
+        {
+            protocol->endVectors(color, pending);
+            hasDrawing = true;
+        }
+    }
+
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
         std::string nativeCommands;
@@ -137,7 +205,7 @@ public:
             if (!began)
             {
                 prepareOutput();
-                protocol->beginText(text.colorIndex, pending);
+                protocol->beginVectors(text.colorIndex, pending);
                 began = true;
             }
         };
@@ -146,21 +214,10 @@ public:
             begin();
             protocol->polyline(devicePoints, GLN_SOLID, text.colorIndex, pending);
         };
-        const gks::PolylineVisitor map = [&](const std::vector<Gpoint> &points)
-        {
-            gks::forEachDevicePolyline(points, transform, encode);
-        };
         const Glimit *clip = text.clip ? &*text.clip : nullptr;
         const gks::PolylineVisitor draw = [&](const std::vector<Gpoint> &points)
         {
-            if (clip)
-            {
-                gks::forEachClippedPolyline(points, *clip, map);
-            }
-            else
-            {
-                map(points);
-            }
+            drawClippedVectors(points, clip, transform, encode);
         };
         const bool filled = gks::usesGliFilledFont(text);
         gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &points)
@@ -189,7 +246,7 @@ public:
         }, filled);
         if (began)
         {
-            protocol->endText(text.colorIndex, pending);
+            protocol->endVectors(text.colorIndex, pending);
             hasDrawing = true;
         }
     }

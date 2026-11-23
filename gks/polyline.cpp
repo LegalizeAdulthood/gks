@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace
 {
@@ -41,6 +42,36 @@ bool clipSegment(const Gpoint &first, const Gpoint &last, const Glimit &clip,
         static_cast<Gfloat>(first.y + leave * dy)};
     return true;
 }
+
+class PolygonScan
+{
+public:
+    explicit PolygonScan(const std::vector<Gpoint> &contour) : contour(contour)
+    {
+        crossings.reserve(contour.size());
+    }
+
+    const std::vector<Gfloat> &intersections(Gfloat y)
+    {
+        crossings.clear();
+        for (std::size_t i = 0, j = contour.size() - 1; i < contour.size(); j = i++)
+        {
+            const Gpoint &a = contour[j];
+            const Gpoint &b = contour[i];
+            if ((a.y > y) != (b.y > y))
+            {
+                crossings.push_back(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
+            }
+        }
+        std::sort(crossings.begin(), crossings.end());
+        return crossings;
+    }
+
+private:
+    const std::vector<Gpoint> &contour;
+    std::vector<Gfloat> crossings;
+};
+
 } // namespace
 
 void gks::forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit &clip,
@@ -136,26 +167,109 @@ void gks::forEachFillSpan(const std::vector<Gpoint> &contour, const Gtran &trans
 
     const int first = static_cast<int>(std::ceil(originY + (bottom - window.ymin) * scale));
     const int last = static_cast<int>(std::floor(originY + (top - window.ymin) * scale));
-    std::vector<Gfloat> crossings;
-    crossings.reserve(contour.size());
+    PolygonScan scan(contour);
     // Scan at device-row spacing, with one intersection per shared vertex.
     for (int row = first; row <= last; ++row)
     {
         const Gfloat y = window.ymin + (row - originY) / scale;
-        crossings.clear();
-        for (std::size_t i = 0, j = contour.size() - 1; i < contour.size(); j = i++)
-        {
-            const Gpoint &a = contour[j];
-            const Gpoint &b = contour[i];
-            if ((a.y > y) != (b.y > y))
-            {
-                crossings.push_back(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
-            }
-        }
-        std::sort(crossings.begin(), crossings.end());
+        const std::vector<Gfloat> &crossings = scan.intersections(y);
         for (std::size_t i = 1; i < crossings.size(); i += 2)
         {
             visit({{crossings[i - 1], y}, {crossings[i], y}});
         }
+    }
+}
+
+namespace
+{
+void scanHatch(const std::vector<Gpoint> &contour, const Glimit &bounds,
+    const Gpoint &normal, Gfloat anchor, Gfloat spacing, const gks::PolylineVisitor &visit)
+{
+    const auto project = [&](const Gpoint &point) -> Gpoint
+    {
+        return {normal.y * point.x - normal.x * point.y,
+            normal.x * point.x + normal.y * point.y};
+    };
+    const auto restore = [&](Gfloat x, Gfloat y) -> Gpoint
+    {
+        return {normal.y * x + normal.x * y, -normal.x * x + normal.y * y};
+    };
+    std::vector<Gpoint> projected;
+    projected.reserve(contour.size());
+    std::transform(contour.begin(), contour.end(), std::back_inserter(projected), project);
+    const auto [low, high] = std::minmax_element(projected.begin(), projected.end(),
+        [](const Gpoint &a, const Gpoint &b) { return a.y < b.y; });
+    const Gfloat lowerX = normal.x < 0 ? bounds.xmax : bounds.xmin;
+    const Gfloat lowerY = normal.y < 0 ? bounds.ymax : bounds.ymin;
+    const Gfloat upperX = normal.x < 0 ? bounds.xmin : bounds.xmax;
+    const Gfloat upperY = normal.y < 0 ? bounds.ymin : bounds.ymax;
+    const Gfloat bottom = std::max(low->y, project({lowerX, lowerY}).y);
+    const Gfloat top = std::min(high->y, project({upperX, upperY}).y);
+    if (!(bottom <= top) || !std::isfinite(anchor))
+    {
+        return;
+    }
+    // Keep the original phase even when the polygon is mostly off screen.
+    const double offset = std::fmod(static_cast<double>(bottom) - anchor, spacing);
+    const double first = bottom + (offset > 0 ? spacing - offset : -offset);
+    PolygonScan scan(projected);
+    for (double row = first; row <= top; row += spacing)
+    {
+        const Gfloat y = static_cast<Gfloat>(row);
+        const std::vector<Gfloat> &crossings = scan.intersections(y);
+        for (std::size_t i = 1; i < crossings.size(); i += 2)
+        {
+            visit({restore(crossings[i - 1], y), restore(crossings[i], y)});
+        }
+    }
+}
+} // namespace
+
+void gks::forEachGliHatchSpan(const std::vector<Gpoint> &contour, const Glimit &window,
+    const Glimit *clip, Gint styleIndex, const PolylineVisitor &visit)
+{
+    if (contour.size() < 3)
+    {
+        return;
+    }
+
+    Glimit bounds = window;
+    if (clip)
+    {
+        bounds = {std::max(window.xmin, clip->xmin), std::min(window.xmax, clip->xmax),
+            std::max(window.ymin, clip->ymin), std::min(window.ymax, clip->ymax)};
+        if (bounds.xmin > bounds.xmax || bounds.ymin > bounds.ymax)
+        {
+            return;
+        }
+    }
+
+    const auto [left, right] = std::minmax_element(contour.begin(), contour.end(),
+        [](const Gpoint &a, const Gpoint &b) { return a.x < b.x; });
+    const auto [bottom, top] = std::minmax_element(contour.begin(), contour.end(),
+        [](const Gpoint &a, const Gpoint &b) { return a.y < b.y; });
+    const Gint index = styleIndex >= -12 && styleIndex <= -1 ? -styleIndex : 1;
+    const Gint family = (index - 1) % 6 + 1;
+    const Gfloat spacing = index > 6 ? 0.02f : 0.01f;
+    if (family == 1 || family == 5)
+    {
+        scanHatch(contour, bounds, {1, 0}, left->x, spacing, visit);
+    }
+    if (family == 2 || family == 5)
+    {
+        scanHatch(contour, bounds, {0, 1}, bottom->y, spacing, visit);
+    }
+
+    constexpr Gfloat diagonal = 0.7071067811865475f;
+    const Gfloat span = std::max(right->x - left->x, top->y - bottom->y);
+    if (family == 3 || family == 6)
+    {
+        scanHatch(contour, bounds, {-diagonal, diagonal},
+            (bottom->y - span - left->x) * diagonal, spacing, visit);
+    }
+    if (family == 4 || family == 6)
+    {
+        scanHatch(contour, bounds, {diagonal, diagonal},
+            (bottom->y - span + right->x) * diagonal, spacing, visit);
     }
 }

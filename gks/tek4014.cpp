@@ -83,9 +83,11 @@ public:
         return true;
     }
 
+    bool supportsVectorFill() const override { return !enhanced; }
+
     bool supportsStrokeText() const override { return true; }
 
-    void beginText(Gint colorIndex, std::string &output) override
+    void beginVectors(Gint colorIndex, std::string &output) override
     {
         if (colorIndex == 0)
         {
@@ -94,7 +96,7 @@ public:
         }
     }
 
-    void endText(Gint colorIndex, std::string &output) override
+    void endVectors(Gint colorIndex, std::string &output) override
     {
         if (colorIndex == 0)
         {
@@ -117,6 +119,13 @@ private:
     bool usedWriteThrough = false;
 };
 } // namespace
+
+gks::FillFacilities gks::tek4014FillFacilities()
+{
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GHATCH};
+    static Gint hatches[]{-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12};
+    return {3, interiors, {12, hatches}, 5};
+}
 
 Gtxfac gks::tek4014TextFacilities()
 {

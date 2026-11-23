@@ -19,6 +19,10 @@ Gpoint mapWorkstationPoint(const Gpoint &point, const Gtran &transform, Gfloat s
 void forEachFillSpan(const std::vector<Gpoint> &contour, const Gtran &transform,
     const Glimit *clip, const PolylineVisitor &visit);
 
+// Simulate the GLI hatch families with clipped NDC vectors.
+void forEachGliHatchSpan(const std::vector<Gpoint> &contour, const Glimit &window,
+    const Glimit *clip, Gint styleIndex, const PolylineVisitor &visit);
+
 // Clip against the workstation window and map each path into its viewport.
 void forEachDevicePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
     const PolylineVisitor &visit);

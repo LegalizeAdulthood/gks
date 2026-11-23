@@ -38,12 +38,13 @@ public:
     virtual bool graphicText([[maybe_unused]] const Text &text,
         [[maybe_unused]] const Gtran &transform, [[maybe_unused]] Gextent &extent,
         [[maybe_unused]] std::string *output) const { return false; }
+    virtual bool supportsVectorFill() const { return false; }
     virtual bool supportsStrokeText() const { return false; }
-    virtual void beginText([[maybe_unused]] Gint colorIndex,
+    virtual void beginVectors([[maybe_unused]] Gint colorIndex,
         [[maybe_unused]] std::string &output) {}
     virtual bool fillTextContour([[maybe_unused]] const std::vector<Gpoint> &devicePoints,
         [[maybe_unused]] Gint colorIndex, [[maybe_unused]] std::string &output) { return false; }
-    virtual void endText([[maybe_unused]] Gint colorIndex,
+    virtual void endVectors([[maybe_unused]] Gint colorIndex,
         [[maybe_unused]] std::string &output) {}
     virtual void setColor([[maybe_unused]] Gint index, [[maybe_unused]] const Gcobundl &color,
         [[maybe_unused]] std::string &output) {}

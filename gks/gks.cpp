@@ -335,7 +335,6 @@ static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
     };
 }
 
-#if defined(GKS_HAVE_X11) || defined(GKS_HAVE_WIN32)
 void describeFill(WorkstationType &type, const gks::FillFacilities &fill)
 {
     type.description.numAvailFillAreaIntStyles = fill.interiors;
@@ -343,7 +342,6 @@ void describeFill(WorkstationType &type, const gks::FillFacilities &fill)
     type.description.availFillAreaHatchStyles = fill.hatches;
     type.description.numFillAreaBundles = fill.bundles;
 }
-#endif
 
 #ifdef GKS_HAVE_X11
 WorkstationType x11WorkstationType()
@@ -372,6 +370,10 @@ WorkstationType tek4014WorkstationType(Gwstype id, gks::WorkstationFactory open)
     WorkstationType type = polylineWorkstation(id, gks::tek4014Width,
         gks::tek4014Height, std::move(open));
     type.description.textFacilities = gks::tek4014TextFacilities();
+    if (id == GWSTYPE_TEK4014)
+    {
+        describeFill(type, gks::tek4014FillFacilities());
+    }
     return type;
 }
 

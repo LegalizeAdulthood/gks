@@ -10,6 +10,7 @@ inline constexpr Gint tek4014Width = 1024;
 inline constexpr Gint tek4014Height = 780;
 
 Gtxfac tek4014TextFacilities();
+FillFacilities tek4014FillFacilities();
 std::unique_ptr<Workstation> openTek4014(const Gconn *connection);
 std::unique_ptr<Workstation> openTek4014Enhanced(const Gconn *connection);
 std::unique_ptr<Workstation> openTek4014WithSink(std::unique_ptr<TerminalByteSink> sink);
