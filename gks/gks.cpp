@@ -343,6 +343,16 @@ WorkstationType x11WorkstationType()
 }
 #endif
 
+#ifdef GKS_HAVE_WIN32
+WorkstationType win32WorkstationType()
+{
+    WorkstationType type = polylineWorkstation(GWSTYPE_WIN32, gks::win32Width,
+        gks::win32Height, gks::openWin32);
+    type.description.textFacilities = gks::win32TextFacilities();
+    return type;
+}
+#endif
+
 static const WorkstationType g_workstationTypes[] =
 {
     polylineWorkstation(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
@@ -359,8 +369,7 @@ static const WorkstationType g_workstationTypes[] =
     x11WorkstationType(),
 #endif
 #ifdef GKS_HAVE_WIN32
-    polylineWorkstation(GWSTYPE_WIN32, gks::win32Width,
-        gks::win32Height, gks::openWin32),
+    win32WorkstationType(),
 #endif
 };
 

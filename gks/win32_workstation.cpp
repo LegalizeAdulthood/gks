@@ -1,9 +1,10 @@
 #include <gks/marker.h>
+#include <gks/stroke_text.h>
 #include <gks/win32_workstation.h>
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
-#include <windows.h>
+#include <gks/win32_text.h>
 
 #include <cmath>
 #include <limits>
@@ -173,11 +174,8 @@ public:
         {
             return false;
         }
-        // GDI excludes the right and bottom edges of the clipping rectangle.
-        const bool drawn = IntersectClipRect(backing, static_cast<int>(bounds.left),
-            static_cast<int>(bounds.top), static_cast<int>(bounds.right) + 1,
-            static_cast<int>(bounds.bottom) + 1)
-            != ERROR && drawGliMarker(backing, {static_cast<LONG>(x), static_cast<LONG>(y)},
+        const bool drawn = applyClip(bounds)
+            && drawGliMarker(backing, {static_cast<LONG>(x), static_cast<LONG>(y)},
                 type, deviceRadius, colorIndex);
         RestoreDC(backing, saved);
         if (drawn)
@@ -185,6 +183,55 @@ public:
             markDrawn();
         }
         return drawn;
+    }
+
+    void drawText(const gks::Text &text, const Gtran &transform) override
+    {
+        const Glimit *clip = text.clip ? &*text.clip : nullptr;
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(transform, clip,
+            gks::workstationScale(transform), width, height);
+        if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+        {
+            return;
+        }
+        const int saved = SaveDC(backing);
+        if (saved)
+        {
+            const bool drawn = applyClip(bounds)
+                && gks::drawWin32Text(backing, text, transform, height);
+            RestoreDC(backing, saved);
+            if (drawn)
+            {
+                markDrawn();
+                return;
+            }
+        }
+
+        const gks::PolylineVisitor drawStroke = [&](const std::vector<Gpoint> &points)
+        {
+            polyline(points, transform, GLN_SOLID, text.colorIndex);
+        };
+        gks::forEachTextStroke(gks::win32StrokeText(text), [&](const std::vector<Gpoint> &points)
+        {
+            if (clip)
+            {
+                gks::forEachClippedPolyline(points, *clip, drawStroke);
+            }
+            else
+            {
+                drawStroke(points);
+            }
+        });
+    }
+
+    bool textExtent(const gks::Text &text, const Gtran &transform,
+        Gextent &extent) const override
+    {
+        if (!gks::win32TextExtent(backing, text, transform, extent))
+        {
+            extent = gks::strokeTextExtent(gks::win32StrokeText(text));
+        }
+        return true;
     }
 
     bool clear(Gclrflag flag) override
@@ -252,6 +299,14 @@ public:
     }
 
 private:
+    bool applyClip(const gks::MarkerPixelClip &bounds)
+    {
+        // GDI excludes the right and bottom edges.
+        return IntersectClipRect(backing, static_cast<int>(bounds.left),
+            static_cast<int>(bounds.top), static_cast<int>(bounds.right) + 1,
+            static_cast<int>(bounds.bottom) + 1) != ERROR;
+    }
+
     void markDrawn()
     {
         dirty = true;

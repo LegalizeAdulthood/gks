@@ -6,6 +6,6 @@
 namespace gks
 {
 // Both operations use the Xgks font metrics and glyph transforms.
-Gextent x11TextExtent(const Text &text);
-void forEachX11TextStroke(const Text &text, const PolylineVisitor &visit);
+Gextent strokeTextExtent(const Text &text);
+void forEachTextStroke(const Text &text, const PolylineVisitor &visit);
 }

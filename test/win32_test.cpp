@@ -297,6 +297,113 @@ TEST_F(TestWin32Marker, fallsBackForADotLargerThanOnePixel)
     EXPECT_EQ(white, pixelAt(markerX - 2, markerY));
 }
 
+class TestWin32Text : public TestWin32
+{
+protected:
+    Gpoint anchor{0.25f, 0.25f};
+    static constexpr COLORREF white = RGB(255, 255, 255);
+    static constexpr COLORREF black = RGB(0, 0, 0);
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestWin32::SetUp());
+        Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.2f));
+    }
+
+    void plotText(const char *string)
+    {
+        ASSERT_EQ(GERROR_NONE, gtext(&anchor, string));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    bool hasInk(int left, int right, int bottom, int top)
+    {
+        HDC device = GetDC(window);
+        if (!device)
+        {
+            ADD_FAILURE() << "Cannot read the window device context";
+            return false;
+        }
+        bool ink = false;
+        for (int y = bottom; y <= top && !ink; ++y)
+        {
+            for (int x = left; x <= right && !ink; ++x)
+            {
+                ink = GetPixel(device, x, lineY - y) == white;
+            }
+        }
+        ReleaseDC(window, device);
+        return ink;
+    }
+};
+
+TEST_F(TestWin32Text, placesNativeGlyphsWithinTheMeasuredExtent)
+{
+    Gextent extent{};
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "HH", &extent));
+
+    ASSERT_NO_FATAL_FAILURE(plotText("HH"));
+
+    EXPECT_GT(extent.concat.x, anchor.x);
+    EXPECT_FLOAT_EQ(anchor.y, extent.concat.y);
+    EXPECT_TRUE(hasInk(25, static_cast<int>(extent.corner_3.x * 100),
+        25, static_cast<int>(extent.corner_3.y * 100)));
+}
+
+TEST_F(TestWin32Text, rotatesNativeTextWithTheCharacterUpVector)
+{
+    Gpoint up{-1.0f, 0.0f};
+    Gextent extent{};
+    ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "HH", &extent));
+
+    ASSERT_NO_FATAL_FAILURE(plotText("HH"));
+
+    EXPECT_FLOAT_EQ(anchor.x, extent.concat.x);
+    EXPECT_GT(extent.concat.y, anchor.y);
+    EXPECT_TRUE(hasInk(4, 24, 28, static_cast<int>(extent.concat.y * 100)));
+    EXPECT_FALSE(hasInk(27, 48, 27, 48));
+}
+
+TEST_F(TestWin32Text, clipsNativeTextToTheWorkstationViewport)
+{
+    Glimit viewport{0.0f, 50.0f, 0.0f, 50.0f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    anchor = {0.9f, 0.5f};
+
+    ASSERT_NO_FATAL_FAILURE(plotText("HHHH"));
+
+    EXPECT_TRUE(hasInk(45, 50, 25, 36));
+    EXPECT_FALSE(hasInk(51, 78, 25, 36));
+}
+
+TEST_F(TestWin32Text, replaysNativeTextAfterRemapping)
+{
+    ASSERT_NO_FATAL_FAILURE(plotText("H"));
+    Glimit viewport{0.0f, 160.0f, 0.0f, 160.0f};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_TRUE(hasInk(40, 68, 40, 73));
+    EXPECT_FALSE(hasInk(25, 37, 25, 37));
+}
+
+TEST_F(TestWin32Text, drawsExplicitStrokePrecisionWithTheStrokeFont)
+{
+    Gtxfp font{1, GP_STROKE};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+
+    ASSERT_NO_FATAL_FAILURE(plotText("A"));
+
+    EXPECT_EQ(white, pixelAt(26, lineY - 26));
+    EXPECT_EQ(white, pixelAt(32, lineY - 38));
+    EXPECT_EQ(white, pixelAt(39, lineY - 26));
+}
+
 TEST_F(TestWin32, closeDestroysWindow)
 {
     const Gint status = gclosews(wsId);

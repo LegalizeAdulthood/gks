@@ -1,5 +1,5 @@
 #include <gks/marker.h>
-#include <gks/x11_text.h>
+#include <gks/stroke_text.h>
 #include <gks/x11_workstation.h>
 
 #include <X11/Xlib.h>
@@ -216,7 +216,7 @@ public:
         {
             polyline(points, transform, GLN_SOLID, text.colorIndex);
         };
-        gks::forEachX11TextStroke(text, [&](const std::vector<Gpoint> &points)
+        gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &points)
         {
             if (nativeClip || !clip)
             {
@@ -236,7 +236,7 @@ public:
     bool textExtent(const gks::Text &text, [[maybe_unused]] const Gtran &transform,
         Gextent &extent) const override
     {
-        extent = gks::x11TextExtent(text);
+        extent = gks::strokeTextExtent(text);
         return true;
     }
 
@@ -353,6 +353,14 @@ private:
     bool hasDrawing = false;
 };
 } // namespace
+
+Gtxfac gks::x11TextFacilities()
+{
+    static Gtxfp fonts[]{{1, GP_STROKE}, {2, GP_STROKE}, {3, GP_STROKE},
+        {4, GP_STROKE}, {5, GP_STROKE}, {6, GP_STROKE}, {7, GP_STROKE},
+        {8, GP_STROKE}, {9, GP_STROKE}};
+    return {9, fonts, 0, 0.01f, 1024.0f, 0, 0.001f, 1024.0f, 6};
+}
 
 std::unique_ptr<gks::Workstation> gks::openX11(const Gconn *connection)
 {

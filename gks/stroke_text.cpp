@@ -1,5 +1,4 @@
-#include <gks/x11_text.h>
-#include <gks/x11_workstation.h>
+#include <gks/stroke_text.h>
 
 #include <algorithm>
 #include <array>
@@ -277,15 +276,7 @@ Layout layoutText(const gks::Text &text)
 }
 } // namespace
 
-Gtxfac gks::x11TextFacilities()
-{
-    static Gtxfp fonts[]{{1, GP_STROKE}, {2, GP_STROKE}, {3, GP_STROKE},
-        {4, GP_STROKE}, {5, GP_STROKE}, {6, GP_STROKE}, {7, GP_STROKE},
-        {8, GP_STROKE}, {9, GP_STROKE}};
-    return {9, fonts, 0, 0.01f, 1024.0f, 0, 0.001f, 1024.0f, 6};
-}
-
-Gextent gks::x11TextExtent(const Text &text)
+Gextent gks::strokeTextExtent(const Text &text)
 {
     const Layout layout = layoutText(text);
     const Glimit &box = layout.box;
@@ -294,7 +285,7 @@ Gextent gks::x11TextExtent(const Text &text)
         layout.map({box.xmin, box.ymax})};
 }
 
-void gks::forEachX11TextStroke(const Text &text, const PolylineVisitor &visit)
+void gks::forEachTextStroke(const Text &text, const PolylineVisitor &visit)
 {
     const Layout layout = layoutText(text);
     for (const Placement &placement : layout.glyphs)

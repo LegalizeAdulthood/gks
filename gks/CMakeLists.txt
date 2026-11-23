@@ -19,16 +19,20 @@ add_library(gks
 target_include_directories(gks PUBLIC include PRIVATE private)
 target_folder(gks "Libraries")
 
-if(GKS_ENABLE_X11)
-    target_sources(gks PRIVATE x11_workstation.cpp x11_text.cpp
-        private/gks/x11_workstation.h private/gks/x11_text.h
+if(GKS_ENABLE_X11 OR GKS_ENABLE_WIN32)
+    target_sources(gks PRIVATE stroke_text.cpp private/gks/stroke_text.h
         private/gks/x11_stroke_fonts.inc)
+endif()
+
+if(GKS_ENABLE_X11)
+    target_sources(gks PRIVATE x11_workstation.cpp private/gks/x11_workstation.h)
     target_compile_definitions(gks PRIVATE GKS_HAVE_X11)
     target_link_libraries(gks PRIVATE X11::X11)
 endif()
 
 if(GKS_ENABLE_WIN32)
-    target_sources(gks PRIVATE win32_workstation.cpp private/gks/win32_workstation.h)
+    target_sources(gks PRIVATE win32_workstation.cpp win32_text.cpp
+        private/gks/win32_workstation.h private/gks/win32_text.h)
     target_compile_definitions(gks PRIVATE GKS_HAVE_WIN32)
     target_link_libraries(gks PRIVATE gdi32 user32)
 endif()
