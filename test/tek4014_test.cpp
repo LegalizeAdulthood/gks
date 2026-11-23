@@ -111,19 +111,19 @@ const TerminalBytes tek4205Setup{
     "8F4C20" "9C2F40" ":0F4C2" ";0C2F4" "<C20F4" "=F40C2" ">B1B1B1" "?D2D2D2"
 };
 
-struct ColorMarkerCase
+struct ColorTerminalCase
 {
     Gwstype type;
     TerminalBytes setup;
 };
 
-void PrintTo(const ColorMarkerCase &value, std::ostream *output)
+void PrintTo(const ColorTerminalCase &value, std::ostream *output)
 {
     *output << (value.type == GWSTYPE_TEK4105 ? "Tektronix 4105" : "Tektronix 4205");
 }
 
 class TestTekColorMarker : public TestTekCapture,
-    public testing::WithParamInterface<ColorMarkerCase>
+    public testing::WithParamInterface<ColorTerminalCase>
 {
 public:
     TestTekColorMarker() : TestTekCapture(GetParam().type) {}
@@ -195,8 +195,8 @@ TEST_P(TestTekColorMarker, replaysTheNativeMarkerAtTheRemappedPosition)
 }
 
 INSTANTIATE_TEST_SUITE_P(ColorTerminals, TestTekColorMarker, testing::Values(
-    ColorMarkerCase{GWSTYPE_TEK4105, tek4105Setup},
-    ColorMarkerCase{GWSTYPE_TEK4205, tek4205Setup}));
+    ColorTerminalCase{GWSTYPE_TEK4105, tek4105Setup},
+    ColorTerminalCase{GWSTYPE_TEK4205, tek4205Setup}));
 
 class TestTek4014Enhanced : public TestTekCapture
 {
@@ -538,18 +538,36 @@ TEST_F(TestTek4014Enhanced, drawsTextAfterLeavingPointPlot)
         readOutput());
 }
 
-class TestTek4105Text : public TestTek4105
+class TestTekColorText : public TestTekCapture,
+    public testing::WithParamInterface<ColorTerminalCase>
 {
+public:
+    TestTekColorText() : TestTekCapture(GetParam().type) {}
 protected:
     Gpoint anchor{0.25f, 0.25f};
 
     void SetUp() override
     {
-        ASSERT_NO_FATAL_FAILURE(TestTek4105::SetUp());
+        ASSERT_NO_FATAL_FAILURE(TestTekCapture::SetUp());
         Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
         ASSERT_EQ(GERROR_NONE, gsetcharheight(0.2f));
+    }
+
+    Gint colorIndex() const
+    {
+        return GetParam().type == GWSTYPE_TEK4205 ? 15 : 3;
+    }
+
+    std::string withStrokeColor(std::string commands) const
+    {
+        for (std::size_t index = commands.find("\x1bML3"); index != std::string::npos;
+            index = commands.find("\x1bML3", index + 4))
+        {
+            commands[index + 3] = static_cast<char>(0x30 | colorIndex());
+        }
+        return commands;
     }
 
     void drawA()
@@ -559,37 +577,40 @@ protected:
     }
 };
 
-const std::string tek4105GlyphA{
+const std::string glyphColorStrokesA{
     "\x1bML3\x1bLF\x20\x68\x69\x20\x48\x1bLG\x20\x65\x66\x20\x46"
     "\x1bML3\x1bLF\x20\x68\x69\x20\x48\x1bLG\x20\x64\x66\x20\x4a"
     "\x1bML3\x1bLF\x20\x64\x67\x20\x47\x1bLG\x20\x65\x67\x20\x49"
 };
 
-TEST_F(TestTek4105Text, drawsGlyphStrokesInTheRequestedPaletteIndex)
+TEST_P(TestTekColorText, drawsGlyphStrokesInTheRequestedPaletteIndex)
 {
-    ASSERT_EQ(GERROR_NONE, gsettextcolorind(3));
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(colorIndex()));
 
     ASSERT_NO_FATAL_FAILURE(drawA());
 
-    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes + tek4105GlyphA}), readOutput());
+    EXPECT_EQ((TerminalBytes{GetParam().setup.bytes + withStrokeColor(glyphColorStrokesA)}),
+        readOutput());
 }
 
-TEST_F(TestTek4105Text, fillsAnOutlineGlyphWithAColorPanel)
+TEST_P(TestTekColorText, fillsAnOutlineGlyphWithAColorPanel)
 {
     Gtxfp font{-51, GP_STROKE};
     ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
-    ASSERT_EQ(GERROR_NONE, gsettextcolorind(3));
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(colorIndex()));
 
     ASSERT_NO_FATAL_FAILURE(drawA());
 
     const TerminalBytes output = readOutput();
-    const std::size_t panel = output.bytes.find("\x1bMP#\x1bLP\x20\x67\x6b\x20\x48"
+    const std::string pattern = std::string("\x1bMP") + static_cast<char>(0x20 | colorIndex());
+    const std::size_t panel = output.bytes.find(pattern
+        + "\x1bLP\x20\x67\x6b\x20\x48"
         "0\x1bLG\x20\x67\x66\x20\x46");
     ASSERT_NE(std::string::npos, panel);
     EXPECT_NE(std::string::npos, output.bytes.find("\x1bLE", panel));
 }
 
-TEST_F(TestTek4105Text, fillsAClippedOutlineWithClippedScanlineVectors)
+TEST_P(TestTekColorText, fillsAClippedOutlineWithClippedScanlineVectors)
 {
     Glimit viewport{0.0f, 0.5f, 0.0f, 1.0f};
     Gtxfp font{-51, GP_STROKE};
@@ -597,36 +618,37 @@ TEST_F(TestTek4105Text, fillsAClippedOutlineWithClippedScanlineVectors)
     ASSERT_EQ(GERROR_NONE, gselntran(1));
     ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
     ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
-    ASSERT_EQ(GERROR_NONE, gsettextcolorind(3));
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(colorIndex()));
     anchor.x = 0.96f;
 
     ASSERT_NO_FATAL_FAILURE(drawA());
 
     const TerminalBytes output = readOutput();
-    EXPECT_NE(std::string::npos, output.bytes.find("\x1bML3\x1bLF", tek4105Setup.bytes.size()));
+    EXPECT_NE(std::string::npos,
+        output.bytes.find(withStrokeColor("\x1bML3\x1bLF"), GetParam().setup.bytes.size()));
     EXPECT_EQ(std::string::npos, output.bytes.find("\x1bLP"));
 }
 
-TEST_F(TestTek4105Text, clipsGlyphStrokesAtTheNormalizationViewport)
+TEST_P(TestTekColorText, clipsGlyphStrokesAtTheNormalizationViewport)
 {
     Glimit viewport{0.0f, 0.5f, 0.0f, 1.0f};
     ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
     ASSERT_EQ(GERROR_NONE, gselntran(1));
     ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
-    ASSERT_EQ(GERROR_NONE, gsettextcolorind(3));
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(colorIndex()));
     anchor.x = 0.96f;
 
     ASSERT_NO_FATAL_FAILURE(drawA());
 
-    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes +
+    EXPECT_EQ((TerminalBytes{GetParam().setup.bytes + withStrokeColor(
         "\x1bML3\x1bLF\x20\x62\x68\x20\x4c\x1bLG\x20\x64\x66\x20\x4c"
-        "\x1bML3\x1bLF\x20\x65\x67\x20\x4c\x1bLG\x20\x66\x67\x20\x4c"}),
+        "\x1bML3\x1bLF\x20\x65\x67\x20\x4c\x1bLG\x20\x66\x67\x20\x4c")}),
         readOutput());
 }
 
-TEST_F(TestTek4105Text, replaysRetainedTextWithItsOriginalColor)
+TEST_P(TestTekColorText, replaysRetainedTextWithItsOriginalColor)
 {
-    ASSERT_EQ(GERROR_NONE, gsettextcolorind(3));
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(colorIndex()));
     ASSERT_NO_FATAL_FAILURE(drawA());
     ASSERT_EQ(GERROR_NONE, gsettextcolorind(4));
     Glimit viewport{0.0f, 120.0f, 0.0f, 120.0f};
@@ -634,14 +656,14 @@ TEST_F(TestTek4105Text, replaysRetainedTextWithItsOriginalColor)
     ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes + tek4105GlyphA + "\x1b\x0c"
+    EXPECT_EQ((TerminalBytes{GetParam().setup.bytes + withStrokeColor(glyphColorStrokesA + "\x1b\x0c"
         "\x1bML3\x1bLF\x20\x6b\x6b\x20\x49\x1bLG\x20\x6a\x67\x20\x47"
         "\x1bML3\x1bLF\x20\x6b\x6b\x20\x49\x1bLG\x20\x6b\x67\x20\x4b"
-        "\x1bML3\x1bLF\x20\x6d\x68\x20\x48\x1bLG\x20\x6c\x68\x20\x4b"}),
+        "\x1bML3\x1bLF\x20\x6d\x68\x20\x48\x1bLG\x20\x6c\x68\x20\x4b")}),
         readOutput());
 }
 
-TEST_F(TestTek4105Text, reportsTheExtentOfTheStrokeGlyph)
+TEST_P(TestTekColorText, reportsTheExtentOfTheStrokeGlyph)
 {
     Gextent extent{};
 
@@ -651,6 +673,26 @@ TEST_F(TestTek4105Text, reportsTheExtentOfTheStrokeGlyph)
     EXPECT_FLOAT_EQ(anchor.x + 0.2f * 80 / 110, extent.concat.x);
     EXPECT_FLOAT_EQ(anchor.y + 0.2f * 105 / 160, extent.corner_3.y);
 }
+
+TEST_P(TestTekColorText, reportsStrokeAndOutlineFontFacilities)
+{
+    Gtxfp fonts[10]{};
+    Gtxfac facilities{};
+    facilities.fp_list = fonts;
+    Gint count = 0;
+
+    const Gint status = ginqtextfacil(GetParam().type, numOf(fonts), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(10, count);
+    ASSERT_EQ(count, facilities.fps);
+    EXPECT_EQ(-51, fonts[count - 1].font);
+    EXPECT_EQ(GP_STROKE, fonts[count - 1].prec);
+}
+
+INSTANTIATE_TEST_SUITE_P(ColorTerminals, TestTekColorText, testing::Values(
+    ColorTerminalCase{GWSTYPE_TEK4105, tek4105Setup},
+    ColorTerminalCase{GWSTYPE_TEK4205, tek4205Setup}));
 
 TEST_F(TestTek4014, drawsPlusMarkerAsSeparateVectors)
 {

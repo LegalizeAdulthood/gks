@@ -95,18 +95,17 @@ struct TekColorProfile
     std::string_view setup;
     std::string_view restore;
     ColorCoordinates (*encodeColor)(const Gcobundl &color);
-    bool strokeText;
 };
 
 constexpr TekColorProfile tek4105{
     gks::tek4105Width, gks::tek4105Height, gks::tek4105Colors.data(), gks::tek4105ColorCount,
-    "", "", "", toTektronixHls, true
+    "", "", "", toTektronixHls
 };
 
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
     // Give view 1 a four-bit surface and select RGB with opaque overlay.
-    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, false
+    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb
 };
 
 class TekColorProtocol : public gks::TerminalProtocol
@@ -164,12 +163,12 @@ public:
         return true;
     }
 
-    bool supportsStrokeText() const override { return profile.strokeText; }
+    bool supportsStrokeText() const override { return true; }
 
     bool fillTextContour(const std::vector<Gpoint> &devicePoints, Gint colorIndex,
         std::string &output) override
     {
-        if (!profile.strokeText || colorIndex < 0 || colorIndex >= profile.colorCount)
+        if (colorIndex < 0 || colorIndex >= profile.colorCount)
         {
             return false;
         }
