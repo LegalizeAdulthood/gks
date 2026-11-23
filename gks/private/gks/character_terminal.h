@@ -34,6 +34,10 @@ public:
     virtual bool drawMarker([[maybe_unused]] const Gpoint &deviceCenter,
         [[maybe_unused]] Gint type, [[maybe_unused]] Gint colorIndex,
         [[maybe_unused]] std::string &output) { return false; }
+    // A null output requests the same realization for an extent inquiry.
+    virtual bool graphicText([[maybe_unused]] const Text &text,
+        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] Gextent &extent,
+        [[maybe_unused]] std::string *output) const { return false; }
     virtual bool supportsStrokeText() const { return false; }
     virtual void beginText([[maybe_unused]] Gint colorIndex,
         [[maybe_unused]] std::string &output) {}

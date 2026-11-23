@@ -372,12 +372,12 @@ bool gks::usesGliFilledFont(const Text &text)
     return text.font.prec == GP_STROKE && text.font.font == -51;
 }
 
-Gtxfac gks::terminalTextFacilities()
+Gtxfac gks::terminalTextFacilities(bool nativeString)
 {
     static Gtxfp fonts[]{{1, GP_STROKE}, {2, GP_STROKE}, {3, GP_STROKE},
         {4, GP_STROKE}, {5, GP_STROKE}, {6, GP_STROKE}, {7, GP_STROKE},
-        {8, GP_STROKE}, {9, GP_STROKE}, {-51, GP_STROKE}};
-    return {10, fonts, 0, 0.01f, 1024.0f, 0, 0.001f, 1024.0f, 6};
+        {8, GP_STROKE}, {9, GP_STROKE}, {-51, GP_STROKE}, {1, GP_STRING}};
+    return {nativeString ? 11 : 10, fonts, 0, 0.01f, 1024.0f, 0, 0.001f, 1024.0f, 6};
 }
 
 Gextent gks::strokeTextExtent(const Text &text, bool fill)

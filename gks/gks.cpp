@@ -370,7 +370,7 @@ WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
     constexpr Gint colorCount = static_cast<Gint>(Count);
     WorkstationType type = polylineWorkstation(id, width, height,
         std::move(open), {colorCount, GCOLOR, colorCount}, palette.data());
-    type.description.textFacilities = gks::terminalTextFacilities();
+    type.description.textFacilities = gks::terminalTextFacilities(id == GWSTYPE_TEK4105);
     return type;
 }
 

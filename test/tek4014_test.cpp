@@ -676,7 +676,7 @@ TEST_P(TestTekColorText, reportsTheExtentOfTheStrokeGlyph)
 
 TEST_P(TestTekColorText, reportsStrokeAndOutlineFontFacilities)
 {
-    Gtxfp fonts[10]{};
+    Gtxfp fonts[11]{};
     Gtxfac facilities{};
     facilities.fp_list = fonts;
     Gint count = 0;
@@ -684,15 +684,168 @@ TEST_P(TestTekColorText, reportsStrokeAndOutlineFontFacilities)
     const Gint status = ginqtextfacil(GetParam().type, numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(10, count);
+    ASSERT_EQ(GetParam().type == GWSTYPE_TEK4105 ? 11 : 10, count);
     ASSERT_EQ(count, facilities.fps);
-    EXPECT_EQ(-51, fonts[count - 1].font);
-    EXPECT_EQ(GP_STROKE, fonts[count - 1].prec);
+    EXPECT_EQ(-51, fonts[9].font);
+    EXPECT_EQ(GP_STROKE, fonts[9].prec);
 }
 
 INSTANTIATE_TEST_SUITE_P(ColorTerminals, TestTekColorText, testing::Values(
     ColorTerminalCase{GWSTYPE_TEK4105, tek4105Setup},
     ColorTerminalCase{GWSTYPE_TEK4205, tek4205Setup}));
+
+class TestTek4105GraphicText : public TestTek4105
+{
+protected:
+    Gpoint anchor{0.25f, 0.25f};
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4105::SetUp());
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.07f));
+        ASSERT_EQ(GERROR_NONE, gsettextcolorind(3));
+    }
+
+    void draw()
+    {
+        ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_F(TestTek4105GraphicText, emitsNativeGlyphsAtPositionedOrigins)
+{
+    ASSERT_NO_FATAL_FAILURE(draw());
+
+    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes +
+        "\x1bMN0\x1bMR00\x1bMC070\x1bMT3"
+        "\x1bLF\x20\x65\x66\x20\x46\x1bLT1A"
+        "\x1bLF\x20\x67\x66\x20\x47\x1bLT1B"}), readOutput());
+}
+
+TEST_F(TestTek4105GraphicText, reportsNativeCellExtents)
+{
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &anchor, "AB", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.37f, extent.concat.x);
+    EXPECT_FLOAT_EQ(0.36f, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(0.32f, extent.corner_3.y);
+}
+
+TEST_F(TestTek4105GraphicText, emitsTheCardinalRotation)
+{
+    Gpoint up{-1, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+
+    ASSERT_NO_FATAL_FAILURE(draw());
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMRE:0"));
+}
+
+TEST_F(TestTek4105GraphicText, replaysUsingTheRealizedSizeAtTheNewViewport)
+{
+    ASSERT_NO_FATAL_FAILURE(draw());
+    Glimit viewport{0, 200, 0, 200};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(
+        "\x1b\x0c\x1bMN0\x1bMR00\x1bMC0>0\x1bMT3"));
+}
+
+TEST_F(TestTek4105GraphicText, usesTheUpdatedSurfacePalette)
+{
+    Gcobundl rgb{1, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &rgb));
+
+    ASSERT_NO_FATAL_FAILURE(draw());
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bTG143G8C2F4\x1bMN0"));
+}
+
+TEST_F(TestTek4105GraphicText, fallsBackWhenACharacterWouldBeClipped)
+{
+    anchor.x = 0.95f;
+
+    ASSERT_NO_FATAL_FAILURE(draw());
+
+    const TerminalBytes output = readOutput();
+    EXPECT_EQ(std::string::npos, output.bytes.find("\x1bLT"));
+    EXPECT_NE(std::string::npos, output.bytes.find("\x1bML3\x1bLF"));
+}
+
+TEST_F(TestTek4105GraphicText, reportsNativeStringPrecision)
+{
+    Gtxfp fonts[11]{};
+    Gtxfac facilities{};
+    facilities.fp_list = fonts;
+    Gint count = 0;
+
+    const Gint status = ginqtextfacil(GWSTYPE_TEK4105, numOf(fonts), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(11, count);
+    ASSERT_EQ(count, facilities.fps);
+    EXPECT_EQ(1, fonts[count - 1].font);
+    EXPECT_EQ(GP_STRING, fonts[count - 1].prec);
+}
+
+enum class GraphicTextFallback
+{
+    font, precision, size, expansion, spacing, path, angle, glyph
+};
+
+void PrintTo(GraphicTextFallback value, std::ostream *output)
+{
+    constexpr const char *names[]{"font", "precision", "size", "expansion",
+        "spacing", "path", "angle", "glyph"};
+    *output << names[static_cast<int>(value)];
+}
+
+class TestTek4105GraphicTextFallback : public TestTek4105GraphicText,
+    public testing::WithParamInterface<GraphicTextFallback>
+{
+};
+
+TEST_P(TestTek4105GraphicTextFallback, usesVectorsForAnUnrealizableRequest)
+{
+    const char *text = "AB";
+    Gtxfp font{2, GP_STRING};
+    Gpoint up{1, 1};
+    switch (GetParam())
+    {
+    case GraphicTextFallback::font: ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font)); break;
+    case GraphicTextFallback::precision:
+        font = {1, GP_STROKE};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        break;
+    case GraphicTextFallback::size: ASSERT_EQ(GERROR_NONE, gsetcharheight(0.08f)); break;
+    case GraphicTextFallback::expansion: ASSERT_EQ(GERROR_NONE, gsetcharexpan(1.2f)); break;
+    case GraphicTextFallback::spacing: ASSERT_EQ(GERROR_NONE, gsetcharspace(0.2f)); break;
+    case GraphicTextFallback::path: ASSERT_EQ(GERROR_NONE, gsettextpath(GTP_LEFT)); break;
+    case GraphicTextFallback::angle: ASSERT_EQ(GERROR_NONE, gsetcharup(&up)); break;
+    case GraphicTextFallback::glyph: text = "ab"; break;
+    }
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, text));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const TerminalBytes output = readOutput();
+    EXPECT_EQ(std::string::npos, output.bytes.find("\x1bLT"));
+    EXPECT_NE(std::string::npos, output.bytes.find("\x1bML3\x1bLF"));
+}
+
+INSTANTIATE_TEST_SUITE_P(UnsupportedAttributes, TestTek4105GraphicTextFallback, testing::Values(
+    GraphicTextFallback::font, GraphicTextFallback::precision, GraphicTextFallback::size,
+    GraphicTextFallback::expansion, GraphicTextFallback::spacing, GraphicTextFallback::path,
+    GraphicTextFallback::angle, GraphicTextFallback::glyph));
 
 TEST_F(TestTek4014, drawsPlusMarkerAsSeparateVectors)
 {

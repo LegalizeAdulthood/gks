@@ -1,9 +1,11 @@
 #include <gks/character_terminal.h>
+#include <gks/polyline.h>
 #include <gks/tek4105.h>
 #include <gks/tek4205.h>
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace
 {
@@ -95,18 +97,144 @@ struct TekColorProfile
     std::string_view setup;
     std::string_view restore;
     ColorCoordinates (*encodeColor)(const Gcobundl &color);
+    bool graphicText;
 };
 
 constexpr TekColorProfile tek4105{
     gks::tek4105Width, gks::tek4105Height, gks::tek4105Colors.data(), gks::tek4105ColorCount,
-    "", "", "", toTektronixHls
+    "", "", "", toTektronixHls, true
 };
 
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
     // Give view 1 a four-bit surface and select RGB with opaque overlay.
-    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb
+    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, false
 };
+
+struct GraphicTextLayout
+{
+    Gpoint origin;
+    Gpoint base;
+    Gpoint up;
+    Gint height;
+    Gint pitch;
+    Gint rotation;
+    Gextent extent;
+
+    Gpoint at(Gfloat x, Gfloat y) const
+    {
+        return {origin.x + x * base.x + y * up.x, origin.y + x * base.y + y * up.y};
+    }
+};
+
+bool inside(const Gpoint &point, const Glimit &bounds)
+{
+    return point.x >= bounds.xmin && point.x <= bounds.xmax
+        && point.y >= bounds.ymin && point.y <= bounds.ymax;
+}
+
+constexpr Gpoint graphicTextDirections[]{{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+constexpr Gfloat graphicTextTolerance = 0.0001f;
+
+std::optional<Gint> graphicTextQuarterTurn(const gks::Text &text, Gfloat scale, Gint height)
+{
+    for (Gint turn = 0; turn < 4; ++turn)
+    {
+        const Gpoint base = graphicTextDirections[turn];
+        const Gpoint up{-base.y, base.x};
+        if (std::abs(text.base.x * scale - base.x * height) <= graphicTextTolerance
+            && std::abs(text.base.y * scale - base.y * height) <= graphicTextTolerance
+            && std::abs(text.up.x * scale - up.x * height) <= graphicTextTolerance
+            && std::abs(text.up.y * scale - up.y * height) <= graphicTextTolerance)
+        {
+            return turn;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
+    const Gtran &transform, const TekColorProfile &profile)
+{
+    // The 4105 documents a fixed uppercase glyph cell. Keep other
+    // characters on the stroke path until their native metrics are known.
+    if (!profile.graphicText || text.font.font != 1 || text.font.prec != GP_STRING
+        || text.expansion != 1 || text.spacing != 0 || text.path != GTP_RIGHT
+        || text.string.empty() || text.string.size() > static_cast<std::size_t>(profile.width)
+        || !std::all_of(text.string.begin(), text.string.end(),
+            [](unsigned char character)
+            {
+                return character == ' ' || (character >= 'A' && character <= 'Z');
+            }))
+    {
+        return std::nullopt;
+    }
+
+    const Gfloat scale = gks::workstationScale(transform);
+    const Gfloat requested = std::hypot(text.up.x, text.up.y) * scale;
+    if (!(requested >= 7 - graphicTextTolerance && requested <= 21 + graphicTextTolerance))
+    {
+        return std::nullopt;
+    }
+    const Gint multiple = static_cast<Gint>(std::lround(requested / 7));
+    const Gint height = multiple * 7;
+    if (std::abs(requested - height) > graphicTextTolerance)
+    {
+        return std::nullopt;
+    }
+
+    const std::optional<Gint> turn = graphicTextQuarterTurn(text, scale, height);
+    if (!turn)
+    {
+        return std::nullopt;
+    }
+
+    const Gpoint base = graphicTextDirections[*turn];
+    const Gpoint up{-base.y, base.x};
+    const Gint pitch = 6 * multiple;
+    const Gint advance = pitch * static_cast<Gint>(text.string.size());
+    const Gint right = advance - multiple;
+    const Gfloat shiftX = text.alignment.hor == GAH_CENTER ? advance / 2.0f
+        : text.alignment.hor == GAH_RIGHT ? static_cast<Gfloat>(advance) : 0.0f;
+    Gfloat shiftY = 0;
+    switch (text.alignment.ver)
+    {
+    case GAV_TOP:
+    case GAV_CAP: shiftY = static_cast<Gfloat>(height); break;
+    case GAV_HALF: shiftY = height / 2.0f; break;
+    default: break;
+    }
+    const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
+    const Gpoint origin{
+        std::round(anchor.x - base.x * shiftX - up.x * shiftY),
+        std::round(anchor.y - base.y * shiftX - up.y * shiftY)
+    };
+    GraphicTextLayout layout{origin, base, up, height, pitch, 90 * *turn, {}};
+    const Gpoint corners[]{origin, layout.at(static_cast<Gfloat>(right), 0),
+        layout.at(static_cast<Gfloat>(right), static_cast<Gfloat>(height)),
+        layout.at(0, static_cast<Gfloat>(height))};
+    const Glimit raster{0, static_cast<Gfloat>(profile.width - 1),
+        0, static_cast<Gfloat>(profile.height - 1)};
+    Gpoint ndc[4]{};
+    const auto fromDevice = [&](const Gpoint &point) -> Gpoint
+    {
+        return {transform.w.xmin + (point.x - transform.v.xmin) / scale,
+            transform.w.ymin + (point.y - transform.v.ymin) / scale};
+    };
+    for (int i = 0; i < 4; ++i)
+    {
+        ndc[i] = fromDevice(corners[i]);
+        if (!inside(corners[i], raster) || !inside(ndc[i], transform.w)
+            || (text.clip && !inside(ndc[i], *text.clip)))
+        {
+            return std::nullopt;
+        }
+    }
+    const Gfloat concatX = shiftX == 0 ? static_cast<Gfloat>(advance) : shiftX;
+    layout.extent = {fromDevice(layout.at(concatX, shiftY)),
+        ndc[0], ndc[1], ndc[2], ndc[3]};
+    return layout;
+}
 
 class TekColorProtocol : public gks::TerminalProtocol
 {
@@ -160,6 +288,41 @@ public:
         appendInteger(markerNumber, output);
         output.append("\x1bLH");
         appendAddress(deviceCenter, output);
+        return true;
+    }
+
+    bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
+        std::string *output) const override
+    {
+        const std::optional<GraphicTextLayout> layout = realizeGraphicText(text, transform, profile);
+        if (!layout)
+        {
+            return false;
+        }
+        extent = layout->extent;
+        if (output)
+        {
+            // MG affects alphatext only. RW, RA and TG in configure()
+            // establish the pixel mapping, background and surface palette.
+            output->append("\x1bMN0\x1bMR");
+            appendInteger(layout->rotation, *output);
+            output->append("0\x1bMC0");
+            appendInteger(layout->height, *output);
+            output->append("0\x1bMT");
+            appendInteger(text.colorIndex, *output);
+
+            // Position each glyph explicitly. The terminal's cursor
+            // advance cannot accumulate error in our realized spacing.
+            Gfloat x = 0;
+            for (char character : text.string)
+            {
+                output->append("\x1bLF");
+                appendAddress(layout->at(x, 0), *output);
+                output->append("\x1bLT1");
+                output->push_back(character);
+                x += static_cast<Gfloat>(layout->pitch);
+            }
+        }
         return true;
     }
 

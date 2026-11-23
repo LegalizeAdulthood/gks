@@ -164,6 +164,15 @@ public:
 
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
+        std::string nativeCommands;
+        Gextent extent{};
+        if (protocol->graphicText(text, transform, extent, &nativeCommands))
+        {
+            prepareOutput();
+            pending.append(nativeCommands);
+            hasDrawing = true;
+            return;
+        }
         if (!protocol->supportsStrokeText())
         {
             return;
@@ -232,9 +241,13 @@ public:
         }
     }
 
-    bool textExtent(const gks::Text &text, [[maybe_unused]] const Gtran &transform,
+    bool textExtent(const gks::Text &text, const Gtran &transform,
         Gextent &extent) const override
     {
+        if (protocol->graphicText(text, transform, extent, nullptr))
+        {
+            return true;
+        }
         if (!protocol->supportsStrokeText())
         {
             return false;
