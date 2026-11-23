@@ -394,19 +394,23 @@ TEST_F(TestTek4105, rejectsOutOfRangePaletteComponents)
     EXPECT_TRUE(expectError(status, GERROR_INVALID_COLOR, GFN_SET_COLOR_REPRESENTATION));
 }
 
-class TestTek4014Text : public TestTek4014
+const std::string glyphA{
+    "\x1d\x21\x66\x21\x40\x20\x79\x20\x59"
+    "\x1d\x21\x66\x21\x40\x20\x79\x21\x48"
+    "\x1d\x20\x7d\x20\x5c\x20\x7d\x21\x45"
+};
+
+class TestTek4014Text : public TestTekCapture, public testing::WithParamInterface<Gwstype>
 {
+public:
+    TestTek4014Text() : TestTekCapture(GetParam()) {}
+
 protected:
     Gpoint anchor{0.25f, 0.25f};
-    const std::string glyphA{
-        "\x1d\x21\x66\x21\x40\x20\x79\x20\x59"
-        "\x1d\x21\x66\x21\x40\x20\x79\x21\x48"
-        "\x1d\x20\x7d\x20\x5c\x20\x7d\x21\x45"
-    };
 
     void SetUp() override
     {
-        ASSERT_NO_FATAL_FAILURE(TestTek4014::SetUp());
+        ASSERT_NO_FATAL_FAILURE(TestTekCapture::SetUp());
         Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
@@ -420,14 +424,14 @@ protected:
     }
 };
 
-TEST_F(TestTek4014, reportsTheStrokeAndFilledOutlineFonts)
+TEST_P(TestTek4014Text, reportsTheStrokeAndFilledOutlineFonts)
 {
     Gtxfp fonts[10]{};
     Gint count = 0;
     Gtxfac facilities{};
     facilities.fp_list = fonts;
 
-    const Gint status = ginqtextfacil(GWSTYPE_TEK4014, numOf(fonts), &count, &facilities);
+    const Gint status = ginqtextfacil(GetParam(), numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
     ASSERT_EQ(10, count);
@@ -438,14 +442,14 @@ TEST_F(TestTek4014, reportsTheStrokeAndFilledOutlineFonts)
     EXPECT_EQ(GP_STROKE, fonts[count - 1].prec);
 }
 
-TEST_F(TestTek4014Text, drawsTheGlyphAsSolidStorageVectors)
+TEST_P(TestTek4014Text, drawsTheGlyphAsSolidStorageVectors)
 {
     ASSERT_NO_FATAL_FAILURE(plotA());
 
     EXPECT_EQ((TerminalBytes{"\x1f" + glyphA}), readOutput());
 }
 
-TEST_F(TestTek4014Text, fillsTheGliOutlineFontWithScanlineVectors)
+TEST_P(TestTek4014Text, fillsTheGliOutlineFontWithScanlineVectors)
 {
     Gtxfp font{-51, GP_STROKE};
     ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
@@ -457,7 +461,7 @@ TEST_F(TestTek4014Text, fillsTheGliOutlineFontWithScanlineVectors)
     EXPECT_GT(std::count(output.bytes.begin(), output.bytes.end(), '\x1d'), 15);
 }
 
-TEST_F(TestTek4014Text, reportsTheExtentOfTheStrokeGlyph)
+TEST_P(TestTek4014Text, reportsTheExtentOfTheStrokeGlyph)
 {
     Gextent extent{};
 
@@ -470,7 +474,7 @@ TEST_F(TestTek4014Text, reportsTheExtentOfTheStrokeGlyph)
     EXPECT_FLOAT_EQ(anchor.y + 0.2f * 105 / 160, extent.corner_3.y);
 }
 
-TEST_F(TestTek4014Text, usesWriteThroughForBackgroundText)
+TEST_P(TestTek4014Text, usesWriteThroughForBackgroundText)
 {
     ASSERT_EQ(GERROR_NONE, gsettextcolorind(0));
 
@@ -479,7 +483,7 @@ TEST_F(TestTek4014Text, usesWriteThroughForBackgroundText)
     EXPECT_EQ((TerminalBytes{"\x1f\x1bp" + glyphA + "\x1b`"}), readOutput());
 }
 
-TEST_F(TestTek4014Text, clipsGlyphStrokesAtTheNormalizationViewport)
+TEST_P(TestTek4014Text, clipsGlyphStrokesAtTheNormalizationViewport)
 {
     Glimit viewport{0.0f, 0.5f, 0.0f, 1.0f};
     ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
@@ -494,7 +498,7 @@ TEST_F(TestTek4014Text, clipsGlyphStrokesAtTheNormalizationViewport)
         "\x1d\x20\x7d\x21\x51\x20\x7d\x21\x52"}), readOutput());
 }
 
-TEST_F(TestTek4014Text, replaysTheRetainedLayoutAfterRemapping)
+TEST_P(TestTek4014Text, replaysTheRetainedLayoutAfterRemapping)
 {
     ASSERT_NO_FATAL_FAILURE(plotA());
     ASSERT_EQ(GERROR_NONE, gsetcharheight(0.4f));
@@ -507,6 +511,31 @@ TEST_F(TestTek4014Text, replaysTheRetainedLayoutAfterRemapping)
         "\x1d\x21\x6e\x21\x47\x20\x7e\x20\x5e"
         "\x1d\x21\x6e\x21\x47\x20\x7e\x21\x4f"
         "\x1d\x21\x63\x21\x41\x21\x63\x21\x4c"}), readOutput());
+}
+
+INSTANTIATE_TEST_SUITE_P(Terminals, TestTek4014Text,
+    testing::Values(GWSTYPE_TEK4014, GWSTYPE_TEK4014_ENHANCED),
+    [](const testing::TestParamInfo<Gwstype> &info)
+    {
+        return info.param == GWSTYPE_TEK4014 ? "Baseline" : "Enhanced";
+    });
+
+TEST_F(TestTek4014Enhanced, drawsTextAfterLeavingPointPlot)
+{
+    Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+    Gpoint dot{0.5f, 0.5f};
+    Gpoint anchor{0.25f, 0.25f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.2f));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &dot));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1f\x1c\x21\x72\x21\x52\x1f" + glyphA}),
+        readOutput());
 }
 
 TEST_F(TestTek4014, drawsPlusMarkerAsSeparateVectors)

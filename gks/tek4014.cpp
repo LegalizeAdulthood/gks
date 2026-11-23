@@ -83,7 +83,7 @@ public:
         return true;
     }
 
-    bool supportsStrokeText() const override { return !enhanced; }
+    bool supportsStrokeText() const override { return true; }
 
     void beginText(Gint colorIndex, std::string &output) override
     {
