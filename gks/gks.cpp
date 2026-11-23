@@ -335,17 +335,23 @@ static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
     };
 }
 
+#if defined(GKS_HAVE_X11) || defined(GKS_HAVE_WIN32)
+void describeFill(WorkstationType &type, const gks::FillFacilities &fill)
+{
+    type.description.numAvailFillAreaIntStyles = fill.interiors;
+    type.description.availFillAreaIntStyles = fill.styles;
+    type.description.availFillAreaHatchStyles = fill.hatches;
+    type.description.numFillAreaBundles = fill.bundles;
+}
+#endif
+
 #ifdef GKS_HAVE_X11
 WorkstationType x11WorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_X11, gks::x11Width,
         gks::x11Height, gks::openX11);
     type.description.textFacilities = gks::x11TextFacilities();
-    const gks::X11FillFacilities fill = gks::x11FillFacilities();
-    type.description.numAvailFillAreaIntStyles = fill.interiors;
-    type.description.availFillAreaIntStyles = fill.styles;
-    type.description.availFillAreaHatchStyles = fill.hatches;
-    type.description.numFillAreaBundles = fill.bundles;
+    describeFill(type, gks::x11FillFacilities());
     return type;
 }
 #endif
@@ -356,6 +362,7 @@ WorkstationType win32WorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_WIN32, gks::win32Width,
         gks::win32Height, gks::openWin32);
     type.description.textFacilities = gks::win32TextFacilities();
+    describeFill(type, gks::win32FillFacilities());
     return type;
 }
 #endif

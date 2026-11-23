@@ -404,6 +404,133 @@ TEST_F(TestWin32Text, drawsExplicitStrokePrecisionWithTheStrokeFont)
     EXPECT_EQ(white, pixelAt(39, lineY - 26));
 }
 
+class TestWin32Fill : public TestWin32
+{
+protected:
+    static constexpr COLORREF white = RGB(255, 255, 255);
+    static constexpr COLORREF black = RGB(0, 0, 0);
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestWin32::SetUp());
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void draw(Gflinter style, Gint index = 1)
+    {
+        Gpoint rectangle[]{{0.25f, 0.25f}, {0.75f, 0.25f},
+            {0.75f, 0.75f}, {0.25f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(style));
+        ASSERT_EQ(GERROR_NONE, gsetfillstyleind(index));
+        ASSERT_EQ(GERROR_NONE, gfillarea(numOf(rectangle), rectangle));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    void clipAtTheMiddle()
+    {
+        Glimit clip{0.25f, 0.5f, 0, 1};
+        ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+        ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+        ASSERT_EQ(GERROR_NONE, gselntran(1));
+        ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    }
+};
+
+TEST_F(TestWin32Fill, clipsASolidPolygon)
+{
+    ASSERT_NO_FATAL_FAILURE(clipAtTheMiddle());
+
+    ASSERT_NO_FATAL_FAILURE(draw(GSOLID));
+
+    EXPECT_EQ(white, pixelAt(49, lineY - 50));
+    EXPECT_EQ(black, pixelAt(51, lineY - 50));
+}
+
+TEST_F(TestWin32Fill, clipsAHollowOutlineWithoutAddingAnEdge)
+{
+    ASSERT_NO_FATAL_FAILURE(clipAtTheMiddle());
+
+    ASSERT_NO_FATAL_FAILURE(draw(GHOLLOW));
+
+    EXPECT_EQ(white, pixelAt(25, lineY - 50));
+    EXPECT_EQ(white, pixelAt(49, lineY - 25));
+    EXPECT_EQ(black, pixelAt(51, lineY - 25));
+    EXPECT_EQ(black, pixelAt(50, lineY - 50));
+}
+
+TEST_F(TestWin32Fill, tilesTheGliPattern)
+{
+    ASSERT_NO_FATAL_FAILURE(draw(GPATTERN));
+
+    const int row = ((lineY - 50) / 4) * 4 + 2;
+    EXPECT_EQ(black, pixelAt(48, row));
+    EXPECT_EQ(white, pixelAt(49, row));
+}
+
+TEST_F(TestWin32Fill, realizesTheGliHatch)
+{
+    ASSERT_NO_FATAL_FAILURE(draw(GSOLID));
+
+    ASSERT_NO_FATAL_FAILURE(draw(GHATCH, -1));
+
+    EXPECT_EQ(white, pixelAt(48, lineY - 50));
+    EXPECT_EQ(black, pixelAt(49, lineY - 50));
+}
+
+TEST_F(TestWin32Fill, replaysTheRetainedInteriorAndColor)
+{
+    ASSERT_NO_FATAL_FAILURE(draw(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(0));
+    Glimit viewport{20, 120, 0, 100};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(black, pixelAt(30, lineY - 50));
+    EXPECT_EQ(white, pixelAt(80, lineY - 50));
+}
+
+TEST_F(TestWin32Fill, scanConvertsVerticesOutsideTheGdiRegionRange)
+{
+    Gpoint points[]{{-0.1f, 0.25f}, {1000000.0f, 0.25f},
+        {1000000.0f, 0.75f}, {-0.1f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(white, pixelAt(50, lineY - 50));
+    EXPECT_EQ(black, pixelAt(101, lineY - 50));
+}
+
+TEST_F(TestWin32Fill, realizesAnUnknownHatchAsTheDefaultHatch)
+{
+    ASSERT_NO_FATAL_FAILURE(draw(GHATCH, -1000));
+
+    EXPECT_EQ(white, pixelAt(48, lineY - 50));
+    EXPECT_EQ(black, pixelAt(49, lineY - 50));
+}
+
+TEST_F(TestGKSOpen, reportsWin32FillFacilities)
+{
+    Gflinter styles[4]{};
+    Gint hatches[11]{};
+    Gflfac facilities{0, styles, hatches, 0};
+    Gint count{};
+
+    const Gint status = ginqfillfacil(GWSTYPE_WIN32, numOf(hatches), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(4, facilities.n_interiors);
+    EXPECT_EQ(GHATCH, styles[3]);
+    EXPECT_EQ(11, count);
+    EXPECT_EQ(-1, hatches[0]);
+    EXPECT_EQ(-11, hatches[10]);
+}
+
 TEST_F(TestWin32, closeDestroysWindow)
 {
     const Gint status = gclosews(wsId);

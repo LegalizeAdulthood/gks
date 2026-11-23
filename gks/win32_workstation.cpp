@@ -6,7 +6,10 @@
 #define NOMINMAX
 #include <gks/win32_text.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <limits>
 
 namespace
@@ -69,6 +72,51 @@ bool drawGliMarker(HDC target, POINT center, Gint type, Gfloat radius, Gint colo
         }
     }
     return rays.count != 0;
+}
+
+struct FillBitmap
+{
+    int size;
+    std::uint16_t rows[16];
+};
+
+#include <gks/win32_fill_patterns.inc>
+
+constexpr Gint hatchOffset = 108;
+constexpr Gint hatchCount = 11;
+
+const FillBitmap &selectFillBitmap(Gflinter interior, Gint index)
+{
+    if (interior == GHATCH)
+    {
+        const Gint hatch = index < 0 && index >= -hatchCount ? -index : index;
+        return fillBitmaps[hatchOffset + (hatch >= 1 && hatch <= hatchCount ? hatch : 1)];
+    }
+    constexpr Gint bitmapCount = sizeof(fillBitmaps) / sizeof(fillBitmaps[0]);
+    return fillBitmaps[index >= 1 && index < bitmapCount ? index : 1];
+}
+
+HBRUSH createFillBrush(HDC target, const gks::FillArea &area)
+{
+    const COLORREF color = area.colorIndex == 0 ? RGB(0, 0, 0) : RGB(255, 255, 255);
+    if (area.interior == GSOLID)
+    {
+        return CreateSolidBrush(color);
+    }
+
+    const FillBitmap &pattern = selectFillBitmap(area.interior, area.styleIndex);
+    const HBITMAP bitmap = CreateBitmap(pattern.size, pattern.size, 1, 1, pattern.rows);
+    if (!bitmap)
+    {
+        return nullptr;
+    }
+    const HBRUSH brush = CreatePatternBrush(bitmap);
+    DeleteObject(bitmap);
+    SetTextColor(target, color);
+    SetBkColor(target, RGB(0, 0, 0));
+    SetBkMode(target, OPAQUE);
+    SetBrushOrgEx(target, 0, 0, nullptr);
+    return brush;
 }
 
 class Win32Workstation : public gks::Workstation
@@ -185,6 +233,54 @@ public:
         return drawn;
     }
 
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        const gks::MarkerPixelClip bounds =
+            gks::markerPixelClip(transform, clip, scale, width, height);
+        if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+        {
+            return;
+        }
+
+        const int saved = SaveDC(backing);
+        if (!saved)
+        {
+            return;
+        }
+        const bool clipped = applyClip(bounds);
+        const bool filled = area.interior == GSOLID || area.interior == GPATTERN
+            || area.interior == GHATCH;
+        HBRUSH brush = nullptr;
+        if (clipped && filled)
+        {
+            brush = createFillBrush(backing, area);
+            if (brush && SelectObject(backing, brush) && SelectObject(backing, GetStockObject(NULL_PEN)))
+            {
+                SetPolyFillMode(backing, ALTERNATE);
+                std::vector<POINT> vertices;
+                if (!encodeFillVertices(area.points, transform, scale, vertices)
+                    || !Polygon(backing, vertices.data(), static_cast<int>(vertices.size())))
+                {
+                    fillScanlines(area, transform, bounds, scale);
+                }
+                markDrawn();
+            }
+        }
+        else if (clipped)
+        {
+            std::vector<Gpoint> closed = area.points;
+            closed.push_back(closed.front());
+            polyline(closed, transform, GLN_SOLID, area.colorIndex);
+        }
+        RestoreDC(backing, saved);
+        if (brush)
+        {
+            DeleteObject(brush);
+        }
+    }
+
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
         const Glimit *clip = text.clip ? &*text.clip : nullptr;
@@ -299,6 +395,50 @@ public:
     }
 
 private:
+    bool encodeFillVertices(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gfloat scale, std::vector<POINT> &vertices) const
+    {
+        if (points.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        {
+            return false;
+        }
+
+        // Keep points within the signed range used by GDI regions.
+        constexpr double coordinateLimit = (1L << 26) - 1;
+        vertices.reserve(points.size());
+        for (const Gpoint &point : points)
+        {
+            const Gpoint device = gks::mapWorkstationPoint(point, transform, scale);
+            const double x = std::round(device.x);
+            const double y = height - 1 - std::round(device.y);
+            if (!(std::abs(x) <= coordinateLimit && std::abs(y) <= coordinateLimit))
+            {
+                return false;
+            }
+            vertices.push_back({static_cast<LONG>(x), static_cast<LONG>(y)});
+        }
+        return true;
+    }
+
+    void fillScanlines(const gks::FillArea &area, const Gtran &transform,
+        const gks::MarkerPixelClip &bounds, Gfloat scale)
+    {
+        gks::forEachFillSpan(area.points, transform, area.clip ? &*area.clip : nullptr,
+            [&](const std::vector<Gpoint> &span)
+            {
+                const Gpoint a = gks::mapWorkstationPoint(span.front(), transform, scale);
+                const Gpoint b = gks::mapWorkstationPoint(span.back(), transform, scale);
+                const double x = std::max(bounds.left, std::ceil(static_cast<double>(a.x)));
+                const double end = std::min(bounds.right + 1, std::ceil(static_cast<double>(b.x)));
+                const double y = height - 1 - std::round(a.y);
+                if (x < end && y >= bounds.top && y <= bounds.bottom)
+                {
+                    PatBlt(backing, static_cast<int>(x), static_cast<int>(y),
+                        static_cast<int>(end - x), 1, PATCOPY);
+                }
+            });
+    }
+
     bool applyClip(const gks::MarkerPixelClip &bounds)
     {
         // GDI excludes the right and bottom edges.
@@ -416,6 +556,13 @@ private:
     bool dirty = false;
 };
 } // namespace
+
+gks::FillFacilities gks::win32FillFacilities()
+{
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
+    static Gint hatches[]{-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11};
+    return {4, interiors, {hatchCount, hatches}, 5};
+}
 
 std::unique_ptr<gks::Workstation> gks::openWin32([[maybe_unused]] const Gconn *connection)
 {

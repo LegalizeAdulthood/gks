@@ -33,7 +33,8 @@ endif()
 
 if(GKS_ENABLE_WIN32)
     target_sources(gks PRIVATE win32_workstation.cpp win32_text.cpp
-        private/gks/win32_workstation.h private/gks/win32_text.h)
+        private/gks/win32_workstation.h private/gks/win32_text.h
+        private/gks/win32_fill_patterns.inc)
     target_compile_definitions(gks PRIVATE GKS_HAVE_WIN32)
     target_link_libraries(gks PRIVATE gdi32 user32)
 endif()

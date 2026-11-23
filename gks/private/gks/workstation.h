@@ -8,6 +8,14 @@
 
 namespace gks
 {
+struct FillFacilities
+{
+    Gint interiors;
+    const Gflinter *styles;
+    Gintlist hatches;
+    Gint bundles;
+};
+
 struct FillArea
 {
     std::vector<Gpoint> points;

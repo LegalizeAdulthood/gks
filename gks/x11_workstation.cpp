@@ -648,7 +648,7 @@ private:
 };
 } // namespace
 
-gks::X11FillFacilities gks::x11FillFacilities()
+gks::FillFacilities gks::x11FillFacilities()
 {
     static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
     static std::array<Gint, fillPatternCount> hatchStyles = []
