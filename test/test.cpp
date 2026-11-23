@@ -300,7 +300,9 @@ TEST_F(TestWorkstationDescTable, markerFacilities)
     const Gint status = ginqmarkerfacil(wsType, numOf(markerTypes), &numMarkerTypes, &facil);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(0, numMarkerTypes);
+    ASSERT_EQ(5, numMarkerTypes);
+    EXPECT_EQ((std::vector<Gint>{GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS}),
+        std::vector<Gint>(markerTypes, markerTypes + numMarkerTypes));
     ASSERT_EQ(0, facil.sizes);
 }
 
@@ -1778,7 +1780,7 @@ TEST_F(TestGKSSetStateListErrorHandling, markerColorTooSmall)
 
 TEST_F(TestGKSSetStateListErrorHandling, markerColorTooLarge)
 {
-    const Gint status = gsetmarkercolorind(2);
+    const Gint status = gsetmarkercolorind(64);
 
     ASSERT_TRUE(expectError(status, GERROR_INVALID_COLOR_INDEX, GFN_SET_POLYMARKER_COLOR_INDEX));
     Gint value{};
@@ -2386,6 +2388,55 @@ TEST_F(TestPolylineDispatch, retriesReplayAfterFailedUpdate)
     ASSERT_EQ(GERROR_NONE, status);
     ASSERT_EQ(1u, workstation->lines.size());
     EXPECT_FLOAT_EQ(window.xmin, workstation->lines.front().transform.w.xmin);
+}
+
+TEST_F(TestPolylineDispatch, rendersClippedMarkerStrokesUsingMarkerColor)
+{
+    Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+    Gpoint points[]{{0.0f, 0.5f}, {-0.5f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2.0f));
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(7));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+
+    const Gint status = gpolymarker(numOf(points), points);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(2u, workstation->lines.size());
+    const PolylineWorkstation::Line &horizontal = workstation->lines[0];
+    EXPECT_EQ(GLN_SOLID, horizontal.type);
+    EXPECT_EQ(7, horizontal.colorIndex);
+    ASSERT_EQ(2u, horizontal.points.size());
+    EXPECT_FLOAT_EQ(0.0f, horizontal.points[0].x);
+    EXPECT_FLOAT_EQ(0.06f, horizontal.points[1].x);
+    const PolylineWorkstation::Line &vertical = workstation->lines[1];
+    ASSERT_EQ(2u, vertical.points.size());
+    EXPECT_FLOAT_EQ(0.44f, vertical.points[0].y);
+    EXPECT_FLOAT_EQ(0.56f, vertical.points[1].y);
+}
+
+TEST_F(TestPolylineDispatch, markerReplayPreservesDeviceSizeAfterRemapping)
+{
+    Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+    Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    workstation->lines.clear();
+    Glimit largerViewport{0.0f, 200.0f, 0.0f, 200.0f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &largerViewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(2u, workstation->lines.size());
+    const PolylineWorkstation::Line &horizontal = workstation->lines.front();
+    ASSERT_EQ(2u, horizontal.points.size());
+    EXPECT_FLOAT_EQ(0.485f, horizontal.points.front().x);
+    EXPECT_FLOAT_EQ(0.515f, horizontal.points.back().x);
 }
 
 class TestMultipleWorkstations : public TestGKSOpen

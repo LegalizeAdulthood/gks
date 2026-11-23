@@ -3,10 +3,12 @@ add_library(gks
     include/gks/gkserror.h
     character_terminal.cpp
     gks.cpp
+    marker.cpp
     polyline.cpp
     tek4014.cpp
     tek_color.cpp
     private/gks/character_terminal.h
+    private/gks/marker.h
     private/gks/polyline.h
     private/gks/tek4014.h
     private/gks/tek4105.h

@@ -1,3 +1,4 @@
+#include <gks/marker.h>
 #include <gks/workstation.h>
 #include <gks/tek4014.h>
 #include <gks/tek4105.h>
@@ -15,8 +16,11 @@
 #include <gks/gkserror.h>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <numeric>
+#include <optional>
+#include <variant>
 #include <string>
 #include <utility>
 
@@ -99,6 +103,10 @@ static constexpr Gtran identityNormalization{
     {0.0f, 1.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f, 1.0f}
 };
 
+static constexpr Gint defaultMarkerType = GMK_STAR;
+static constexpr Gfloat defaultMarkerSize = 1.0f;
+static constexpr Gint defaultMarkerColor = 1;
+
 static GGKSState g_initialGksState =
 {
     0,
@@ -117,9 +125,9 @@ static GGKSState g_initialGksState =
     1,
     1,
     // polymarker
-    GMK_STAR,
-    1.0f,
-    1,
+    defaultMarkerType,
+    defaultMarkerSize,
+    defaultMarkerColor,
     1,
     // text
     0.01f,
@@ -290,6 +298,7 @@ struct GWSDesc
 };
 
 static Gint g_availLineTypes[] = {GLN_SOLID};
+static Gint g_availMarkerTypes[] = {GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS};
 
 struct WorkstationType
 {
@@ -310,7 +319,8 @@ static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
             {GDC_OTHER, {width - 1.0f, height - 1.0f}, {width, height}},
             {0, 0, 0, 0, 0, colors.colors},
             {{numOf(g_availLineTypes), g_availLineTypes}, 1, 1.0f, 1.0f, 1.0f, 1},
-            {},
+            {{numOf(g_availMarkerTypes), g_availMarkerTypes}, 0,
+                2.0f * gks::nominalMarkerRadius, 2.0f, 2.0f * gks::maxMarkerRadius, 1},
             {},
             0, nullptr, {0, nullptr}, 0,
             colors
@@ -348,6 +358,17 @@ struct RetainedPolyline
     Gint colorIndex;
 };
 
+struct RetainedPolymarker
+{
+    std::vector<Gpoint> centers;
+    std::optional<Glimit> clip;
+    Gint type;
+    Gfloat size;
+    Gint colorIndex;
+};
+
+using RetainedPrimitive = std::variant<RetainedPolyline, RetainedPolymarker>;
+
 struct GWSState
 {
     Gint id;
@@ -367,7 +388,7 @@ struct GWSState
     //-- deferral mode
     Gwsti transform;
     std::unique_ptr<gks::Workstation> backend;
-    std::vector<RetainedPolyline> polylines;
+    std::vector<RetainedPrimitive> primitives;
     Glimit deviceViewport{};
     bool useDefaultViewport = true;
     bool redrawNeeded = false;
@@ -1013,7 +1034,7 @@ Gint gsetlinetype(Gint value)
 Gint gsetmarkercolorind(Gint value)
 {
     return setGksValue(g_gksState.currentMarkerColorIndex, value, GFN_SET_POLYMARKER_COLOR_INDEX,
-        [value] { return value < 0 || value > 1 ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE; });
+        [value] { return value < 0 || value >= MAX_NUM_COLORS ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE; });
 }
 
 Gint gsetmarkerind(Gint value)
@@ -1261,7 +1282,7 @@ Gint gclearws(Gint wsId, Gclrflag flag)
         gerrorhand(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_CLEAR_WORKSTATION, g_errFile);
         return GERROR_IO_ERROR_WHILE_WRITING_WS;
     }
-    state->polylines.clear();
+    state->primitives.clear();
     commitWorkstationTransform(*state);
     return GERROR_NONE;
 }
@@ -1294,10 +1315,52 @@ Gint gdeactivatews(Gint wsId)
 
 namespace
 {
-void drawPolyline(gks::Workstation &backend, const RetainedPolyline &line,
+void drawPrimitive(gks::Workstation &backend, const RetainedPolyline &line,
     const Gtran &transform)
 {
     backend.polyline(line.points, transform, line.lineType, line.colorIndex);
+}
+
+void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
+    const Gtran &transform)
+{
+    const Gfloat scale = gks::workstationScale(transform);
+    if (!(scale > 0.0f))
+    {
+        return;
+    }
+
+    const Gfloat nominalRadius = markers.type == GMK_DOT ? 0.5f : gks::nominalMarkerRadius;
+    const Gfloat deviceRadius = std::max(1.0f,
+        std::min(gks::maxMarkerRadius, nominalRadius * markers.size));
+    const Gfloat radius = deviceRadius / scale;
+    if (!std::isfinite(radius) || radius <= 0.0f)
+    {
+        return;
+    }
+
+    const gks::PolylineVisitor drawStroke = [&](const std::vector<Gpoint> &stroke)
+    {
+        backend.polyline(stroke, transform, GLN_SOLID, markers.colorIndex);
+    };
+    gks::PolylineVisitor submitStroke = drawStroke;
+    if (markers.clip)
+    {
+        submitStroke = [&](const std::vector<Gpoint> &stroke)
+        {
+            gks::forEachClippedPolyline(stroke, *markers.clip, drawStroke);
+        };
+    }
+    for (const Gpoint &center : markers.centers)
+    {
+        gks::forEachMarkerStroke(center, markers.type, radius, submitStroke);
+    }
+}
+
+void drawRetainedPrimitive(gks::Workstation &backend, const RetainedPrimitive &primitive,
+    const Gtran &transform)
+{
+    std::visit([&](const auto &value) { drawPrimitive(backend, value, transform); }, primitive);
 }
 
 bool regenerateWorkstation(GWSState &state)
@@ -1326,9 +1389,9 @@ bool regenerateWorkstation(GWSState &state)
     {
         return false;
     }
-    for (const RetainedPolyline &line : state.polylines)
+    for (const RetainedPrimitive &primitive : state.primitives)
     {
-        drawPolyline(*state.backend, line, state.transform.request);
+        drawRetainedPrimitive(*state.backend, primitive, state.transform.request);
     }
     return true;
 }
@@ -1486,7 +1549,7 @@ Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
 
 static void requestTransform(GWSState &state)
 {
-    if (state.polylines.empty() && !state.redrawNeeded)
+    if (state.primitives.empty() && !state.redrawNeeded)
     {
         commitWorkstationTransform(state);
     }
@@ -1610,16 +1673,43 @@ Gpoint normalizePoint(const Gpoint &point, const Gtran &transform)
     };
 }
 
-void dispatchPolyline(const std::vector<Gpoint> &points)
+const Gtran &currentNormalization()
+{
+    const Gint number = g_gksState.currentTransform;
+    return number == 0 ? identityNormalization : g_gksState.transforms[number - 1];
+}
+
+std::vector<Gpoint> normalizePoints(Gint count, const Gpoint *points, const Gtran &transform)
+{
+    std::vector<Gpoint> normalized;
+    normalized.reserve(count);
+    for (Gint i = 0; i < count; ++i)
+    {
+        normalized.push_back(normalizePoint(points[i], transform));
+    }
+    return normalized;
+}
+
+template <typename Primitive>
+void dispatchPrimitive(const Primitive &primitive)
 {
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
-        const Gint color = g_gksState.currentLineColorIndex < state.colorCount
-            ? g_gksState.currentLineColorIndex : 1;
-        state.polylines.push_back({points, g_gksState.currentLineType, color});
-        drawPolyline(*state.backend, state.polylines.back(), state.transform.current);
+        Primitive realized = primitive;
+        if (realized.colorIndex >= state.colorCount)
+        {
+            realized.colorIndex = 1;
+        }
+        state.primitives.emplace_back(std::move(realized));
+        drawRetainedPrimitive(*state.backend, state.primitives.back(), state.transform.current);
     }
+}
+
+void dispatchPolyline(const std::vector<Gpoint> &points)
+{
+    dispatchPrimitive(RetainedPolyline{points, g_gksState.currentLineType,
+        g_gksState.currentLineColorIndex});
 }
 
 } // namespace
@@ -1636,15 +1726,8 @@ Gint gpolyline(Gint numPoints, Gpoint *points)
         gerrorhand(GERROR_INVALID_NUM_POINTS, GFN_POLYLINE, g_errFile);
         return GERROR_INVALID_NUM_POINTS;
     }
-    const Gint transformNumber = g_gksState.currentTransform;
-    const Gtran &transform = transformNumber == 0 ? identityNormalization
-        : g_gksState.transforms[transformNumber - 1];
-    std::vector<Gpoint> normalized;
-    normalized.reserve(numPoints);
-    for (Gint i = 0; i < numPoints; ++i)
-    {
-        normalized.push_back(normalizePoint(points[i], transform));
-    }
+    const Gtran &transform = currentNormalization();
+    const std::vector<Gpoint> normalized = normalizePoints(numPoints, points, transform);
 
     if (g_gksState.clipping == GNOCLIP)
     {
@@ -1668,6 +1751,16 @@ Gint gpolymarker(Gint numPoints, Gpoint *points)
         gerrorhand(GERROR_INVALID_NUM_POINTS, GFN_POLYMARKER, g_errFile);
         return GERROR_INVALID_NUM_POINTS;
     }
+    const Gtran &transform = currentNormalization();
+    const Gasfs &asf = g_gksState.asfs;
+    RetainedPolymarker markers{
+        normalizePoints(numPoints, points, transform),
+        g_gksState.clipping == GCLIP ? std::optional<Glimit>(transform.v) : std::nullopt,
+        asf.mk_type == GBUNDLED ? defaultMarkerType : g_gksState.currentMarkerType,
+        asf.mk_size == GBUNDLED ? defaultMarkerSize : g_gksState.currentMarkerSize,
+        asf.mk_color == GBUNDLED ? defaultMarkerColor : g_gksState.currentMarkerColorIndex
+    };
+    dispatchPrimitive(markers);
     return GERROR_NONE;
 }
 

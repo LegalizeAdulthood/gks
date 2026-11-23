@@ -12,6 +12,8 @@ using PolylineVisitor = std::function<void(const std::vector<Gpoint> &points)>;
 void forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit &clip,
     const PolylineVisitor &visit);
 
+Gfloat workstationScale(const Gtran &transform);
+
 // Clip against the workstation window and map each path into its viewport.
 void forEachDevicePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
     const PolylineVisitor &visit);

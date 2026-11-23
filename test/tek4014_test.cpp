@@ -270,6 +270,22 @@ TEST_F(TestTek4105, rejectsOutOfRangePaletteComponents)
     EXPECT_TRUE(expectError(status, GERROR_INVALID_COLOR, GFN_SET_COLOR_REPRESENTATION));
 }
 
+TEST_F(TestTek4014, drawsPlusMarkerAsSeparateVectors)
+{
+    Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+    Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+
+    const Gint status = gpolymarker(1, &center);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    EXPECT_EQ((TerminalBytes{"\x1f\x1d\x21\x72\x21\x4f\x21\x72\x21\x55"
+        "\x1d\x21\x6f\x21\x52\x21\x75\x21\x52"}), readOutput());
+}
+
 TEST_F(TestTek4014, opensInAlphaMode)
 {
     const TerminalBytes output = readOutput();
