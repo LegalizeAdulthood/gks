@@ -93,6 +93,26 @@ TEST_F(TestWin32, paintRestoresDamagedPixels)
     EXPECT_EQ(RGB(255, 255, 255), pixelAt(lineX, lineY));
 }
 
+TEST_F(TestWin32, updateReplaysLineAfterClientResize)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    RECT bounds{0, 0, 400, 240};
+    const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
+    ASSERT_TRUE(AdjustWindowRect(&bounds, style, FALSE));
+    ASSERT_TRUE(SetWindowPos(window, nullptr, 0, 0, bounds.right - bounds.left,
+        bounds.bottom - bounds.top, SWP_NOMOVE | SWP_NOZORDER));
+    RECT client{};
+    ASSERT_TRUE(GetClientRect(window, &client));
+    ASSERT_EQ(240, client.bottom);
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(RGB(255, 255, 255), pixelAt(lineX, client.bottom - 1));
+}
+
 TEST_F(TestWin32, closeDestroysWindow)
 {
     const Gint status = gclosews(wsId);

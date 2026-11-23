@@ -326,7 +326,7 @@ static WorkstationType monochromePolylineWorkstation(Gwstype id, Gint width, Gin
     return {
         id,
         {
-            {GDC_OTHER, {1.0f, 1.0f}, {width, height}},
+            {GDC_OTHER, {width - 1.0f, height - 1.0f}, {width, height}},
             {0, 0, 0, 0, 0, 2},
             {{numOf(g_availLineTypes), g_availLineTypes}, 1, 1.0f, 1.0f, 1.0f, 1},
             {},
@@ -417,6 +417,13 @@ static const WorkstationType g_workstationTypes[] =
 #endif
 };
 
+struct RetainedPolyline
+{
+    std::vector<Gpoint> points;
+    Gint lineType;
+    Gint colorIndex;
+};
+
 struct GWSState
 {
     Gint id;
@@ -436,6 +443,10 @@ struct GWSState
     //-- deferral mode
     Gwsti transform;
     std::unique_ptr<gks::Workstation> backend;
+    std::vector<RetainedPolyline> polylines;
+    Glimit deviceViewport{};
+    bool useDefaultViewport = true;
+    bool redrawNeeded = false;
     //- category INPUT, OUTIN
     //-- locator
     //-- stroke
@@ -1190,6 +1201,7 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     state.hasConnection = connId != nullptr;
     state.connection = connId ? connId : "";
     state.type = wsType;
+    state.deviceViewport = type->defaultViewport;
     state.transform.request.v = type->defaultViewport;
     state.transform.current.v = type->defaultViewport;
     const gks::WorkstationFactory &open = g_testWorkstationFactory
@@ -1284,6 +1296,13 @@ Gint gactivatews(Gint wsId)
     return GERROR_NONE;
 }
 
+static void commitWorkstationTransform(GWSState &state)
+{
+    state.transform.current = state.transform.request;
+    state.transform.wstus = GNOTPENDING;
+    state.redrawNeeded = false;
+}
+
 Gint gclearws(Gint wsId, Gclrflag flag)
 {
     if (g_opState != GWSOP && g_opState != GWSAC)
@@ -1296,16 +1315,19 @@ Gint gclearws(Gint wsId, Gclrflag flag)
         gerrorhand(GERROR_INVALID_WSID, GFN_CLEAR_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
     }
-    if (!wsIsOpen(wsId))
+    GWSState *state = findWorkstation(wsId);
+    if (!state)
     {
         gerrorhand(GERROR_WS_NOT_OPEN, GFN_CLEAR_WORKSTATION, g_errFile);
         return GERROR_WS_NOT_OPEN;
     }
-    if (!findWorkstation(wsId)->backend->clear(flag))
+    if (!state->backend->clear(flag))
     {
         gerrorhand(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_CLEAR_WORKSTATION, g_errFile);
         return GERROR_IO_ERROR_WHILE_WRITING_WS;
     }
+    state->polylines.clear();
+    commitWorkstationTransform(*state);
     return GERROR_NONE;
 }
 
@@ -1336,6 +1358,48 @@ Gint gdeactivatews(Gint wsId)
     return GERROR_NONE;
 }
 
+namespace
+{
+void drawPolyline(gks::Workstation &backend, const RetainedPolyline &line,
+    const Gtran &transform)
+{
+    backend.polyline(line.points, transform, line.lineType, line.colorIndex);
+}
+
+bool regenerateWorkstation(GWSState &state)
+{
+    Gipoint size{};
+    if (!state.backend->prepareRegeneration(size))
+    {
+        return false;
+    }
+    if (size.x > 0 && size.y > 0)
+    {
+        state.deviceViewport = {0.0f, size.x - 1.0f, 0.0f, size.y - 1.0f};
+        if (state.useDefaultViewport)
+        {
+            state.transform.request.v = state.deviceViewport;
+        }
+        state.redrawNeeded = true;
+    }
+
+    if (!state.redrawNeeded && state.transform.wstus == GNOTPENDING)
+    {
+        return true;
+    }
+
+    if (!state.backend->clear(GALWAYS))
+    {
+        return false;
+    }
+    for (const RetainedPolyline &line : state.polylines)
+    {
+        drawPolyline(*state.backend, line, state.transform.request);
+    }
+    return true;
+}
+} // namespace
+
 Gint gupdatews(Gint wsId, Gregen flag)
 {
     if (g_opState == GGKCL || g_opState == GGKOP)
@@ -1348,15 +1412,21 @@ Gint gupdatews(Gint wsId, Gregen flag)
         gerrorhand(GERROR_INVALID_WSID, GFN_UPDATE_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
     }
-    if (!wsIsOpen(wsId))
+    GWSState *state = findWorkstation(wsId);
+    if (!state)
     {
         gerrorhand(GERROR_WS_NOT_OPEN, GFN_UPDATE_WORKSTATION, g_errFile);
         return GERROR_WS_NOT_OPEN;
     }
-    if (!findWorkstation(wsId)->backend->update())
+    const bool perform = flag == GPERFORM;
+    if ((perform && !regenerateWorkstation(*state)) || !state->backend->update())
     {
         gerrorhand(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_UPDATE_WORKSTATION, g_errFile);
         return GERROR_IO_ERROR_WHILE_WRITING_WS;
+    }
+    if (perform)
+    {
+        commitWorkstationTransform(*state);
     }
     return GERROR_NONE;
 }
@@ -1460,10 +1530,22 @@ Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
         });
 }
 
+static void requestTransform(GWSState &state)
+{
+    if (state.polylines.empty() && !state.redrawNeeded)
+    {
+        commitWorkstationTransform(state);
+    }
+    else
+    {
+        state.transform.wstus = GPENDING;
+    }
+}
+
 Gint gsetwsviewport(Gint wsId, Glimit *value)
 {
-    return setWorkstationValue<Glimit>(
-        [=]() -> Glimit & { return findWorkstation(wsId)->transform.current.v; },
+    const Gint status = setWorkstationValue<Glimit>(
+        [=]() -> Glimit & { return findWorkstation(wsId)->transform.request.v; },
         value, GFN_SET_WORKSTATION_VIEWPORT,
         [wsId, value]
         {
@@ -1475,20 +1557,27 @@ Gint gsetwsviewport(Gint wsId, Glimit *value)
             {
                 return GERROR_INVALID_RECT;
             }
-            const Gpoint &size = findWorkstationType(findWorkstation(wsId)->type)->description.displaySpaceSize.device;
-            if (value->xmin < 0 || value->xmin >= size.x || value->xmax < 0 || value->xmax >= size.x ||
-                value->ymin < 0 || value->ymin >= size.y || value->ymax < 0 || value->ymax >= size.y)
+            const Glimit &bounds = findWorkstation(wsId)->deviceViewport;
+            if (value->xmin < bounds.xmin || value->xmax > bounds.xmax
+                || value->ymin < bounds.ymin || value->ymax > bounds.ymax)
             {
                 return GERROR_WS_VIEWPORT_NOT_IN_DISPLAY;
             }
             return GERROR_NONE;
         });
+    if (status == GERROR_NONE)
+    {
+        GWSState &state = *findWorkstation(wsId);
+        state.useDefaultViewport = false;
+        requestTransform(state);
+    }
+    return status;
 }
 
 Gint gsetwswindow(Gint wsId, Glimit *value)
 {
-    return setWorkstationValue<Glimit>(
-        [=]() -> Glimit & { return findWorkstation(wsId)->transform.current.w; },
+    const Gint status = setWorkstationValue<Glimit>(
+        [=]() -> Glimit & { return findWorkstation(wsId)->transform.request.w; },
         value, GFN_SET_WORKSTATION_WINDOW,
         [wsId, value]{
             if (!wsIsOpen(wsId))
@@ -1501,6 +1590,11 @@ Gint gsetwswindow(Gint wsId, Glimit *value)
             }
             return GERROR_NONE;
         });
+    if (status == GERROR_NONE)
+    {
+        requestTransform(*findWorkstation(wsId));
+    }
+    return status;
 }
 
 ////////////////////////////////////////////////////////////////
@@ -1566,9 +1660,10 @@ void dispatchPolyline(const std::vector<Gpoint> &points)
 {
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
     {
-        const GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
-        state.backend->polyline(points, state.transform.current,
-            g_gksState.currentLineType, g_gksState.currentLineColorIndex);
+        GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
+        state.polylines.push_back({points, g_gksState.currentLineType,
+            g_gksState.currentLineColorIndex});
+        drawPolyline(*state.backend, state.polylines.back(), state.transform.current);
     }
 }
 

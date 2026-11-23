@@ -75,7 +75,7 @@ public:
                 for (const Gpoint &point : devicePoints)
                 {
                     vertices.push_back({std::lround(point.x),
-                        gks::win32Height - 1 - std::lround(point.y)});
+                        height - 1 - std::lround(point.y)});
                 }
                 Polyline(backing, vertices.data(), static_cast<int>(vertices.size()));
                 hasDrawing = true;
@@ -90,12 +90,42 @@ public:
         {
             return true;
         }
-        if (!PatBlt(backing, 0, 0, gks::win32Width, gks::win32Height, BLACKNESS))
+        if (!PatBlt(backing, 0, 0, width, height, BLACKNESS))
         {
             return false;
         }
         hasDrawing = false;
         dirty = true;
+        return true;
+    }
+
+    bool prepareRegeneration(Gipoint &newSize) override
+    {
+        RECT client{};
+        if (!window || IsIconic(window))
+        {
+            return true;
+        }
+        if (!GetClientRect(window, &client))
+        {
+            return false;
+        }
+
+        const int newWidth = client.right;
+        const int newHeight = client.bottom;
+        if (newWidth <= 0 || newHeight <= 0 || (newWidth == width && newHeight == height))
+        {
+            return true;
+        }
+
+        if (!replaceBitmap(newWidth, newHeight))
+        {
+            return false;
+        }
+
+        width = newWidth;
+        height = newHeight;
+        newSize = {width, height};
         return true;
     }
 
@@ -141,14 +171,40 @@ private:
         }
 
         backing = CreateCompatibleDC(device);
-        bitmap = CreateCompatibleBitmap(device, gks::win32Width, gks::win32Height);
         ReleaseDC(window, device);
-        if (!backing || !bitmap)
+        return backing && replaceBitmap(width, height) && clear(GALWAYS);
+    }
+
+    bool replaceBitmap(int newWidth, int newHeight)
+    {
+        HDC device = GetDC(window);
+        if (!device)
         {
             return false;
         }
-        originalBitmap = SelectObject(backing, bitmap);
-        return originalBitmap && clear(GALWAYS);
+        HBITMAP replacement = CreateCompatibleBitmap(device, newWidth, newHeight);
+        ReleaseDC(window, device);
+        if (!replacement)
+        {
+            return false;
+        }
+
+        HGDIOBJ previous = SelectObject(backing, replacement);
+        if (!previous)
+        {
+            DeleteObject(replacement);
+            return false;
+        }
+        if (bitmap)
+        {
+            DeleteObject(bitmap);
+        }
+        else
+        {
+            originalBitmap = previous;
+        }
+        bitmap = replacement;
+        return true;
     }
 
     static LRESULT CALLBACK windowProc(HWND handle, UINT message, WPARAM wParam, LPARAM lParam)
@@ -181,7 +237,7 @@ private:
         HDC device = BeginPaint(handle, &paintState);
         if (device && originalBitmap)
         {
-            BitBlt(device, 0, 0, gks::win32Width, gks::win32Height, backing, 0, 0, SRCCOPY);
+            BitBlt(device, 0, 0, width, height, backing, 0, 0, SRCCOPY);
         }
         EndPaint(handle, &paintState);
     }
@@ -190,6 +246,8 @@ private:
     HDC backing = nullptr;
     HBITMAP bitmap = nullptr;
     HGDIOBJ originalBitmap = nullptr;
+    int width = gks::win32Width;
+    int height = gks::win32Height;
     bool hasDrawing = false;
     bool dirty = false;
 };

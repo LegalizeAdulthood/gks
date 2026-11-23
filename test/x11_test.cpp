@@ -176,6 +176,31 @@ TEST_F(TestX11, updateRepaintsExposedPixels)
     EXPECT_EQ(foreground(), pixelAt(lineX, lineY));
 }
 
+TEST_F(TestX11, updateReplaysLineAfterWindowResize)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    Display *display = observer.get();
+    XResizeWindow(display, window, 400, 240);
+    XWindowAttributes attributes{};
+    for (int attempt = 0; attempt < 100; ++attempt)
+    {
+        ASSERT_TRUE(XGetWindowAttributes(display, window, &attributes));
+        if (attributes.width == 400 && attributes.height == 240)
+        {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ASSERT_EQ(240, attributes.height);
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(foreground(), pixelAt(lineX, attributes.height - 1));
+}
+
 TEST_F(TestX11, closeDestroysTheWindow)
 {
     const Gint status = gclosews(wsId);

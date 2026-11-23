@@ -2199,14 +2199,21 @@ public:
         std::vector<Gpoint> points;
         Gint type;
         Gint colorIndex;
+        Gtran transform;
     };
 
     std::vector<Line> lines;
+    bool failUpdate = false;
+
+    bool update() override
+    {
+        return !failUpdate;
+    }
 
     void polyline(const std::vector<Gpoint> &points,
-        [[maybe_unused]] const Gtran &transform, Gint type, Gint colorIndex) override
+        const Gtran &transform, Gint type, Gint colorIndex) override
     {
-        lines.push_back({points, type, colorIndex});
+        lines.push_back({points, type, colorIndex, transform});
     }
 };
 
@@ -2277,6 +2284,86 @@ TEST_F(TestPolylineDispatch, dispatchesLineAttributes)
     ASSERT_EQ(1u, workstation->lines.size());
     EXPECT_EQ(GLN_DASHED, workstation->lines.front().type);
     EXPECT_EQ(0, workstation->lines.front().colorIndex);
+}
+
+TEST_F(TestPolylineDispatch, regenerationReplaysOriginalPolyline)
+{
+    Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+    Glimit window{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(0));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    points[1] = {0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_SOLID));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(1));
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(2u, workstation->lines.size());
+    const PolylineWorkstation::Line &replayed = workstation->lines.back();
+    EXPECT_FLOAT_EQ(window.xmin, replayed.transform.w.xmin);
+    EXPECT_FLOAT_EQ(window.ymax, replayed.transform.w.ymax);
+    EXPECT_EQ(GLN_DASHED, replayed.type);
+    EXPECT_EQ(0, replayed.colorIndex);
+    ASSERT_EQ(2u, replayed.points.size());
+    EXPECT_FLOAT_EQ(1.0f, replayed.points.back().x);
+    EXPECT_FLOAT_EQ(1.0f, replayed.points.back().y);
+}
+
+TEST_F(TestPolylineDispatch, postponedRegenerationPreservesCurrentMapping)
+{
+    Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+    Glimit window{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+
+    const Gint status = gupdatews(wsId, GPOSTPONE);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(1u, workstation->lines.size());
+    Gwsti transform{};
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wsId, &transform));
+    EXPECT_EQ(GPENDING, transform.wstus);
+    EXPECT_FLOAT_EQ(0.0f, transform.current.w.xmin);
+    EXPECT_FLOAT_EQ(window.xmin, transform.request.w.xmin);
+}
+
+TEST_F(TestPolylineDispatch, clearDiscardsLinesFromFutureReplay)
+{
+    Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+    Glimit window{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1u, workstation->lines.size());
+}
+
+TEST_F(TestPolylineDispatch, retriesReplayAfterFailedUpdate)
+{
+    Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+    Glimit window{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    workstation->failUpdate = true;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gupdatews(wsId, GPERFORM));
+    workstation->lines.clear();
+    workstation->failUpdate = false;
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(1u, workstation->lines.size());
+    EXPECT_FLOAT_EQ(window.xmin, workstation->lines.front().transform.w.xmin);
 }
 
 using PolylinePaths = std::vector<std::vector<Gpoint>>;

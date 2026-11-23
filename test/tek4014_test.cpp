@@ -107,6 +107,23 @@ TEST_F(TestTek4014, clipsLineToWorkstationWindowBeforeMapping)
         readOutput());
 }
 
+TEST_F(TestTek4014, clearsBeforeReplayingRemappedVectors)
+{
+    Gpoint points[]{{0.0f, 0.0f}, {1.0f, 0.0f}};
+    Glimit viewport{0.0f, 64.0f, 0.0f, 64.0f};
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t originalSize = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b\x0c\x1d\x20\x60\x20\x40\x20\x60\x22\x40"}),
+        (TerminalBytes{readOutput().bytes.substr(originalSize)}));
+}
+
 TEST_F(TestTek4014, clearsPage)
 {
     const Gint status = gclearws(wsId, GALWAYS);
