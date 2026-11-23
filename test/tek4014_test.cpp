@@ -975,8 +975,11 @@ TEST_F(TestTek4014, reportsMonochromeFacilities)
     EXPECT_EQ(GMONOCHROME, facilities.coavail);
     EXPECT_EQ(2, count);
 }
-class TestTek4014Fill : public TestTek4014
+class TestTek4014Fill : public TestTekCapture, public testing::WithParamInterface<Gwstype>
 {
+public:
+    TestTek4014Fill() : TestTekCapture(GetParam()) {}
+
 protected:
     void drawFill(Gflinter style, Gint index = 1, Gint color = 1)
     {
@@ -988,7 +991,7 @@ protected:
 
     void SetUp() override
     {
-        TestTek4014::SetUp();
+        ASSERT_NO_FATAL_FAILURE(TestTekCapture::SetUp());
         Glimit viewport{0.0f, 16.0f, 0.0f, 16.0f};
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
@@ -998,7 +1001,7 @@ protected:
         {0.125f, 0.125f}, {-0.125f, 0.125f}};
 };
 
-TEST_F(TestTek4014Fill, clipsHollowOutline)
+TEST_P(TestTek4014Fill, clipsHollowOutline)
 {
     drawFill(GHOLLOW);
 
@@ -1009,18 +1012,21 @@ TEST_F(TestTek4014Fill, clipsHollowOutline)
         "\x20\x62\x20\x42\x20\x62\x20\x40"}), readOutput());
 }
 
-TEST_F(TestTek4014Fill, clipsSolidScanlines)
+constexpr char solidFillVectors[] =
+    "\x1d\x20\x60\x20\x40\x20\x60\x20\x42"
+    "\x1d\x20\x61\x20\x40\x20\x61\x20\x42";
+
+TEST_P(TestTek4014Fill, clipsSolidScanlines)
 {
     drawFill(GSOLID);
 
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1f\x1d\x20\x60\x20\x40\x20\x60\x20\x42"
-        "\x1d\x20\x61\x20\x40\x20\x61\x20\x42"}), readOutput());
+    EXPECT_EQ((TerminalBytes{std::string{"\x1f"} + solidFillVectors}), readOutput());
 }
 
-TEST_F(TestTek4014Fill, simulatesHorizontalHatch)
+TEST_P(TestTek4014Fill, simulatesHorizontalHatch)
 {
     points[2].y = points[3].y = 0.015625f;
     drawFill(GHATCH, -2);
@@ -1032,7 +1038,7 @@ TEST_F(TestTek4014Fill, simulatesHorizontalHatch)
         "\x1d\x20\x60\x20\x40\x20\x60\x20\x42"}), readOutput());
 }
 
-TEST_F(TestTek4014Fill, restoresStorageAfterBackgroundFill)
+TEST_P(TestTek4014Fill, restoresStorageAfterBackgroundFill)
 {
     drawFill(GSOLID, 1, 0);
 
@@ -1043,7 +1049,7 @@ TEST_F(TestTek4014Fill, restoresStorageAfterBackgroundFill)
         "\x1d\x20\x61\x20\x40\x20\x61\x20\x42\x1b`"}), readOutput());
 }
 
-TEST_F(TestTek4014Fill, replaysRetainedFillAfterRemapping)
+TEST_P(TestTek4014Fill, replaysRetainedFillAfterRemapping)
 {
     drawFill(GSOLID);
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
@@ -1058,14 +1064,14 @@ TEST_F(TestTek4014Fill, replaysRetainedFillAfterRemapping)
         (TerminalBytes{readOutput().bytes.substr(originalSize)}));
 }
 
-TEST_F(TestTek4014Fill, reportsSimulatedFillFacilities)
+TEST_P(TestTek4014Fill, reportsSimulatedFillFacilities)
 {
     Gint hatches[12]{};
     Gint count = 0;
     Gflinter styles[4]{};
     Gflfac facilities{0, styles, hatches, 0};
 
-    const Gint status = ginqfillfacil(GWSTYPE_TEK4014, numOf(hatches), &count, &facilities);
+    const Gint status = ginqfillfacil(GetParam(), numOf(hatches), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ(3, facilities.n_interiors);
@@ -1073,6 +1079,32 @@ TEST_F(TestTek4014Fill, reportsSimulatedFillFacilities)
     EXPECT_EQ(GSOLID, facilities.interiors[1]);
     EXPECT_EQ(GHATCH, facilities.interiors[2]);
     EXPECT_EQ(12, count);
+}
+
+INSTANTIATE_TEST_SUITE_P(Terminals, TestTek4014Fill,
+    testing::Values(GWSTYPE_TEK4014, GWSTYPE_TEK4014_ENHANCED),
+    [](const testing::TestParamInfo<Gwstype> &info)
+    {
+        return info.param == GWSTYPE_TEK4014 ? "Baseline" : "Enhanced";
+    });
+
+TEST_F(TestTek4014Enhanced, drawsFillAfterLeavingPointPlot)
+{
+    Glimit viewport{0.0f, 16.0f, 0.0f, 16.0f};
+    Gpoint dot{0.5f, 0.5f};
+    Gpoint points[]{{-0.125f, 0.0f}, {0.125f, 0.0f},
+        {0.125f, 0.125f}, {-0.125f, 0.125f}};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &dot));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{std::string{"\x1f\x1c\x20\x68\x20\x48\x1f"}
+        + solidFillVectors}), readOutput());
 }
 
 class ScriptedByteSink : public gks::TerminalByteSink

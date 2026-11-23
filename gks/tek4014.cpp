@@ -83,7 +83,7 @@ public:
         return true;
     }
 
-    bool supportsVectorFill() const override { return !enhanced; }
+    bool supportsVectorFill() const override { return true; }
 
     bool supportsStrokeText() const override { return true; }
 

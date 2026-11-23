@@ -370,10 +370,7 @@ WorkstationType tek4014WorkstationType(Gwstype id, gks::WorkstationFactory open)
     WorkstationType type = polylineWorkstation(id, gks::tek4014Width,
         gks::tek4014Height, std::move(open));
     type.description.textFacilities = gks::tek4014TextFacilities();
-    if (id == GWSTYPE_TEK4014)
-    {
-        describeFill(type, gks::tek4014FillFacilities());
-    }
+    describeFill(type, gks::tek4014FillFacilities());
     return type;
 }
 
