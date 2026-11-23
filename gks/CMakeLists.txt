@@ -5,11 +5,12 @@ add_library(gks
     gks.cpp
     polyline.cpp
     tek4014.cpp
-    tek4105.cpp
+    tek_color.cpp
     private/gks/character_terminal.h
     private/gks/polyline.h
     private/gks/tek4014.h
     private/gks/tek4105.h
+    private/gks/tek4205.h
     private/gks/workstation.h
     ../doc/Level_ma.txt)
 target_include_directories(gks PUBLIC include PRIVATE private)

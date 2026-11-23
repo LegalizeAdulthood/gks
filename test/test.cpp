@@ -93,7 +93,7 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
     const Gint status = ginqavailwstypes(numWsTypes, start, &wsTypes, &numAvailTypes);
 
     ASSERT_EQ(GERROR_NONE, status);
-    std::vector<Gwstype> expected{GWSTYPE_TEK4105, GWSTYPE_TEK4014};
+    std::vector<Gwstype> expected{GWSTYPE_TEK4105, GWSTYPE_TEK4014, GWSTYPE_TEK4205};
 #ifdef GKS_HAVE_X11
     expected.push_back(GWSTYPE_X11);
 #endif

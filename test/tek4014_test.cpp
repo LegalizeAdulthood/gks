@@ -95,6 +95,94 @@ const TerminalBytes tek4105Setup{
     "0000" "10F40" "2G8C2F4" "3O0C2F4" "40C2F4" "5R<C2F4" "6C<C2F4" "7K4C2F4"
 };
 
+class TestTek4205 : public TestTekCapture
+{
+public:
+    TestTek4205() : TestTekCapture(GWSTYPE_TEK4205) {}
+};
+
+const TerminalBytes tek4205Setup{
+    "\x1b%!0\x1bLV0\x1bRD14\x1bRC1\x1bTM110"
+    "\x1bRW\x20\x60\x60\x20\x40\x22\x6f\x79\x23\x57"
+    "\x1bMV0\x1bRA100\x1bTG1D0"
+    "0000" "1F4F4F4" "2F400" "30F40" "400F4" "50F4F4" "6F40F4" "7F4F40"
+    "8F4C20" "9C2F40" ":0F4C2" ";0C2F4" "<C20F4" "=F40C2" ">B1B1B1" "?D2D2D2"
+};
+
+TEST_F(TestTek4205, configuresFourBitGraphicsAndRgbPalette)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_EQ(tek4205Setup, output);
+}
+
+TEST_F(TestTek4205, drawsUsingColorIndexFifteen)
+{
+    Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(15));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{tek4205Setup.bytes +
+        "\x1bML?\x1bLF\x20\x60\x60\x20\x40\x1bLG\x22\x6f\x79\x22\x59"}),
+        readOutput());
+}
+
+TEST_F(TestTek4205, encodesRgbPaletteUpdates)
+{
+    Gcobundl color{0.25f, 0.5f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 15, &color));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{tek4205Setup.bytes + "\x1bTG14?A9C2D;"}), readOutput());
+}
+
+TEST_F(TestTek4205, clearsTheCurrentView)
+{
+    const Gint status = gclearws(wsId, GALWAYS);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{tek4205Setup.bytes + "\x1b\x0c"}), readOutput());
+}
+
+TEST_F(TestTek4205, returnsToAnsiDialogOnClose)
+{
+    const Gint status = gclosews(wsId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{tek4205Setup.bytes + "\x1f\x1bTM311\x1bLV1\x1b%!1"}),
+        readOutput());
+}
+
+TEST_F(TestTek4205, reportsSixteenGraphicsColors)
+{
+    Gcofac facilities{};
+    Gint count = 0;
+
+    const Gint status = ginqcolorfacil(GWSTYPE_TEK4205, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(16, count);
+    EXPECT_EQ(16, facilities.predefined);
+    EXPECT_EQ(GCOLOR, facilities.coavail);
+}
+
+TEST_F(TestTek4205, reportsVisibleRasterSize)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(GWSTYPE_TEK4205, &size);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(480, size.raster.x);
+    EXPECT_EQ(360, size.raster.y);
+}
+
 TEST_F(TestTek4105, configuresGraphicsWindowAndPalette)
 {
     const TerminalBytes output = readOutput();

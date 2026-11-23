@@ -1,6 +1,7 @@
 #include <gks/workstation.h>
 #include <gks/tek4014.h>
 #include <gks/tek4105.h>
+#include <gks/tek4205.h>
 #include <gks/polyline.h>
 
 #ifdef GKS_HAVE_X11
@@ -328,6 +329,9 @@ static const WorkstationType g_workstationTypes[] =
         gks::tek4105Colors.data()),
     polylineWorkstation(GWSTYPE_TEK4014, gks::tek4014Width,
         gks::tek4014Height, gks::openTek4014),
+    polylineWorkstation(GWSTYPE_TEK4205, gks::tek4205Width, gks::tek4205Height,
+        gks::openTek4205, {gks::tek4205ColorCount, GCOLOR, gks::tek4205ColorCount},
+        gks::tek4205Colors.data()),
 #ifdef GKS_HAVE_X11
     polylineWorkstation(GWSTYPE_X11, gks::x11Width,
         gks::x11Height, gks::openX11),

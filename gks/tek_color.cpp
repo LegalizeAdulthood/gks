@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/tek4105.h>
+#include <gks/tek4205.h>
 
 #include <algorithm>
 #include <cmath>
@@ -33,14 +34,14 @@ void appendAddress(const Gpoint &point, std::string &output)
     output.push_back(static_cast<char>(0x40 | ((x >> 2) & 0x1f)));
 }
 
-struct HlsColor
+struct ColorCoordinates
 {
-    int hue;
-    int lightness;
-    int saturation;
+    int first;
+    int second;
+    int third;
 };
 
-HlsColor toTektronixHls(const Gcobundl &color)
+ColorCoordinates toTektronixHls(const Gcobundl &color)
 {
     const double red = color.red;
     const double green = color.green;
@@ -74,31 +75,55 @@ HlsColor toTektronixHls(const Gcobundl &color)
     return {hue, lightnessPercent, static_cast<int>(std::lround(saturation * 100.0))};
 }
 
-void appendColor(Gint index, const Gcobundl &color, std::string &output)
+ColorCoordinates toTektronixRgb(const Gcobundl &color)
 {
-    const HlsColor hls = toTektronixHls(color);
-    appendPositiveInteger(index, output);
-    appendPositiveInteger(hls.hue, output);
-    appendPositiveInteger(hls.lightness, output);
-    appendPositiveInteger(hls.saturation, output);
+    return {
+        static_cast<int>(std::lround(color.red * 100.0)),
+        static_cast<int>(std::lround(color.green * 100.0)),
+        static_cast<int>(std::lround(color.blue * 100.0))
+    };
 }
 
-class Tek4105Protocol : public gks::TerminalProtocol
+struct TekColorProfile
+{
+    Gint width;
+    Gint height;
+    const Gcobundl *initialPalette;
+    Gint colorCount;
+    std::string_view initializeSurface;
+    std::string_view setup;
+    std::string_view restore;
+    ColorCoordinates (*encodeColor)(const Gcobundl &color);
+};
+
+constexpr TekColorProfile tek4105{
+    gks::tek4105Width, gks::tek4105Height, gks::tek4105Colors.data(), gks::tek4105ColorCount,
+    "", "", "", toTektronixHls
+};
+
+constexpr TekColorProfile tek4205{
+    gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
+    // Give view 1 a four-bit surface and select RGB with opaque overlay.
+    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb
+};
+
+class TekColorProtocol : public gks::TerminalProtocol
 {
 public:
+    explicit TekColorProtocol(const TekColorProfile &profile)
+        : profile(profile), palette(profile.initialPalette, profile.initialPalette + profile.colorCount)
+    {
+    }
+
     void open(std::string &output) override
     {
-        output.append("\x1b%!0\x1bLV0\x1bRW");
-        appendAddress({0.0f, 0.0f}, output);
-        appendAddress({gks::tek4105Width - 1.0f, gks::tek4105Height - 1.0f}, output);
-        output.append("\x1bMV0\x1bRA100");
-        appendPalette(0, gks::tek4105ColorCount, output);
+        configure(output, profile.initializeSurface);
     }
 
     void resynchronize(std::string &output) override
     {
         output.append("\x1f\x1f");
-        open(output);
+        configure(output, {});
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, [[maybe_unused]] Gint lineType,
@@ -128,26 +153,55 @@ public:
 
     void close(std::string &output) override
     {
-        output.append("\x1f\x1bLV1\x1b%!1");
+        output.push_back('\x1f');
+        output.append(profile.restore);
+        output.append("\x1bLV1\x1b%!1");
     }
 
 private:
+    void configure(std::string &output, std::string_view initializeSurface) const
+    {
+        output.append("\x1b%!0\x1bLV0");
+        output.append(initializeSurface);
+        output.append(profile.setup);
+        output.append("\x1bRW");
+        appendAddress({0.0f, 0.0f}, output);
+        appendAddress({profile.width - 1.0f, profile.height - 1.0f}, output);
+        output.append("\x1bMV0\x1bRA100");
+        appendPalette(0, profile.colorCount, output);
+    }
+
     void appendPalette(Gint first, Gint count, std::string &output) const
     {
         output.append("\x1bTG1");
         appendPositiveInteger(4 * count, output);
         for (Gint index = first; index < first + count; ++index)
         {
-            appendColor(index, palette[index], output);
+            const ColorCoordinates color = profile.encodeColor(palette[index]);
+            appendPositiveInteger(index, output);
+            appendPositiveInteger(color.first, output);
+            appendPositiveInteger(color.second, output);
+            appendPositiveInteger(color.third, output);
         }
     }
 
-    std::array<Gcobundl, gks::tek4105ColorCount> palette = gks::tek4105Colors;
+    const TekColorProfile &profile;
+    std::vector<Gcobundl> palette;
 };
+std::unique_ptr<gks::Workstation> openTekColor(const Gconn *connection,
+    const TekColorProfile &profile)
+{
+    return gks::openCharacterTerminal(gks::openTerminalByteStream(connection),
+        std::make_unique<TekColorProtocol>(profile));
+}
 } // namespace
 
 std::unique_ptr<gks::Workstation> gks::openTek4105(const Gconn *connection)
 {
-    return openCharacterTerminal(openTerminalByteStream(connection),
-        std::make_unique<Tek4105Protocol>());
+    return openTekColor(connection, tek4105);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4205(const Gconn *connection)
+{
+    return openTekColor(connection, tek4205);
 }
