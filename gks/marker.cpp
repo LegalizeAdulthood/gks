@@ -1,5 +1,6 @@
 #include <gks/marker.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -9,6 +10,31 @@ void stroke(const Gpoint &center, Gfloat dx, Gfloat dy, const gks::PolylineVisit
     visit({{center.x - dx, center.y - dy}, {center.x + dx, center.y + dy}});
 }
 } // namespace
+
+bool gks::MarkerPixelClip::intersects(double x, double y, double radius) const
+{
+    return left <= right && top <= bottom
+        && x + radius >= left && x - radius <= right
+        && y + radius >= top && y - radius <= bottom;
+}
+
+gks::MarkerPixelClip gks::markerPixelClip(const Gtran &transform, const Glimit *clip,
+    Gfloat scale, int width, int height)
+{
+    const Glimit &window = transform.w;
+    const Glimit bounds = clip ? Glimit{
+        std::max(window.xmin, clip->xmin), std::min(window.xmax, clip->xmax),
+        std::max(window.ymin, clip->ymin), std::min(window.ymax, clip->ymax)}
+        : window;
+    const Gpoint lower = mapWorkstationPoint({bounds.xmin, bounds.ymin}, transform, scale);
+    const Gpoint upper = mapWorkstationPoint({bounds.xmax, bounds.ymax}, transform, scale);
+    return {
+        std::max(0.0, std::ceil(static_cast<double>(lower.x))),
+        std::min<double>(width - 1, std::floor(upper.x)),
+        std::max(0.0, height - 1 - std::floor(static_cast<double>(upper.y))),
+        std::min<double>(height - 1, height - 1 - std::ceil(lower.y))
+    };
+}
 
 void gks::forEachMarkerStroke(const Gpoint &center, Gint type, Gfloat radius,
     const PolylineVisitor &visit)

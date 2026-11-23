@@ -4,6 +4,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <initializer_list>
+
 namespace
 {
 class TestWin32 : public TestGKSOpen
@@ -111,6 +113,188 @@ TEST_F(TestWin32, updateReplaysLineAfterClientResize)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ(RGB(255, 255, 255), pixelAt(lineX, client.bottom - 1));
+}
+
+class TestWin32Marker : public TestWin32
+{
+protected:
+    static constexpr int markerX = 50;
+    static constexpr COLORREF white = RGB(255, 255, 255);
+    static constexpr COLORREF black = RGB(0, 0, 0);
+    int markerY = 0;
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestWin32::SetUp());
+        Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        markerY = lineY - 50;
+    }
+
+    void plotMarker(Gfloat x = 0.5f)
+    {
+        Gpoint point{x, 0.5f};
+        ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+class TestWin32NativeShape : public TestWin32Marker, public testing::WithParamInterface<Gint>
+{
+protected:
+    void expectGliRaster()
+    {
+        constexpr int extent = 17;
+        constexpr int center = 8;
+        HDC windowDc = GetDC(window);
+        ASSERT_NE(nullptr, windowDc);
+        HDC reference = CreateCompatibleDC(windowDc);
+        HBITMAP bitmap = CreateCompatibleBitmap(windowDc, extent, extent);
+        if (reference && bitmap)
+        {
+            HGDIOBJ previous = SelectObject(reference, bitmap);
+            PatBlt(reference, 0, 0, extent, extent, BLACKNESS);
+            HGDIOBJ pen = SelectObject(reference, GetStockObject(WHITE_PEN));
+            switch (GetParam())
+            {
+            case GMK_DOT:
+                SetPixel(reference, center, center, white);
+                break;
+            case GMK_CIRCLE:
+                Arc(reference, 2, 2, 14, 14, 2, 2, 2, 2);
+                break;
+            case GMK_PLUS:
+                drawRays(reference, {{8, 2}, {2, 8}, {8, 14}, {14, 8}});
+                break;
+            case GMK_STAR:
+                drawRays(reference, {{8, 2}, {2, 6}, {4, 14}, {12, 14}, {14, 6}});
+                break;
+            case GMK_DIAGONAL_CROSS:
+                drawRays(reference, {{2, 2}, {2, 14}, {14, 14}, {14, 2}});
+                break;
+            }
+
+            for (int y = 0; y < extent; ++y)
+            {
+                for (int x = 0; x < extent; ++x)
+                {
+                    EXPECT_EQ(GetPixel(reference, x, y),
+                        GetPixel(windowDc, markerX - center + x, markerY - center + y))
+                        << "marker pixel (" << x << ", " << y << ")";
+                }
+            }
+
+            SelectObject(reference, pen);
+            SelectObject(reference, previous);
+        }
+        else
+        {
+            ADD_FAILURE() << "Cannot create the reference bitmap";
+        }
+        DeleteObject(bitmap);
+        DeleteDC(reference);
+        ReleaseDC(window, windowDc);
+    }
+
+private:
+    static void drawRays(HDC device, std::initializer_list<POINT> endpoints)
+    {
+        for (const POINT &endpoint : endpoints)
+        {
+            POINT ray[]{{8, 8}, endpoint};
+            Polyline(device, ray, numOf(ray));
+        }
+    }
+};
+
+TEST_P(TestWin32NativeShape, matchesGliNativeRaster)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GetParam()));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(GetParam() == GMK_DOT ? 1.0f : 2.0f));
+
+    ASSERT_NO_FATAL_FAILURE(plotMarker());
+
+    expectGliRaster();
+}
+
+INSTANTIATE_TEST_SUITE_P(StandardMarkers, TestWin32NativeShape,
+    testing::Values(GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS));
+
+TEST_F(TestWin32Marker, drawsADotWithTheBackgroundColorIndex)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    ASSERT_NO_FATAL_FAILURE(plotMarker());
+    ASSERT_EQ(white, pixelAt(markerX, markerY));
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(0));
+
+    ASSERT_NO_FATAL_FAILURE(plotMarker());
+
+    EXPECT_EQ(black, pixelAt(markerX, markerY));
+}
+
+TEST_F(TestWin32Marker, clipsANativeMarkerAtTheWorkstationViewport)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2.0f));
+
+    ASSERT_NO_FATAL_FAILURE(plotMarker(0.99f));
+
+    EXPECT_EQ(white, pixelAt(100, markerY));
+    EXPECT_EQ(black, pixelAt(101, markerY));
+}
+
+TEST_F(TestWin32Marker, clipsANativeMarkerAtTheNormalizationViewport)
+{
+    Glimit viewport{0.0f, 0.5f, 0.0f, 1.0f};
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+
+    ASSERT_NO_FATAL_FAILURE(plotMarker(0.98f));
+
+    EXPECT_EQ(white, pixelAt(50, markerY));
+    EXPECT_EQ(black, pixelAt(51, markerY));
+}
+
+TEST_F(TestWin32Marker, restoresTheClipBeforeDrawingTheNextPrimitive)
+{
+    Glimit viewport{0.0f, 0.5f, 0.0f, 1.0f};
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    ASSERT_NO_FATAL_FAILURE(plotMarker());
+    ASSERT_EQ(GERROR_NONE, gselntran(0));
+
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(white, pixelAt(75, lineY));
+}
+
+TEST_F(TestWin32Marker, replaysANativeDotAtTheRemappedPosition)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    ASSERT_NO_FATAL_FAILURE(plotMarker());
+    Glimit viewport{0.0f, 120.0f, 0.0f, 120.0f};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(white, pixelAt(60, lineY - 60));
+    EXPECT_EQ(black, pixelAt(59, lineY - 60));
+    EXPECT_EQ(black, pixelAt(markerX, markerY));
+}
+
+TEST_F(TestWin32Marker, fallsBackForADotLargerThanOnePixel)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(6.0f));
+
+    ASSERT_NO_FATAL_FAILURE(plotMarker());
+
+    EXPECT_EQ(white, pixelAt(markerX - 2, markerY));
 }
 
 TEST_F(TestWin32, closeDestroysWindow)

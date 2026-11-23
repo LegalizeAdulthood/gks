@@ -1,9 +1,8 @@
-#include <gks/polyline.h>
+#include <gks/marker.h>
 #include <gks/x11_workstation.h>
 
 #include <X11/Xlib.h>
 
-#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -175,7 +174,8 @@ public:
             return false;
         }
 
-        const MarkerClip bounds = markerClip(transform, clip, scale);
+        const gks::MarkerPixelClip bounds =
+            gks::markerPixelClip(transform, clip, scale, width, height);
         if (!bounds.intersects(x, y, extent))
         {
             return true;
@@ -254,38 +254,6 @@ public:
     }
 
 private:
-    struct MarkerClip
-    {
-        double left;
-        double right;
-        double top;
-        double bottom;
-
-        bool intersects(double x, double y, double radius) const
-        {
-            return left <= right && top <= bottom
-                && x + radius >= left && x - radius <= right
-                && y + radius >= top && y - radius <= bottom;
-        }
-    };
-
-    MarkerClip markerClip(const Gtran &transform, const Glimit *clip, Gfloat scale) const
-    {
-        const Glimit &windowClip = transform.w;
-        const Glimit bounds = clip ? Glimit{
-            std::max(windowClip.xmin, clip->xmin), std::min(windowClip.xmax, clip->xmax),
-            std::max(windowClip.ymin, clip->ymin), std::min(windowClip.ymax, clip->ymax)}
-            : windowClip;
-        const Gpoint lower = gks::mapWorkstationPoint({bounds.xmin, bounds.ymin}, transform, scale);
-        const Gpoint upper = gks::mapWorkstationPoint({bounds.xmax, bounds.ymax}, transform, scale);
-        return {
-            std::max(0.0, std::ceil(static_cast<double>(lower.x))),
-            std::min<double>(width - 1, std::floor(upper.x)),
-            std::max(0.0, height - 1 - std::floor(static_cast<double>(upper.y))),
-            std::min<double>(height - 1, height - 1 - std::ceil(lower.y))
-        };
-    }
-
     void markDrawn()
     {
         dirty = true;

@@ -1,4 +1,4 @@
-#include <gks/polyline.h>
+#include <gks/marker.h>
 #include <gks/win32_workstation.h>
 
 #define WIN32_LEAN_AND_MEAN
@@ -6,10 +6,69 @@
 #include <windows.h>
 
 #include <cmath>
+#include <limits>
 
 namespace
 {
 constexpr wchar_t windowClass[] = L"GKS.Workstation";
+
+struct MarkerRays
+{
+    const POINT *endpoints;
+    int count;
+};
+
+// GLI's standard stroke markers are separate rays in ninths of the radius.
+constexpr POINT plusRays[]{{0, 9}, {9, 0}, {0, -9}, {-9, 0}};
+constexpr POINT starRays[]{{0, 9}, {9, 3}, {6, -9}, {-6, -9}, {-9, 3}};
+constexpr POINT crossRays[]{{9, 9}, {9, -9}, {-9, -9}, {-9, 9}};
+
+MarkerRays markerRays(Gint type)
+{
+    switch (type)
+    {
+    case GMK_PLUS: return {plusRays, 4};
+    case GMK_STAR: return {starRays, 5};
+    case GMK_DIAGONAL_CROSS: return {crossRays, 4};
+    default: return {nullptr, 0};
+    }
+}
+
+bool drawGliMarker(HDC target, POINT center, Gint type, Gfloat radius, Gint colorIndex)
+{
+    if (type == GMK_DOT)
+    {
+        const COLORREF color = colorIndex == 0 ? RGB(0, 0, 0) : RGB(255, 255, 255);
+        return SetPixel(target, center.x, center.y, color) != CLR_INVALID;
+    }
+
+    const HGDIOBJ pen = SelectObject(target,
+        GetStockObject(colorIndex == 0 ? BLACK_PEN : WHITE_PEN));
+    if (!pen)
+    {
+        return false;
+    }
+    if (type == GMK_CIRCLE)
+    {
+        const int r = static_cast<int>(radius);
+        return Arc(target, center.x - r, center.y - r, center.x + r, center.y + r,
+            center.x - r, center.y - r, center.x - r, center.y - r) != FALSE;
+    }
+
+    const MarkerRays rays = markerRays(type);
+    for (int i = 0; i < rays.count; ++i)
+    {
+        const POINT &offset = rays.endpoints[i];
+        const POINT ray[]{center, {
+            static_cast<LONG>(std::floor(center.x - offset.x * (radius / 9.0) + 0.5)),
+            static_cast<LONG>(std::floor(center.y - offset.y * (radius / 9.0) + 0.5))}};
+        if (!Polyline(target, ray, 2))
+        {
+            return false;
+        }
+    }
+    return rays.count != 0;
+}
 
 class Win32Workstation : public gks::Workstation
 {
@@ -78,10 +137,54 @@ public:
                         height - 1 - std::lround(point.y)});
                 }
                 Polyline(backing, vertices.data(), static_cast<int>(vertices.size()));
-                hasDrawing = true;
-                dirty = true;
+                markDrawn();
             });
         SelectObject(backing, originalPen);
+    }
+
+    bool drawMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
+        Gint type, Gfloat size, Gint colorIndex, Gfloat deviceRadius) override
+    {
+        if (type == GMK_DOT && size > 1.0f)
+        {
+            return false;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint device = gks::mapWorkstationPoint(center, transform, scale);
+        const double x = std::round(device.x);
+        const double y = height - 1 - std::round(device.y);
+        const double extent = type == GMK_DOT ? 0.0 : std::ceil(deviceRadius);
+        const double coordinateLimit = std::numeric_limits<LONG>::max() - extent;
+        if (!(std::abs(x) <= coordinateLimit && std::abs(y) <= coordinateLimit))
+        {
+            return false;
+        }
+
+        const gks::MarkerPixelClip bounds =
+            gks::markerPixelClip(transform, clip, scale, width, height);
+        if (!bounds.intersects(x, y, extent))
+        {
+            return true;
+        }
+
+        const int saved = SaveDC(backing);
+        if (!saved)
+        {
+            return false;
+        }
+        // GDI excludes the right and bottom edges of the clipping rectangle.
+        const bool drawn = IntersectClipRect(backing, static_cast<int>(bounds.left),
+            static_cast<int>(bounds.top), static_cast<int>(bounds.right) + 1,
+            static_cast<int>(bounds.bottom) + 1)
+            != ERROR && drawGliMarker(backing, {static_cast<LONG>(x), static_cast<LONG>(y)},
+                type, deviceRadius, colorIndex);
+        RestoreDC(backing, saved);
+        if (drawn)
+        {
+            markDrawn();
+        }
+        return drawn;
     }
 
     bool clear(Gclrflag flag) override
@@ -149,6 +252,12 @@ public:
     }
 
 private:
+    void markDrawn()
+    {
+        dirty = true;
+        hasDrawing = true;
+    }
+
     static bool registerWindowClass(HINSTANCE instance)
     {
         static const ATOM registered = [instance]
