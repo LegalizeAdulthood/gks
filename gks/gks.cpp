@@ -332,6 +332,7 @@ struct WorkstationType
     gks::WorkstationFactory open;
     Glimit defaultViewport;
     const Gcobundl *defaultColors;
+    Gwsclass classification = GRASTER;
     Gint predefinedPatterns = 0;
     void (*predefinedPattern)(Gint index, Gint buffSize, Gptbundl &value) = nullptr;
 };
@@ -407,6 +408,7 @@ WorkstationType tekStorageWorkstationType(Gwstype id, Gint width, Gint height,
         : numOf(lineTypes) - 1;
     type.description.lineFacilities.types = {lineTypeCount, lineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
+    type.classification = GVECTOR;
     describeFill(type, gks::tek4014FillFacilities());
     return type;
 }
@@ -967,9 +969,37 @@ Gint ginqmaxntrannum(Gint *value)
     return inquireGKSValue(value, g_gksDescription.numTrans, GFN_INQUIRE_MAXIMUM_NORMALIZATION_TRANSFORMATION_NUMBER);
 }
 
+Gint ginqntrannum(Gint bufSize, Gint start, Gintlist *numbers, Gint *count)
+{
+    return inquireGKSValue([&] {
+        *count = g_gksDescription.numTrans + 1;
+        const Gint offset = std::clamp(start, 0, *count);
+        numbers->number = std::clamp(bufSize, 0, *count - offset);
+        for (Gint i = 0; i < numbers->number; ++i)
+        {
+            numbers->integers[i] = offset + i;
+        }
+    }, GFN_INQUIRE_NORMALIZATION_TRANSFORMATION_NUMBERS, [&] {
+        return !numbers || !count || (bufSize > 0 && !numbers->integers)
+            ? GERROR_C_NULLPTR : GERROR_NONE;
+    });
+}
+
+static const Gtran &normalizationTransform(Gint number)
+{
+    return number == 0 ? identityNormalization : g_gksState.transforms[number - 1];
+}
+
 Gint ginqntran(Gint num, Gtran *value)
 {
-    return inquireGKSValue(value, g_gksState.transforms[num - 1], GFN_INQUIRE_NORMALIZATION_TRANSFORMATION);
+    return inquireGKSValue([&] { *value = normalizationTransform(num); },
+        GFN_INQUIRE_NORMALIZATION_TRANSFORMATION, [&] {
+            if (num < 0 || num > g_gksDescription.numTrans)
+            {
+                return GERROR_INVALID_TRAN_NUM;
+            }
+            return value ? GERROR_NONE : GERROR_C_NULLPTR;
+        });
 }
 
 Gint ginqopenws(Gint maxIds, Gint start, Gintlist *wsids, Gint *actualIds)
@@ -1849,6 +1879,58 @@ Gint ginqwsconntype(Gint wsId, Gint buffSize, Gint *ctSize, Gwsct *ct)
     return GERROR_NONE;
 }
 
+Gint ginqwscategory(Gwstype wsType, Gwscat *value)
+{
+    const WorkstationType *type = findWorkstationType(wsType);
+    return inquireGKSValue([&] { *value = GOUTPUT; },
+        GFN_INQUIRE_WORKSTATION_CATEGORY, [&] {
+            return !type ? missingWorkstationTypeError(wsType)
+                : (value ? GERROR_NONE : GERROR_C_NULLPTR);
+        });
+}
+
+Gint ginqwsclass(Gwstype wsType, Gwsclass *value)
+{
+    const WorkstationType *type = findWorkstationType(wsType);
+    return inquireGKSValue([&] { *value = type->classification; },
+        GFN_INQUIRE_WORKSTATION_CLASSIFICATION, [&] {
+            return !type ? missingWorkstationTypeError(wsType)
+                : (value ? GERROR_NONE : GERROR_C_NULLPTR);
+        });
+}
+
+static GError checkWorkstationInquiry(Gint wsId, const void *value)
+{
+    if (wsId < 0)
+    {
+        return GERROR_INVALID_WSID;
+    }
+    if (!wsIsOpen(wsId))
+    {
+        return GERROR_WS_NOT_OPEN;
+    }
+    return value ? GERROR_NONE : GERROR_C_NULLPTR;
+}
+
+Gint ginqwsst(Gint wsId, Gwsstate *value)
+{
+    const Gwsstate state = wsIsActive(wsId) ? GACTIVE : GINACTIVE;
+    return getWorkstationValue<Gwsstate>(value, [&]() -> const Gwsstate & { return state; },
+        GFN_INQUIRE_WORKSTATION_STATE, [&] { return checkWorkstationInquiry(wsId, value); });
+}
+
+Gint ginqwsdeferupdatest(Gint wsId, Gwsdus *value)
+{
+    Gwsdus state{};
+    return getWorkstationValue<Gwsdus>(value, [&]() -> const Gwsdus & {
+        const GWSState &ws = *findWorkstation(wsId);
+        state = {GASAP, ws.primitives.empty() ? GEMPTY : GNOTEMPTY, GSUPPRESSED,
+            ws.redrawNeeded || ws.transform.wstus == GPENDING ? GYES : GNO};
+        return state;
+    }, GFN_INQUIRE_WORKSTATION_DEFERRAL_AND_UPDATE_STATE,
+        [&] { return checkWorkstationInquiry(wsId, value); });
+}
+
 Gint ginqwstran(Gint wsId, Gwsti *value)
 {
     return getWorkstationValue<Gwsti>(value,
@@ -1991,8 +2073,12 @@ Gpoint normalizePoint(const Gpoint &point, const Gtran &transform)
 
 const Gtran &currentNormalization()
 {
-    const Gint number = g_gksState.currentTransform;
-    return number == 0 ? identityNormalization : g_gksState.transforms[number - 1];
+    return normalizationTransform(g_gksState.currentTransform);
+}
+
+Gpoint denormalizePoint(const Gpoint &point, const Gtran &transform)
+{
+    return normalizePoint(point, {transform.v, transform.w});
 }
 
 Gpoint normalizeVector(const Gpoint &vector, const Gtran &transform)
@@ -2253,10 +2339,11 @@ Gint ginqtextextent(Gint wsId, Gpoint *pos, const Gchar *text, Gextent *value)
         if (state->backend->textExtent(makeText(*pos, text, normalization),
                 state->transform.current, ndc))
         {
-            const Gtran inverse{normalization.v, normalization.w};
-            *value = {normalizePoint(ndc.concat, inverse), normalizePoint(ndc.corner_1, inverse),
-                normalizePoint(ndc.corner_2, inverse), normalizePoint(ndc.corner_3, inverse),
-                normalizePoint(ndc.corner_4, inverse)};
+            *value = {denormalizePoint(ndc.concat, normalization),
+                denormalizePoint(ndc.corner_1, normalization),
+                denormalizePoint(ndc.corner_2, normalization),
+                denormalizePoint(ndc.corner_3, normalization),
+                denormalizePoint(ndc.corner_4, normalization)};
             return GERROR_NONE;
         }
         error = GERROR_FONT_PREC_NOT_SUPPORTED;

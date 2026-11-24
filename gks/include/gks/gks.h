@@ -413,6 +413,22 @@ typedef struct Gwstables
     Gint color;
 } Gwstables;
 
+typedef enum Gwscat { GOUTPUT, GINPUT, GOUTIN, GWISS, GMO, GMI } Gwscat;
+typedef enum Gwsclass { GVECTOR, GRASTER, GOTHER } Gwsclass;
+typedef enum Gwsstate { GINACTIVE, GACTIVE } Gwsstate;
+typedef enum Gdefmode { GASAP, GBNIG, GBNIL, GASTI } Gdefmode;
+typedef enum Girgmode { GSUPPRESSED, GALLOWED } Girgmode;
+typedef enum Gdspsurf { GEMPTY, GNOTEMPTY } Gdspsurf;
+typedef enum Gnframe { GNO, GYES } Gnframe;
+
+typedef struct Gwsdus
+{
+    Gdefmode defmode;
+    Gdspsurf dspsurf;
+    Girgmode irgmode;
+    Gnframe nframe;
+} Gwsdus;
+
 typedef struct Gwsti
 {
     Gwstus wstus;
@@ -452,6 +468,7 @@ Gint ginqmarkerind(Gint *value);
 Gint ginqmarkersize(Gfloat *value);
 Gint ginqmarkertype(Gint *value);
 Gint ginqmaxntrannum(Gint *value);
+Gint ginqntrannum(Gint bufSize, Gint start, Gintlist *numbers, Gint *count);
 Gint ginqntran(Gint num, Gtran *value);
 Gint ginqopenws(Gint maxIds, Gint start, Gintlist *wsids, Gint *actualIds);
 Gint ginqopst(Gopst *value);
@@ -522,6 +539,10 @@ Gint ginqcolorindices(Gint wsId, Gint sizeIndices, Gint start, Gintlist *indices
 Gint ginqcolorrep(Gint wsId, Gint index, Gcobundl *value);
 Gint ginqtextextent(Gint wsId, Gpoint *pos, const Gchar *text, Gextent *value);
 Gint ginqwsconntype(Gint wsId, Gint buffSize, Gint *ctSize, Gwsct *ct);
+Gint ginqwscategory(Gwstype wsType, Gwscat *value);
+Gint ginqwsclass(Gwstype wsType, Gwsclass *value);
+Gint ginqwsst(Gint wsId, Gwsstate *value);
+Gint ginqwsdeferupdatest(Gint wsId, Gwsdus *value);
 Gint ginqwstran(Gint wsId, Gwsti *value);
 
 Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value);

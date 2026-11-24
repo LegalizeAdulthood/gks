@@ -233,6 +233,41 @@ protected:
 
 }
 
+TEST_F(TestWorkstationDescTable, reportsTheTek4105RasterClassification)
+{
+    Gwsclass classification{};
+
+    const Gint result = ginqwsclass(wsType, &classification);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(GRASTER, classification);
+}
+
+TEST_F(TestWorkstationDescTable, reportsTheCurrentOutputCategory)
+{
+    Gwscat category{};
+
+    const Gint result = ginqwscategory(wsType, &category);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(GOUTPUT, category);
+}
+
+TEST_F(TestWorkstationDescTable, enumeratesNormalizationNumbersIncludingZero)
+{
+    Gint numbers[3]{};
+    Gintlist transformations{0, numbers};
+    Gint count = 0;
+
+    const Gint result = ginqntrannum(3, 0, &transformations, &count);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(3, count);
+    EXPECT_EQ(0, numbers[0]);
+    EXPECT_EQ(1, numbers[1]);
+    EXPECT_EQ(2, numbers[2]);
+}
+
 TEST_F(TestWorkstationDescTable, colorFacilities)
 {
     Gcofac facil{};
@@ -2536,6 +2571,32 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+TEST_F(TestPolylineDispatch, inquiresAnActiveWorkstation)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gwsstate state{};
+
+    const Gint result = ginqwsst(wsId, &state);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(GACTIVE, state);
+}
+
+TEST_F(TestPolylineDispatch, inquiresAPendingNewFrame)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    Gwsdus state{};
+
+    const Gint result = ginqwsdeferupdatest(wsId, &state);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(GYES, state.nframe);
+}
 
 TEST_F(TestPolylineDispatch, usesBundledLineTypeWithIndividualWidth)
 {
