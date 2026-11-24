@@ -156,6 +156,39 @@ HBRUSH createFillBrush(HDC target, const gks::FillArea &area, const Gtran &trans
     return brush;
 }
 
+template<typename Visitor>
+bool withTopDownDib(HDC reference, int width, int height, const Visitor &visit)
+{
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void *bits = nullptr;
+    const HBITMAP dib = CreateDIBSection(reference, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!dib)
+    {
+        return false;
+    }
+
+    bool success = false;
+    const HDC target = CreateCompatibleDC(reference);
+    if (target)
+    {
+        const HGDIOBJ previous = SelectObject(target, dib);
+        if (previous && previous != HGDI_ERROR)
+        {
+            success = visit(target, static_cast<std::uint32_t *>(bits));
+            SelectObject(target, previous);
+        }
+        DeleteDC(target);
+    }
+    DeleteObject(dib);
+    return success;
+}
+
 class Win32Workstation : public gks::Workstation
 {
 public:
@@ -339,39 +372,15 @@ public:
         }
 
         // As in GLI, expand indexed cells into a 32-bit DIB and blit it.
-        // A top-down DIB follows device rows. Each pixel occupies one DWORD,
-        // so even an odd bitmap width needs no additional row padding.
-        BITMAPINFO info{};
-        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        info.bmiHeader.biWidth = image->width();
-        info.bmiHeader.biHeight = -image->height();
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        info.bmiHeader.biCompression = BI_RGB;
-        void *bits = nullptr;
-        const HBITMAP dib = CreateDIBSection(backing, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (!dib)
+        if (withTopDownDib(backing, image->width(), image->height(),
+                [&](HDC source, std::uint32_t *bits) {
+                    writeCellPixels(array, transform, scale, *image, bits);
+                    return BitBlt(backing, image->left, image->top, image->width(),
+                        image->height(), source, 0, 0, SRCCOPY) != FALSE;
+                }))
         {
-            return;
+            markDrawn();
         }
-
-        const HDC source = CreateCompatibleDC(backing);
-        if (source)
-        {
-            const HGDIOBJ previous = SelectObject(source, dib);
-            if (previous && previous != HGDI_ERROR)
-            {
-                writeCellPixels(array, transform, scale, *image, static_cast<std::uint32_t *>(bits));
-                if (BitBlt(backing, image->left, image->top, image->width(), image->height(),
-                        source, 0, 0, SRCCOPY))
-                {
-                    markDrawn();
-                }
-                SelectObject(source, previous);
-            }
-            DeleteDC(source);
-        }
-        DeleteObject(dib);
     }
 
     void drawText(const gks::Text &text, const Gtran &transform) override
@@ -421,6 +430,33 @@ public:
             extent = gks::strokeTextExtent(gks::win32StrokeText(text));
         }
         return true;
+    }
+
+    bool supportsPixelReadback() const override { return true; }
+
+    bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
+        std::size_t stride) const override
+    {
+        return withTopDownDib(backing, dimensions.x, dimensions.y,
+            [&](HDC target, const std::uint32_t *bits) {
+                if (!BitBlt(target, 0, 0, dimensions.x, dimensions.y,
+                        backing, upperLeft.x, height - 1 - upperLeft.y, SRCCOPY)
+                    || !GdiFlush())
+                {
+                    return false;
+                }
+                for (Gint row = 0; row < dimensions.y; ++row)
+                {
+                    for (Gint column = 0; column < dimensions.x; ++column)
+                    {
+                        const std::size_t offset = static_cast<std::size_t>(row)
+                            * dimensions.x + column;
+                        colors[row * stride + column] = (bits[offset] & 0x00ffffffu) == 0
+                            ? 0 : 1;
+                    }
+                }
+                return true;
+            });
     }
 
     bool clear(Gclrflag flag) override

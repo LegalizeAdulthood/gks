@@ -69,6 +69,37 @@ protected:
     }
 };
 
+TEST_F(TestWin32, inquiresTheBackingBitmapWhenTheWindowIsHidden)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ShowWindow(window, SW_HIDE);
+    const Gpoint point{0.125f, 0.0f};
+    Gint color = -1;
+
+    const Gint result = ginqpixel(wsId, &point, &color);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(1, color);
+}
+
+TEST_F(TestWin32, inquiresAnArrayAcrossTheBackingBitmapEdge)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    const Gpoint upperLeft{-1.0f / lineY, 1.0f / lineY};
+    const Gipoint dimensions{3, 2};
+    Gint colors[6]{};
+    Gpxarray array{GABSENT, colors};
+
+    const Gint result = ginqpixelarray(wsId, &upperLeft, &dimensions, 6, &array);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(GPRESENT, array.covalid);
+    EXPECT_EQ((std::vector<Gint>{-1, 0, 0, -1, 1, 1}),
+        (std::vector<Gint>{std::begin(colors), std::end(colors)}));
+}
+
 TEST_F(TestWin32, updatePresentsLinePixels)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
