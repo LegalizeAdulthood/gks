@@ -109,6 +109,12 @@ const FillBitmap &selectFillBitmap(Gflinter interior, Gint index)
     return fillBitmaps[index >= 1 && index < bitmapCount ? index : 1];
 }
 
+std::uint16_t patternBit(int column)
+{
+    // Each monochrome GDI scanline starts on a word boundary.
+    return static_cast<std::uint16_t>((0x80u >> (column % 8)) << (8 * ((column % 16) / 8)));
+}
+
 HBRUSH createFillBrush(HDC target, const gks::FillArea &area, const Gtran &transform,
     Gfloat scale, int bottomRow)
 {
@@ -125,19 +131,14 @@ HBRUSH createFillBrush(HDC target, const gks::FillArea &area, const Gtran &trans
         : gks::realizeRasterPattern(area, transform, scale, bottomRow, pattern.size);
     const int stride = (geometry.width + 15) / 16;
     std::vector<std::uint16_t> bits(stride * geometry.height);
-    const auto mask = [](int column)
-    {
-        // Each monochrome GDI scanline starts on a word boundary.
-        return static_cast<std::uint16_t>((0x80u >> (column % 8)) << (8 * ((column % 16) / 8)));
-    };
     for (int y = 0; y < geometry.height; ++y)
     {
         const std::uint16_t row = pattern.rows[y * pattern.size / geometry.height];
         for (int x = 0; x < geometry.width; ++x)
         {
-            if ((row & mask(x * pattern.size / geometry.width)) != 0)
+            if ((row & patternBit(x * pattern.size / geometry.width)) != 0)
             {
-                bits[y * stride + x / 16] |= mask(x);
+                bits[y * stride + x / 16] |= patternBit(x);
             }
         }
     }
@@ -761,6 +762,24 @@ private:
     bool dirty = false;
 };
 } // namespace
+
+Gint gks::win32PredefinedPatterns()
+{
+    return hatchOffset;
+}
+
+void gks::win32PredefinedPattern(Gint index, Gint buffSize, Gptbundl &value)
+{
+    const FillBitmap &pattern = selectFillBitmap(GPATTERN, index);
+    const Gint size = static_cast<Gint>(pattern.size);
+    value.dimensions = {static_cast<Guint>(size), static_cast<Guint>(size)};
+    for (Gint offset = 0; offset < std::min(buffSize, size * size); ++offset)
+    {
+        const std::uint16_t row = pattern.rows[offset / size];
+        const Gint column = offset % size;
+        value.colors[offset] = (row & patternBit(column)) == 0;
+    }
+}
 
 gks::FillFacilities gks::win32FillFacilities()
 {

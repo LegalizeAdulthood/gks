@@ -306,6 +306,25 @@ struct GWSDesc
 static Gint g_standardLineTypes[] = {GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT};
 static Gint g_availMarkerTypes[] = {GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS};
 
+static constexpr Glnbundl g_lineBundles[] = {
+    {GLN_SOLID, 1, 1}, {GLN_DASHED, 1, 1}, {GLN_DOTTED, 1, 1},
+    {GLN_DASHDOT, 1, 1}, {GLN_SOLID, 5, 1}
+};
+static constexpr Gmkbundl g_markerBundles[] = {
+    {GMK_STAR, 1, 1}, {GMK_DOT, 1, 1}, {GMK_PLUS, 1, 1},
+    {GMK_CIRCLE, 1, 1}, {GMK_DIAGONAL_CROSS, 1, 1}
+};
+static constexpr Gtxbundl g_textBundles[] = {
+    {{1, GP_STROKE}, 1, 0.15f, 1}, {{2, GP_STROKE}, 1, 0.15f, 1},
+    {{3, GP_STROKE}, 1, 0.20f, 1}, {{4, GP_STROKE}, 1, 0.15f, 1},
+    {{5, GP_STROKE}, 1, 0.10f, 1}, {{6, GP_STROKE}, 1, 0.10f, 1}
+};
+static constexpr Gflbundl g_fillBundles[] = {
+    {GHOLLOW, 1, 1}, {GSOLID, 1, 1}, {GPATTERN, 1, 1},
+    {GHATCH, -1, 1}, {GHATCH, -10, 1}
+};
+static constexpr Gcobundl g_defaultMonochromeColors[] = {{0, 0, 0}, {1, 1, 1}};
+
 struct WorkstationType
 {
     Gwstype id;
@@ -313,20 +332,22 @@ struct WorkstationType
     gks::WorkstationFactory open;
     Glimit defaultViewport;
     const Gcobundl *defaultColors;
+    Gint predefinedPatterns = 0;
+    void (*predefinedPattern)(Gint index, Gint buffSize, Gptbundl &value) = nullptr;
 };
 
 static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
     gks::WorkstationFactory open, Gcofac colors = {2, GMONOCHROME, 2},
-    const Gcobundl *defaultColors = nullptr)
+    const Gcobundl *defaultColors = g_defaultMonochromeColors)
 {
     return {
         id,
         {
             {GDC_OTHER, {width - 1.0f, height - 1.0f}, {width, height}},
             {0, 0, 0, 0, 0, colors.colors},
-            {{1, g_standardLineTypes}, 1, 1.0f, 1.0f, 1.0f, 1},
+            {{1, g_standardLineTypes}, 1, 1.0f, 1.0f, 1.0f, numOf(g_lineBundles)},
             {{numOf(g_availMarkerTypes), g_availMarkerTypes}, 0,
-                2.0f * gks::nominalMarkerRadius, 2.0f, 2.0f * gks::maxMarkerRadius, 1},
+                2.0f * gks::nominalMarkerRadius, 2.0f, 2.0f * gks::maxMarkerRadius, numOf(g_markerBundles)},
             {},
             0, nullptr, {0, nullptr}, 0,
             colors
@@ -342,7 +363,7 @@ void describeFill(WorkstationType &type, const gks::FillFacilities &fill)
     type.description.numAvailFillAreaIntStyles = fill.interiors;
     type.description.availFillAreaIntStyles = fill.styles;
     type.description.availFillAreaHatchStyles = fill.hatches;
-    type.description.numFillAreaBundles = fill.bundles;
+    type.description.numFillAreaBundles = numOf(g_fillBundles);
 }
 
 #ifdef GKS_HAVE_X11
@@ -355,6 +376,8 @@ WorkstationType x11WorkstationType()
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::x11MaxLineWidth);
     type.description.textFacilities = gks::x11TextFacilities();
     describeFill(type, gks::x11FillFacilities());
+    type.predefinedPatterns = gks::x11PredefinedPatterns();
+    type.predefinedPattern = gks::x11PredefinedPattern;
     return type;
 }
 #endif
@@ -369,6 +392,8 @@ WorkstationType win32WorkstationType()
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::win32MaxLineWidth);
     type.description.textFacilities = gks::win32TextFacilities();
     describeFill(type, gks::win32FillFacilities());
+    type.predefinedPatterns = gks::win32PredefinedPatterns();
+    type.predefinedPattern = gks::win32PredefinedPattern;
     return type;
 }
 #endif
@@ -663,6 +688,24 @@ Gint inquireWorkstationType(Gwstype wsType, GFunction fn, const Body &body)
     const WorkstationType *type = findWorkstationType(wsType);
     return inquireGKSValue([&] { body(type->description); }, fn,
         [type, wsType] { return type ? GERROR_NONE : missingWorkstationTypeError(wsType); });
+}
+
+template <typename Count, typename Body>
+Gint inquirePredefined(Gwstype wsType, Gint index, Gint first, GFunction fn,
+    GError invalid, GError undefined, const Count &count, const Body &body)
+{
+    const WorkstationType *type = findWorkstationType(wsType);
+    return inquireGKSValue([&] { body(*type); }, fn, [&] {
+        if (!type)
+        {
+            return missingWorkstationTypeError(wsType);
+        }
+        if (index < first)
+        {
+            return invalid;
+        }
+        return index - first < count(*type) ? GERROR_NONE : undefined;
+    });
 }
 
 GWSState *findWorkstation(Gint wsId)
@@ -998,6 +1041,96 @@ Gint ginqfillfacil(Gwstype wsType, Gint buffSize, Gint *facilSize, Gflfac *value
             std::copy_n(desc.availFillAreaHatchStyles.integers,
                 std::max(0, std::min(buffSize, *facilSize)), value->hatches);
             value->predefined = desc.numFillAreaBundles;
+        });
+}
+
+Gint ginqpredlinerep(Gwstype wsType, Gint index, Glnbundl *value)
+{
+    return inquirePredefined(wsType, index, 1, GFN_INQUIRE_PREDEFINED_LINE_REP,
+        GERROR_INVALID_LINE_INDEX, GERROR_LINE_REP_NOT_PREDEFINED,
+        [](const WorkstationType &) { return numOf(g_lineBundles); },
+        [&](const WorkstationType &type) {
+            Glnbundl rep = g_lineBundles[index - 1];
+            rep.width = std::min(rep.width, type.description.lineFacilities.max_width);
+            *value = rep;
+        });
+}
+
+Gint ginqpredmarkerrep(Gwstype wsType, Gint index, Gmkbundl *value)
+{
+    return inquirePredefined(wsType, index, 1, GFN_INQUIRE_PREDEFINED_MARKER_REP,
+        GERROR_INVALID_MARKER_INDEX, GERROR_MARKER_REP_NOT_PREDEFINED,
+        [](const WorkstationType &) { return numOf(g_markerBundles); },
+        [&](const WorkstationType &) {
+            *value = g_markerBundles[index - 1];
+        });
+}
+
+Gint ginqpredtextrep(Gwstype wsType, Gint index, Gtxbundl *value)
+{
+    return inquirePredefined(wsType, index, 1, GFN_INQUIRE_PREDEFINED_TEXT_REP,
+        GERROR_INVALID_TEXT_INDEX, GERROR_TEXT_REP_NOT_PREDEFINED,
+        [](const WorkstationType &) { return numOf(g_textBundles); },
+        [&](const WorkstationType &) {
+            *value = g_textBundles[index - 1];
+        });
+}
+
+Gint ginqpredfillrep(Gwstype wsType, Gint index, Gflbundl *value)
+{
+    return inquirePredefined(wsType, index, 1, GFN_INQUIRE_PREDEFINED_FILL_REP,
+        GERROR_INVALID_FILL_INDEX, GERROR_FILL_REP_NOT_PREDEFINED,
+        [](const WorkstationType &) { return numOf(g_fillBundles); },
+        [&](const WorkstationType &type) {
+            Gflbundl rep = g_fillBundles[index - 1];
+            const Gflinter *styles = type.description.availFillAreaIntStyles;
+            const Gflinter *end = styles + type.description.numAvailFillAreaIntStyles;
+            if (std::find(styles, end, rep.interior) == end)
+            {
+                rep.interior = GHOLLOW;
+            }
+            *value = rep;
+        });
+}
+
+Gint ginqpatfacil(Gwstype wsType, Gint *predefined)
+{
+    const WorkstationType *type = findWorkstationType(wsType);
+    return inquireGKSValue([&] { *predefined = type->predefinedPatterns; },
+        GFN_INQUIRE_PATTERN_FACILITIES, [&] {
+            return type ? GERROR_NONE : missingWorkstationTypeError(wsType);
+        });
+}
+
+Gint ginqpredpatrep(Gwstype wsType, Gint index, Gint buffSize, Gptbundl *value)
+{
+    const WorkstationType *type = findWorkstationType(wsType);
+    return inquireGKSValue([&] { type->predefinedPattern(index, buffSize, *value); },
+        GFN_INQUIRE_PREDEFINED_PATTERN_REP, [&] {
+            if (!type)
+            {
+                return missingWorkstationTypeError(wsType);
+            }
+            if (index < 1)
+            {
+                return static_cast<GError>(GERROR_INVALID_PATTERN_INDEX);
+            }
+            if (!type->predefinedPattern)
+            {
+                return static_cast<GError>(GERROR_PATTERN_NOT_SUPPORTED);
+            }
+            return static_cast<GError>(index <= type->predefinedPatterns
+                ? GERROR_NONE : GERROR_PATTERN_REP_NOT_PREDEFINED);
+        });
+}
+
+Gint ginqpredcolorrep(Gwstype wsType, Gint index, Gcobundl *value)
+{
+    return inquirePredefined(wsType, index, 0, GFN_INQUIRE_PREDEFINED_COLOR_REP,
+        GERROR_NEGATIVE_COLOR_INDEX, GERROR_COLOR_REP_NOT_PREDEFINED,
+        [](const WorkstationType &type) { return type.description.colorFacilities.predefined; },
+        [&](const WorkstationType &type) {
+            *value = type.defaultColors[index];
         });
 }
 

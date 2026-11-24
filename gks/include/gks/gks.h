@@ -174,6 +174,12 @@ typedef struct Gidim
     Guint y_dim;
 } Gidim;
 
+typedef struct Gptbundl
+{
+    Gidim dimensions;
+    Gint *colors;
+} Gptbundl;
+
 typedef struct Glimit
 {
     Gfloat xmin;
@@ -342,6 +348,35 @@ typedef struct Gtxfp
     Gtxprec prec;
 } Gtxfp;
 
+typedef struct Glnbundl
+{
+    Gint type;
+    Gfloat width;
+    Gint color;
+} Glnbundl;
+
+typedef struct Gmkbundl
+{
+    Gint type;
+    Gfloat size;
+    Gint color;
+} Gmkbundl;
+
+typedef struct Gtxbundl
+{
+    Gtxfp fp;
+    Gfloat expansion;
+    Gfloat spacing;
+    Gint color;
+} Gtxbundl;
+
+typedef struct Gflbundl
+{
+    Gflinter interior;
+    Gint style;
+    Gint color;
+} Gflbundl;
+
 typedef struct Gtxfac
 {
     Gint fps;
@@ -433,6 +468,14 @@ Gint ginqwsmaxnum(Gwsmax *value);
 Gint ginqcolorfacil(Gwstype wsType, Gint buffSize, Gint *numColorIndices, Gcofac *value);
 Gint ginqdisplaysize(Gwstype wsType, Gdspsize *value);
 Gint ginqfillfacil(Gwstype wsType, Gint buffSize, Gint *facilSize, Gflfac *value);
+Gint ginqpredlinerep(Gwstype wsType, Gint index, Glnbundl *value);
+Gint ginqpredmarkerrep(Gwstype wsType, Gint index, Gmkbundl *value);
+Gint ginqpredtextrep(Gwstype wsType, Gint index, Gtxbundl *value);
+Gint ginqpredfillrep(Gwstype wsType, Gint index, Gflbundl *value);
+// Copies up to buffSize color indices in top-to-bottom row order.
+Gint ginqpredpatrep(Gwstype wsType, Gint index, Gint buffSize, Gptbundl *value);
+Gint ginqpatfacil(Gwstype wsType, Gint *predefined);
+Gint ginqpredcolorrep(Gwstype wsType, Gint index, Gcobundl *value);
 Gint ginqlinefacil(Gwstype wsType, Gint buffSize, Gint *numLineTypes, Glnfac *value);
 Gint ginqmarkerfacil(Gwstype wsType, Gint buffSIze, Gint *numMarkerTypes, Gmkfac *value);
 Gint ginqtextfacil(Gwstype wsType, Gint buffSize, Gint *numFontPrecs, Gtxfac *value);

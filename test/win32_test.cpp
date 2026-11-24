@@ -332,6 +332,20 @@ TEST_F(TestWin32Line, replaysTheRetainedLineWidth)
     EXPECT_EQ(RGB(0, 0, 0), pixelAt(24, lineY - 18));
 }
 
+TEST_F(TestWin32, inquiresTheNativePredefinedPattern)
+{
+    Gint colors[64]{};
+    Gptbundl pattern{{}, colors};
+
+    const Gint result = ginqpredpatrep(GWSTYPE_WIN32, 1, 64, &pattern);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(8u, pattern.dimensions.x_dim);
+    EXPECT_EQ(8u, pattern.dimensions.y_dim);
+    EXPECT_EQ(0, colors[16]);
+    EXPECT_EQ(1, colors[17]);
+}
+
 TEST_F(TestWin32, reportsRealizableWidthLimits)
 {
     Gint count = 0;

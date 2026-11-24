@@ -329,6 +329,78 @@ TEST_F(TestWorkstationDescTable, textFacilities)
     EXPECT_EQ(GP_STROKE, fontPrec[9].prec);
 }
 
+TEST_F(TestWorkstationDescTable, inquiresTheFifthPredefinedLineBundle)
+{
+    Glnbundl bundle{};
+
+    const Gint status = ginqpredlinerep(wsType, 5, &bundle);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GLN_SOLID, bundle.type);
+    EXPECT_FLOAT_EQ(1, bundle.width);
+    EXPECT_EQ(1, bundle.color);
+}
+
+TEST_F(TestWorkstationDescTable, inquiresTheFifthPredefinedMarkerBundle)
+{
+    Gmkbundl bundle{};
+
+    const Gint status = ginqpredmarkerrep(wsType, 5, &bundle);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GMK_DIAGONAL_CROSS, bundle.type);
+}
+
+TEST_F(TestWorkstationDescTable, inquiresTheSecondPredefinedTextBundle)
+{
+    Gtxbundl bundle{};
+
+    const Gint status = ginqpredtextrep(wsType, 2, &bundle);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(2, bundle.fp.font);
+}
+
+TEST_F(TestWorkstationDescTable, inquiresTheSecondPredefinedFillBundle)
+{
+    Gflbundl bundle{};
+
+    const Gint status = ginqpredfillrep(wsType, 2, &bundle);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GSOLID, bundle.interior);
+}
+
+TEST_F(TestWorkstationDescTable, inquiresAnInitialPaletteEntry)
+{
+    Gcobundl color{};
+
+    const Gint status = ginqpredcolorrep(wsType, 2, &color);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(1, color.red);
+    EXPECT_FLOAT_EQ(0, color.green);
+    EXPECT_FLOAT_EQ(0, color.blue);
+}
+
+TEST_F(TestWorkstationDescTable, rejectsALineBundleThatIsNotPredefined)
+{
+    Glnbundl bundle{};
+
+    const Gint status = ginqpredlinerep(wsType, 6, &bundle);
+
+    EXPECT_TRUE(expectError(status, GERROR_LINE_REP_NOT_PREDEFINED, GFN_INQUIRE_PREDEFINED_LINE_REP));
+}
+
+TEST_F(TestWorkstationDescTable, rejectsPatternInquiryOnHp2648a)
+{
+    Gptbundl pattern{};
+
+    const Gint result = ginqpredpatrep(GWSTYPE_HP2648A, 1, 0, &pattern);
+
+    ASSERT_EQ(GERROR_PATTERN_NOT_SUPPORTED, result);
+}
+
 TEST_F(TestWorkstationDescTable, workstationStateTableLengths)
 {
     Gwstables tables{-1, -1, -1, -1, -1, -1};

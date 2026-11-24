@@ -9,6 +9,8 @@ inline constexpr Gint x11Height = 480;
 inline constexpr Gint x11MaxLineWidth = 1024;
 
 FillFacilities x11FillFacilities();
+Gint x11PredefinedPatterns();
+void x11PredefinedPattern(Gint index, Gint buffSize, Gptbundl &value);
 Gtxfac x11TextFacilities();
 std::unique_ptr<Workstation> openX11(const Gconn *connection);
 }

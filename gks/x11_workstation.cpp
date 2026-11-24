@@ -772,6 +772,24 @@ private:
 };
 } // namespace
 
+Gint gks::x11PredefinedPatterns()
+{
+    return fillPatternCount;
+}
+
+void gks::x11PredefinedPattern(Gint index, Gint buffSize, Gptbundl &value)
+{
+    const FillPattern &pattern = fillPattern(GPATTERN, index);
+    const Gint size = static_cast<Gint>(pattern.size);
+    value.dimensions = {static_cast<Guint>(size), static_cast<Guint>(size)};
+    for (Gint offset = 0; offset < std::min(buffSize, size * size); ++offset)
+    {
+        const std::uint16_t row = pattern.rows[offset / size];
+        const Gint column = offset % size;
+        value.colors[offset] = (row & (1u << column)) != 0;
+    }
+}
+
 gks::FillFacilities gks::x11FillFacilities()
 {
     static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
