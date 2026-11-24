@@ -1680,6 +1680,8 @@ TEST_P(TestTekPanelPatternAlignment, keepsTheNativePanelPatternOnRemappedReplay)
 
 INSTANTIATE_TEST_SUITE_P(Tek4105, TestTekPanelPatternAlignment, testing::Values(GWSTYPE_TEK4105));
 
+INSTANTIATE_TEST_SUITE_P(Tek4205, TestTekPanelPatternAlignment, testing::Values(GWSTYPE_TEK4205));
+
 class TestTekColorFill : public TekColorFillCapture, public testing::WithParamInterface<Gwstype>
 {
 public:
