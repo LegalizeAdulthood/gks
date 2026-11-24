@@ -2410,7 +2410,8 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &points,
-        const Gtran &transform, Gint type, Gint colorIndex, Gfloat widthScale) override
+        const Gtran &transform, Gint type, Gint colorIndex, Gfloat widthScale,
+        [[maybe_unused]] const Glimit *clip) override
     {
         lines.push_back({points, type, colorIndex, widthScale, transform});
         drawOrder.push_back(GFN_POLYLINE);

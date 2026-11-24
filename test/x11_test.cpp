@@ -275,6 +275,77 @@ INSTANTIATE_TEST_SUITE_P(Standard, TestX11LineStyle, testing::Values(
     X11LineStyle{"DashDot", GLN_DASHDOT, "#..###.."}),
     [](const testing::TestParamInfo<X11LineStyle> &info) { return info.param.name; });
 
+TEST_P(TestX11LineStyle, drawsTheRequestedWidth)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GetParam().type));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(5));
+    ASSERT_EQ(GERROR_NONE, drawLineAt(0.5f));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GetParam().pattern, pixelPattern(4, lineY - 17, 8));
+    EXPECT_EQ("........", pixelPattern(4, lineY - 19, 8));
+}
+
+TEST_F(TestX11Line, clipsWideInkToTheNormalizationViewport)
+{
+    Glimit viewport{0, 1, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(7));
+    ASSERT_EQ(GERROR_NONE, drawLineAt(0.25f));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(foreground(), pixelAt(16, lineY - 9));
+    EXPECT_EQ(background(), pixelAt(16, lineY - 7));
+}
+
+TEST_F(TestX11Line, clipsWideInkToTheWorkstationViewport)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(7));
+    ASSERT_EQ(GERROR_NONE, drawLineAt(1));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(foreground(), pixelAt(16, lineY - 31));
+    EXPECT_EQ(background(), pixelAt(16, lineY - 33));
+}
+
+TEST_F(TestX11Line, replaysTheRetainedWidth)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(7));
+    ASSERT_EQ(GERROR_NONE, drawLineAt(0.5f));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(1));
+    Glimit viewport{16, 48, 0, 32};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(background(), pixelAt(8, lineY - 18));
+    EXPECT_EQ(foreground(), pixelAt(24, lineY - 18));
+}
+
+TEST_F(TestX11Line, reportsRealizableWidthLimits)
+{
+    Gint count = 0;
+    Glnfac facilities{};
+
+    const Gint status = ginqlinefacil(GWSTYPE_X11, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1024, facilities.widths);
+    EXPECT_FLOAT_EQ(1, facilities.nom_width);
+    EXPECT_FLOAT_EQ(1, facilities.min_width);
+    EXPECT_FLOAT_EQ(1024, facilities.max_width);
+}
+
 TEST_F(TestX11Line, restoresSolidForSubsequentPolyline)
 {
     ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
@@ -289,6 +360,7 @@ TEST_F(TestX11Line, restoresSolidForSubsequentPolyline)
 
 TEST_F(TestX11Line, keepsNativeMarkerStrokesSolidAfterDashedLine)
 {
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(5));
     ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
     ASSERT_EQ(GERROR_NONE, drawLineAt(0.5f));
     ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
@@ -298,6 +370,7 @@ TEST_F(TestX11Line, keepsNativeMarkerStrokesSolidAfterDashedLine)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     EXPECT_EQ("######", pixelPattern(17, lineY - 24, 6));
+    EXPECT_EQ(background(), pixelAt(17, lineY - 23));
 }
 
 TEST_F(TestX11Line, replaysRetainedDashStyleAfterRemapping)

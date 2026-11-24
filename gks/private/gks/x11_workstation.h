@@ -6,6 +6,7 @@ namespace gks
 {
 inline constexpr Gint x11Width = 640;
 inline constexpr Gint x11Height = 480;
+inline constexpr Gint x11MaxLineWidth = 1024;
 
 FillFacilities x11FillFacilities();
 Gtxfac x11TextFacilities();

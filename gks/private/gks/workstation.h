@@ -64,7 +64,7 @@ class Workstation
 public:
     virtual ~Workstation() = default;
     virtual void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        Gint lineType, Gint colorIndex, Gfloat widthScale) {}
+        Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) {}
     // Return false to request the shared vector rendering for this marker.
     virtual bool drawMarker([[maybe_unused]] const Gpoint &center,
         [[maybe_unused]] const Gtran &transform, [[maybe_unused]] const Glimit *clip,

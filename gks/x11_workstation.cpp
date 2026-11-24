@@ -178,14 +178,35 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        Gint lineType, Gint colorIndex, [[maybe_unused]] Gfloat widthScale) override
+        Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
     {
         Display *connection = display.get();
+        const unsigned int pixels = static_cast<unsigned int>(std::lround(
+            std::clamp(widthScale, 1.0f, static_cast<Gfloat>(gks::x11MaxLineWidth))));
+        const bool wide = pixels > 1;
+        if (wide)
+        {
+            const gks::MarkerPixelClip bounds = gks::markerPixelClip(transform, clip,
+                gks::workstationScale(transform), width, height);
+            if (bounds.left > bounds.right || bounds.top > bounds.bottom
+                || !fitsXCoordinate(bounds.left) || !fitsXCoordinate(bounds.top))
+            {
+                return;
+            }
+            setGraphicsClip(bounds);
+        }
+
         const std::string_view dashes = xgksLineDashes(lineType);
-        if (!dashes.empty())
+        const bool styled = !dashes.empty();
+        const bool customAttributes = wide || styled;
+        if (styled)
         {
             XSetDashes(connection, graphics, 0, dashes.data(), static_cast<int>(dashes.size()));
-            XSetLineAttributes(connection, graphics, 1, LineOnOffDash, CapButt, JoinMiter);
+        }
+        if (customAttributes)
+        {
+            XSetLineAttributes(connection, graphics, pixels,
+                styled ? LineOnOffDash : LineSolid, CapButt, JoinMiter);
         }
         XSetForeground(connection, graphics, colorIndex == 0 ? background : foreground);
         gks::forEachDevicePolyline(points, transform,
@@ -202,10 +223,14 @@ public:
                     static_cast<int>(vertices.size()), CoordModeOrigin);
                 markDrawn();
             });
-        if (!dashes.empty())
+        if (customAttributes)
         {
             // Native marker and fill paths share this GC.
             XSetLineAttributes(connection, graphics, 0, LineSolid, CapButt, JoinMiter);
+        }
+        if (wide)
+        {
+            XSetClipMask(connection, graphics, None);
         }
     }
 
@@ -271,7 +296,7 @@ public:
             outline.push_back(outline.front());
             const gks::PolylineVisitor draw = [&](const std::vector<Gpoint> &path)
             {
-                polyline(path, transform, GLN_SOLID, area.colorIndex, 1.0f);
+                polyline(path, transform, GLN_SOLID, area.colorIndex, 1.0f, nullptr);
             };
             if (clip)
             {
@@ -376,7 +401,7 @@ public:
         }
         const gks::PolylineVisitor drawStroke = [&](const std::vector<Gpoint> &points)
         {
-            polyline(points, transform, GLN_SOLID, text.colorIndex, 1.0f);
+            polyline(points, transform, GLN_SOLID, text.colorIndex, 1.0f, nullptr);
         };
         gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &points)
         {

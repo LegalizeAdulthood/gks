@@ -351,6 +351,8 @@ WorkstationType x11WorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_X11, gks::x11Width,
         gks::x11Height, gks::openX11);
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.lineFacilities.widths = gks::x11MaxLineWidth;
+    type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::x11MaxLineWidth);
     type.description.textFacilities = gks::x11TextFacilities();
     describeFill(type, gks::x11FillFacilities());
     return type;
@@ -440,6 +442,7 @@ struct RetainedPolyline
     Gint lineType;
     Gint colorIndex;
     Gfloat widthScale;
+    std::optional<Glimit> clip;
 };
 
 struct RetainedPolymarker
@@ -1500,7 +1503,8 @@ namespace
 void drawPrimitive(gks::Workstation &backend, const RetainedPolyline &line,
     const Gtran &transform)
 {
-    backend.polyline(line.points, transform, line.lineType, line.colorIndex, line.widthScale);
+    backend.polyline(line.points, transform, line.lineType, line.colorIndex,
+        line.widthScale, line.clip ? &*line.clip : nullptr);
 }
 
 void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
@@ -1523,7 +1527,7 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
 
     const gks::PolylineVisitor drawStroke = [&](const std::vector<Gpoint> &stroke)
     {
-        backend.polyline(stroke, transform, GLN_SOLID, markers.colorIndex, 1.0f);
+        backend.polyline(stroke, transform, GLN_SOLID, markers.colorIndex, 1.0f, nullptr);
     };
     gks::PolylineVisitor submitStroke = drawStroke;
     if (markers.clip)
@@ -1900,12 +1904,12 @@ void dispatchPrimitive(const Primitive &primitive)
     }
 }
 
-void dispatchPolyline(const std::vector<Gpoint> &points)
+void dispatchPolyline(const std::vector<Gpoint> &points, std::optional<Glimit> clip)
 {
     const Gfloat widthScale = g_gksState.asfs.ln_width == GINDIVIDUAL
         ? g_gksState.currentLineWidthScale : 1.0f;
     dispatchPrimitive(RetainedPolyline{points, g_gksState.currentLineType,
-        g_gksState.currentLineColorIndex, widthScale});
+        g_gksState.currentLineColorIndex, widthScale, clip});
 }
 
 } // namespace
@@ -2024,11 +2028,14 @@ Gint gpolyline(Gint numPoints, Gpoint *points)
 
     if (g_gksState.clipping == GNOCLIP)
     {
-        dispatchPolyline(normalized);
+        dispatchPolyline(normalized, std::nullopt);
         return GERROR_NONE;
     }
 
-    gks::forEachClippedPolyline(normalized, transform.v, dispatchPolyline);
+    gks::forEachClippedPolyline(normalized, transform.v, [&](const std::vector<Gpoint> &path)
+    {
+        dispatchPolyline(path, transform.v);
+    });
     return GERROR_NONE;
 }
 
