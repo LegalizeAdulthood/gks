@@ -429,6 +429,12 @@ typedef enum Girgmode { GSUPPRESSED, GALLOWED } Girgmode;
 typedef enum Gdspsurf { GEMPTY, GNOTEMPTY } Gdspsurf;
 typedef enum Gnframe { GNO, GYES } Gnframe;
 
+typedef struct Gdefer
+{
+    Gdefmode defmode;
+    Girgmode irgmode;
+} Gdefer;
+
 typedef struct Gwsdus
 {
     Gdefmode defmode;
@@ -579,6 +585,8 @@ Gint ginqwsconntype(Gint wsId, Gint buffSize, Gint *ctSize, Gwsct *ct);
 Gint ginqwscategory(Gwstype wsType, Gwscat *value);
 Gint ginqwsclass(Gwstype wsType, Gwsclass *value);
 Gint ginqwsst(Gint wsId, Gwsstate *value);
+Gint ginqdefdeferst(Gwstype wsType, Gdefer *value);
+Gint gsetdeferst(Gint wsId, Gdefmode defmode, Girgmode irgmode);
 Gint ginqwsdeferupdatest(Gint wsId, Gwsdus *value);
 Gint ginqwstran(Gint wsId, Gwsti *value);
 

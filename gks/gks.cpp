@@ -354,6 +354,7 @@ struct WorkstationType
     const Gcobundl *defaultColors;
     Gcobundl (*realizeColor)(const Gcobundl &color) = nullptr;
     Gwscat category = GOUTPUT;
+    Gdefer defaultDeferral{GASAP, GSUPPRESSED};
     Gwsclass classification = GRASTER;
     Gint predefinedPatterns = 0;
     void (*predefinedPattern)(Gint index, Gint buffSize, Gptbundl &value) = nullptr;
@@ -533,6 +534,7 @@ struct GWSState
     Glimit deviceViewport{};
     bool useDefaultViewport = true;
     bool redrawNeeded = false;
+    Gdefer deferral{GASAP, GSUPPRESSED};
     Gint colorCount = 0;
     //- category INPUT, OUTIN
     //-- locator
@@ -1812,6 +1814,7 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     state.hasConnection = connId != nullptr;
     state.connection = connId ? connId : "";
     state.type = wsType;
+    state.deferral = type->defaultDeferral;
     state.colorCount = type->description.colorFacilities.colors;
     if (type->defaultColors)
     {
@@ -1920,6 +1923,11 @@ Gint gactivatews(Gint wsId)
     ++g_gksState.numActiveWs;
     g_opState = GWSAC;
     return GERROR_NONE;
+}
+
+static bool workstationNeedsRegeneration(const GWSState &state)
+{
+    return state.redrawNeeded || state.transform.wstus == GPENDING;
 }
 
 static void commitWorkstationTransform(GWSState &state)
@@ -2078,7 +2086,7 @@ bool regenerateWorkstation(GWSState &state)
         state.redrawNeeded = true;
     }
 
-    if (!state.redrawNeeded && state.transform.wstus == GNOTPENDING)
+    if (!workstationNeedsRegeneration(state))
     {
         return true;
     }
@@ -2092,6 +2100,19 @@ bool regenerateWorkstation(GWSState &state)
         drawRetainedPrimitive(*state.backend, primitive, state.transform.request);
     }
     return true;
+}
+
+Gint updateWorkstation(GWSState &state, bool perform, GFunction function)
+{
+    if ((perform && !regenerateWorkstation(state)) || !state.backend->update())
+    {
+        return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
+    }
+    if (perform)
+    {
+        commitWorkstationTransform(state);
+    }
+    return GERROR_NONE;
 }
 } // namespace
 
@@ -2117,17 +2138,7 @@ Gint gupdatews(Gint wsId, Gregen flag)
         reportError(GERROR_WS_NOT_OPEN, GFN_UPDATE_WORKSTATION, g_errFile);
         return GERROR_WS_NOT_OPEN;
     }
-    const bool perform = flag == GPERFORM;
-    if ((perform && !regenerateWorkstation(*state)) || !state->backend->update())
-    {
-        reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_UPDATE_WORKSTATION, g_errFile);
-        return GERROR_IO_ERROR_WHILE_WRITING_WS;
-    }
-    if (perform)
-    {
-        commitWorkstationTransform(*state);
-    }
-    return GERROR_NONE;
+    return updateWorkstation(*state, flag == GPERFORM, GFN_UPDATE_WORKSTATION);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -2248,13 +2259,68 @@ Gint ginqwsst(Gint wsId, Gwsstate *value)
         [&] { return checkWorkstationInquiry(wsId, value); });
 }
 
+Gint ginqdefdeferst(Gwstype wsType, Gdefer *value)
+{
+    const WorkstationType *type = findWorkstationType(wsType);
+    return inquireGKSValue([&] { *value = type->defaultDeferral; }, [&] {
+        return !type ? missingWorkstationTypeError(wsType)
+            : (value ? GERROR_NONE : GERROR_C_NULLPTR);
+    });
+}
+
+Gint gsetdeferst(Gint wsId, Gdefmode defmode, Girgmode irgmode)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    constexpr GFunction function = GFN_SET_DEFERRAL_STATE;
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, function, g_errFile);
+    }
+    if (wsId < 0)
+    {
+        return reportError(GERROR_INVALID_WSID, function, g_errFile);
+    }
+    GWSState *state = findWorkstation(wsId);
+    if (!state)
+    {
+        return reportError(GERROR_WS_NOT_OPEN, function, g_errFile);
+    }
+    const Gwscat category = findWorkstationType(state->type)->category;
+    switch (category)
+    {
+    case GMI: return reportError(GERROR_WS_IS_MI, function, g_errFile);
+    case GINPUT: return reportError(GERROR_WS_IS_INPUT, function, g_errFile);
+    case GWISS: return reportError(GERROR_WS_IS_WISS, function, g_errFile);
+    default: break;
+    }
+    if ((defmode != GASAP && defmode != GBNIG && defmode != GBNIL && defmode != GASTI)
+        || (irgmode != GSUPPRESSED && irgmode != GALLOWED))
+    {
+        return reportError(GERROR_INVALID_ENUM, function, g_errFile);
+    }
+
+    const bool regenerate = irgmode == GALLOWED && workstationNeedsRegeneration(*state);
+    if (regenerate || (defmode == GASAP && state->deferral.defmode != GASAP))
+    {
+        if (const Gint error = updateWorkstation(*state, regenerate, function))
+        {
+            return error;
+        }
+    }
+    state->deferral = {defmode, irgmode};
+    return GERROR_NONE;
+}
+
 Gint ginqwsdeferupdatest(Gint wsId, Gwsdus *value)
 {
     Gwsdus state{};
     return getWorkstationValue<Gwsdus>(value, [&]() -> const Gwsdus & {
         const GWSState &ws = *findWorkstation(wsId);
-        state = {GASAP, ws.primitives.empty() ? GEMPTY : GNOTEMPTY, GSUPPRESSED,
-            ws.redrawNeeded || ws.transform.wstus == GPENDING ? GYES : GNO};
+        state = {ws.deferral.defmode, ws.primitives.empty() ? GEMPTY : GNOTEMPTY,
+            ws.deferral.irgmode, workstationNeedsRegeneration(ws) ? GYES : GNO};
         return state;
     },
         [&] { return checkWorkstationInquiry(wsId, value); });
@@ -2307,16 +2373,16 @@ Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
     return status;
 }
 
-static void requestTransform(GWSState &state)
+static Gint requestTransform(GWSState &state, GFunction function)
 {
     if (state.primitives.empty() && !state.redrawNeeded)
     {
         commitWorkstationTransform(state);
+        return GERROR_NONE;
     }
-    else
-    {
-        state.transform.wstus = GPENDING;
-    }
+    state.transform.wstus = GPENDING;
+    return state.deferral.irgmode == GALLOWED
+        ? updateWorkstation(state, true, function) : GERROR_NONE;
 }
 
 Gint gsetwsviewport(Gint wsId, Glimit *value)
@@ -2350,7 +2416,7 @@ Gint gsetwsviewport(Gint wsId, Glimit *value)
     {
         GWSState &state = *findWorkstation(wsId);
         state.useDefaultViewport = false;
-        requestTransform(state);
+        return requestTransform(state, GFN_SET_WORKSTATION_VIEWPORT);
     }
     return status;
 }
@@ -2377,7 +2443,7 @@ Gint gsetwswindow(Gint wsId, Glimit *value)
         });
     if (status == GERROR_NONE)
     {
-        requestTransform(*findWorkstation(wsId));
+        return requestTransform(*findWorkstation(wsId), GFN_SET_WORKSTATION_WINDOW);
     }
     return status;
 }

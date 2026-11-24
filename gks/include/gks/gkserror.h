@@ -262,6 +262,7 @@ typedef enum GFunction
     GFN_GET_METAFILE_ITEM_TYPE,
     GFN_READ_METAFILE_ITEM,
     GFN_INTERPRET_METAFILE_ITEM,
+    GFN_SET_DEFERRAL_STATE,
 } GFunction;
 
 // Non-standard

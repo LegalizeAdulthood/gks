@@ -2729,6 +2729,32 @@ TEST_F(TestPolylineDispatch, inquiresAnActiveWorkstation)
     EXPECT_EQ(GACTIVE, state);
 }
 
+TEST_F(TestPolylineDispatch, appliesAnAllowedPendingRegeneration)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint result = gsetdeferst(wsId, GASTI, GALLOWED);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(2u, workstation->lines.size());
+    EXPECT_EQ(64, workstation->lines.back().transform.v.xmax);
+}
+
+TEST_F(TestPolylineDispatch, inquiresTheSelectedDeferralMode)
+{
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GBNIL, GSUPPRESSED));
+    Gwsdus state{};
+
+    const Gint result = ginqwsdeferupdatest(wsId, &state);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(GBNIL, state.defmode);
+}
+
 TEST_F(TestPolylineDispatch, inquiresAPendingNewFrame)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
