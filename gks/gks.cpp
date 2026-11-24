@@ -29,6 +29,7 @@
 #include <variant>
 #include <string>
 #include <utility>
+#include <type_traits>
 
 template <typename T, size_t N>
 Gint numOf(T (&ary)[N])
@@ -2282,6 +2283,7 @@ void drawRetainedPrimitive(gks::Workstation &backend, const RetainedPrimitive &p
 }
 
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform);
+void drawSegmentHighlights(GWSState &state, const Gtran &transform);
 
 bool regenerateWorkstation(GWSState &state)
 {
@@ -2313,6 +2315,7 @@ bool regenerateWorkstation(GWSState &state)
     {
         drawPictureEntry(state, entry, state.transform.request);
     }
+    drawSegmentHighlights(state, state.transform.request);
     return true;
 }
 
@@ -2540,6 +2543,44 @@ static Gint regenerateAssociatedWorkstations(const Segment &segment, GFunction f
         }
     }
     return GERROR_NONE;
+}
+
+template<typename Attribute>
+Gint setSegmentAttribute(Gint name, Attribute value, Attribute Gsegattr::*member,
+    bool valid, GFunction function, GError invalid = GERROR_INVALID_ENUM)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (const GError error = checkSegmentInquiry(name))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (!valid)
+    {
+        return reportError(invalid, function, g_errFile);
+    }
+    const std::shared_ptr<Segment> segment = g_segments.at(name);
+    Attribute &current = segment->attributes.*member;
+    if (current == value)
+    {
+        return GERROR_NONE;
+    }
+    current = value;
+    return regenerateAssociatedWorkstations(*segment, function);
+}
+
+Gint gsetvis(Gint name, Gsegvis visibility)
+{
+    return setSegmentAttribute(name, visibility, &Gsegattr::vis,
+        visibility == GVISIBLE || visibility == GINVISIBLE, GFN_SET_SEGMENT_VISIBILITY);
+}
+
+Gint gsethighlight(Gint name, Gseghi highlighting)
+{
+    return setSegmentAttribute(name, highlighting, &Gsegattr::hilight,
+        highlighting == GNORMAL || highlighting == GHIGHLIGHTED, GFN_SET_SEGMENT_HIGHLIGHTING);
 }
 
 Gint gsetsegtran(Gint name, const Gfloat matrix[2][3])
@@ -3520,6 +3561,10 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
         drawRetainedPrimitive(*state.backend, entry.primitive, transform);
         return;
     }
+    if (entry.segment->attributes.vis == GINVISIBLE)
+    {
+        return;
+    }
     RetainedPrimitive primitive = entry.primitive;
     std::visit([&](auto &value) {
         if (entry.binding)
@@ -3528,6 +3573,107 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
         }
         drawTransformed(state, value, entry.segment->attributes.segtran, transform);
     }, primitive);
+}
+
+void includePoint(Glimit &limits, const Gpoint &point)
+{
+    limits.xmin = std::min(limits.xmin, point.x);
+    limits.xmax = std::max(limits.xmax, point.x);
+    limits.ymin = std::min(limits.ymin, point.y);
+    limits.ymax = std::max(limits.ymax, point.y);
+}
+
+std::optional<Glimit> pictureEntryBounds(const PictureEntry &entry, const GWSState &state)
+{
+    return std::visit([&](const auto &primitive) -> std::optional<Glimit> {
+        const Gfloat inf = std::numeric_limits<Gfloat>::infinity();
+        Glimit box{inf, -inf, inf, -inf};
+        const auto include = [&](const Gpoint &point) {
+            includePoint(box, applySegmentPoint(point, entry.segment->attributes.segtran));
+        };
+        using Primitive = std::decay_t<decltype(primitive)>;
+        if constexpr (std::is_same_v<Primitive, RetainedPolymarker>)
+        {
+            for (const Gpoint &point : primitive.centers)
+            {
+                include(point);
+            }
+        }
+        else if constexpr (std::is_same_v<Primitive, gks::CellArray>)
+        {
+            const Grect &rect = primitive.rectangle;
+            include(rect.ul);
+            include({rect.lr.x, rect.ul.y});
+            include(rect.lr);
+            include({rect.ul.x, rect.lr.y});
+        }
+        else if constexpr (std::is_same_v<Primitive, gks::Text>)
+        {
+            gks::Text text = primitive;
+            if (entry.binding)
+            {
+                realizePrimitive(text, state, *entry.binding);
+            }
+            const Gextent extent = gks::strokeTextExtent(text, gks::usesGliFilledFont(text));
+            include(extent.corner_1);
+            include(extent.corner_2);
+            include(extent.corner_3);
+            include(extent.corner_4);
+        }
+        else
+        {
+            for (const Gpoint &point : primitive.points)
+            {
+                include(point);
+            }
+        }
+        if (primitive.clip)
+        {
+            box.xmin = std::max(box.xmin, primitive.clip->xmin);
+            box.xmax = std::min(box.xmax, primitive.clip->xmax);
+            box.ymin = std::max(box.ymin, primitive.clip->ymin);
+            box.ymax = std::min(box.ymax, primitive.clip->ymax);
+        }
+        if (box.xmin > box.xmax || box.ymin > box.ymax)
+        {
+            return std::nullopt;
+        }
+        return box;
+    }, entry.primitive);
+}
+
+void drawSegmentHighlights(GWSState &state, const Gtran &transform)
+{
+    std::map<const Segment *, Glimit> outlines;
+    for (const PictureEntry &entry : state.primitives)
+    {
+        if (!entry.segment || entry.segment->attributes.vis != GVISIBLE
+            || entry.segment->attributes.hilight != GHIGHLIGHTED)
+        {
+            continue;
+        }
+        if (const std::optional<Glimit> box = pictureEntryBounds(entry, state))
+        {
+            Glimit &outline = outlines.emplace(entry.segment.get(), *box).first->second;
+            includePoint(outline, {box->xmin, box->ymin});
+            includePoint(outline, {box->xmax, box->ymax});
+        }
+    }
+    const Gfloat scale = gks::workstationScale(transform);
+    if (!(scale > 0) || !std::isfinite(scale))
+    {
+        return;
+    }
+    const Gfloat pad = 2.0f / scale;
+    for (const auto &[segment, box] : outlines)
+    {
+        const Gfloat left = box.xmin - pad;
+        const Gfloat right = box.xmax + pad;
+        const Gfloat bottom = box.ymin - pad;
+        const Gfloat top = box.ymax + pad;
+        state.backend->polyline({{left, bottom}, {right, bottom}, {right, top},
+            {left, top}, {left, bottom}}, transform, GLN_DASHED, 1, 1.0f, nullptr);
+    }
 }
 
 template <typename Primitive>
@@ -3540,6 +3686,7 @@ void dispatchPrimitive(const Primitive &primitive, Gint bundleIndex)
         if (g_openSegment)
         {
             state.primitives.push_back({primitive, g_openSegment, binding});
+            state.redrawNeeded = state.redrawNeeded || g_openSegment->attributes.hilight == GHIGHLIGHTED;
         }
         else
         {
@@ -3701,6 +3848,8 @@ Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
     for (Gint i = 0; i < retained; ++i)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
+        state.redrawNeeded = state.redrawNeeded
+            || (g_openSegment && g_openSegment->attributes.hilight == GHIGHLIGHTED);
         drawPictureEntry(state, state.primitives.back(), state.transform.current);
     }
     return GERROR_NONE;

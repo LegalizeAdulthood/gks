@@ -3721,6 +3721,37 @@ TEST_F(TestSegments, clipsAStoredPolylineAfterItsSegmentTransformation)
     EXPECT_FLOAT_EQ(0.75f, first->lines.back().points.back().x);
 }
 
+TEST_F(TestSegments, leavesInvisibleSegmentsOutOfRegeneration)
+{
+    activateBoth();
+    ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+    Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetvis(9, GINVISIBLE));
+
+    const Gint result = gupdatews(firstId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(1u, first->lines.size());
+}
+
+TEST_F(TestSegments, marksTheVisibleSegmentWithAHighlightOutline)
+{
+    activateBoth();
+    ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+    Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsethighlight(9, GHIGHLIGHTED));
+
+    const Gint result = gupdatews(firstId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(3u, first->lines.size());
+    EXPECT_EQ(5u, first->lines.back().points.size());
+}
+
 using PolylinePaths = std::vector<std::vector<Gpoint>>;
 
 struct ClippingCase

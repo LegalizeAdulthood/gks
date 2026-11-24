@@ -498,6 +498,8 @@ Gint gdelsegws(Gint wsId, Gint name);
 Gint ginqsegnames(Gint maxIds, Gint start, Gintlist *ids, Gint *count);
 Gint ginqsegnamesws(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count);
 Gint gcloseseg(void);
+Gint gsetvis(Gint name, Gsegvis visibility);
+Gint gsethighlight(Gint name, Gseghi highlighting);
 Gint gsetsegtran(Gint name, const Gfloat matrix[2][3]);
 Gint ginqnameopenseg(Gint *name);
 Gint ginqsegattr(Gint name, Gsegattr *value);
