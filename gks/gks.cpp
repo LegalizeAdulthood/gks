@@ -351,6 +351,8 @@ WorkstationType x11WorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_X11, gks::x11Width,
         gks::x11Height, gks::openX11);
+    static Gint lineTypes[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT};
+    type.description.lineFacilities.types = {numOf(lineTypes), lineTypes};
     type.description.textFacilities = gks::x11TextFacilities();
     describeFill(type, gks::x11FillFacilities());
     return type;

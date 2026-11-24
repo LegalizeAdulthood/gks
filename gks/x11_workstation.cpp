@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include <limits>
+#include <string_view>
 #include <utility>
 
 namespace
@@ -17,6 +18,18 @@ namespace
 using DisplayConnection = std::unique_ptr<Display, decltype(&XCloseDisplay)>;
 
 constexpr int fullArc = 360 * 64;
+
+std::string_view xgksLineDashes(Gint lineType)
+{
+    // One period of each corresponding entry in Xgks's xgksDASHES.
+    switch (lineType)
+    {
+    case GLN_DASHED: return "\x04\x04";
+    case GLN_DOTTED: return "\x01\x01";
+    case GLN_DASHDOT: return "\x01\x02\x03\x02";
+    default: return {};
+    }
+}
 
 struct FillPattern
 {
@@ -164,9 +177,16 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        [[maybe_unused]] Gint lineType, Gint colorIndex) override
+        Gint lineType, Gint colorIndex) override
     {
-        XSetForeground(display.get(), graphics, colorIndex == 0 ? background : foreground);
+        Display *connection = display.get();
+        const std::string_view dashes = xgksLineDashes(lineType);
+        if (!dashes.empty())
+        {
+            XSetDashes(connection, graphics, 0, dashes.data(), static_cast<int>(dashes.size()));
+            XSetLineAttributes(connection, graphics, 1, LineOnOffDash, CapButt, JoinMiter);
+        }
+        XSetForeground(connection, graphics, colorIndex == 0 ? background : foreground);
         gks::forEachDevicePolyline(points, transform,
             [&](const std::vector<Gpoint> &path)
             {
@@ -177,10 +197,15 @@ public:
                     vertices.push_back({static_cast<short>(std::lround(point.x)),
                         static_cast<short>(height - 1 - std::lround(point.y))});
                 }
-                XDrawLines(display.get(), backing, graphics, vertices.data(),
+                XDrawLines(connection, backing, graphics, vertices.data(),
                     static_cast<int>(vertices.size()), CoordModeOrigin);
                 markDrawn();
             });
+        if (!dashes.empty())
+        {
+            // Native marker and fill paths share this GC.
+            XSetLineAttributes(connection, graphics, 0, LineSolid, CapButt, JoinMiter);
+        }
     }
 
     bool drawMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,

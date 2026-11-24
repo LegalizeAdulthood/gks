@@ -7,9 +7,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <memory>
 #include <optional>
+#include <string>
 #include <thread>
+#include <vector>
 
 namespace
 {
@@ -201,6 +204,130 @@ TEST_F(TestX11, updateReplaysLineAfterWindowResize)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ(foreground(), pixelAt(lineX, attributes.height - 1));
+}
+
+class TestX11Line : public TestX11
+{
+protected:
+    void SetUp() override
+    {
+        TestX11::SetUp();
+        if (HasFatalFailure() || IsSkipped())
+        {
+            return;
+        }
+        Glimit viewport{4, 36, 0, 32};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    Gint drawLineAt(Gfloat y)
+    {
+        Gpoint points[]{{0, y}, {1, y}};
+        return gpolyline(numOf(points), points);
+    }
+
+    std::string pixelPattern(int x, int y, int length)
+    {
+        std::string result;
+        for (int offset = 0; offset < length; ++offset)
+        {
+            const unsigned long pixel = pixelAt(x + offset, y);
+            result.push_back(pixel == foreground() ? '#'
+                : pixel == background() ? '.' : '?');
+        }
+        return result;
+    }
+};
+
+struct X11LineStyle
+{
+    const char *name;
+    Gint type;
+    const char *pattern;
+};
+
+void PrintTo(const X11LineStyle &style, std::ostream *output)
+{
+    *output << style.name;
+}
+
+class TestX11LineStyle : public TestX11Line, public testing::WithParamInterface<X11LineStyle>
+{
+};
+
+TEST_P(TestX11LineStyle, drawsXgksDashPattern)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GetParam().type));
+    ASSERT_EQ(GERROR_NONE, drawLineAt(0.5f));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GetParam().pattern, pixelPattern(4, lineY - 16, 8));
+}
+
+INSTANTIATE_TEST_SUITE_P(Standard, TestX11LineStyle, testing::Values(
+    X11LineStyle{"Solid", GLN_SOLID, "########"},
+    X11LineStyle{"Dashed", GLN_DASHED, "####...."},
+    X11LineStyle{"Dotted", GLN_DOTTED, "#.#.#.#."},
+    X11LineStyle{"DashDot", GLN_DASHDOT, "#..###.."}),
+    [](const testing::TestParamInfo<X11LineStyle> &info) { return info.param.name; });
+
+TEST_F(TestX11Line, restoresSolidForSubsequentPolyline)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, drawLineAt(0.5f));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_SOLID));
+
+    ASSERT_EQ(GERROR_NONE, drawLineAt(0.75f));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ("########", pixelPattern(4, lineY - 24, 8));
+}
+
+TEST_F(TestX11Line, keepsNativeMarkerStrokesSolidAfterDashedLine)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, drawLineAt(0.5f));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    Gpoint center{0.5f, 0.75f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ("######", pixelPattern(17, lineY - 24, 6));
+}
+
+TEST_F(TestX11Line, replaysRetainedDashStyleAfterRemapping)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, drawLineAt(0.5f));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_SOLID));
+    Glimit viewport{16, 48, 0, 32};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ("....", pixelPattern(4, lineY - 16, 4));
+    EXPECT_EQ("####....", pixelPattern(16, lineY - 16, 8));
+}
+
+TEST_F(TestX11Line, reportsFourStandardLineTypes)
+{
+    Gint types[4]{};
+    Gint count = 0;
+    Glnfac facilities{};
+    facilities.types = {numOf(types), types};
+
+    const Gint status = ginqlinefacil(GWSTYPE_X11, numOf(types), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(4, count);
+    EXPECT_EQ((std::vector<Gint>{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT}),
+        (std::vector<Gint>{std::begin(types), std::end(types)}));
 }
 
 class TestX11Marker : public TestX11
