@@ -606,6 +606,87 @@ protected:
     }
 };
 
+class TestWin32CellArray : public TestWin32Fill
+{
+protected:
+    Grect rectangle{{0.25f, 0.75f}, {0.84f, 0.25f}};
+    Gidim dimensions{3, 2};
+    Gint colors[6]{1, 0, 0, 0, 1, 1};
+
+    void submit()
+    {
+        ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    COLORREF gridPixel(int x, int y)
+    {
+        return pixelAt(x, lineY - y);
+    }
+};
+
+TEST_F(TestWin32CellArray, drawsAsymmetricRowsWithOddBitmapWidth)
+{
+    ASSERT_NO_FATAL_FAILURE(draw(GSOLID));
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ(white, gridPixel(35, 65));
+    EXPECT_EQ(black, gridPixel(55, 65));
+    EXPECT_EQ(black, gridPixel(74, 65));
+    EXPECT_EQ(black, gridPixel(35, 35));
+    EXPECT_EQ(white, gridPixel(55, 35));
+    EXPECT_EQ(white, gridPixel(83, 35));
+    EXPECT_EQ(black, gridPixel(84, 35));
+}
+
+TEST_F(TestWin32CellArray, honorsReversedRowsAndColumns)
+{
+    rectangle = {{0.84f, 0.25f}, {0.25f, 0.75f}};
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ(white, gridPixel(74, 35));
+    EXPECT_EQ(black, gridPixel(55, 35));
+    EXPECT_EQ(black, gridPixel(74, 65));
+    EXPECT_EQ(white, gridPixel(35, 65));
+}
+
+TEST_F(TestWin32CellArray, clipsWithoutRescalingCells)
+{
+    Glimit clip{0.35f, 0.65f, 0.4f, 0.7f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ(black, gridPixel(34, 65));
+    EXPECT_EQ(white, gridPixel(35, 65));
+    EXPECT_EQ(white, gridPixel(44, 65));
+    EXPECT_EQ(black, gridPixel(45, 65));
+    EXPECT_EQ(black, gridPixel(40, 71));
+    EXPECT_EQ(white, gridPixel(60, 40));
+    EXPECT_EQ(black, gridPixel(60, 39));
+    EXPECT_EQ(black, gridPixel(66, 45));
+}
+
+TEST_F(TestWin32CellArray, replaysAtTheRemappedViewport)
+{
+    ASSERT_NO_FATAL_FAILURE(submit());
+    colors[0] = 0;
+    Glimit viewport{20, 120, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(black, gridPixel(35, 65));
+    EXPECT_EQ(white, gridPixel(55, 65));
+    EXPECT_EQ(black, gridPixel(75, 65));
+}
+
 TEST_F(TestWin32Fill, clipsASolidPolygon)
 {
     ASSERT_NO_FATAL_FAILURE(clipAtTheMiddle());

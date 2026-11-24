@@ -1,4 +1,5 @@
 #include <gks/marker.h>
+#include <gks/raster_cell.h>
 #include <gks/stroke_text.h>
 #include <gks/x11_workstation.h>
 
@@ -463,36 +464,21 @@ private:
     bool fillCell(const Grect &cell, Gint colorIndex, const Gtran &transform,
         Gfloat scale, const gks::MarkerPixelClip &bounds)
     {
-        const Gpoint first = gks::mapWorkstationPoint(cell.ul, transform, scale);
-        const Gpoint last = gks::mapWorkstationPoint(cell.lr, transform, scale);
-        if (!std::isfinite(first.x) || !std::isfinite(first.y)
-            || !std::isfinite(last.x) || !std::isfinite(last.y))
-        {
-            return false;
-        }
-
-        // X drawable coordinates count down from the top. Use half-open
-        // bounds to assign a pixel on a shared edge to exactly one cell.
-        const auto [minX, maxX] = std::minmax(first.x, last.x);
-        const auto [minY, maxY] = std::minmax(first.y, last.y);
-        const double bottomRow = height - 1;
-        const double left = std::max(bounds.left, std::ceil(static_cast<double>(minX)));
-        const double right = std::min(bounds.right + 1, std::ceil(static_cast<double>(maxX)));
-        const double top = std::max(bounds.top, std::ceil(bottomRow - maxY));
-        const double bottom = std::min(bounds.bottom + 1, std::ceil(bottomRow - minY));
-        if (left >= right || top >= bottom || !fitsXCoordinate(left) || !fitsXCoordinate(top))
+        const std::optional<gks::CellPixelRect> pixels =
+            gks::mapCellToPixels(cell, transform, scale, height - 1, bounds);
+        if (!pixels || !fitsXCoordinate(pixels->left) || !fitsXCoordinate(pixels->top))
         {
             return false;
         }
 
         Display *connection = display.get();
         XSetForeground(connection, graphics, colorIndex == 0 ? background : foreground);
-        if (fitsXCoordinate(right) && fitsXCoordinate(bottom))
+        if (fitsXCoordinate(pixels->right) && fitsXCoordinate(pixels->bottom))
         {
-            const short x1 = static_cast<short>(left);
-            const short y1 = static_cast<short>(top);
-            const short x2 = static_cast<short>(right);
-            const short y2 = static_cast<short>(bottom);
+            const short x1 = static_cast<short>(pixels->left);
+            const short y1 = static_cast<short>(pixels->top);
+            const short x2 = static_cast<short>(pixels->right);
+            const short y2 = static_cast<short>(pixels->bottom);
             // Each Xgks-style cell polygon is a fixed four-point request.
             XPoint vertices[]{{x1, y1}, {x2, y1}, {x2, y2}, {x1, y2}};
             XFillPolygon(connection, backing, graphics, vertices, 4, Convex, CoordModeOrigin);
@@ -500,9 +486,9 @@ private:
         else
         {
             // The rectangle request encodes the extent independently of the origin.
-            XFillRectangle(connection, backing, graphics, static_cast<int>(left),
-                static_cast<int>(top), static_cast<unsigned int>(right - left),
-                static_cast<unsigned int>(bottom - top));
+            XFillRectangle(connection, backing, graphics, pixels->left, pixels->top,
+                static_cast<unsigned int>(pixels->width()),
+                static_cast<unsigned int>(pixels->height()));
         }
         return true;
     }

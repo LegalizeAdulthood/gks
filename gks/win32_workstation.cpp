@@ -1,5 +1,6 @@
 #include <gks/marker.h>
 #include <gks/polyline.h>
+#include <gks/raster_cell.h>
 #include <gks/stroke_text.h>
 #include <gks/win32_workstation.h>
 
@@ -292,6 +293,60 @@ public:
         }
     }
 
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return;
+        }
+
+        const Glimit *clip = array.clip ? &*array.clip : nullptr;
+        const gks::MarkerPixelClip bounds =
+            gks::markerPixelClip(transform, clip, scale, width, height);
+        const std::optional<gks::CellPixelRect> image =
+            gks::mapCellToPixels(array.rectangle, transform, scale, height - 1, bounds);
+        if (!image)
+        {
+            return;
+        }
+
+        // As in GLI, expand indexed cells into a 32-bit DIB and blit it.
+        // A top-down DIB follows device rows. Each pixel occupies one DWORD,
+        // so even an odd bitmap width needs no additional row padding.
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = image->width();
+        info.bmiHeader.biHeight = -image->height();
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        void *bits = nullptr;
+        const HBITMAP dib = CreateDIBSection(backing, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (!dib)
+        {
+            return;
+        }
+
+        const HDC source = CreateCompatibleDC(backing);
+        if (source)
+        {
+            const HGDIOBJ previous = SelectObject(source, dib);
+            if (previous && previous != HGDI_ERROR)
+            {
+                writeCellPixels(array, transform, scale, *image, static_cast<std::uint32_t *>(bits));
+                if (BitBlt(backing, image->left, image->top, image->width(), image->height(),
+                        source, 0, 0, SRCCOPY))
+                {
+                    markDrawn();
+                }
+                SelectObject(source, previous);
+            }
+            DeleteDC(source);
+        }
+        DeleteObject(dib);
+    }
+
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
         const Glimit *clip = text.clip ? &*text.clip : nullptr;
@@ -406,6 +461,34 @@ public:
     }
 
 private:
+    void writeCellPixels(const gks::CellArray &array, const Gtran &transform, Gfloat scale,
+        const gks::CellPixelRect &image, std::uint32_t *pixels) const
+    {
+        const gks::MarkerPixelClip bounds{static_cast<double>(image.left),
+            static_cast<double>(image.right - 1), static_cast<double>(image.top),
+            static_cast<double>(image.bottom - 1)};
+        const std::size_t stride = image.width();
+        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+        {
+            for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+            {
+                const std::optional<gks::CellPixelRect> cell = gks::mapCellToPixels(
+                    array.cellRectangle(column, row), transform, scale, height - 1, bounds);
+                if (!cell)
+                {
+                    continue;
+                }
+
+                const std::uint32_t color = array.colorAt(column, row) == 0 ? 0 : 0x00ffffff;
+                for (int y = cell->top; y < cell->bottom; ++y)
+                {
+                    const std::size_t offset = (y - image.top) * stride + cell->left - image.left;
+                    std::fill_n(pixels + offset, cell->width(), color);
+                }
+            }
+        }
+    }
+
     bool drawWithStyledPen(const std::vector<Gpoint> &points, const Gtran &transform,
         int penStyle, Gint colorIndex)
     {

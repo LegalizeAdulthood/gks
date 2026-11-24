@@ -16,6 +16,7 @@ add_library(gks
     private/gks/hp2648a.h
     private/gks/marker.h
     private/gks/polyline.h
+    private/gks/raster_cell.h
     private/gks/tek4014.h
     private/gks/tek4105.h
     private/gks/tek4205.h
