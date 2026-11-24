@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 namespace gks
@@ -98,6 +99,8 @@ public:
     virtual bool clear(Gclrflag flag) { return true; }
     // Report the new client size when a backing surface was resized.
     virtual bool prepareRegeneration([[maybe_unused]] Gipoint &newSize) { return true; }
+    virtual bool writeMetafileItem([[maybe_unused]] Gint type,
+        [[maybe_unused]] std::string_view data) { return false; }
     virtual bool message([[maybe_unused]] const Gchar *text) { return true; }
     virtual bool update() { return true; }
     virtual bool close() { return true; }

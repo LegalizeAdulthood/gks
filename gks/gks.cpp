@@ -484,7 +484,9 @@ WorkstationType hp2648aWorkstationType()
 
 WorkstationType metafileWorkstationType(Gwstype wsType, Gwscat category, gks::WorkstationFactory open)
 {
-    WorkstationType type = polylineWorkstation(wsType, 1024, 1024, std::move(open));
+    WorkstationType type = polylineWorkstation(wsType, 1024, 1024, std::move(open),
+        {gks::tek4205ColorCount, GCOLOR, gks::tek4205ColorCount}, gks::tek4205Colors.data());
+    type.realizeColor = [](const Gcobundl &color) { return color; };
     type.category = category;
     type.classification = GOTHER;
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
@@ -775,6 +777,10 @@ const T &selectBundle(const T (&bundles)[Count], Gint index)
 
 Glnbundl realizeLineBundle(const WorkstationType &type, Glnbundl bundle)
 {
+    if (type.category == GMO)
+    {
+        return bundle;
+    }
     const Glnfac &facility = type.description.lineFacilities;
     bundle.width = std::clamp(std::round(bundle.width), facility.min_width, facility.max_width);
     return bundle;
@@ -869,6 +875,26 @@ GWSState *findWorkstation(Gint wsId)
 bool wsIsOpen(Gint wsId)
 {
     return findWorkstation(wsId) != nullptr;
+}
+
+static bool isMetafileOutput(const GWSState &state)
+{
+    return findWorkstationType(state.type)->category == GMO;
+}
+
+template<typename... Values>
+bool recordMetafile(GWSState &state, gks::MetafileItem type, Values... values)
+{
+    return !isMetafileOutput(state) || gks::writeMetafileValues(*state.backend, type, values...);
+}
+
+template<typename... Values>
+void recordSegment(const Segment &segment, gks::MetafileItem type, Values... values)
+{
+    for (Gint wsId : segment.workstations)
+    {
+        recordMetafile(*findWorkstation(wsId), type, values...);
+    }
 }
 
 inline bool wsIsActive(Gint wsId)
@@ -1037,24 +1063,43 @@ static Gint rejectMetafileInput(Gint wsId, GFunction function)
 
 Gint gwritegksm(Gint wsId, Gint type, Gint length, const Gchar *data)
 {
+    constexpr GFunction function = GFN_WRITE_METAFILE_ITEM;
     if (g_inErrorHandler)
     {
         return GERROR_IN_ERROR_HANDLER;
     }
-    GError error = GERROR_WS_NOT_MO;
     if (g_opState != GWSAC && g_opState != GSGOP)
     {
-        error = GERROR_NOT_STATE_WSAC_SGOP;
+        return reportError(GERROR_NOT_STATE_WSAC_SGOP, function, g_errFile);
     }
-    else if (wsId < 0)
+    if (wsId < 0)
     {
-        error = GERROR_INVALID_WSID;
+        return reportError(GERROR_INVALID_WSID, function, g_errFile);
     }
-    else if (!wsIsActive(wsId))
+    if (!wsIsActive(wsId))
     {
-        error = GERROR_WS_NOT_ACTIVE;
+        return reportError(GERROR_WS_NOT_ACTIVE, function, g_errFile);
     }
-    return reportError(error, GFN_WRITE_METAFILE_ITEM, g_errFile);
+    GWSState &state = *findWorkstation(wsId);
+    if (!isMetafileOutput(state))
+    {
+        return reportError(GERROR_WS_NOT_MO, function, g_errFile);
+    }
+    if (type <= 100)
+    {
+        return reportError(GERROR_INVALID_ITEM_TYPE_FOR_USER_ITEM, function, g_errFile);
+    }
+    if (length < 0)
+    {
+        return reportError(GERROR_INVALID_ITEM_LENGTH, function, g_errFile);
+    }
+    if (length && !data)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    const std::string_view payload(data ? data : "", static_cast<std::size_t>(length));
+    return state.backend->writeMetafileItem(type, payload) ? GERROR_NONE
+        : reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
 }
 
 Gint ggetgksm(Gint wsId, Ggksmit *item)
@@ -1337,6 +1382,7 @@ Gint gcreateseg(Gint name)
         return reportError(GERROR_SEGMENT_STORAGE_OVERFLOW, function, g_errFile);
     }
     g_opState = GSGOP;
+    recordSegment(*g_openSegment, gks::MetafileItem::CreateSegment, name);
     return GERROR_NONE;
 }
 
@@ -1350,6 +1396,7 @@ Gint gcloseseg(void)
     {
         return reportError(GERROR_NOT_STATE_SGOP, GFN_CLOSE_SEGMENT, g_errFile);
     }
+    recordSegment(*g_openSegment, gks::MetafileItem::CloseSegment);
     g_openSegment.reset();
     g_opState = GWSAC;
     return GERROR_NONE;
@@ -2309,6 +2356,10 @@ void drawSegmentHighlights(GWSState &state, const Gtran &transform);
 
 bool regenerateWorkstation(GWSState &state)
 {
+    if (isMetafileOutput(state))
+    {
+        return true;
+    }
     Gipoint size{};
     if (!state.backend->prepareRegeneration(size))
     {
@@ -2430,6 +2481,10 @@ Gint gupdatews(Gint wsId, Gregen flag)
     {
         return reportError(GERROR_WS_IS_MI, GFN_UPDATE_WORKSTATION, g_errFile);
     }
+    if (!recordMetafile(*state, gks::MetafileItem::Update, flag))
+    {
+        return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_UPDATE_WORKSTATION, g_errFile);
+    }
     return updateWorkstation(*state, flag == GPERFORM, GFN_UPDATE_WORKSTATION);
 }
 
@@ -2476,6 +2531,7 @@ Gint grenameseg(Gint oldName, Gint newName)
         return reportError(GERROR_SEGMENT_IN_USE, function, g_errFile);
     }
     std::map<Gint, std::shared_ptr<Segment>>::node_type entry = g_segments.extract(oldName);
+    recordSegment(*entry.mapped(), gks::MetafileItem::RenameSegment, oldName, newName);
     entry.key() = newName;
     entry.mapped()->attributes.seg = newName;
     g_segments.insert(std::move(entry));
@@ -2499,6 +2555,7 @@ Gint gdelseg(Gint name)
         return reportError(GERROR_SEGMENT_IS_OPEN, function, g_errFile);
     }
 
+    recordSegment(*segment, gks::MetafileItem::DeleteSegment, name);
     g_segments.erase(name);
     for (Gint wsId : segment->workstations)
     {
@@ -2558,6 +2615,7 @@ Gint gdelsegws(Gint wsId, Gint name)
         return reportError(GERROR_SEGMENT_IS_OPEN, function, g_errFile);
     }
 
+    recordMetafile(*state, gks::MetafileItem::DeleteSegment, name);
     removeSegmentAssociation(*segment, wsId);
     if (segment->workstations.empty())
     {
@@ -2610,6 +2668,10 @@ Gint setSegmentAttribute(Gint name, Attribute value, Attribute Gsegattr::*member
         return GERROR_NONE;
     }
     current = value;
+    const gks::MetafileItem item = function == GFN_SET_SEGMENT_VISIBILITY
+        ? gks::MetafileItem::Visibility : function == GFN_SET_SEGMENT_HIGHLIGHTING
+        ? gks::MetafileItem::Highlight : gks::MetafileItem::Priority;
+    recordSegment(*segment, item, name, value);
     return regenerateAssociatedWorkstations(*segment, function);
 }
 
@@ -2658,6 +2720,8 @@ Gint gsetsegtran(Gint name, const Gfloat matrix[2][3])
     const std::shared_ptr<Segment> segment = g_segments.at(name);
     std::copy_n(matrix[0], 3, segment->attributes.segtran[0]);
     std::copy_n(matrix[1], 3, segment->attributes.segtran[1]);
+    recordSegment(*segment, gks::MetafileItem::SegmentTransform, name,
+        matrix[0][0], matrix[0][1], matrix[0][2], matrix[1][0], matrix[1][1], matrix[1][2]);
     return regenerateAssociatedWorkstations(*segment, function);
 }
 
@@ -2737,6 +2801,10 @@ Gint gredrawsegws(Gint wsId)
     default: break;
     }
 
+    if (!recordMetafile(*state, gks::MetafileItem::Redraw))
+    {
+        return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
+    }
     state->primitives.erase(std::remove_if(state->primitives.begin(), state->primitives.end(),
         [](const PictureEntry &entry) { return !entry.segment; }), state->primitives.end());
     state->redrawNeeded = true;
@@ -2944,6 +3012,10 @@ Gint gsetdeferst(Gint wsId, Gdefmode defmode, Girgmode irgmode)
         {
             return error;
         }
+    }
+    if (!recordMetafile(*state, gks::MetafileItem::Deferral, defmode, irgmode))
+    {
+        return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
     }
     state->deferral = {defmode, irgmode};
     return GERROR_NONE;
@@ -3411,6 +3483,11 @@ Gint gsetwsviewport(Gint wsId, Glimit *value)
     if (status == GERROR_NONE)
     {
         GWSState &state = *findWorkstation(wsId);
+        if (!recordMetafile(state, gks::MetafileItem::Viewport,
+                value->xmin, value->xmax, value->ymin, value->ymax))
+        {
+            return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_SET_WORKSTATION_VIEWPORT, g_errFile);
+        }
         state.useDefaultViewport = false;
         return requestTransform(state, GFN_SET_WORKSTATION_VIEWPORT);
     }
@@ -3439,7 +3516,13 @@ Gint gsetwswindow(Gint wsId, Glimit *value)
         });
     if (status == GERROR_NONE)
     {
-        return requestTransform(*findWorkstation(wsId), GFN_SET_WORKSTATION_WINDOW);
+        GWSState &state = *findWorkstation(wsId);
+        if (!recordMetafile(state, gks::MetafileItem::Window,
+                value->xmin, value->xmax, value->ymin, value->ymax))
+        {
+            return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_SET_WORKSTATION_WINDOW, g_errFile);
+        }
+        return requestTransform(state, GFN_SET_WORKSTATION_WINDOW);
     }
     return status;
 }
@@ -3692,7 +3775,8 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
         drawRetainedPrimitive(*state.backend, entry.primitive, transform);
         return;
     }
-    if (entry.segment->attributes.vis == GINVISIBLE)
+    const bool metafile = isMetafileOutput(state);
+    if (!metafile && entry.segment->attributes.vis == GINVISIBLE)
     {
         return;
     }
@@ -3702,7 +3786,14 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
         {
             realizePrimitive(value, state, *entry.binding);
         }
-        drawTransformed(state, value, entry.segment->attributes.segtran, transform);
+        if (metafile)
+        {
+            drawPrimitive(*state.backend, value, transform);
+        }
+        else
+        {
+            drawTransformed(state, value, entry.segment->attributes.segtran, transform);
+        }
     }, primitive);
 }
 

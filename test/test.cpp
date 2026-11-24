@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <ostream>
 #include <string>
@@ -3825,6 +3826,22 @@ TEST_F(TestMetafile, rejectsActivationOfAnInputWorkstation)
     const Gint result = gactivatews(wsId);
 
     EXPECT_TRUE(expectError(result, GERROR_WS_IS_MI, GFN_ACTIVATE_WORKSTATION));
+}
+
+TEST_F(TestMetafile, writesUserItemsWithoutChangingTheirBytes)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_OUTPUT));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    const Gchar payload[]{'A', 0, 'B'};
+
+    const Gint result = gwritegksm(wsId, 101, numOf(payload), payload);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+    std::ifstream file(path, std::ios::binary);
+    const std::string bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    EXPECT_NE(std::string::npos, bytes.find(std::string("101 3\nA\0B\n", 10)));
 }
 
 using PolylinePaths = std::vector<std::vector<Gpoint>>;
