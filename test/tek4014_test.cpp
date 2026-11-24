@@ -1886,6 +1886,136 @@ TEST_F(TestHp2648a, clearsBeforeReplayingRemappedVectors)
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
+class TestHp2648aText : public TestHp2648a
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2648a::SetUp());
+        ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+        Gtxfp font{1, GP_STRING};
+        Gtxalign alignment{GAH_CENTER, GAV_BOTTOM};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.07f));
+    }
+
+    Gpoint anchor{0.5f, 0.25f};
+};
+
+TEST_F(TestHp2648aText, drawsCenteredNativeLabel)
+{
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m2a1b1m1np1Q\x1b*pfa43,25Z\x1b*lAB\r"}),
+        readOutput());
+}
+
+TEST_F(TestHp2648aText, reportsRealizedLabelExtent)
+{
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &anchor, "AB", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.43f, extent.corner_1.x);
+    EXPECT_FLOAT_EQ(0.25f, extent.corner_1.y);
+    EXPECT_FLOAT_EQ(0.57f, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(0.35f, extent.corner_3.y);
+    EXPECT_FLOAT_EQ(0.57f, extent.concat.x);
+}
+
+TEST_F(TestHp2648aText, fallsBackToClippedStrokeText)
+{
+    anchor.x = 0.98f;
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const TerminalBytes output = readOutput();
+    EXPECT_EQ(0u, output.bytes.find("\x1b*dC\x1b*m2a1B\x1b*pfa"));
+    EXPECT_EQ(std::string::npos, output.bytes.find("\x1b*l"));
+}
+
+TEST_F(TestHp2648aText, replaysNativeLabelAtNewPosition)
+{
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t offset = readOutput().bytes.size();
+    Glimit viewport{10, 110, 10, 110};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m2a1b1m1np1Q\x1b*pfa53,35Z\x1b*lAB\r"}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+TEST_F(TestHp2648a, clipsHollowBoundaryWithoutClosingAlongClipEdge)
+{
+    ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+    Gpoint points[]{{-0.5f, 0.25f}, {0.5f, 0.25f}, {0.5f, 0.75f}, {-0.5f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m2a1B\x1b*pfa0,25 50,25 50,75 0,75Z"}),
+        readOutput());
+}
+
+TEST_F(TestHp2648a, reportsHollowFillFacility)
+{
+    Gint count = 0;
+    Gflinter styles[4]{};
+    Gflfac facilities{0, styles, nullptr, 0};
+
+    const Gint status = ginqfillfacil(GWSTYPE_HP2648A, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(1, facilities.n_interiors);
+    EXPECT_EQ(GHOLLOW, styles[0]);
+}
+
+TEST_F(TestHp2648a, replaysHollowBoundaryAtNewScale)
+{
+    ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+    Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t offset = readOutput().bytes.size();
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m2a1B\x1b*pfa16,16 48,16 48,48 16,16Z"}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+TEST_F(TestHp2648a, reportsNativeStringAndStrokeFonts)
+{
+    Gtxfp fonts[11]{};
+    Gtxfac facilities{};
+    facilities.fp_list = fonts;
+    Gint count = 0;
+
+    const Gint status = ginqtextfacil(GWSTYPE_HP2648A, numOf(fonts), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(numOf(fonts), count);
+    EXPECT_EQ(1, fonts[0].font);
+    EXPECT_EQ(GP_STROKE, fonts[0].prec);
+    EXPECT_EQ(1, fonts[count - 1].font);
+    EXPECT_EQ(GP_STRING, fonts[count - 1].prec);
+}
+
 struct HpLinePattern
 {
     const char *name;

@@ -1,6 +1,8 @@
 #include <gks/character_terminal.h>
 #include <gks/hp2648a.h>
+#include <gks/polyline.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -41,6 +43,64 @@ public:
         }
     }
 
+    bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
+        std::string *output) const override
+    {
+        constexpr Gfloat glyphHeight = 7.0f;
+        constexpr Gfloat cellWidth = 7.0f;
+        constexpr Gfloat cellHeight = 10.0f;
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gfloat cellScale = text.up.y * scale / glyphHeight;
+        const Gfloat size = std::round(cellScale);
+        if (!supportsLabel(text) || !(size >= 1 && size <= 8)
+            || std::abs(cellScale - size) > 0.0001f)
+        {
+            return false;
+        }
+
+        const Gfloat width = cellWidth * size * static_cast<Gfloat>(text.string.size());
+        const Gfloat height = cellHeight * size;
+        Gpoint origin = gks::mapWorkstationPoint(text.anchor, transform, scale);
+        if (text.alignment.hor == GAH_CENTER)
+        {
+            origin.x -= width / 2.0f;
+        }
+        else if (text.alignment.hor == GAH_RIGHT)
+        {
+            origin.x -= width;
+        }
+        origin = {std::round(origin.x), std::round(origin.y)};
+        const auto toNdc = [&](Gfloat x, Gfloat y) -> Gpoint
+        {
+            return {transform.w.xmin + (x - transform.v.xmin) / scale,
+                transform.w.ymin + (y - transform.v.ymin) / scale};
+        };
+        const Gpoint lower = toNdc(origin.x, origin.y);
+        const Gpoint upper = toNdc(origin.x + width, origin.y + height);
+        if (!containsLabel(transform.w, lower, upper)
+            || (text.clip && !containsLabel(*text.clip, lower, upper)))
+        {
+            return false;
+        }
+
+        extent = {{upper.x, lower.y}, lower, {upper.x, lower.y}, upper, {lower.x, upper.y}};
+        if (output)
+        {
+            output->append(text.colorIndex == 0 ? "\x1b*m1a1b" : "\x1b*m2a1b");
+            output->push_back(static_cast<char>('0' + static_cast<int>(size)));
+            output->append("m1np1Q\x1b*pfa");
+            appendPosition(origin, *output);
+            output->append("Z\x1b*l");
+            output->append(text.string);
+            output->push_back('\r');
+        }
+        return true;
+    }
+
+    bool supportsStrokeText() const override { return true; }
+
+    bool supportsVectorFill() const override { return true; }
+
     void clear(std::string &output) override
     {
         output.append("\x1b*dA");
@@ -52,6 +112,23 @@ public:
     }
 
 private:
+    static bool supportsLabel(const gks::Text &text)
+    {
+        return text.font.font == 1 && text.font.prec == GP_STRING
+            && text.path == GTP_RIGHT && text.alignment.ver == GAV_BOTTOM
+            && text.expansion == 1 && text.spacing == 0
+            && text.up.x == 0 && text.base.y == 0 && text.base.x == text.up.y
+            && !text.string.empty() && text.string.size() <= 80
+            && std::all_of(text.string.begin(), text.string.end(),
+                [](char character) { return character >= ' ' && character <= '~'; });
+    }
+
+    static bool containsLabel(const Glimit &bounds, const Gpoint &lower, const Gpoint &upper)
+    {
+        return lower.x >= bounds.xmin && upper.x <= bounds.xmax
+            && lower.y >= bounds.ymin && upper.y <= bounds.ymax;
+    }
+
     static char linePattern(Gint lineType)
     {
         // The 2647A pattern chart labels the presets listed in the 2648A guide.
