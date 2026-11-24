@@ -352,6 +352,52 @@ protected:
 
 } // namespace
 
+#if !defined(GKS_HAVE_X11) || !defined(GKS_HAVE_WIN32)
+namespace
+{
+#ifdef GKS_HAVE_X11
+constexpr Gwstype unavailableWsType = GWSTYPE_WIN32;
+#else
+constexpr Gwstype unavailableWsType = GWSTYPE_X11;
+#endif
+}
+
+TEST_F(TestGKSOpen, unavailableWorkstationTypeHasNoDisplayFacilities)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(unavailableWsType, &size);
+
+    EXPECT_TRUE(expectError(status, GERROR_WSTYPE_DOES_NOT_EXIST, GFN_INQUIRE_DISPLAY_SPACE_SIZE));
+}
+
+TEST_F(TestGKSOpen, unavailableWorkstationTypeCannotOpen)
+{
+    const Gint status = gopenws(17, nullptr, unavailableWsType);
+
+    EXPECT_TRUE(expectError(status, GERROR_WSTYPE_DOES_NOT_EXIST, GFN_OPEN_WORKSTATION));
+}
+#endif
+
+TEST_F(TestGKSOpen, unknownPositiveWorkstationTypeIsInvalid)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(1000, &size);
+
+    EXPECT_TRUE(expectError(status, GERROR_INVALID_WSTYPE, GFN_INQUIRE_DISPLAY_SPACE_SIZE));
+}
+
+TEST_F(TestGKSOpen, defaultsToUnitLineWidthScaleFactor)
+{
+    Gfloat width = 0.0f;
+
+    const Gint status = ginqlinewidth(&width);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(1.0f, width);
+}
+
 TEST_F(TestWorkstationDescTableError, colorFacilities)
 {
     Gcofac facil{};

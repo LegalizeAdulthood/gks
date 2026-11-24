@@ -1,11 +1,21 @@
 Level ma
 ========
+
+This checklist follows ANSI X3.124-1985, section 5 and Annex A.
+[X] tracks an implemented entry point, even when conformance work
+remains. [-] tracks incomplete realization. The separate Level ma
+output audit covers the minimum capabilities in Section 4.10.
+
+Line-width scale is initially 1.0. Its inquiry belongs to Level ma;
+the setter and attribute realization are tracked under Level 0a.
+Workstation type queries and opening distinguish an unknown identifier
+from a recognized native backend omitted from the build.
+
 [X] Escape
 
 [X] Open GKS
 [X] Close GKS
 
-[X] Inquire Aspect Source Flags
 [X] Inquire Character Base Vector
 [X] Inquire Character Expansion Factor
 [X] Inquire Character Height
@@ -19,16 +29,17 @@ Level ma
 [X] Inquire Fill Area Interior Style
 [X] Inquire Fill Area Style Index
 [X] Inquire Level of GKS
-[X] Inquire Line Color Index  
+[X] Inquire Line Color Index
 [X] Inquire Line Index
 [X] Inquire Line Type
 [X] Inquire Line Width Scale Factor
 [X] Inquire List of Aspect Source Flags
-[X] Inquire Marker Color Index  
+[X] Inquire Marker Color Index
 [X] Inquire Marker Index
 [X] Inquire Marker Size Scale Factor
 [X] Inquire Marker Type
 [X] Inquire Normalization Transform
+[X] Inquire Operating State Value
 [X] Inquire Pattern Height Vector
 [X] Inquire Pattern Reference Point
 [X] Inquire Pattern Width Vector

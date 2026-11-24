@@ -411,6 +411,7 @@ Gint ginqlevelgks(Glevel *value);
 Gint ginqlinecolorind(Gint *value);
 Gint ginqlineind(Gint *value);
 Gint ginqlinetype(Gint *value);
+Gint ginqlinewidth(Gfloat *value);
 Gint ginqmarkercolorind(Gint *value);
 Gint ginqmarkerind(Gint *value);
 Gint ginqmarkersize(Gfloat *value);

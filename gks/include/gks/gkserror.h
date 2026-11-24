@@ -237,6 +237,7 @@ typedef enum GFunction
     GFN_UPDATE_WORKSTATION,
     GFN_SET_TEXT_PATH,
     GFN_INQUIRE_TEXT_PATH,
+    GFN_INQUIRE_LINE_WIDTH_SCALE_FACTOR,
 } GFunction;
 
 // Non-standard

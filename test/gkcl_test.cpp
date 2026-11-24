@@ -586,6 +586,7 @@ const ClosedInquiry closedInquiries[] =
     {"ginqlevelgks", inquireValue<Glevel, ginqlevelgks>, GFN_INQUIRE_LEVEL_OF_GKS},
     {"ginqlinecolorind", inquireValue<Gint, ginqlinecolorind>, GFN_INQUIRE_LINE_COLOR_INDEX},
     {"ginqlineind", inquireValue<Gint, ginqlineind>, GFN_INQUIRE_LINE_INDEX},
+    {"ginqlinewidth", inquireValue<Gfloat, ginqlinewidth>, GFN_INQUIRE_LINE_WIDTH_SCALE_FACTOR},
     {"ginqlinetype", inquireValue<Gint, ginqlinetype>, GFN_INQUIRE_LINE_TYPE},
     {"ginqmarkercolorind", inquireValue<Gint, ginqmarkercolorind>, GFN_INQUIRE_MARKER_COLOR_INDEX},
     {"ginqmarkerind", inquireValue<Gint, ginqmarkerind>, GFN_INQUIRE_MARKER_INDEX},

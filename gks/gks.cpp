@@ -69,6 +69,7 @@ struct GGKSState
     Gclip clipping;
     // polyline
     Gint currentLineType;
+    Gfloat currentLineWidthScale;
     Gint currentLineColorIndex;
     Gint currentLineIndex;
     // polymarker
@@ -126,6 +127,7 @@ static GGKSState g_initialGksState =
     GCLIP,
     // polyline
     GLN_SOLID,
+    1.0f,
     1,
     1,
     // polymarker
@@ -624,12 +626,19 @@ const WorkstationType *findWorkstationType(Gwstype wsType)
     return entry == end ? nullptr : entry;
 }
 
+GError missingWorkstationTypeError(Gwstype wsType)
+{
+    // These public workstation types can be omitted by the build.
+    return wsType == GWSTYPE_X11 || wsType == GWSTYPE_WIN32
+        ? GERROR_WSTYPE_DOES_NOT_EXIST : GERROR_INVALID_WSTYPE;
+}
+
 template <typename Body>
 Gint inquireWorkstationType(Gwstype wsType, GFunction fn, const Body &body)
 {
     const WorkstationType *type = findWorkstationType(wsType);
     return inquireGKSValue([&] { body(type->description); }, fn,
-        [type] { return type ? GERROR_NONE : GERROR_INVALID_WSTYPE; });
+        [type, wsType] { return type ? GERROR_NONE : missingWorkstationTypeError(wsType); });
 }
 
 GWSState *findWorkstation(Gint wsId)
@@ -833,6 +842,11 @@ Gint ginqlineind(Gint *value)
 Gint ginqlinetype(Gint *value)
 {
     return inquireGKSValue(value, g_gksState.currentLineType, GFN_INQUIRE_LINE_TYPE);
+}
+
+Gint ginqlinewidth(Gfloat *value)
+{
+    return inquireGKSValue(value, g_gksState.currentLineWidthScale, GFN_INQUIRE_LINE_WIDTH_SCALE_FACTOR);
 }
 
 Gint ginqmarkercolorind(Gint *value)
@@ -1230,8 +1244,9 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     const WorkstationType *type = findWorkstationType(wsType);
     if (!type)
     {
-        gerrorhand(GERROR_INVALID_WSTYPE, GFN_OPEN_WORKSTATION, g_errFile);
-        return GERROR_INVALID_WSTYPE;
+        const GError error = missingWorkstationTypeError(wsType);
+        gerrorhand(error, GFN_OPEN_WORKSTATION, g_errFile);
+        return error;
     }
     if (wsId < 0)
     {
