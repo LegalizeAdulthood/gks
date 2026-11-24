@@ -323,7 +323,7 @@ TEST_F(TestWorkstationDescTable, textFacilities)
     const Gint status = ginqtextfacil(wsType, buffSize, &numFontPrec, &facil);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(11, numFontPrec);
+    ASSERT_EQ(12, numFontPrec);
     ASSERT_EQ(buffSize, facil.fps);
     EXPECT_EQ(-51, fontPrec[9].font);
     EXPECT_EQ(GP_STROKE, fontPrec[9].prec);

@@ -376,7 +376,7 @@ Gtxfac gks::terminalTextFacilities()
 {
     static Gtxfp fonts[]{{1, GP_STROKE}, {2, GP_STROKE}, {3, GP_STROKE},
         {4, GP_STROKE}, {5, GP_STROKE}, {6, GP_STROKE}, {7, GP_STROKE},
-        {8, GP_STROKE}, {9, GP_STROKE}, {-51, GP_STROKE}, {1, GP_STRING}};
+        {8, GP_STROKE}, {9, GP_STROKE}, {-51, GP_STROKE}, {1, GP_STRING}, {1, GP_CHAR}};
     return {static_cast<Gint>(std::size(fonts)), fonts, 0, 0.01f, 1024.0f, 0, 0.001f, 1024.0f, 6};
 }
 

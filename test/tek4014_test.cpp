@@ -782,7 +782,7 @@ protected:
 
 TEST_P(TestTek4014Text, reportsTheStrokeAndFilledOutlineFonts)
 {
-    Gtxfp fonts[11]{};
+    Gtxfp fonts[12]{};
     Gint count = 0;
     Gtxfac facilities{};
     facilities.fp_list = fonts;
@@ -790,7 +790,7 @@ TEST_P(TestTek4014Text, reportsTheStrokeAndFilledOutlineFonts)
     const Gint status = ginqtextfacil(GetParam(), numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(11, count);
+    ASSERT_EQ(12, count);
     ASSERT_EQ(count, facilities.fps);
     EXPECT_EQ(1, fonts[0].font);
     EXPECT_EQ(GP_STROKE, fonts[0].prec);
@@ -1047,7 +1047,7 @@ TEST_P(TestTekColorText, reportsTheExtentOfTheStrokeGlyph)
 
 TEST_P(TestTekColorText, reportsStrokeAndOutlineFontFacilities)
 {
-    Gtxfp fonts[11]{};
+    Gtxfp fonts[12]{};
     Gtxfac facilities{};
     facilities.fp_list = fonts;
     Gint count = 0;
@@ -1055,7 +1055,7 @@ TEST_P(TestTekColorText, reportsStrokeAndOutlineFontFacilities)
     const Gint status = ginqtextfacil(GetParam().type, numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(11, count);
+    ASSERT_EQ(12, count);
     ASSERT_EQ(count, facilities.fps);
     EXPECT_EQ(-51, fonts[9].font);
     EXPECT_EQ(GP_STROKE, fonts[9].prec);
@@ -1181,7 +1181,7 @@ TEST_P(TestTekGraphicText, usesVectorsForTheOtherModelsSmallestHeight)
 
 TEST_P(TestTekGraphicText, reportsNativeStringPrecision)
 {
-    Gtxfp fonts[11]{};
+    Gtxfp fonts[12]{};
     Gtxfac facilities{};
     facilities.fp_list = fonts;
     Gint count = 0;
@@ -1189,10 +1189,10 @@ TEST_P(TestTekGraphicText, reportsNativeStringPrecision)
     const Gint status = ginqtextfacil(GetParam().type, numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(11, count);
+    ASSERT_EQ(12, count);
     ASSERT_EQ(count, facilities.fps);
-    EXPECT_EQ(1, fonts[count - 1].font);
-    EXPECT_EQ(GP_STRING, fonts[count - 1].prec);
+    EXPECT_EQ(1, fonts[10].font);
+    EXPECT_EQ(GP_STRING, fonts[10].prec);
 }
 
 INSTANTIATE_TEST_SUITE_P(ColorTerminals, TestTekGraphicText, testing::Values(
@@ -2209,6 +2209,91 @@ INSTANTIATE_TEST_SUITE_P(Tek4205, TestTerminalMarkerScale,
 
 INSTANTIATE_TEST_SUITE_P(Hp2648a, TestTerminalMarkerScale, testing::Values(GWSTYPE_HP2648A));
 
+class TestTerminalCharacterPrecision : public TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+public:
+    TestTerminalCharacterPrecision() : TestTerminalCapture(GetParam()) {}
+
+protected:
+    Gpoint anchor{0.25f, 0.25f};
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        Glimit viewport{0, 64, 0, 64};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        Gtxfp precision{1, GP_CHAR};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&precision));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.25f));
+        ASSERT_EQ(GERROR_NONE, gsetcharexpan(1.5f));
+        ASSERT_EQ(GERROR_NONE, gsetcharspace(0.2f));
+    }
+
+    void submit()
+    {
+        ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_P(TestTerminalCharacterPrecision, reportsFontOneAtCharacterPrecision)
+{
+    Gtxfp fonts[20]{};
+    Gtxfac facilities{};
+    facilities.fp_list = fonts;
+    Gint count = 0;
+
+    const Gint status = ginqtextfacil(GetParam(), numOf(fonts), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_TRUE(std::any_of(fonts, fonts + facilities.fps,
+        [](const Gtxfp &font) { return font.font == 1 && font.prec == GP_CHAR; }));
+}
+
+TEST_P(TestTerminalCharacterPrecision, matchesStrokeExtentsWithIndividualAttributes)
+{
+    Gextent character{};
+
+    const Gint status = ginqtextextent(wsId, &anchor, "AB", &character);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    Gtxfp strokePrecision{1, GP_STROKE};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&strokePrecision));
+    Gextent strokes{};
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &strokes));
+    EXPECT_GT(character.concat.x, anchor.x);
+    EXPECT_FLOAT_EQ(strokes.concat.x, character.concat.x);
+    EXPECT_FLOAT_EQ(strokes.corner_3.y, character.corner_3.y);
+}
+
+TEST_P(TestTerminalCharacterPrecision, replaysCharacterGeometryAfterAttributesChange)
+{
+    ASSERT_NO_FATAL_FAILURE(submit());
+    ASSERT_EQ(GERROR_NONE, gsetcharexpan(1));
+    ASSERT_EQ(GERROR_NONE, gsetcharspace(0));
+    Glimit viewport{0, 48, 0, 48};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const std::size_t offset = readOutput().bytes.size();
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const TerminalBytes replay{readOutput().bytes.substr(offset)};
+    ASSERT_EQ(GERROR_NONE, gsetcharexpan(1.5f));
+    ASSERT_EQ(GERROR_NONE, gsetcharspace(0.2f));
+    const std::size_t expectedOffset = readOutput().bytes.size();
+    ASSERT_NO_FATAL_FAILURE(submit());
+    const TerminalBytes expected{readOutput().bytes.substr(expectedOffset)};
+    ASSERT_FALSE(expected.bytes.empty());
+    ASSERT_GE(replay.bytes.size(), expected.bytes.size());
+    EXPECT_EQ(expected,
+        (TerminalBytes{replay.bytes.substr(replay.bytes.size() - expected.bytes.size())}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4010, TestTerminalCharacterPrecision, testing::Values(GWSTYPE_TEK4010));
+
 class TestTekStorageCellArray : public TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {
@@ -2612,7 +2697,7 @@ TEST_F(TestHp2648a, replaysHollowBoundaryAtNewScale)
 
 TEST_F(TestHp2648a, reportsNativeStringAndStrokeFonts)
 {
-    Gtxfp fonts[11]{};
+    Gtxfp fonts[12]{};
     Gtxfac facilities{};
     facilities.fp_list = fonts;
     Gint count = 0;
@@ -2623,8 +2708,8 @@ TEST_F(TestHp2648a, reportsNativeStringAndStrokeFonts)
     ASSERT_EQ(numOf(fonts), count);
     EXPECT_EQ(1, fonts[0].font);
     EXPECT_EQ(GP_STROKE, fonts[0].prec);
-    EXPECT_EQ(1, fonts[count - 1].font);
-    EXPECT_EQ(GP_STRING, fonts[count - 1].prec);
+    EXPECT_EQ(1, fonts[10].font);
+    EXPECT_EQ(GP_STRING, fonts[10].prec);
 }
 
 class TestHp2648aUnsupportedFill : public TestHp2648a,
