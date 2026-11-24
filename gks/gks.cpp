@@ -1,5 +1,6 @@
 #include <gks/hp2648a.h>
 #include <gks/marker.h>
+#include <gks/metafile.h>
 #include <gks/stroke_text.h>
 #include <gks/workstation.h>
 #include <gks/tek4014.h>
@@ -481,6 +482,17 @@ WorkstationType hp2648aWorkstationType()
     return type;
 }
 
+WorkstationType metafileWorkstationType(Gwstype wsType, Gwscat category, gks::WorkstationFactory open)
+{
+    WorkstationType type = polylineWorkstation(wsType, 1024, 1024, std::move(open));
+    type.category = category;
+    type.classification = GOTHER;
+    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.textFacilities = gks::terminalTextFacilities();
+    describeFill(type, tekColorFillFacilities());
+    return type;
+}
+
 static const WorkstationType g_workstationTypes[] =
 {
     tekColorWorkstationType(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
@@ -494,6 +506,8 @@ static const WorkstationType g_workstationTypes[] =
     tekStorageWorkstationType(GWSTYPE_TEK4010, gks::tek4010Width,
         gks::tek4010Height, gks::openTek4010),
     hp2648aWorkstationType(),
+    metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
+    metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
 #ifdef GKS_HAVE_X11
     x11WorkstationType(),
 #endif
@@ -2126,6 +2140,10 @@ Gint gactivatews(Gint wsId)
         return GERROR_WS_IS_ACTIVE;
     }
 
+    if (findWorkstationType(findWorkstation(wsId)->type)->category == GMI)
+    {
+        return reportError(GERROR_WS_IS_MI, GFN_ACTIVATE_WORKSTATION, g_errFile);
+    }
     if (g_gksState.numActiveWs >= g_gksDescription.wsmax.active)
     {
         return reportError(GERROR_MAX_ACTIVE_WS_EXCEEDED, GFN_ACTIVATE_WORKSTATION, g_errFile);
@@ -2170,6 +2188,10 @@ Gint gclearws(Gint wsId, Gclrflag flag)
     {
         reportError(GERROR_WS_NOT_OPEN, GFN_CLEAR_WORKSTATION, g_errFile);
         return GERROR_WS_NOT_OPEN;
+    }
+    if (findWorkstationType(state->type)->category == GMI)
+    {
+        return reportError(GERROR_WS_IS_MI, GFN_CLEAR_WORKSTATION, g_errFile);
     }
     if (!state->backend->clear(flag))
     {
@@ -2403,6 +2425,10 @@ Gint gupdatews(Gint wsId, Gregen flag)
     {
         reportError(GERROR_WS_NOT_OPEN, GFN_UPDATE_WORKSTATION, g_errFile);
         return GERROR_WS_NOT_OPEN;
+    }
+    if (findWorkstationType(state->type)->category == GMI)
+    {
+        return reportError(GERROR_WS_IS_MI, GFN_UPDATE_WORKSTATION, g_errFile);
     }
     return updateWorkstation(*state, flag == GPERFORM, GFN_UPDATE_WORKSTATION);
 }
@@ -4076,6 +4102,11 @@ GError checkPixelInquiry(Gint wsId, const GWSState *state)
     if (!state)
     {
         return GERROR_WS_NOT_OPEN;
+    }
+    const Gwscat category = findWorkstationType(state->type)->category;
+    if (category != GOUTPUT && category != GOUTIN)
+    {
+        return GERROR_WS_NOT_OUTPUT_OUTIN;
     }
     return state->backend->supportsPixelReadback() ? GERROR_NONE : GERROR_WS_NO_PIXEL_READBACK;
 }

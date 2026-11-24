@@ -5,6 +5,7 @@ add_library(gks
     hp2648a.cpp
     gks.cpp
     marker.cpp
+    metafile.cpp
     polyline.cpp
     stroke_text.cpp
     private/gks/stroke_text.h
@@ -15,6 +16,7 @@ add_library(gks
     private/gks/character_terminal.h
     private/gks/hp2648a.h
     private/gks/marker.h
+    private/gks/metafile.h
     private/gks/polyline.h
     private/gks/raster_cell.h
     private/gks/raster_pattern.h

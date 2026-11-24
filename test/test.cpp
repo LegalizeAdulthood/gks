@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <limits>
 #include <ostream>
 #include <string>
@@ -100,7 +101,8 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
 
     ASSERT_EQ(GERROR_NONE, status);
     std::vector<Gwstype> expected{GWSTYPE_TEK4105, GWSTYPE_TEK4014,
-        GWSTYPE_TEK4205, GWSTYPE_TEK4014_ENHANCED, GWSTYPE_TEK4010, GWSTYPE_HP2648A};
+        GWSTYPE_TEK4205, GWSTYPE_TEK4014_ENHANCED, GWSTYPE_TEK4010, GWSTYPE_HP2648A,
+        GWSTYPE_GKSM_INPUT, GWSTYPE_GKSM_OUTPUT};
 #ifdef GKS_HAVE_X11
     expected.push_back(GWSTYPE_X11);
 #endif
@@ -3773,6 +3775,56 @@ TEST_F(TestSegments, redrawsSegmentsWithTheHighestPriorityLast)
     ASSERT_EQ(4u, first->lines.size());
     EXPECT_EQ(3, first->lines[2].colorIndex);
     EXPECT_EQ(2, first->lines[3].colorIndex);
+}
+
+class TestMetafile : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 33;
+    std::string path;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        const testing::TestInfo *test = testing::UnitTest::GetInstance()->current_test_info();
+        path = std::string{test->test_suite_name()} + "-" + test->name() + ".gksm";
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        std::filesystem::remove(path);
+        TestGKSOpen::TearDown();
+    }
+};
+
+TEST_F(TestMetafile, reopensAnOutputFileAsMetafileInput)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_OUTPUT));
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+
+    const Gint result = gopenws(wsId, path.c_str(), GWSTYPE_GKSM_INPUT);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(GWSOP, getGksOpState());
+}
+
+TEST_F(TestMetafile, rejectsActivationOfAnInputWorkstation)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_OUTPUT));
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_INPUT));
+
+    const Gint result = gactivatews(wsId);
+
+    EXPECT_TRUE(expectError(result, GERROR_WS_IS_MI, GFN_ACTIVATE_WORKSTATION));
 }
 
 using PolylinePaths = std::vector<std::vector<Gpoint>>;
