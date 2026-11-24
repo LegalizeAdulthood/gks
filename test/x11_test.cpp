@@ -450,7 +450,7 @@ protected:
         switch (GetParam())
         {
         case GMK_DOT:
-            XFillArc(display, expected, gc, 7, 7, 2, 2, 0, 360 * 64);
+            XDrawPoint(display, expected, gc, center, center);
             break;
         case GMK_PLUS:
             XDrawSegments(display, expected, gc, plus, numOf(plus));
@@ -564,8 +564,51 @@ TEST_F(TestX11Marker, replaysANativeDotAtTheRemappedPosition)
     ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    EXPECT_EQ(foreground(), pixelAt(60, lineY - 61));
+    EXPECT_EQ(foreground(), pixelAt(60, lineY - 60));
     EXPECT_EQ(background(), pixelAt(markerX, markerY));
+}
+
+TEST_F(TestX11Marker, keepsTheDotAtItsMinimumSize)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(12));
+
+    ASSERT_EQ(GERROR_NONE, plotMarker());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(foreground(), pixelAt(markerX, markerY));
+    EXPECT_EQ(background(), pixelAt(markerX - 1, markerY));
+    EXPECT_EQ(background(), pixelAt(markerX + 1, markerY));
+}
+
+TEST_F(TestX11Marker, replaysTheOriginalPlusSize)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2));
+    ASSERT_EQ(GERROR_NONE, plotMarker());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(1));
+    Glimit viewport{10, 110, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(foreground(), pixelAt(55, markerY));
+    EXPECT_EQ(background(), pixelAt(53, markerY));
+}
+
+TEST_F(TestX11Marker, reportsRealizableMarkerSizes)
+{
+    Gmkfac facilities{};
+    Gint count = 0;
+
+    const Gint status = ginqmarkerfacil(GWSTYPE_X11, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(6, facilities.nom_size);
+    EXPECT_FLOAT_EQ(2, facilities.min_size);
+    EXPECT_FLOAT_EQ(384, facilities.max_size);
 }
 
 TEST_F(TestX11Marker, fallsBackWhenNativeDiagonalsCollapse)

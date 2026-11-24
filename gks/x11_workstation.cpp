@@ -84,7 +84,7 @@ void drawXgksMarker(Display *display, Drawable target, GC gc, Gint type,
     switch (type)
     {
     case GMK_DOT:
-        XFillArc(display, target, gc, left, top, diameter, diameter, 0, fullArc);
+        XDrawPoint(display, target, gc, x, y);
         break;
     case GMK_CIRCLE:
         XDrawArc(display, target, gc, left, top, diameter, diameter, 0, fullArc);
@@ -247,7 +247,7 @@ public:
         const Gpoint device = gks::mapWorkstationPoint(center, transform, scale);
         const double x = std::round(device.x);
         const double y = height - 1 - std::round(device.y);
-        const double extent = std::ceil(deviceRadius);
+        const double extent = type == GMK_DOT ? 0.0 : std::ceil(deviceRadius);
         if (!fitsXCoordinate(x - extent) || !fitsXCoordinate(x + extent)
             || !fitsXCoordinate(y - extent) || !fitsXCoordinate(y + extent))
         {
