@@ -1709,49 +1709,44 @@ Gint gsettextind(Gint value)
         [value] { return value < 1 ? GERROR_INVALID_TEXT_INDEX : GERROR_NONE; });
 }
 
-Gint gsetviewport(Gint transform, Glimit *value)
+static Gint setNormalizationLimits(Gint number, Glimit *value,
+    Glimit Gtran::*limits, GFunction function)
 {
     if (g_inErrorHandler)
     {
         return GERROR_IN_ERROR_HANDLER;
     }
-    return setGksValue(g_gksState.transforms[transform - 1].v, value, GFN_SET_VIEWPORT,
-        [transform, value]
+    Glimit checked{};
+    const Gint status = setGksValue(checked, value, function, [&] {
+        if (number < 1 || number > g_gksDescription.numTrans)
         {
-            if (transform < 1)
-            {
-                return GERROR_INVALID_TRAN_NUM;
-            }
-            if (!rectIsValid(value))
-            {
-                return GERROR_INVALID_RECT;
-            }
-            if (!rectIsWithinUnitSquare(value))
-            {
-                return GERROR_VIEWPORT_NOT_IN_NDC;
-            }
-            return GERROR_NONE;
-        });
+            return GERROR_INVALID_TRAN_NUM;
+        }
+        if (!rectIsValid(value))
+        {
+            return GERROR_INVALID_RECT;
+        }
+        if (limits == &Gtran::v && !rectIsWithinUnitSquare(value))
+        {
+            return GERROR_VIEWPORT_NOT_IN_NDC;
+        }
+        return GERROR_NONE;
+    });
+    if (status == GERROR_NONE)
+    {
+        g_gksState.transforms[number - 1].*limits = checked;
+    }
+    return status;
+}
+
+Gint gsetviewport(Gint transform, Glimit *value)
+{
+    return setNormalizationLimits(transform, value, &Gtran::v, GFN_SET_VIEWPORT);
 }
 
 Gint gsetwindow(Gint tranId, Glimit *value)
 {
-    if (g_inErrorHandler)
-    {
-        return GERROR_IN_ERROR_HANDLER;
-    }
-    return setGksValue(g_gksState.transforms[tranId-1].w, value, GFN_SET_WINDOW,
-        [tranId, value] {
-            if (tranId < 1)
-            {
-                return GERROR_INVALID_TRAN_NUM;
-            }
-            if (!rectIsValid(value))
-            {
-                return GERROR_INVALID_RECT;
-            }
-            return GERROR_NONE;
-        });
+    return setNormalizationLimits(tranId, value, &Gtran::w, GFN_SET_WINDOW);
 }
 
 ////////////////////////////////////////////////////////////////

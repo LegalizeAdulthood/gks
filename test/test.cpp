@@ -2228,6 +2228,10 @@ TEST_P(TestInvalidNormalizationLimits, rejectsLimits)
 
 const NormalizationLimitCase invalidNormalizationLimits[] =
 {
+    {"ViewportNegativeIndex", {0.0f, 1.0f, 0.0f, 1.0f}, gsetviewport, -1,
+        GERROR_INVALID_TRAN_NUM, GFN_SET_VIEWPORT},
+    {"ViewportAboveMaximum", {0.0f, 1.0f, 0.0f, 1.0f}, gsetviewport, 3,
+        GERROR_INVALID_TRAN_NUM, GFN_SET_VIEWPORT},
     {"ViewportInvalidIndex", {0.0f, 1.0f, 0.0f, 1.0f}, gsetviewport, 0,
         GERROR_INVALID_TRAN_NUM, GFN_SET_VIEWPORT},
     {"InvalidRectangleXRange", {1.0f, 0.0f, 0.0f, 1.0f}, gsetviewport, 1,
@@ -2242,6 +2246,10 @@ const NormalizationLimitCase invalidNormalizationLimits[] =
         GERROR_VIEWPORT_NOT_IN_NDC, GFN_SET_VIEWPORT},
     {"ViewportYMaxOutOfRange", {0.0f, 1.0f, 0.0f, 2.0f}, gsetviewport, 1,
         GERROR_VIEWPORT_NOT_IN_NDC, GFN_SET_VIEWPORT},
+    {"WindowNegativeIndex", {0.0f, 1.0f, 0.0f, 1.0f}, gsetwindow, -1,
+        GERROR_INVALID_TRAN_NUM, GFN_SET_WINDOW},
+    {"WindowAboveMaximum", {0.0f, 1.0f, 0.0f, 1.0f}, gsetwindow, 3,
+        GERROR_INVALID_TRAN_NUM, GFN_SET_WINDOW},
     {"WindowInvalidIndex", {0.0f, 1.0f, 0.0f, 1.0f}, gsetwindow, 0,
         GERROR_INVALID_TRAN_NUM, GFN_SET_WINDOW},
     {"WindowInvalidXRange", {1.0f, 0.0f, 0.0f, 1.0f}, gsetwindow, 1,
