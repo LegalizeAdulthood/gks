@@ -44,6 +44,8 @@ public:
     {
         return false;
     }
+    virtual void drawCellArray([[maybe_unused]] const CellArray &array,
+        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] std::string &output) {}
     virtual Gflinter realizeFillInterior(Gflinter interior) const { return interior; }
     virtual Gint realizeFillColor(Gint colorIndex) const { return colorIndex; }
     virtual bool supportsVectorFill() const { return false; }

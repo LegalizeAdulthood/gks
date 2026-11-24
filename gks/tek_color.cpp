@@ -100,17 +100,18 @@ struct TekColorProfile
     Gint graphicGlyphWidth;
     Gint graphicGlyphHeight;
     std::string_view graphicTextSetup;
+    bool cellPanels;
 };
 
 constexpr TekColorProfile tek4105{
     gks::tek4105Width, gks::tek4105Height, gks::tek4105Colors.data(), gks::tek4105ColorCount,
-    "", "", "", toTektronixHls, 5, 7, {}
+    "", "", "", toTektronixHls, 5, 7, {}, true
 };
 
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
     // Give view 1 a four-bit surface and select RGB with opaque overlay.
-    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1"
+    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", false
 };
 
 struct GraphicTextLayout
@@ -240,14 +241,14 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
     return layout;
 }
 
-Glimit fillBounds(const gks::FillArea &area, const Glimit &window)
+Glimit panelBounds(const std::optional<Glimit> &clip, const Glimit &window)
 {
-    if (!area.clip)
+    if (!clip)
     {
         return window;
     }
-    return {std::max(window.xmin, area.clip->xmin), std::min(window.xmax, area.clip->xmax),
-        std::max(window.ymin, area.clip->ymin), std::min(window.ymax, area.clip->ymax)};
+    return {std::max(window.xmin, clip->xmin), std::min(window.xmax, clip->xmax),
+        std::max(window.ymin, clip->ymin), std::min(window.ymax, clip->ymax)};
 }
 
 bool isPredefinedPanelPattern(Gint index)
@@ -390,7 +391,7 @@ public:
             return false;
         }
 
-        const Glimit bounds = fillBounds(area, transform.w);
+        const Glimit bounds = panelBounds(area.clip, transform.w);
         const Gint pattern = patterned ? area.styleIndex : -area.colorIndex;
         if (std::all_of(area.points.begin(), area.points.end(),
                 [&](const Gpoint &point) { return inside(point, bounds); }))
@@ -408,6 +409,35 @@ public:
             return false;
         }
         return true;
+    }
+
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform,
+        std::string &output) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const Grect &rectangle = array.rectangle;
+        if (!profile.cellPanels || !(scale > 0) || !std::isfinite(scale)
+            || !std::isfinite(rectangle.ul.x) || !std::isfinite(rectangle.ul.y)
+            || !std::isfinite(rectangle.lr.x) || !std::isfinite(rectangle.lr.y))
+        {
+            return;
+        }
+
+        const Glimit bounds = panelBounds(array.clip, transform.w);
+        if (bounds.xmin >= bounds.xmax || bounds.ymin >= bounds.ymax)
+        {
+            return;
+        }
+
+        // GLI GCELLA submits one solid panel per indexed cell in row order.
+        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+        {
+            for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+            {
+                appendCellPanel(array.cellRectangle(column, row), array.colorAt(column, row),
+                    bounds, transform, scale, output);
+            }
+        }
     }
 
     bool supportsStrokeText() const override { return true; }
@@ -443,6 +473,30 @@ public:
     }
 
 private:
+    void appendCellPanel(const Grect &cell, Gint colorIndex, const Glimit &bounds,
+        const Gtran &transform, Gfloat scale, std::string &output)
+    {
+        const auto [minX, maxX] = std::minmax(cell.ul.x, cell.lr.x);
+        const auto [minY, maxY] = std::minmax(cell.ul.y, cell.lr.y);
+        const Gpoint lower{std::max(minX, bounds.xmin), std::max(minY, bounds.ymin)};
+        const Gpoint upper{std::min(maxX, bounds.xmax), std::min(maxY, bounds.ymax)};
+        if (lower.x >= upper.x || lower.y >= upper.y)
+        {
+            return;
+        }
+
+        const Gpoint first = gks::mapWorkstationPoint(lower, transform, scale);
+        const Gpoint last = gks::mapWorkstationPoint(upper, transform, scale);
+        if (std::lround(first.x) == std::lround(last.x)
+            || std::lround(first.y) == std::lround(last.y))
+        {
+            return;
+        }
+
+        appendPanel({first, {last.x, first.y}, last, {first.x, last.y}},
+            -colorIndex, colorIndex, output);
+    }
+
     void appendMappedPanel(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint pattern, Gint colorIndex, std::string &output)
     {

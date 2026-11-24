@@ -191,6 +191,14 @@ public:
         }
     }
 
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        prepareOutput();
+        const std::size_t initialSize = pending.size();
+        protocol->drawCellArray(array, transform, pending);
+        hasDrawing = hasDrawing || pending.size() > initialSize;
+    }
+
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
         std::string nativeCommands;

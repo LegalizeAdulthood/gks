@@ -1532,6 +1532,86 @@ protected:
     std::size_t startup = 0;
 };
 
+class TestTek4105CellArray : public TekColorFillCapture
+{
+public:
+    TestTek4105CellArray() : TekColorFillCapture(GWSTYPE_TEK4105) {}
+
+protected:
+    Grect rectangle{{0, 0.25f}, {0.5f, 0}};
+    Gidim dimensions{1, 1};
+    Gint colors[4]{7, 2, 0, 4};
+
+    void submit()
+    {
+        ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    static std::string address(int x, int y)
+    {
+        return {' ', static_cast<char>(0x60 + 4 * (y % 4) + x % 4),
+            static_cast<char>(0x60 + y / 4), ' ', static_cast<char>(0x40 + x / 4)};
+    }
+
+    static std::string panel(int color, int left, int bottom, int right, int top)
+    {
+        return std::string{"\x1bML"} + static_cast<char>('0' + color) + "\x1bMP"
+            + static_cast<char>(color == 0 ? '0' : ' ' + color)
+            + "\x1bLP" + address(left, bottom) + "0\x1bLG" + address(right, bottom)
+            + "\x1bLG" + address(right, top) + "\x1bLG" + address(left, top) + "\x1bLE";
+    }
+};
+
+TEST_F(TestTek4105CellArray, drawsClippedPanelsInDirectedRowOrder)
+{
+    rectangle = {{0.75f, 0.25f}, {-0.25f, 0.75f}};
+    dimensions = {2, 2};
+    Glimit clip{0.125f, 0.625f, 0.375f, 0.625f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ((TerminalBytes{panel(7, 4, 6, 10, 8) + panel(2, 2, 6, 4, 8)
+        + panel(0, 4, 8, 10, 10) + panel(4, 2, 8, 4, 10)}), drawing());
+}
+
+TEST_F(TestTek4105CellArray, usesForegroundForAnUnavailableColor)
+{
+    colors[0] = 8;
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ((TerminalBytes{panel(1, 0, 0, 8, 4)}), drawing());
+}
+
+TEST_F(TestTek4105CellArray, usesTheReprogrammedPaletteSlot)
+{
+    Gcobundl color{1, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 7, &color));
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ((TerminalBytes{"\x1bTG147G8C2F4" + panel(7, 0, 0, 8, 4)}), drawing());
+}
+
+TEST_F(TestTek4105CellArray, replaysTheRetainedPanelAtTheNewViewport)
+{
+    ASSERT_NO_FATAL_FAILURE(submit());
+    startup = readOutput().bytes.size();
+    colors[0] = 3;
+    Glimit viewport{0, 8, 0, 8};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b\x0c" + panel(7, 0, 0, 4, 2)}), drawing());
+}
+
 class TestTekColorFill : public TekColorFillCapture, public testing::WithParamInterface<Gwstype>
 {
 public:
