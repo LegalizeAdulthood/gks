@@ -83,6 +83,8 @@ public:
         return true;
     }
 
+    Gint realizeFillColor(Gint colorIndex) const override { return colorIndex <= 1 ? colorIndex : 1; }
+
     bool supportsVectorFill() const override { return true; }
 
     bool supportsStrokeText() const override { return true; }

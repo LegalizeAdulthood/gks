@@ -1107,6 +1107,180 @@ TEST_F(TestTek4014Enhanced, drawsFillAfterLeavingPointPlot)
         + solidFillVectors}), readOutput());
 }
 
+class TestTek4105Fill : public TestTekCapture
+{
+public:
+    TestTek4105Fill() : TestTekCapture(GWSTYPE_TEK4105) {}
+
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTekCapture::SetUp());
+        Glimit viewport{0, 16, 0, 16};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        startup = readOutput().bytes.size();
+    }
+
+    TerminalBytes drawing() const
+    {
+        return {readOutput().bytes.substr(startup)};
+    }
+
+    Gpoint points[4]{{0, 0}, {0.25f, 0}, {0.25f, 0.125f}, {0, 0.125f}};
+    std::size_t startup = 0;
+};
+
+TEST_F(TestTek4105Fill, clipsHollowBoundaryWithoutAddingClipEdge)
+{
+    points[0].x = points[3].x = -0.25f;
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+
+    const Gint status = gfillarea(numOf(points), points);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1bML1\x1bLF\x20\x60\x60\x20\x40"
+        "\x1bLG\x20\x60\x60\x20\x41\x1bLG\x20\x68\x60\x20\x41"
+        "\x1bLG\x20\x68\x60\x20\x40"}), drawing());
+}
+
+TEST_F(TestTek4105Fill, fillsPanelWithRequestedColor)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(5));
+
+    const Gint status = gfillarea(numOf(points), points);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1bML5\x1bMP%\x1bLP\x20\x60\x60\x20\x40" "0"
+        "\x1bLG\x20\x60\x60\x20\x41\x1bLG\x20\x68\x60\x20\x41"
+        "\x1bLG\x20\x68\x60\x20\x40\x1bLE"}), drawing());
+}
+
+TEST_F(TestTek4105Fill, clipsSolidScanlines)
+{
+    points[0].x = points[3].x = -0.25f;
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+
+    const Gint status = gfillarea(numOf(points), points);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1bML1\x1bLF\x20\x60\x60\x20\x40"
+        "\x1bLG\x20\x60\x60\x20\x41\x1bML1\x1bLF\x20\x64\x60\x20\x40"
+        "\x1bLG\x20\x64\x60\x20\x41"}), drawing());
+}
+
+class TestTek4105Pattern : public TestTek4105Fill, public testing::WithParamInterface<int>
+{
+};
+
+TEST_P(TestTek4105Pattern, selectsNativePattern)
+{
+    const int pattern = GetParam();
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(pattern));
+    std::string expected = "\x1bML1\x1bMP";
+    if (pattern >= 16)
+    {
+        expected.push_back(static_cast<char>('A' + pattern / 16 - 1));
+    }
+    expected.push_back(static_cast<char>('0' + pattern % 16));
+    expected += "\x1bLP\x20\x60\x60\x20\x40" "0"
+        "\x1bLG\x20\x60\x60\x20\x41\x1bLG\x20\x68\x60\x20\x41"
+        "\x1bLG\x20\x68\x60\x20\x40\x1bLE";
+
+    const Gint status = gfillarea(numOf(points), points);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{expected}), drawing());
+}
+
+INSTANTIATE_TEST_SUITE_P(Standard, TestTek4105Pattern, testing::Range(1, 17));
+INSTANTIATE_TEST_SUITE_P(Dither, TestTek4105Pattern, testing::Range(50, 175));
+
+TEST_F(TestTek4105Fill, clipsNativePatternPanel)
+{
+    points[0].x = points[3].x = -0.25f;
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(16));
+
+    const Gint status = gfillarea(numOf(points), points);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1bML1\x1bMPA0\x1bLP\x20\x60\x60\x20\x40" "0"
+        "\x1bLG\x20\x60\x60\x20\x41\x1bLG\x20\x68\x60\x20\x41"
+        "\x1bLG\x20\x68\x60\x20\x40\x1bLE"}), drawing());
+}
+
+TEST_F(TestTek4105Fill, outlinesReservedPattern)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(17));
+
+    const Gint status = gfillarea(numOf(points), points);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1bML1\x1bLF\x20\x60\x60\x20\x40"
+        "\x1bLG\x20\x60\x60\x20\x41\x1bLG\x20\x68\x60\x20\x41"
+        "\x1bLG\x20\x68\x60\x20\x40\x1bLG\x20\x60\x60\x20\x40"}), drawing());
+}
+
+TEST_F(TestTek4105Fill, simulatesHatchInRequestedColor)
+{
+    points[2].y = points[3].y = 0.0078125f;
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHATCH));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(-2));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(5));
+
+    const Gint status = gfillarea(numOf(points), points);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1bML5\x1bLF\x20\x60\x60\x20\x40"
+        "\x1bLG\x20\x60\x60\x20\x41"}), drawing());
+}
+
+TEST_F(TestTek4105Fill, reportsFillFacilities)
+{
+    Gflinter styles[4]{};
+    Gint hatches[12]{};
+    Gflfac facilities{0, styles, hatches, 0};
+    Gint count = 0;
+
+    const Gint status = ginqfillfacil(GWSTYPE_TEK4105, numOf(hatches), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(4, facilities.n_interiors);
+    EXPECT_EQ(GHOLLOW, styles[0]);
+    EXPECT_EQ(GSOLID, styles[1]);
+    EXPECT_EQ(GPATTERN, styles[2]);
+    EXPECT_EQ(GHATCH, styles[3]);
+    EXPECT_EQ(12, count);
+}
+
+TEST_F(TestTek4105Fill, replaysPanelAtNewViewport)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    startup = readOutput().bytes.size();
+    Glimit viewport{0, 8, 0, 8};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b\x0c\x1bML1\x1bMP!\x1bLP\x20\x60\x60\x20\x40" "0"
+        "\x1bLG\x20\x62\x60\x20\x40\x1bLG\x20\x66\x60\x20\x40"
+        "\x1bLG\x20\x64\x60\x20\x40\x1bLE"}), drawing());
+}
+
 class ScriptedByteSink : public gks::TerminalByteSink
 {
 public:

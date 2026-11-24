@@ -43,6 +43,46 @@ bool clipSegment(const Gpoint &first, const Gpoint &last, const Glimit &clip,
     return true;
 }
 
+std::vector<Gpoint> clipContourEdge(const std::vector<Gpoint> &points,
+    Gfloat Gpoint::*axis, Gfloat edge, bool keepGreater)
+{
+    if (points.empty())
+    {
+        return {};
+    }
+
+    const auto inside = [=](const Gpoint &point)
+    {
+        return keepGreater ? point.*axis >= edge : point.*axis <= edge;
+    };
+    std::vector<Gpoint> result;
+    result.reserve(points.size());
+    Gpoint previous = points.back();
+    bool previousInside = inside(previous);
+    for (const Gpoint &point : points)
+    {
+        const bool pointInside = inside(point);
+        if (previousInside != pointInside)
+        {
+            const double fraction = (edge - static_cast<double>(previous.*axis))
+                / (static_cast<double>(point.*axis) - previous.*axis);
+            Gpoint intersection{
+                static_cast<Gfloat>(previous.x + fraction * (static_cast<double>(point.x) - previous.x)),
+                static_cast<Gfloat>(previous.y + fraction * (static_cast<double>(point.y) - previous.y))
+            };
+            intersection.*axis = edge;
+            result.push_back(intersection);
+        }
+        if (pointInside)
+        {
+            result.push_back(point);
+        }
+        previous = point;
+        previousInside = pointInside;
+    }
+    return result;
+}
+
 class PolygonScan
 {
 public:
@@ -107,6 +147,21 @@ void gks::forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit
     {
         visit(run);
     }
+}
+
+std::vector<Gpoint> gks::clipFillContour(const std::vector<Gpoint> &points, const Glimit &clip)
+{
+    if (clip.xmin >= clip.xmax || clip.ymin >= clip.ymax)
+    {
+        return {};
+    }
+
+    // Edges connecting clipped runs lie on the clipping boundary. Overlapping
+    // portions cancel when the renderer uses an even-odd fill rule.
+    std::vector<Gpoint> result = clipContourEdge(points, &Gpoint::x, clip.xmin, true);
+    result = clipContourEdge(result, &Gpoint::x, clip.xmax, false);
+    result = clipContourEdge(result, &Gpoint::y, clip.ymin, true);
+    return clipContourEdge(result, &Gpoint::y, clip.ymax, false);
 }
 
 Gfloat gks::workstationScale(const Gtran &transform)

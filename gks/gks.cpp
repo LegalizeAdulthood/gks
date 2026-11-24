@@ -382,6 +382,10 @@ WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
     WorkstationType type = polylineWorkstation(id, width, height,
         std::move(open), {colorCount, GCOLOR, colorCount}, palette.data());
     type.description.textFacilities = gks::terminalTextFacilities(true);
+    if (id == GWSTYPE_TEK4105)
+    {
+        describeFill(type, gks::tek4105FillFacilities());
+    }
     return type;
 }
 

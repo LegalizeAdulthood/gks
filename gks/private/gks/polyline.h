@@ -12,6 +12,8 @@ using PolylineVisitor = std::function<void(const std::vector<Gpoint> &points)>;
 void forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit &clip,
     const PolylineVisitor &visit);
 
+std::vector<Gpoint> clipFillContour(const std::vector<Gpoint> &points, const Glimit &clip);
+
 Gfloat workstationScale(const Gtran &transform);
 Gpoint mapWorkstationPoint(const Gpoint &point, const Gtran &transform, Gfloat scale);
 

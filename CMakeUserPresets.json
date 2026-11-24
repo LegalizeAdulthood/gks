@@ -1,0 +1,32 @@
+{
+  "version": 6,
+  "configurePresets": [
+
+    {
+      "name": "temp",
+      "inherits": "win32",
+      "binaryDir": "${sourceDir}/../build-gks-win32"
+    }
+
+  ],
+  "buildPresets": [
+
+    {
+      "name": "temp",
+      "inherits": "win32",
+      "configurePreset": "temp",
+      "configuration": "Release"
+    }
+
+  ],
+  "testPresets": [
+
+    {
+      "name": "temp",
+      "inherits": "win32",
+      "configurePreset": "temp",
+      "configuration": "Release"
+    }
+
+  ]
+}

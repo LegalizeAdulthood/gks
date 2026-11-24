@@ -38,6 +38,13 @@ public:
     virtual bool graphicText([[maybe_unused]] const Text &text,
         [[maybe_unused]] const Gtran &transform, [[maybe_unused]] Gextent &extent,
         [[maybe_unused]] std::string *output) const { return false; }
+    // Returning false leaves the fill to the shared vector renderer.
+    virtual bool nativeFillArea([[maybe_unused]] const FillArea &area,
+        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] std::string &output)
+    {
+        return false;
+    }
+    virtual Gint realizeFillColor(Gint colorIndex) const { return colorIndex; }
     virtual bool supportsVectorFill() const { return false; }
     virtual bool supportsStrokeText() const { return false; }
     virtual void beginVectors([[maybe_unused]] Gint colorIndex,

@@ -254,21 +254,20 @@ TEST_F(TestWorkstationDescTable, displaySpaceSize)
     ASSERT_EQ(360, size.raster.y);
 }
 
-TEST_F(TestWorkstationDescTable, fillAreaFacilities)
+TEST_F(TestWorkstationDescTable, limitsCopiedHatchesToBufferSize)
 {
     Gflinter interiorStyles[4]{};
-    Gint hatchStyles[10]{};
-    Gflfac facil{};
-    facil.interiors = interiorStyles;
-    facil.hatches = hatchStyles;
+    Gint hatchStyles[3]{0, 0, 0};
+    Gflfac facil{0, interiorStyles, hatchStyles, 0};
     Gint numAvailHatches{};
 
-    const Gint status = ginqfillfacil(wsType, numOf(hatchStyles), &numAvailHatches, &facil);
+    const Gint status = ginqfillfacil(wsType, 2, &numAvailHatches, &facil);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(0, facil.n_interiors);
-    ASSERT_EQ(0, facil.predefined);
-    ASSERT_EQ(0, numAvailHatches);
+    EXPECT_EQ(12, numAvailHatches);
+    EXPECT_EQ(-1, hatchStyles[0]);
+    EXPECT_EQ(-2, hatchStyles[1]);
+    EXPECT_EQ(0, hatchStyles[2]);
 }
 
 TEST_F(TestWorkstationDescTable, lineFacilities)
