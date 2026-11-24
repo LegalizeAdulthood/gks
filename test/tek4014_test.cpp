@@ -1961,6 +1961,82 @@ TEST_F(TestTek4010Vectors, clearsBeforeReplayingRemappedVectors)
         (TerminalBytes{readOutput().bytes.substr(size)}));
 }
 
+class TestTerminalFixedWidth : public TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+public:
+    TestTerminalFixedWidth() : TestTerminalCapture(GetParam()) {}
+
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        Glimit viewport{0, 16, 0, 16};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    Gint submit()
+    {
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+        const Gint status = gpolyline(numOf(points), points);
+        EXPECT_EQ(GERROR_NONE, status);
+        return gupdatews(wsId, GPERFORM);
+    }
+};
+
+TEST_P(TestTerminalFixedWidth, keepsNominalVectorBytesForWideRequests)
+{
+    const std::size_t startup = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, submit());
+    const TerminalBytes nominal{readOutput().bytes.substr(startup)};
+    ASSERT_FALSE(nominal.bytes.empty());
+    const std::size_t offset = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(6));
+
+    const Gint status = submit();
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(nominal, (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+TEST_P(TestTerminalFixedWidth, replaysUsingNominalVectorBytes)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(6));
+    ASSERT_EQ(GERROR_NONE, submit());
+    Glimit viewport{0, 8, 0, 8};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const std::size_t replayOffset = readOutput().bytes.size();
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const TerminalBytes replay{readOutput().bytes.substr(replayOffset)};
+    const std::size_t nominalOffset = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(1));
+    ASSERT_EQ(GERROR_NONE, submit());
+    const TerminalBytes nominal{readOutput().bytes.substr(nominalOffset)};
+    ASSERT_FALSE(nominal.bytes.empty());
+    ASSERT_GE(replay.bytes.size(), nominal.bytes.size());
+    EXPECT_EQ(nominal, (TerminalBytes{replay.bytes.substr(replay.bytes.size() - nominal.bytes.size())}));
+}
+
+TEST_P(TestTerminalFixedWidth, reportsOneNominalLineWidth)
+{
+    Glnfac facilities{};
+    Gint count = 0;
+
+    const Gint status = ginqlinefacil(GetParam(), 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1, facilities.widths);
+    EXPECT_FLOAT_EQ(1, facilities.nom_width);
+    EXPECT_FLOAT_EQ(1, facilities.min_width);
+    EXPECT_FLOAT_EQ(1, facilities.max_width);
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4010, TestTerminalFixedWidth, testing::Values(GWSTYPE_TEK4010));
+
 class TestTekStorageCellArray : public TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {
