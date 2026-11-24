@@ -1,3 +1,4 @@
+#include <gks/hp2648a.h>
 #include <gks/marker.h>
 #include <gks/stroke_text.h>
 #include <gks/workstation.h>
@@ -409,6 +410,7 @@ static const WorkstationType g_workstationTypes[] =
         gks::tek4014EnhancedHeight, gks::openTek4014Enhanced),
     tekStorageWorkstationType(GWSTYPE_TEK4010, gks::tek4010Width,
         gks::tek4010Height, gks::openTek4010),
+    polylineWorkstation(GWSTYPE_HP2648A, gks::hp2648aWidth, gks::hp2648aHeight, gks::openHp2648a),
 #ifdef GKS_HAVE_X11
     x11WorkstationType(),
 #endif

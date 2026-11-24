@@ -37,13 +37,13 @@ void PrintTo(const TerminalBytes &value, std::ostream *output)
     }
 }
 
-class TestTekCapture : public TestGKSOpen
+class TestTerminalCapture : public TestGKSOpen
 {
 protected:
     static constexpr Gint wsId = 17;
     std::string path;
 
-    explicit TestTekCapture(Gwstype type) : type(type) {}
+    explicit TestTerminalCapture(Gwstype type) : type(type) {}
 
     void SetUp() override
     {
@@ -51,7 +51,7 @@ protected:
         const testing::TestInfo *test = testing::UnitTest::GetInstance()->current_test_info();
         std::string testName = std::string{test->test_suite_name()} + "-" + test->name();
         std::replace(testName.begin(), testName.end(), '/', '-');
-        path = "tek-capture-" + testName + ".tek";
+        path = "terminal-capture-" + testName + ".bin";
         ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), type));
     }
 
@@ -81,16 +81,16 @@ private:
     Gwstype type;
 };
 
-class TestTek4014 : public TestTekCapture
+class TestTek4014 : public TestTerminalCapture
 {
 public:
-    TestTek4014() : TestTekCapture(GWSTYPE_TEK4014) {}
+    TestTek4014() : TestTerminalCapture(GWSTYPE_TEK4014) {}
 };
 
-class TestTek4105 : public TestTekCapture
+class TestTek4105 : public TestTerminalCapture
 {
 public:
-    TestTek4105() : TestTekCapture(GWSTYPE_TEK4105) {}
+    TestTek4105() : TestTerminalCapture(GWSTYPE_TEK4105) {}
 };
 
 const TerminalBytes tek4105Setup{
@@ -99,10 +99,10 @@ const TerminalBytes tek4105Setup{
     "0000" "10F40" "2G8C2F4" "3O0C2F4" "40C2F4" "5R<C2F4" "6C<C2F4" "7K4C2F4"
 };
 
-class TestTek4205 : public TestTekCapture
+class TestTek4205 : public TestTerminalCapture
 {
 public:
-    TestTek4205() : TestTekCapture(GWSTYPE_TEK4205) {}
+    TestTek4205() : TestTerminalCapture(GWSTYPE_TEK4205) {}
 };
 
 const TerminalBytes tek4205Setup{
@@ -124,16 +124,16 @@ void PrintTo(const ColorTerminalCase &value, std::ostream *output)
     *output << (value.type == GWSTYPE_TEK4105 ? "Tektronix 4105" : "Tektronix 4205");
 }
 
-class TestTekColorMarker : public TestTekCapture,
+class TestTekColorMarker : public TestTerminalCapture,
     public testing::WithParamInterface<ColorTerminalCase>
 {
 public:
-    TestTekColorMarker() : TestTekCapture(GetParam().type) {}
+    TestTekColorMarker() : TestTerminalCapture(GetParam().type) {}
 
 protected:
     void SetUp() override
     {
-        ASSERT_NO_FATAL_FAILURE(TestTekCapture::SetUp());
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
         Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
@@ -200,10 +200,10 @@ INSTANTIATE_TEST_SUITE_P(ColorTerminals, TestTekColorMarker, testing::Values(
     ColorTerminalCase{GWSTYPE_TEK4105, tek4105Setup},
     ColorTerminalCase{GWSTYPE_TEK4205, tek4205Setup}));
 
-class TestTek4014Enhanced : public TestTekCapture
+class TestTek4014Enhanced : public TestTerminalCapture
 {
 public:
-    TestTek4014Enhanced() : TestTekCapture(GWSTYPE_TEK4014_ENHANCED) {}
+    TestTek4014Enhanced() : TestTerminalCapture(GWSTYPE_TEK4014_ENHANCED) {}
 };
 
 TEST_F(TestTek4014Enhanced, restoresSolidForPointPlot)
@@ -543,17 +543,17 @@ const std::string glyphAEnhanced{
     "\x1d\x20\x64\x67\x20\x47\x20\x65\x67\x20\x49"
 };
 
-class TestTek4014Text : public TestTekCapture, public testing::WithParamInterface<Gwstype>
+class TestTek4014Text : public TestTerminalCapture, public testing::WithParamInterface<Gwstype>
 {
 public:
-    TestTek4014Text() : TestTekCapture(GetParam()) {}
+    TestTek4014Text() : TestTerminalCapture(GetParam()) {}
 
 protected:
     Gpoint anchor{0.25f, 0.25f};
 
     void SetUp() override
     {
-        ASSERT_NO_FATAL_FAILURE(TestTekCapture::SetUp());
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
         Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
@@ -696,17 +696,17 @@ TEST_F(TestTek4014Enhanced, drawsTextAfterLeavingPointPlot)
         readOutput());
 }
 
-class TestTekColorText : public TestTekCapture,
+class TestTekColorText : public TestTerminalCapture,
     public testing::WithParamInterface<ColorTerminalCase>
 {
 public:
-    TestTekColorText() : TestTekCapture(GetParam().type) {}
+    TestTekColorText() : TestTerminalCapture(GetParam().type) {}
 protected:
     Gpoint anchor{0.25f, 0.25f};
 
     void SetUp() override
     {
-        ASSERT_NO_FATAL_FAILURE(TestTekCapture::SetUp());
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
         Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
@@ -852,10 +852,10 @@ INSTANTIATE_TEST_SUITE_P(ColorTerminals, TestTekColorText, testing::Values(
     ColorTerminalCase{GWSTYPE_TEK4105, tek4105Setup},
     ColorTerminalCase{GWSTYPE_TEK4205, tek4205Setup}));
 
-class TestTekGraphicTextBase : public TestTekCapture
+class TestTekGraphicTextBase : public TestTerminalCapture
 {
 protected:
-    explicit TestTekGraphicTextBase(Gwstype type) : TestTekCapture(type),
+    explicit TestTekGraphicTextBase(Gwstype type) : TestTerminalCapture(type),
         is4205(type == GWSTYPE_TEK4205) {}
 
     const bool is4205;
@@ -863,7 +863,7 @@ protected:
 
     void SetUp() override
     {
-        ASSERT_NO_FATAL_FAILURE(TestTekCapture::SetUp());
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
         Glimit viewport{0, 100, 0, 100};
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
@@ -1133,10 +1133,10 @@ TEST_F(TestTek4014, reportsMonochromeFacilities)
     EXPECT_EQ(GMONOCHROME, facilities.coavail);
     EXPECT_EQ(2, count);
 }
-class TestTek4014Fill : public TestTekCapture, public testing::WithParamInterface<Gwstype>
+class TestTek4014Fill : public TestTerminalCapture, public testing::WithParamInterface<Gwstype>
 {
 public:
-    TestTek4014Fill() : TestTekCapture(GetParam()) {}
+    TestTek4014Fill() : TestTerminalCapture(GetParam()) {}
 
 protected:
     void drawFill(Gflinter style, Gint index = 1, Gint color = 1)
@@ -1149,7 +1149,7 @@ protected:
 
     void SetUp() override
     {
-        ASSERT_NO_FATAL_FAILURE(TestTekCapture::SetUp());
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
         Glimit viewport{0.0f, 16.0f, 0.0f, 16.0f};
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
@@ -1284,10 +1284,10 @@ TEST_F(TestTek4014Enhanced, drawsFillAfterLeavingPointPlot)
         + solidFillVectorsEnhanced}), readOutput());
 }
 
-class TekColorFillCapture : public TestTekCapture
+class TekColorFillCapture : public TestTerminalCapture
 {
 protected:
-    explicit TekColorFillCapture(Gwstype type) : TestTekCapture(type),
+    explicit TekColorFillCapture(Gwstype type) : TestTerminalCapture(type),
         fillColor(type == GWSTYPE_TEK4205 ? 15 : 5) {}
 
     const Gint fillColor;
@@ -1303,7 +1303,7 @@ protected:
     }
     void SetUp() override
     {
-        ASSERT_NO_FATAL_FAILURE(TestTekCapture::SetUp());
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
         Glimit viewport{0, 16, 0, 16};
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
@@ -1488,10 +1488,10 @@ INSTANTIATE_TEST_SUITE_P(Terminals, TestTekColorFill,
         return info.param == GWSTYPE_TEK4105 ? "Tek4105" : "Tek4205";
     });
 
-class TestTek4010 : public TestTekCapture
+class TestTek4010 : public TestTerminalCapture
 {
 public:
-    TestTek4010() : TestTekCapture(GWSTYPE_TEK4010) {}
+    TestTek4010() : TestTerminalCapture(GWSTYPE_TEK4010) {}
 };
 
 TEST_F(TestTek4010, opensAndClosesInAlphaMode)
@@ -1659,6 +1659,96 @@ TEST_F(TestTek4010Vectors, clearsBeforeReplayingRemappedVectors)
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ((TerminalBytes{"\x1b\x0c\x1d\x20\x60\x20\x40\x20\x60\x20\x50"}),
         (TerminalBytes{readOutput().bytes.substr(size)}));
+}
+
+class TestHp2648a : public TestTerminalCapture
+{
+public:
+    TestHp2648a() : TestTerminalCapture(GWSTYPE_HP2648A) {}
+
+protected:
+    void activateWithViewport()
+    {
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+};
+
+TEST_F(TestHp2648a, enablesGraphicsDisplayOnOpen)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_EQ((TerminalBytes{"\x1b*dC"}), output);
+}
+
+TEST_F(TestHp2648a, reportsVisibleRasterSize)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(GWSTYPE_HP2648A, &size);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(720, size.raster.x);
+    EXPECT_EQ(360, size.raster.y);
+}
+
+TEST_F(TestHp2648a, reportsMonochromeFacilities)
+{
+    Gcofac facilities{};
+    Gint count = 0;
+
+    const Gint status = ginqcolorfacil(GWSTYPE_HP2648A, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(2, count);
+    EXPECT_EQ(GMONOCHROME, facilities.coavail);
+}
+
+TEST_F(TestHp2648a, flushesClippedAsciiAbsoluteVectorsOnUpdate)
+{
+    ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+    Gpoint points[]{{-0.5f, 0.25f}, {0.5f, 0.25f}, {0.5f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ((TerminalBytes{"\x1b*dC"}), readOutput());
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m2a1B\x1b*pfa0,25 50,25 50,75Z"}), readOutput());
+}
+
+TEST_F(TestHp2648a, clearsGraphicsMemory)
+{
+    const Gint status = gclearws(wsId, GALWAYS);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*dA"}), readOutput());
+}
+
+TEST_F(TestHp2648a, disablesGraphicsDisplayOnClose)
+{
+    const Gint status = gclosews(wsId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*dD"}), readOutput());
+}
+
+TEST_F(TestHp2648a, clearsBeforeReplayingRemappedVectors)
+{
+    ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t offset = readOutput().bytes.size();
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m2a1B\x1b*pfa0,0 64,64Z"}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
 class ScriptedByteSink : public gks::TerminalByteSink

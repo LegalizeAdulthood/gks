@@ -2,6 +2,7 @@ add_library(gks
     include/gks/gks.h
     include/gks/gkserror.h
     character_terminal.cpp
+    hp2648a.cpp
     gks.cpp
     marker.cpp
     polyline.cpp
@@ -12,6 +13,7 @@ add_library(gks
     tek4014.cpp
     tek_color.cpp
     private/gks/character_terminal.h
+    private/gks/hp2648a.h
     private/gks/marker.h
     private/gks/polyline.h
     private/gks/tek4014.h
