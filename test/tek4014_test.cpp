@@ -2181,6 +2181,74 @@ TEST_F(TestHp2648a, clearsBeforeReplayingRemappedVectors)
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
+class TestHp2648aCellArray : public TestHp2648a
+{
+protected:
+    Grect rectangle{{0, 0.5f}, {0.5f, 0}};
+    Gidim dimensions{1, 1};
+    Gint colors[4]{1, 0, 0, 1};
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2648a::SetUp());
+        Glimit viewport{0, 8, 0, 8};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void submit()
+    {
+        ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_F(TestHp2648aCellArray, clipsReversedCellsToRectanglesSpansAndAPoint)
+{
+    rectangle = {{0.75f, 0.25f}, {-0.25f, 0.75f}};
+    dimensions = {2, 2};
+    Glimit clip{0.125f, 0.625f, 0.25f, 0.625f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m2a1b2,3 5,4E"
+        "\x1b*m1a1B\x1b*pfa1,3 1,4Z"
+        "\x1b*m1a1B\x1b*pfa2,5 5,5Z"
+        "\x1b*m2a1B\x1b*pfa1,5D"}), readOutput());
+}
+
+TEST_F(TestHp2648aCellArray, clearsTheBackgroundCellOverExistingGraphics)
+{
+    ASSERT_NO_FATAL_FAILURE(submit());
+    const std::size_t offset = readOutput().bytes.size();
+    colors[0] = 0;
+    rectangle = {{0.125f, 0.375f}, {0.375f, 0.125f}};
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ((TerminalBytes{"\x1b*m1a1b1,2 2,3E"}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+TEST_F(TestHp2648aCellArray, replaysTheRetainedRectangleAtTheNewViewport)
+{
+    ASSERT_NO_FATAL_FAILURE(submit());
+    const std::size_t offset = readOutput().bytes.size();
+    colors[0] = 0;
+    Glimit viewport{0, 4, 0, 4};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m2a1b0,1 1,2E"}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
 class TestHp2648aText : public TestHp2648a
 {
 protected:

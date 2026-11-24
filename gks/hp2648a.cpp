@@ -1,6 +1,7 @@
 #include <gks/character_terminal.h>
 #include <gks/hp2648a.h>
 #include <gks/polyline.h>
+#include <gks/raster_cell.h>
 
 #include <algorithm>
 #include <cmath>
@@ -24,7 +25,7 @@ public:
         Gint colorIndex, std::string &output) override
     {
         const char pattern = linePattern(lineType);
-        output.append(colorIndex == 0 ? "\x1b*m1a" : "\x1b*m2a");
+        appendDrawingMode(colorIndex, output);
         output.push_back(pattern);
         output.push_back('B');
 
@@ -40,6 +41,37 @@ public:
         if (pattern != '1')
         {
             output.append("\x1b*m1B");
+        }
+    }
+
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform,
+        std::string &output) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return;
+        }
+
+        const Glimit *clip = array.clip ? &*array.clip : nullptr;
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(
+            transform, clip, scale, gks::hp2648aWidth, gks::hp2648aHeight);
+        if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+        {
+            return;
+        }
+
+        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+        {
+            for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+            {
+                const std::optional<gks::CellPixelRect> cell = gks::mapCellToPixels(
+                    array.cellRectangle(column, row), transform, scale, bottomRow, bounds);
+                if (cell)
+                {
+                    appendCell(*cell, array.colorAt(column, row), output);
+                }
+            }
         }
     }
 
@@ -86,7 +118,8 @@ public:
         extent = {{upper.x, lower.y}, lower, {upper.x, lower.y}, upper, {lower.x, upper.y}};
         if (output)
         {
-            output->append(text.colorIndex == 0 ? "\x1b*m1a1b" : "\x1b*m2a1b");
+            appendDrawingMode(text.colorIndex, *output);
+            output->append("1b");
             output->push_back(static_cast<char>('0' + static_cast<int>(size)));
             output->append("m1np1Q\x1b*pfa");
             appendPosition(origin, *output);
@@ -117,6 +150,43 @@ public:
     }
 
 private:
+    static constexpr int bottomRow = gks::hp2648aHeight - 1;
+
+    static void appendDrawingMode(Gint colorIndex, std::string &output)
+    {
+        output.append(colorIndex == 0 ? "\x1b*m1a" : "\x1b*m2a");
+    }
+
+    void appendCell(const gks::CellPixelRect &cell, Gint color, std::string &output)
+    {
+        const Gpoint lower{static_cast<Gfloat>(cell.left),
+            static_cast<Gfloat>(bottomRow - (cell.bottom - 1))};
+        const Gpoint upper{static_cast<Gfloat>(cell.right - 1),
+            static_cast<Gfloat>(bottomRow - cell.top)};
+
+        if (cell.width() > 1 && cell.height() > 1)
+        {
+            // Absolute area fill accepts inclusive lower-left and upper-right dots.
+            appendDrawingMode(color, output);
+            output.append("1b");
+            appendPosition(lower, output);
+            output.push_back(' ');
+            appendPosition(upper, output);
+            output.push_back('E');
+        }
+        else if (cell.width() > 1 || cell.height() > 1)
+        {
+            polyline({lower, upper}, GLN_SOLID, color, output);
+        }
+        else
+        {
+            appendDrawingMode(color, output);
+            output.append("1B\x1b*pfa");
+            appendPosition(lower, output);
+            output.push_back('D');
+        }
+    }
+
     static bool supportsLabel(const gks::Text &text)
     {
         return text.font.font == 1 && text.font.prec == GP_STRING
