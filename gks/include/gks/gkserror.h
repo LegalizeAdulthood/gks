@@ -264,6 +264,7 @@ typedef enum GFunction
     GFN_INTERPRET_METAFILE_ITEM,
     GFN_SET_DEFERRAL_STATE,
     GFN_MESSAGE,
+    GFN_SET_LINE_REPRESENTATION,
 } GFunction;
 
 // Non-standard

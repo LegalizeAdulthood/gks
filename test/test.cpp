@@ -483,7 +483,7 @@ TEST_F(TestWorkstationDescTable, workstationStateTableLengths)
     const Gint status = ginqmaxwssttables(wsType, &tables);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(0, tables.line);
+    ASSERT_EQ(20, tables.line);
     ASSERT_EQ(0, tables.mark);
     ASSERT_EQ(0, tables.text);
     ASSERT_EQ(0, tables.fill);
@@ -3380,6 +3380,58 @@ TEST_F(TestMultipleWorkstations, rejectsMessagesForClosedWorkstations)
     const Gint result = gmessage(123, "Load paper");
 
     EXPECT_TRUE(expectError(result, GERROR_WS_NOT_OPEN, GFN_MESSAGE));
+}
+
+TEST_F(TestMultipleWorkstations, appendsDefinedLineIndicesToThePredefinedList)
+{
+    const Glnbundl selected{GLN_DASHED, 1.0f, 2};
+    ASSERT_EQ(GERROR_NONE, gsetlinerep(secondId, 9, &selected));
+    Gint last = 0;
+    Gint total = 0;
+    Gintlist indices{0, &last};
+
+    const Gint result = ginqlineindices(secondId, 1, 5, &indices, &total);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(6, total);
+    ASSERT_EQ(1, indices.number);
+    EXPECT_EQ(9, last);
+}
+
+TEST_F(TestMultipleWorkstations, realizesTheRequestedLineBundleOnItsWorkstation)
+{
+    const Glnbundl selected{GLN_DASHED, 4.0f, 2};
+    ASSERT_EQ(GERROR_NONE, gsetlinerep(secondId, 2, &selected));
+    Glnbundl realized{};
+
+    const Gint result = ginqlinerep(secondId, 2, GREALIZED, &realized);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(GLN_DASHED, realized.type);
+    EXPECT_FLOAT_EQ(1.0f, realized.width);
+    EXPECT_EQ(2, realized.color);
+}
+
+TEST_F(TestMultipleWorkstations, dispatchesEachWorkstationsOwnLineBundle)
+{
+    activateBoth();
+    const Glnbundl selected{GLN_DASHED, 1.0f, 2};
+    ASSERT_EQ(GERROR_NONE, gsetlinerep(secondId, 1, &selected));
+    Gasfs aspects{};
+    ASSERT_EQ(GERROR_NONE, ginqasf(&aspects));
+    aspects.ln_type = GBUNDLED;
+    aspects.ln_color = GBUNDLED;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+    Gpoint points[]{{0, 0}, {1, 1}};
+
+    const Gint result = gpolyline(numOf(points), points);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, first->lines.size());
+    ASSERT_EQ(1u, second->lines.size());
+    EXPECT_EQ(GLN_SOLID, first->lines.front().type);
+    EXPECT_EQ(GLN_DASHED, second->lines.front().type);
+    EXPECT_EQ(2, second->lines.front().colorIndex);
 }
 
 TEST_F(TestMultipleWorkstations, listsActiveIdsInActivationOrder)

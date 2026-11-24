@@ -326,6 +326,11 @@ struct GWSDesc
 static Gint g_standardLineTypes[] = {GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT};
 static Gint g_availMarkerTypes[] = {GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS};
 
+static constexpr Gint maxBundleIndex = 20;
+
+template<typename Bundle>
+using BundleTable = std::array<std::optional<Bundle>, maxBundleIndex + 1>;
+
 static constexpr Glnbundl g_lineBundles[] = {
     {GLN_SOLID, 1, 1}, {GLN_DASHED, 1, 1}, {GLN_DOTTED, 1, 1},
     {GLN_DASHDOT, 1, 1}, {GLN_SOLID, 5, 1}
@@ -368,7 +373,7 @@ static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
         id,
         {
             {GDC_OTHER, {width - 1.0f, height - 1.0f}, {width, height}},
-            {0, 0, 0, 0, 0, colors.colors},
+            {maxBundleIndex, 0, 0, 0, 0, colors.colors},
             {{1, g_standardLineTypes}, 1, 1.0f, 1.0f, 1.0f, numOf(g_lineBundles)},
             {{numOf(g_availMarkerTypes), g_availMarkerTypes}, 0,
                 2.0f * gks::nominalMarkerRadius, 2.0f, 2.0f * gks::maxMarkerRadius, numOf(g_markerBundles)},
@@ -535,6 +540,7 @@ struct GWSState
     bool useDefaultViewport = true;
     bool redrawNeeded = false;
     Gdefer deferral{GASAP, GSUPPRESSED};
+    BundleTable<Glnbundl> lineBundles{};
     Gint colorCount = 0;
     //- category INPUT, OUTIN
     //-- locator
@@ -695,11 +701,26 @@ const T &selectBundle(const T (&bundles)[Count], Gint index)
     return bundles[index >= 1 && index <= numOf(bundles) ? index - 1 : 0];
 }
 
+Glnbundl realizeLineBundle(const WorkstationType &type, Glnbundl bundle)
+{
+    const Glnfac &facility = type.description.lineFacilities;
+    bundle.width = std::clamp(std::round(bundle.width), facility.min_width, facility.max_width);
+    return bundle;
+}
+
 Glnbundl lineBundle(const WorkstationType &type, Gint index)
 {
-    Glnbundl bundle = selectBundle(g_lineBundles, index);
-    bundle.width = std::min(bundle.width, type.description.lineFacilities.max_width);
-    return bundle;
+    return realizeLineBundle(type, selectBundle(g_lineBundles, index));
+}
+
+template<typename Bundle>
+const Bundle &bundleForDrawing(const BundleTable<Bundle> &table, Gint index)
+{
+    if (index >= 1 && index <= maxBundleIndex && table[index])
+    {
+        return *table[index];
+    }
+    return *table[1];
 }
 
 Gflbundl fillBundle(const WorkstationType &type, Gint index)
@@ -1815,6 +1836,10 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     state.connection = connId ? connId : "";
     state.type = wsType;
     state.deferral = type->defaultDeferral;
+    for (Gint index = 1; index <= numOf(g_lineBundles); ++index)
+    {
+        state.lineBundles[index] = lineBundle(*type, index);
+    }
     state.colorCount = type->description.colorFacilities.colors;
     if (type->defaultColors)
     {
@@ -2368,6 +2393,94 @@ Gint ginqwstran(Gint wsId, Gwsti *value)
 
 ////////////////////////////////////////////////////////////////
 
+Gint gsetlinerep(Gint wsId, Gint index, const Glnbundl *value)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    constexpr GFunction function = GFN_SET_LINE_REPRESENTATION;
+    const std::optional<Glnbundl> requested = value ? std::optional<Glnbundl>(*value) : std::nullopt;
+    return setWorkstationValue<std::optional<Glnbundl>>(
+        [&]() -> std::optional<Glnbundl> & { return findWorkstation(wsId)->lineBundles[index]; },
+        &requested, function, [&] {
+            if (const GError error = checkWorkstationInquiry(wsId, value))
+            {
+                return error;
+            }
+            if (index < 1 || index > maxBundleIndex)
+            {
+                return GERROR_INVALID_LINE_INDEX;
+            }
+            const GWSState &state = *findWorkstation(wsId);
+            const WorkstationType &type = *findWorkstationType(state.type);
+            const Gintlist &types = type.description.lineFacilities.types;
+            if (value->type == 0)
+            {
+                return GERROR_LINE_TYPE_ZERO;
+            }
+            const Gint *begin = types.integers;
+            const Gint *end = begin + types.number;
+            if (std::find(begin, end, value->type) == end)
+            {
+                return GERROR_LINE_TYPE_NOT_SUPPORTED;
+            }
+            if (!(value->width >= 0) || !std::isfinite(value->width))
+            {
+                return GERROR_NEGATIVE_LINE_WIDTH;
+            }
+            return value->color < 0 || value->color >= state.colorCount
+                ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE;
+        });
+}
+
+Gint ginqlinerep(Gint wsId, Gint index, Ginqtype type, Glnbundl *value)
+{
+    return getWorkstationValue<Glnbundl>(value, [&] {
+        const GWSState &state = *findWorkstation(wsId);
+        const Glnbundl &bundle = *state.lineBundles[index];
+        return type == GREALIZED ? realizeLineBundle(*findWorkstationType(state.type), bundle) : bundle;
+    }, [&] {
+        if (const GError error = checkWorkstationInquiry(wsId, value))
+        {
+            return error;
+        }
+        if (index < 1 || index > maxBundleIndex)
+        {
+            return GERROR_INVALID_LINE_INDEX;
+        }
+        if (type != GSET && type != GREALIZED)
+        {
+            return GERROR_INVALID_ENUM;
+        }
+        return findWorkstation(wsId)->lineBundles[index]
+            ? GERROR_NONE : GERROR_LINE_REP_NOT_DEFINED;
+    });
+}
+
+Gint ginqlineindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count)
+{
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
+    }
+    if (const GError error = checkWorkstationInquiry(wsId, ids))
+    {
+        return error;
+    }
+    const BundleTable<Glnbundl> &table = findWorkstation(wsId)->lineBundles;
+    Gint indices[maxBundleIndex]{};
+    Gint total = 0;
+    for (Gint index = 1; index <= maxBundleIndex; ++index)
+    {
+        if (table[index])
+        {
+            indices[total++] = index;
+        }
+    }
+    return inquireWorkstationIds(indices, total, maxIds, start, ids, count);
+}
+
 static bool isColorComponent(Gfloat component)
 {
     return component >= 0.0f && component <= 1.0f;
@@ -2577,7 +2690,7 @@ void dispatchPrimitive(const Primitive &primitive, const Realize &realize)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
         Primitive realized = primitive;
-        realize(realized, *findWorkstationType(state.type));
+        realize(realized, state);
         realized.colorIndex = realizeColorIndex(realized.colorIndex, state.colorCount);
         state.primitives.emplace_back(std::move(realized));
         drawRetainedPrimitive(*state.backend, state.primitives.back(), state.transform.current);
@@ -2588,8 +2701,10 @@ void dispatchPolyline(const std::vector<Gpoint> &points, std::optional<Glimit> c
 {
     dispatchPrimitive(RetainedPolyline{points, g_gksState.currentLineType,
         g_gksState.currentLineColorIndex, g_gksState.currentLineWidthScale, clip},
-        [](RetainedPolyline &line, const WorkstationType &type) {
-            const Glnbundl bundle = lineBundle(type, g_gksState.currentLineIndex);
+        [](RetainedPolyline &line, const GWSState &state) {
+            const WorkstationType &type = *findWorkstationType(state.type);
+            const Glnbundl bundle = realizeLineBundle(type,
+                bundleForDrawing(state.lineBundles, g_gksState.currentLineIndex));
             const Gasfs &asf = g_gksState.asfs;
             line.lineType = asf.ln_type == GBUNDLED ? bundle.type : line.lineType;
             line.widthScale = asf.ln_width == GBUNDLED ? bundle.width : line.widthScale;
@@ -2695,8 +2810,8 @@ Gint gfillarea(Gint numPoints, Gpoint *points)
         normalizeVector({g_gksState.currentPatternSize.x, 0}, transform),
         normalizeVector({0, g_gksState.currentPatternSize.y}, transform),
         normalizePoint(g_gksState.currentPatternRef, transform)
-    }, [](gks::FillArea &area, const WorkstationType &type) {
-        const Gflbundl bundle = fillBundle(type, g_gksState.currentFillIndex);
+    }, [](gks::FillArea &area, const GWSState &state) {
+        const Gflbundl bundle = fillBundle(*findWorkstationType(state.type), g_gksState.currentFillIndex);
         const Gasfs &asf = g_gksState.asfs;
         area.interior = asf.fl_inter == GBUNDLED ? bundle.interior : area.interior;
         area.styleIndex = asf.fl_style == GBUNDLED ? bundle.style : area.styleIndex;
@@ -2763,7 +2878,7 @@ Gint gpolymarker(Gint numPoints, Gpoint *points)
         asf.mk_size == GBUNDLED ? bundle.size : g_gksState.currentMarkerSize,
         asf.mk_color == GBUNDLED ? bundle.color : g_gksState.currentMarkerColorIndex
     };
-    dispatchPrimitive(markers, [](RetainedPolymarker &markers, const WorkstationType &type) {});
+    dispatchPrimitive(markers, [](RetainedPolymarker &markers, const GWSState &state) {});
     return GERROR_NONE;
 }
 
@@ -2945,7 +3060,7 @@ Gint gtext(Gpoint *start, const Gchar *text)
     if (*text)
     {
         dispatchPrimitive(makeText(*start, text, currentNormalization()),
-            [](gks::Text &text, const WorkstationType &type) {});
+            [](gks::Text &text, const GWSState &state) {});
     }
     return GERROR_NONE;
 }

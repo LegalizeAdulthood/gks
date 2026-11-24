@@ -356,6 +356,8 @@ typedef struct Gtxfp
     Gtxprec prec;
 } Gtxfp;
 
+typedef enum Ginqtype { GSET, GREALIZED } Ginqtype;
+
 typedef struct Glnbundl
 {
     Gint type;
@@ -526,6 +528,9 @@ Gint ginqpredfillrep(Gwstype wsType, Gint index, Gflbundl *value);
 Gint ginqpredpatrep(Gwstype wsType, Gint index, Gint buffSize, Gptbundl *value);
 Gint ginqpatfacil(Gwstype wsType, Gint *predefined);
 Gint ginqpredcolorrep(Gwstype wsType, Gint index, Gcobundl *value);
+Gint gsetlinerep(Gint wsId, Gint index, const Glnbundl *value);
+Gint ginqlinerep(Gint wsId, Gint index, Ginqtype type, Glnbundl *value);
+Gint ginqlineindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count);
 Gint ginqlinefacil(Gwstype wsType, Gint buffSize, Gint *numLineTypes, Glnfac *value);
 Gint ginqmarkerfacil(Gwstype wsType, Gint buffSIze, Gint *numMarkerTypes, Gmkfac *value);
 Gint ginqtextfacil(Gwstype wsType, Gint buffSize, Gint *numFontPrecs, Gtxfac *value);
@@ -570,8 +575,6 @@ Gint gmessage(Gint wsId, const Gchar *text);
 Gint gupdatews(Gint wsId, Gregen flag);
 
 Gint ginqcolorindices(Gint wsId, Gint sizeIndices, Gint start, Gintlist *indices, Gint *numIndices);
-typedef enum Ginqtype { GSET, GREALIZED } Ginqtype;
-
 // The legacy inquiry returns the requested representation.
 Gint ginqcolorrep(Gint wsId, Gint index, Gcobundl *value);
 Gint ginqcolorrepvalue(Gint wsId, Gint index, Ginqtype type, Gcobundl *value);
