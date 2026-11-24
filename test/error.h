@@ -50,3 +50,13 @@ inline testing::AssertionResult expectError(Gint status, GError errNum, GFunctio
     }
     return testing::AssertionSuccess();
 }
+
+inline testing::AssertionResult expectInquiryError(Gint status, GError expected)
+{
+    if (status != expected || !g_recordedErrors.empty())
+    {
+        return testing::AssertionFailure() << "expected indicator " << expected
+            << " and no callbacks, got " << status << " and " << g_recordedErrors.size();
+    }
+    return testing::AssertionSuccess();
+}

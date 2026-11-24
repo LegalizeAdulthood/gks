@@ -577,16 +577,14 @@ namespace
 const std::function<GError()> noError = [] { return GERROR_NONE; };
 
 template <typename T>
-GError inquireGKSValue(T *dest, const T &source, GFunction fn, const std::function<GError()> &check = noError)
+GError inquireGKSValue(T *dest, const T &source, const std::function<GError()> &check = noError)
 {
     if (g_opState == GGKCL)
     {
-        reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, fn, g_errFile);
         return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
     }
     if (const GError error = check())
     {
-        reportError(error, fn, g_errFile);
         return error;
     }
 
@@ -595,16 +593,14 @@ GError inquireGKSValue(T *dest, const T &source, GFunction fn, const std::functi
 }
 
 template <typename T>
-GError inquireGKSValue(const T &body, GFunction fn, const std::function<GError()> &check = noError)
+GError inquireGKSValue(const T &body, const std::function<GError()> &check = noError)
 {
     if (g_opState == GGKCL)
     {
-        reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, fn, g_errFile);
         return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
     }
     if (const GError error = check())
     {
-        reportError(error, fn, g_errFile);
         return error;
     }
 
@@ -654,16 +650,14 @@ Gint setGksValue(T &dest, T *source, GFunction fn, const std::function<GError()>
 }
 
 template <typename T>
-Gint getWorkstationValue(T *dest, const std::function<const T &()> &source, GFunction fn, const std::function<GError()> &check)
+Gint getWorkstationValue(T *dest, const std::function<const T &()> &source, const std::function<GError()> &check)
 {
     if (g_opState == GGKCL || g_opState == GGKOP)
     {
-        reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, fn, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
     }
     if (const GError error = check())
     {
-        reportError(error, fn, g_errFile);
         return error;
     }
 
@@ -731,19 +725,19 @@ GError missingWorkstationTypeError(Gwstype wsType)
 }
 
 template <typename Body>
-Gint inquireWorkstationType(Gwstype wsType, GFunction fn, const Body &body)
+Gint inquireWorkstationType(Gwstype wsType, const Body &body)
 {
     const WorkstationType *type = findWorkstationType(wsType);
-    return inquireGKSValue([&] { body(type->description); }, fn,
+    return inquireGKSValue([&] { body(type->description); },
         [type, wsType] { return type ? GERROR_NONE : missingWorkstationTypeError(wsType); });
 }
 
 template <typename Count, typename Body>
-Gint inquirePredefined(Gwstype wsType, Gint index, Gint first, GFunction fn,
+Gint inquirePredefined(Gwstype wsType, Gint index, Gint first,
     GError invalid, GError undefined, const Count &count, const Body &body)
 {
     const WorkstationType *type = findWorkstationType(wsType);
-    return inquireGKSValue([&] { body(*type); }, fn, [&] {
+    return inquireGKSValue([&] { body(*type); }, [&] {
         if (!type)
         {
             return missingWorkstationTypeError(wsType);
@@ -1002,7 +996,7 @@ Gint ginterpret(const Ggksmit *item, const Gchar *data)
 
 Gint ginqasf(Gasfs *value)
 {
-    return inquireGKSValue(value, g_gksState.asfs, GFN_INQUIRE_ASPECT_SOURCE_FLAGS);
+    return inquireGKSValue(value, g_gksState.asfs);
 }
 
 Gint ginqavailwstypes(Gint bufSize, Gint start, Gintlist *wsTypes, Gint *numTypes)
@@ -1017,38 +1011,37 @@ Gint ginqavailwstypes(Gint bufSize, Gint start, Gintlist *wsTypes, Gint *numType
             {
                 wsTypes->integers[i] = g_workstationTypes[offset + i].id;
             }
-        },
-        GFN_INQUIRE_AVAILABLE_WORKSTATION_TYPES);
+        });
 }
 
 Gint ginqcharexpan(Gfloat *value)
 {
-    return inquireGKSValue(value, g_gksState.currentCharExpandFactor, GFN_INQUIRE_CHARACTER_EXPANSION_FACTOR);
+    return inquireGKSValue(value, g_gksState.currentCharExpandFactor);
 }
 
 Gint ginqcharbase(Gpoint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentCharBase, GFN_INQUIRE_CHARACTER_BASE);
+    return inquireGKSValue(value, g_gksState.currentCharBase);
 }
 
 Gint ginqcharheight(Gfloat *value)
 {
-    return inquireGKSValue(value, g_gksState.currentCharHeight, GFN_INQUIRE_CHARACTER_HEIGHT);
+    return inquireGKSValue(value, g_gksState.currentCharHeight);
 }
 
 Gint ginqcharspace(Gfloat *value)
 {
-    return inquireGKSValue(value, g_gksState.currentCharSpacing, GFN_INQUIRE_CHARACTER_SPACING);
+    return inquireGKSValue(value, g_gksState.currentCharSpacing);
 }
 
 Gint ginqcharwidth(Gfloat *value)
 {
-    return inquireGKSValue(value, g_gksState.currentCharWidth, GFN_INQUIRE_CHARACTER_WIDTH);
+    return inquireGKSValue(value, g_gksState.currentCharWidth);
 }
 
 Gint ginqcharup(Gpoint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentCharUp, GFN_INQUIRE_CHARACTER_UP_VECTOR);
+    return inquireGKSValue(value, g_gksState.currentCharUp);
 }
 
 Gint ginqclip(Gcliprect *value)
@@ -1059,83 +1052,82 @@ Gint ginqclip(Gcliprect *value)
             value->ind = g_gksState.clipping;
             const Glimit identity = {0.0f, 1.0f, 0.0f, 1.0f};
             value->rec = identity;
-        },
-        GFN_INQUIRE_CLIPPING);
+        });
 }
 
 Gint ginqcurrntrannum(Gint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentTransform, GFN_INQUIRE_CURRENT_NORMALIZATION_TRANSFORMATION_NUMBER);
+    return inquireGKSValue(value, g_gksState.currentTransform);
 }
 
 Gint ginqfillcolorind(Gint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentFillColorIndex, GFN_INQUIRE_FILL_COLOR_INDEX);
+    return inquireGKSValue(value, g_gksState.currentFillColorIndex);
 }
 
 Gint ginqfillind(Gint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentFillIndex, GFN_INQUIRE_FILL_INDEX);
+    return inquireGKSValue(value, g_gksState.currentFillIndex);
 }
 
 Gint ginqfillstyle(Gflinter *value)
 {
-    return inquireGKSValue(value, g_gksState.currentFillStyle, GFN_INQUIRE_FILL_STYLE);
+    return inquireGKSValue(value, g_gksState.currentFillStyle);
 }
 
 Gint ginqfillstyleind(Gint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentFillStyleIndex, GFN_INQUIRE_FILL_STYLE_INDEX);
+    return inquireGKSValue(value, g_gksState.currentFillStyleIndex);
 }
 
 Gint ginqlevelgks(Glevel *value)
 {
-    return inquireGKSValue(value, g_gksDescription.level, GFN_INQUIRE_LEVEL_OF_GKS);
+    return inquireGKSValue(value, g_gksDescription.level);
 }
 
 Gint ginqlinecolorind(Gint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentLineColorIndex, GFN_INQUIRE_LINE_COLOR_INDEX);
+    return inquireGKSValue(value, g_gksState.currentLineColorIndex);
 }
 
 Gint ginqlineind(Gint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentLineIndex, GFN_INQUIRE_LINE_INDEX);
+    return inquireGKSValue(value, g_gksState.currentLineIndex);
 }
 
 Gint ginqlinetype(Gint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentLineType, GFN_INQUIRE_LINE_TYPE);
+    return inquireGKSValue(value, g_gksState.currentLineType);
 }
 
 Gint ginqlinewidth(Gfloat *value)
 {
-    return inquireGKSValue(value, g_gksState.currentLineWidthScale, GFN_INQUIRE_LINE_WIDTH_SCALE_FACTOR);
+    return inquireGKSValue(value, g_gksState.currentLineWidthScale);
 }
 
 Gint ginqmarkercolorind(Gint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentMarkerColorIndex, GFN_INQUIRE_MARKER_COLOR_INDEX);
+    return inquireGKSValue(value, g_gksState.currentMarkerColorIndex);
 }
 
 Gint ginqmarkerind(Gint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentMarkerIndex, GFN_INQUIRE_MARKER_INDEX);
+    return inquireGKSValue(value, g_gksState.currentMarkerIndex);
 }
 
 Gint ginqmarkersize(Gfloat *value)
 {
-    return inquireGKSValue(value, g_gksState.currentMarkerSize, GFN_INQUIRE_MARKER_SIZE);
+    return inquireGKSValue(value, g_gksState.currentMarkerSize);
 }
 
 Gint ginqmarkertype(Gint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentMarkerType, GFN_INQUIRE_MARKER_TYPE);
+    return inquireGKSValue(value, g_gksState.currentMarkerType);
 }
 
 Gint ginqmaxntrannum(Gint *value)
 {
-    return inquireGKSValue(value, g_gksDescription.numTrans, GFN_INQUIRE_MAXIMUM_NORMALIZATION_TRANSFORMATION_NUMBER);
+    return inquireGKSValue(value, g_gksDescription.numTrans);
 }
 
 Gint ginqntrannum(Gint bufSize, Gint start, Gintlist *numbers, Gint *count)
@@ -1148,7 +1140,7 @@ Gint ginqntrannum(Gint bufSize, Gint start, Gintlist *numbers, Gint *count)
         {
             numbers->integers[i] = offset + i;
         }
-    }, GFN_INQUIRE_NORMALIZATION_TRANSFORMATION_NUMBERS, [&] {
+    }, [&] {
         return !numbers || !count || (bufSize > 0 && !numbers->integers)
             ? GERROR_C_NULLPTR : GERROR_NONE;
     });
@@ -1162,7 +1154,7 @@ static const Gtran &normalizationTransform(Gint number)
 Gint ginqntran(Gint num, Gtran *value)
 {
     return inquireGKSValue([&] { *value = normalizationTransform(num); },
-        GFN_INQUIRE_NORMALIZATION_TRANSFORMATION, [&] {
+        [&] {
             if (num < 0 || num > g_gksDescription.numTrans)
             {
                 return GERROR_INVALID_TRAN_NUM;
@@ -1183,7 +1175,7 @@ Gint ginqopenws(Gint maxIds, Gint start, Gintlist *wsids, Gint *actualIds)
             {
                 std::copy_n(g_gksState.openWs + offset, count, wsids->integers);
             }
-        }, GFN_INQUIRE_SET_OF_OPEN_WORKSTATION);
+        });
 }
 
 Gint ginqopst(Gopst *value)
@@ -1194,54 +1186,54 @@ Gint ginqopst(Gopst *value)
 
 Gint ginqpatheight(Gpoint *value)
 {
-    return inquireGKSValue(value, Gpoint{0, g_gksState.currentPatternSize.y}, GFN_INQUIRE_PATTERN_HEGIHT);
+    return inquireGKSValue(value, Gpoint{0, g_gksState.currentPatternSize.y});
 }
 
 Gint ginqpatrefpt(Gpoint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentPatternRef, GFN_INQUIRE_PATTERN_REFERENCE_POINT);
+    return inquireGKSValue(value, g_gksState.currentPatternRef);
 }
 
 Gint ginqpatwidth(Gpoint *value)
 {
-    return inquireGKSValue(value, Gpoint{g_gksState.currentPatternSize.x, 0}, GFN_INQUIRE_PATTERN_WIDTH);
+    return inquireGKSValue(value, Gpoint{g_gksState.currentPatternSize.x, 0});
 }
 
 Gint ginqtextpath(Gtxpath *value)
 {
-    return inquireGKSValue(value, g_gksState.currentTextPath, GFN_INQUIRE_TEXT_PATH);
+    return inquireGKSValue(value, g_gksState.currentTextPath);
 }
 
 Gint ginqtextalign(Gtxalign *value)
 {
-    return inquireGKSValue(value, g_gksState.currentTextAlign, GFN_INQUIRE_TEXT_ALIGNMENT);
+    return inquireGKSValue(value, g_gksState.currentTextAlign);
 }
 
 Gint ginqtextcolorind(Gint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentTextColorIndex, GFN_INQUIRE_TEXT_COLOR_INDEX);
+    return inquireGKSValue(value, g_gksState.currentTextColorIndex);
 }
 
 Gint ginqtextfontprec(Gtxfp *value)
 {
-    return inquireGKSValue(value, g_gksState.currentTextFontPrec, GFN_INQUIRE_TEXT_FONT_PRECISION);
+    return inquireGKSValue(value, g_gksState.currentTextFontPrec);
 }
 
 Gint ginqtextind(Gint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentTextIndex, GFN_INQUIRE_TEXT_INDEX);
+    return inquireGKSValue(value, g_gksState.currentTextIndex);
 }
 
 Gint ginqwsmaxnum(Gwsmax *value)
 {
-    return inquireGKSValue(value, g_gksDescription.wsmax, GFN_INQUIRE_WORKSTATION_MAXIMUM_NUMBERS);
+    return inquireGKSValue(value, g_gksDescription.wsmax);
 }
 
 ////////////////////////////////////////////////////////////////
 
 Gint ginqcolorfacil(Gwstype wsType, Gint buffSize, Gint *numColorIndices, Gcofac *value)
 {
-    return inquireWorkstationType(wsType, GFN_INQUIRE_COLOR_FACILITIES,
+    return inquireWorkstationType(wsType,
         [numColorIndices, value](const GWSDesc &desc)
         {
             *numColorIndices = desc.colorFacilities.colors;
@@ -1251,13 +1243,13 @@ Gint ginqcolorfacil(Gwstype wsType, Gint buffSize, Gint *numColorIndices, Gcofac
 
 Gint ginqdisplaysize(Gwstype wsType, Gdspsize *value)
 {
-    return inquireWorkstationType(wsType, GFN_INQUIRE_DISPLAY_SPACE_SIZE,
+    return inquireWorkstationType(wsType,
         [value](const GWSDesc &desc) { *value = desc.displaySpaceSize; });
 }
 
 Gint ginqfillfacil(Gwstype wsType, Gint buffSize, Gint *facilSize, Gflfac *value)
 {
-    return inquireWorkstationType(wsType, GFN_INQUIRE_FILL_FACILITIES,
+    return inquireWorkstationType(wsType,
         [buffSize, facilSize, value](const GWSDesc &desc)
         {
             value->n_interiors = desc.numAvailFillAreaIntStyles;
@@ -1271,7 +1263,7 @@ Gint ginqfillfacil(Gwstype wsType, Gint buffSize, Gint *facilSize, Gflfac *value
 
 Gint ginqpredlinerep(Gwstype wsType, Gint index, Glnbundl *value)
 {
-    return inquirePredefined(wsType, index, 1, GFN_INQUIRE_PREDEFINED_LINE_REP,
+    return inquirePredefined(wsType, index, 1,
         GERROR_INVALID_LINE_INDEX, GERROR_LINE_REP_NOT_PREDEFINED,
         [](const WorkstationType &) { return numOf(g_lineBundles); },
         [&](const WorkstationType &type) {
@@ -1281,7 +1273,7 @@ Gint ginqpredlinerep(Gwstype wsType, Gint index, Glnbundl *value)
 
 Gint ginqpredmarkerrep(Gwstype wsType, Gint index, Gmkbundl *value)
 {
-    return inquirePredefined(wsType, index, 1, GFN_INQUIRE_PREDEFINED_MARKER_REP,
+    return inquirePredefined(wsType, index, 1,
         GERROR_INVALID_MARKER_INDEX, GERROR_MARKER_REP_NOT_PREDEFINED,
         [](const WorkstationType &) { return numOf(g_markerBundles); },
         [&](const WorkstationType &) {
@@ -1291,7 +1283,7 @@ Gint ginqpredmarkerrep(Gwstype wsType, Gint index, Gmkbundl *value)
 
 Gint ginqpredtextrep(Gwstype wsType, Gint index, Gtxbundl *value)
 {
-    return inquirePredefined(wsType, index, 1, GFN_INQUIRE_PREDEFINED_TEXT_REP,
+    return inquirePredefined(wsType, index, 1,
         GERROR_INVALID_TEXT_INDEX, GERROR_TEXT_REP_NOT_PREDEFINED,
         [](const WorkstationType &) { return numOf(g_textBundles); },
         [&](const WorkstationType &) {
@@ -1301,7 +1293,7 @@ Gint ginqpredtextrep(Gwstype wsType, Gint index, Gtxbundl *value)
 
 Gint ginqpredfillrep(Gwstype wsType, Gint index, Gflbundl *value)
 {
-    return inquirePredefined(wsType, index, 1, GFN_INQUIRE_PREDEFINED_FILL_REP,
+    return inquirePredefined(wsType, index, 1,
         GERROR_INVALID_FILL_INDEX, GERROR_FILL_REP_NOT_PREDEFINED,
         [](const WorkstationType &) { return numOf(g_fillBundles); },
         [&](const WorkstationType &type) {
@@ -1313,7 +1305,7 @@ Gint ginqpatfacil(Gwstype wsType, Gint *predefined)
 {
     const WorkstationType *type = findWorkstationType(wsType);
     return inquireGKSValue([&] { *predefined = type->predefinedPatterns; },
-        GFN_INQUIRE_PATTERN_FACILITIES, [&] {
+        [&] {
             return type ? GERROR_NONE : missingWorkstationTypeError(wsType);
         });
 }
@@ -1322,7 +1314,7 @@ Gint ginqpredpatrep(Gwstype wsType, Gint index, Gint buffSize, Gptbundl *value)
 {
     const WorkstationType *type = findWorkstationType(wsType);
     return inquireGKSValue([&] { type->predefinedPattern(index, buffSize, *value); },
-        GFN_INQUIRE_PREDEFINED_PATTERN_REP, [&] {
+        [&] {
             if (!type)
             {
                 return missingWorkstationTypeError(wsType);
@@ -1342,7 +1334,7 @@ Gint ginqpredpatrep(Gwstype wsType, Gint index, Gint buffSize, Gptbundl *value)
 
 Gint ginqpredcolorrep(Gwstype wsType, Gint index, Gcobundl *value)
 {
-    return inquirePredefined(wsType, index, 0, GFN_INQUIRE_PREDEFINED_COLOR_REP,
+    return inquirePredefined(wsType, index, 0,
         GERROR_NEGATIVE_COLOR_INDEX, GERROR_COLOR_REP_NOT_PREDEFINED,
         [](const WorkstationType &type) { return type.description.colorFacilities.predefined; },
         [&](const WorkstationType &type) {
@@ -1352,7 +1344,7 @@ Gint ginqpredcolorrep(Gwstype wsType, Gint index, Gcobundl *value)
 
 Gint ginqlinefacil(Gwstype wsType, Gint buffSize, Gint *numLineTypes, Glnfac *value)
 {
-    return inquireWorkstationType(wsType, GFN_INQUIRE_LINE_FACILITIES,
+    return inquireWorkstationType(wsType,
         [buffSize, numLineTypes, value](const GWSDesc &desc)
         {
             const Glnfac &facil = desc.lineFacilities;
@@ -1369,7 +1361,7 @@ Gint ginqlinefacil(Gwstype wsType, Gint buffSize, Gint *numLineTypes, Glnfac *va
 
 Gint ginqmarkerfacil(Gwstype wsType, Gint buffSize, Gint *numMarkerTypes, Gmkfac *value)
 {
-    return inquireWorkstationType(wsType, GFN_INQUIRE_MARKER_FACILITIES,
+    return inquireWorkstationType(wsType,
         [buffSize, numMarkerTypes, value](const GWSDesc &desc)
         {
             const Gmkfac &facil = desc.markerFacilities;
@@ -1387,7 +1379,7 @@ Gint ginqmarkerfacil(Gwstype wsType, Gint buffSize, Gint *numMarkerTypes, Gmkfac
 
 Gint ginqtextfacil(Gwstype wsType, Gint buffSize, Gint *numFontPrecs, Gtxfac *value)
 {
-    return inquireWorkstationType(wsType, GFN_INQUIRE_TEXT_FACILITIES,
+    return inquireWorkstationType(wsType,
         [buffSize, numFontPrecs, value](const GWSDesc &desc)
         {
             const Gtxfac &facil = desc.textFacilities;
@@ -1407,7 +1399,7 @@ Gint ginqtextfacil(Gwstype wsType, Gint buffSize, Gint *numFontPrecs, Gtxfac *va
 
 Gint ginqmaxwssttables(Gwstype wsType, Gwstables *value)
 {
-    return inquireWorkstationType(wsType, GFN_INQUIRE_MAXIMUM_LENGTH_OF_WORKSTATION_STATE_TABLES,
+    return inquireWorkstationType(wsType,
         [value](const GWSDesc &desc) { *value = desc.tableSizes; });
 }
 
@@ -2126,12 +2118,10 @@ Gint ginqcolorindices(Gint wsId, Gint sizeIndices, Gint start, Gintlist *indices
 {
     if (g_opState == GGKCL)
     {
-        reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_INQUIRE_COLOR_INDICES, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
     }
     if (!wsIsOpen(wsId))
     {
-        reportError(GERROR_WS_NOT_OPEN, GFN_INQUIRE_COLOR_INDICES, g_errFile);
         return GERROR_WS_NOT_OPEN;
     }
 
@@ -2149,7 +2139,6 @@ Gint ginqcolorrep(Gint wsId, Gint index, Gcobundl *value)
 {
     return getWorkstationValue<Gcobundl>(value,
         [=]() -> const Gcobundl & { return findWorkstation(wsId)->colorTable[index]; },
-        GFN_INQUIRE_COLOR_REPRESENTATION,
         [wsId, index]
         {
             if (!wsIsOpen(wsId))
@@ -2168,12 +2157,10 @@ Gint ginqwsconntype(Gint wsId, Gint buffSize, Gint *ctSize, Gwsct *ct)
 {
     if (g_opState == GGKCL || g_opState == GGKOP)
     {
-        reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_INQUIRE_WORKSTATION_CONNECTION_AND_TYPE, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
     }
     if (!wsIsOpen(wsId))
     {
-        reportError(GERROR_WS_NOT_OPEN, GFN_INQUIRE_WORKSTATION_CONNECTION_AND_TYPE, g_errFile);
         return GERROR_WS_NOT_OPEN;
     }
 
@@ -2188,7 +2175,7 @@ Gint ginqwscategory(Gwstype wsType, Gwscat *value)
 {
     const WorkstationType *type = findWorkstationType(wsType);
     return inquireGKSValue([&] { *value = GOUTPUT; },
-        GFN_INQUIRE_WORKSTATION_CATEGORY, [&] {
+        [&] {
             return !type ? missingWorkstationTypeError(wsType)
                 : (value ? GERROR_NONE : GERROR_C_NULLPTR);
         });
@@ -2198,7 +2185,7 @@ Gint ginqwsclass(Gwstype wsType, Gwsclass *value)
 {
     const WorkstationType *type = findWorkstationType(wsType);
     return inquireGKSValue([&] { *value = type->classification; },
-        GFN_INQUIRE_WORKSTATION_CLASSIFICATION, [&] {
+        [&] {
             return !type ? missingWorkstationTypeError(wsType)
                 : (value ? GERROR_NONE : GERROR_C_NULLPTR);
         });
@@ -2221,7 +2208,7 @@ Gint ginqwsst(Gint wsId, Gwsstate *value)
 {
     const Gwsstate state = wsIsActive(wsId) ? GACTIVE : GINACTIVE;
     return getWorkstationValue<Gwsstate>(value, [&]() -> const Gwsstate & { return state; },
-        GFN_INQUIRE_WORKSTATION_STATE, [&] { return checkWorkstationInquiry(wsId, value); });
+        [&] { return checkWorkstationInquiry(wsId, value); });
 }
 
 Gint ginqwsdeferupdatest(Gint wsId, Gwsdus *value)
@@ -2232,7 +2219,7 @@ Gint ginqwsdeferupdatest(Gint wsId, Gwsdus *value)
         state = {GASAP, ws.primitives.empty() ? GEMPTY : GNOTEMPTY, GSUPPRESSED,
             ws.redrawNeeded || ws.transform.wstus == GPENDING ? GYES : GNO};
         return state;
-    }, GFN_INQUIRE_WORKSTATION_DEFERRAL_AND_UPDATE_STATE,
+    },
         [&] { return checkWorkstationInquiry(wsId, value); });
 }
 
@@ -2240,7 +2227,6 @@ Gint ginqwstran(Gint wsId, Gwsti *value)
 {
     return getWorkstationValue<Gwsti>(value,
         [=]() -> const Gwsti & { return findWorkstation(wsId)->transform; },
-        GFN_INQUIRE_WORKSTATION_TRANSFORMATION,
         [wsId] { return wsIsOpen(wsId) ? GERROR_NONE : GERROR_WS_NOT_OPEN; });
 }
 
@@ -2801,7 +2787,6 @@ Gint ginqtextextent(Gint wsId, Gpoint *pos, const Gchar *text, Gextent *value)
         }
         error = GERROR_FONT_PREC_NOT_SUPPORTED;
     }
-    reportError(error, GFN_INQUIRE_TEXT_EXTENT, g_errFile);
     return error;
 }
 

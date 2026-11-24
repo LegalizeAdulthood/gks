@@ -464,7 +464,7 @@ TEST_F(TestWorkstationDescTable, rejectsALineBundleThatIsNotPredefined)
 
     const Gint status = ginqpredlinerep(wsType, 6, &bundle);
 
-    EXPECT_TRUE(expectError(status, GERROR_LINE_REP_NOT_PREDEFINED, GFN_INQUIRE_PREDEFINED_LINE_REP));
+    EXPECT_TRUE(expectInquiryError(status, GERROR_LINE_REP_NOT_PREDEFINED));
 }
 
 TEST_F(TestWorkstationDescTable, rejectsPatternInquiryOnHp2648a)
@@ -521,7 +521,7 @@ TEST_F(TestGKSOpen, unavailableWorkstationTypeHasNoDisplayFacilities)
 
     const Gint status = ginqdisplaysize(unavailableWsType, &size);
 
-    EXPECT_TRUE(expectError(status, GERROR_WSTYPE_DOES_NOT_EXIST, GFN_INQUIRE_DISPLAY_SPACE_SIZE));
+    EXPECT_TRUE(expectInquiryError(status, GERROR_WSTYPE_DOES_NOT_EXIST));
 }
 
 TEST_F(TestGKSOpen, unavailableWorkstationTypeCannotOpen)
@@ -538,7 +538,7 @@ TEST_F(TestGKSOpen, unknownPositiveWorkstationTypeIsInvalid)
 
     const Gint status = ginqdisplaysize(1000, &size);
 
-    EXPECT_TRUE(expectError(status, GERROR_INVALID_WSTYPE, GFN_INQUIRE_DISPLAY_SPACE_SIZE));
+    EXPECT_TRUE(expectInquiryError(status, GERROR_INVALID_WSTYPE));
 }
 
 TEST_F(TestGKSOpen, defaultsToUnitLineWidthScaleFactor)
@@ -559,7 +559,7 @@ TEST_F(TestWorkstationDescTableError, colorFacilities)
 
     const Gint status = ginqcolorfacil(badWsType, buffSize, &numColors, &facil);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_WSTYPE, GFN_INQUIRE_COLOR_FACILITIES));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_INVALID_WSTYPE));
 }
 
 TEST_F(TestWorkstationDescTableError, displaySpaceSize)
@@ -568,7 +568,7 @@ TEST_F(TestWorkstationDescTableError, displaySpaceSize)
 
     const Gint status = ginqdisplaysize(badWsType, &size);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_WSTYPE, GFN_INQUIRE_DISPLAY_SPACE_SIZE));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_INVALID_WSTYPE));
 }
 
 TEST_F(TestWorkstationDescTableError, fillAreaFacilities)
@@ -582,7 +582,7 @@ TEST_F(TestWorkstationDescTableError, fillAreaFacilities)
 
     const Gint status = ginqfillfacil(badWsType, numOf(hatchStyles), &numAvailHatches, &facil);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_WSTYPE, GFN_INQUIRE_FILL_FACILITIES));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_INVALID_WSTYPE));
 }
 
 TEST_F(TestWorkstationDescTableError, lineFacilities)
@@ -593,7 +593,7 @@ TEST_F(TestWorkstationDescTableError, lineFacilities)
 
     const Gint status = ginqlinefacil(badWsType, numOf(lineTypes), &numLineTypes, &value);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_WSTYPE, GFN_INQUIRE_LINE_FACILITIES));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_INVALID_WSTYPE));
 }
 
 TEST_F(TestWorkstationDescTableError, markerFacilities)
@@ -604,7 +604,7 @@ TEST_F(TestWorkstationDescTableError, markerFacilities)
 
     const Gint status = ginqmarkerfacil(badWsType, numOf(markerTypes), &numMarkerTypes, &value);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_WSTYPE, GFN_INQUIRE_MARKER_FACILITIES));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_INVALID_WSTYPE));
 }
 
 TEST_F(TestWorkstationDescTableError, textFacilities)
@@ -617,7 +617,7 @@ TEST_F(TestWorkstationDescTableError, textFacilities)
 
     const Gint status = ginqtextfacil(badWsType, buffSize, &numFontPrec, &facil);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_WSTYPE, GFN_INQUIRE_TEXT_FACILITIES));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_INVALID_WSTYPE));
 }
 
 TEST_F(TestWorkstationDescTableError, workstationStateTableLengths)
@@ -626,7 +626,7 @@ TEST_F(TestWorkstationDescTableError, workstationStateTableLengths)
 
     const Gint status = ginqmaxwssttables(badWsType, &tables);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_WSTYPE, GFN_INQUIRE_MAXIMUM_LENGTH_OF_WORKSTATION_STATE_TABLES));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_INVALID_WSTYPE));
 }
 
 TEST_F(TestGKSOpen, setClippingIndicator)
@@ -760,7 +760,7 @@ TEST_F(TestWSOpen, textExtentReportsUnsupportedRealization)
 
     const Gint status = ginqtextextent(wsId, &pos, "Hello, World!", &value);
 
-    EXPECT_TRUE(expectError(status, GERROR_FONT_PREC_NOT_SUPPORTED, GFN_INQUIRE_TEXT_EXTENT));
+    EXPECT_TRUE(expectInquiryError(status, GERROR_FONT_PREC_NOT_SUPPORTED));
 }
 
 TEST(TestWorkstation, closeLastWorkstationEntersGGKOPState)
@@ -2330,7 +2330,7 @@ TEST_F(TestSetWorkstationDependentStateErrorHandling, getColorIndices)
 
     const Gint status = ginqcolorindices(wsId + 1, numOf(colors), 0, &indices, &numIndices);
 
-    ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_INQUIRE_COLOR_INDICES));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_WS_NOT_OPEN));
 }
 
 TEST_F(TestSetWorkstationDependentStateErrorHandling, getColorRepresentationWorkstationNotOpen)
@@ -2340,7 +2340,7 @@ TEST_F(TestSetWorkstationDependentStateErrorHandling, getColorRepresentationWork
 
     const Gint status = ginqcolorrep(wsId + 1, index, &value);
 
-    ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_INQUIRE_COLOR_REPRESENTATION));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_WS_NOT_OPEN));
 }
 
 TEST_F(TestSetWorkstationDependentStateErrorHandling, getColorRepresentationInvalidIndex)
@@ -2349,7 +2349,7 @@ TEST_F(TestSetWorkstationDependentStateErrorHandling, getColorRepresentationInva
 
     const Gint status = ginqcolorrep(wsId, -1, &value);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_COLOR_INDEX, GFN_INQUIRE_COLOR_REPRESENTATION));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_INVALID_COLOR_INDEX));
 }
 
 TEST_F(TestSetWorkstationDependentStateErrorHandling, getConnectionAndType)
@@ -2360,7 +2360,7 @@ TEST_F(TestSetWorkstationDependentStateErrorHandling, getConnectionAndType)
 
     const Gint status = ginqwsconntype(wsId + 1, buffSize, &numCts, &ct);
 
-    ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_INQUIRE_WORKSTATION_CONNECTION_AND_TYPE));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_WS_NOT_OPEN));
 }
 
 TEST_F(TestSetWorkstationDependentStateErrorHandling, getWorkstationTransformationWSNotOpen)
@@ -2369,7 +2369,7 @@ TEST_F(TestSetWorkstationDependentStateErrorHandling, getWorkstationTransformati
 
     const Gint status = ginqwstran(wsId + 1, &transform);
 
-    ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_INQUIRE_WORKSTATION_TRANSFORMATION));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_WS_NOT_OPEN));
 }
 
 TEST_F(TestSetWorkstationDependentStateErrorHandling, setColorRepresentationBadIndex)

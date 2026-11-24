@@ -23,7 +23,7 @@ add_library(gks
     private/gks/tek4205.h
     private/gks/text.h
     private/gks/workstation.h
-    ../doc/Level_ma.txt)
+    ../doc/Level_ma.md)
 target_include_directories(gks PUBLIC include PRIVATE private)
 target_folder(gks "Libraries")
 

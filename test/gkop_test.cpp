@@ -136,7 +136,7 @@ TEST_F(TestGKSOpenInquire, colorIndices)
 
     status = ginqcolorindices(wsId, sizeof(values), 0, &indices, &numIndices);
 
-    ASSERT_TRUE(expectError(status, GERROR_WS_NOT_OPEN, GFN_INQUIRE_COLOR_INDICES));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_WS_NOT_OPEN));
 }
 
 TEST_F(TestGKSOpenInquire, colorRepresentation)
@@ -145,7 +145,7 @@ TEST_F(TestGKSOpenInquire, colorRepresentation)
     Gcobundl value{};
     status = ginqcolorrep(wsId, index, &value);
 
-    ASSERT_TRUE(expectError(status, GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_INQUIRE_COLOR_REPRESENTATION));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_NOT_STATE_WSOP_WSAC_SGOP));
 }
 
 TEST_F(TestGKSOpenInquire, textExtent)
@@ -154,7 +154,7 @@ TEST_F(TestGKSOpenInquire, textExtent)
     Gextent value{};
     status = ginqtextextent(wsId, &pos, "Hello, world!", &value);
 
-    ASSERT_TRUE(expectError(status, GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_INQUIRE_TEXT_EXTENT));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_NOT_STATE_WSOP_WSAC_SGOP));
 }
 
 TEST_F(TestGKSOpenInquire, ginqwsconntype)
@@ -164,7 +164,7 @@ TEST_F(TestGKSOpenInquire, ginqwsconntype)
     Gint numCts{};
     status = ginqwsconntype(wsId + 1, buffSize, &numCts, &ct);
 
-    ASSERT_TRUE(expectError(status, GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_INQUIRE_WORKSTATION_CONNECTION_AND_TYPE));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_NOT_STATE_WSOP_WSAC_SGOP));
 }
 
 TEST_F(TestGKSOpenInquire, ginqwstran)
@@ -172,7 +172,7 @@ TEST_F(TestGKSOpenInquire, ginqwstran)
     Gwsti transform{};
     status = ginqwstran(wsId, &transform);
 
-    ASSERT_TRUE(expectError(status, GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_INQUIRE_WORKSTATION_TRANSFORMATION));
+    ASSERT_TRUE(expectInquiryError(status, GERROR_NOT_STATE_WSOP_WSAC_SGOP));
 }
 
 TEST_F(TestGKSOpen, gsetcolorrep)
