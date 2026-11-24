@@ -1886,6 +1886,74 @@ TEST_F(TestHp2648a, clearsBeforeReplayingRemappedVectors)
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
+struct HpLinePattern
+{
+    const char *name;
+    Gint type;
+    const char *selection;
+};
+
+class TestHp2648aPattern : public TestHp2648a,
+    public testing::WithParamInterface<HpLinePattern>
+{
+};
+
+TEST_P(TestHp2648aPattern, selectsNativePatternAndRestoresSolid)
+{
+    ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+    const HpLinePattern &pattern = GetParam();
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(pattern.type));
+    Gpoint points[]{{0, 0}, {1, 1}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{std::string{"\x1b*dC"} + pattern.selection
+        + "\x1b*pfa0,0 100,100Z\x1b*m1B"}), readOutput());
+}
+
+INSTANTIATE_TEST_SUITE_P(Standard, TestHp2648aPattern,
+    testing::Values(HpLinePattern{"Dashed", GLN_DASHED, "\x1b*m2a4B"},
+        HpLinePattern{"Dotted", GLN_DOTTED, "\x1b*m2a7B"},
+        HpLinePattern{"DashDot", GLN_DASHDOT, "\x1b*m2a8B"}),
+    [](const testing::TestParamInfo<HpLinePattern> &info) { return info.param.name; });
+
+TEST_F(TestHp2648a, reportsFourStandardLineTypes)
+{
+    Gint types[4]{};
+    Gint count = 0;
+    Glnfac facilities{};
+    facilities.types = {numOf(types), types};
+
+    const Gint status = ginqlinefacil(GWSTYPE_HP2648A, numOf(types), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(4, count);
+    EXPECT_EQ((std::vector<Gint>{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT}),
+        (std::vector<Gint>{std::begin(types), std::end(types)}));
+}
+
+TEST_F(TestHp2648a, replaysRetainedPatternAndDrawingMode)
+{
+    ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(0));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t offset = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_SOLID));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(1));
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m1a4B\x1b*pfa0,0 64,64Z\x1b*m1B"}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
 class ScriptedByteSink : public gks::TerminalByteSink
 {
 public:

@@ -403,6 +403,14 @@ WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
     return type;
 }
 
+WorkstationType hp2648aWorkstationType()
+{
+    WorkstationType type = polylineWorkstation(GWSTYPE_HP2648A, gks::hp2648aWidth,
+        gks::hp2648aHeight, gks::openHp2648a);
+    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    return type;
+}
+
 static const WorkstationType g_workstationTypes[] =
 {
     tekColorWorkstationType(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
@@ -415,7 +423,7 @@ static const WorkstationType g_workstationTypes[] =
         gks::tek4014EnhancedHeight, gks::openTek4014Enhanced),
     tekStorageWorkstationType(GWSTYPE_TEK4010, gks::tek4010Width,
         gks::tek4010Height, gks::openTek4010),
-    polylineWorkstation(GWSTYPE_HP2648A, gks::hp2648aWidth, gks::hp2648aHeight, gks::openHp2648a),
+    hp2648aWorkstationType(),
 #ifdef GKS_HAVE_X11
     x11WorkstationType(),
 #endif
