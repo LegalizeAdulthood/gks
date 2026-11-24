@@ -1619,6 +1619,67 @@ INSTANTIATE_TEST_SUITE_P(Terminals, TestTekColorCellArray,
     testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205),
     [](const testing::TestParamInfo<Gwstype> &info) { return tekColorTestName(info.param); });
 
+class TestTekPanelPatternAlignment : public TekColorFillCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+public:
+    TestTekPanelPatternAlignment() : TekColorFillCapture(GetParam()) {}
+
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TekColorFillCapture::SetUp());
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+        ASSERT_EQ(GERROR_NONE, gsetfillstyleind(16));
+        points[0].x = points[3].x = -0.25f;
+    }
+
+    void submit()
+    {
+        ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    void changePatternGeometry()
+    {
+        Gpoint origin{0.3f, 0.7f};
+        Gpoint size{0.18f, 0.24f};
+        ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+        ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+    }
+};
+
+TEST_P(TestTekPanelPatternAlignment, keepsTheNativePanelPatternAfterGeometryChanges)
+{
+    ASSERT_NO_FATAL_FAILURE(submit());
+    const TerminalBytes original = drawing();
+    ASSERT_NE(std::string::npos, original.bytes.find("\x1bMPA0"));
+    startup = readOutput().bytes.size();
+    ASSERT_NO_FATAL_FAILURE(changePatternGeometry());
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ(original, drawing());
+}
+
+TEST_P(TestTekPanelPatternAlignment, keepsTheNativePanelPatternOnRemappedReplay)
+{
+    ASSERT_NO_FATAL_FAILURE(changePatternGeometry());
+    ASSERT_NO_FATAL_FAILURE(submit());
+    startup = readOutput().bytes.size();
+    Glimit viewport{0, 8, 0, 8};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b\x0c\x1bML1\x1bMPA0\x1bLP\x20\x60\x60\x20\x40" "0"
+        "\x1bLG\x20\x62\x60\x20\x40\x1bLG\x20\x66\x60\x20\x40"
+        "\x1bLG\x20\x64\x60\x20\x40\x1bLE"}), drawing());
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4105, TestTekPanelPatternAlignment, testing::Values(GWSTYPE_TEK4105));
+
 class TestTekColorFill : public TekColorFillCapture, public testing::WithParamInterface<Gwstype>
 {
 public:
