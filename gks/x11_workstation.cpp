@@ -5,6 +5,7 @@
 #include <gks/x11_workstation.h>
 
 #include <X11/Xlib.h>
+#include <X11/Xutil.h>
 
 #include <algorithm>
 #include <array>
@@ -428,6 +429,30 @@ public:
         const bool nativeClip = fitsXCoordinate(bounds.left) && fitsXCoordinate(bounds.top);
         const std::optional<NativeText> layout = realizeText(text, transform, nativeClip);
         extent = layout ? layout->extent : gks::strokeTextExtent(text);
+        return true;
+    }
+
+    bool supportsPixelReadback() const override { return true; }
+
+    bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
+        std::size_t stride) const override
+    {
+        const auto destroy = [](XImage *image) { XDestroyImage(image); };
+        const std::unique_ptr<XImage, decltype(destroy)> image(XGetImage(display.get(),
+            backing, upperLeft.x, height - 1 - upperLeft.y, dimensions.x,
+            dimensions.y, AllPlanes, ZPixmap), destroy);
+        if (!image)
+        {
+            return false;
+        }
+        for (Gint row = 0; row < dimensions.y; ++row)
+        {
+            for (Gint column = 0; column < dimensions.x; ++column)
+            {
+                colors[row * stride + column] =
+                    XGetPixel(image.get(), column, row) == background ? 0 : 1;
+            }
+        }
         return true;
     }
 
