@@ -268,6 +268,46 @@ TEST_F(TestWorkstationDescTable, enumeratesNormalizationNumbersIncludingZero)
     EXPECT_EQ(2, numbers[2]);
 }
 
+TEST_F(TestWorkstationDescTable, reportsAnEmptyGdpList)
+{
+    Gintlist identifiers{};
+
+    const Gint result = ginqavailgdp(wsType, &identifiers);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(0, identifiers.number);
+}
+
+TEST_F(TestWorkstationDescTable, rejectsUnknownGdpInquiry)
+{
+    Ggdpfac facility{};
+
+    const Gint result = ginqgdp(wsType, 1, &facility);
+
+    EXPECT_EQ(GERROR_WSTYPE_INVALID_GDP, result);
+    EXPECT_TRUE(g_recordedErrors.empty());
+}
+
+TEST_F(TestWorkstationDescTable, rejectsStateMutationInsideTheErrorHandler)
+{
+    Gint mutation = GERROR_NONE;
+    g_errorObserver = [&] { mutation = gsetlinewidth(2.0f); };
+
+    const Gint result = gescape(0, nullptr, 0, nullptr, nullptr);
+
+    g_errorObserver = {};
+
+    ASSERT_TRUE(expectError(result, GERROR_INVALID_ESCAPE_ID, GFN_ESCAPE));
+    EXPECT_EQ(GERROR_IN_ERROR_HANDLER, mutation);
+}
+
+TEST_F(TestWorkstationDescTable, rejectsEscapeIdentifierZero)
+{
+    const Gint result = gescape(0, nullptr, 0, nullptr, nullptr);
+
+    EXPECT_TRUE(expectError(result, GERROR_INVALID_ESCAPE_ID, GFN_ESCAPE));
+}
+
 TEST_F(TestWorkstationDescTable, colorFacilities)
 {
     Gcofac facil{};
@@ -2571,6 +2611,27 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+TEST_F(TestPolylineDispatch, emergencyClosesAnActiveWorkstation)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+
+    const Gint result = gemergencyclosegks();
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(GGKCL, getGksOpState());
+
+    EXPECT_EQ(GERROR_NONE, gopengks(stderr, 0));
+}
+
+TEST_F(TestPolylineDispatch, rejectsMetafileReadOnAnOutputWorkstation)
+{
+    Ggksmit item{};
+
+    const Gint result = ggetgksm(wsId, &item);
+
+    EXPECT_TRUE(expectError(result, GERROR_WS_NOT_MI, GFN_GET_METAFILE_ITEM_TYPE));
+}
 
 TEST_F(TestPolylineDispatch, inquiresAnActiveWorkstation)
 {

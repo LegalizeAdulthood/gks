@@ -33,7 +33,26 @@ Gint numOf(T (&ary)[N])
 {
     return static_cast<Gint>(N);
 }
-static Gfile *g_errFile = NULL;
+static Gfile *g_errFile = stderr;
+static bool g_inErrorHandler = false;
+
+static Gint reportError(Gint error, GFunction function, Gfile *file)
+{
+    if (error == GERROR_NONE)
+    {
+        return error;
+    }
+    if (!g_inErrorHandler)
+    {
+        struct ErrorState
+        {
+            ErrorState() { g_inErrorHandler = true; }
+            ~ErrorState() { g_inErrorHandler = false; }
+        } state;
+        gerrorhand(error, function, file);
+    }
+    return error;
+}
 static Gopst g_opState = GGKCL;
 
 enum
@@ -561,12 +580,12 @@ GError inquireGKSValue(T *dest, const T &source, GFunction fn, const std::functi
 {
     if (g_opState == GGKCL)
     {
-        gerrorhand(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, fn, g_errFile);
+        reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, fn, g_errFile);
         return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
     }
     if (const GError error = check())
     {
-        gerrorhand(error, fn, g_errFile);
+        reportError(error, fn, g_errFile);
         return error;
     }
 
@@ -579,12 +598,12 @@ GError inquireGKSValue(const T &body, GFunction fn, const std::function<GError()
 {
     if (g_opState == GGKCL)
     {
-        gerrorhand(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, fn, g_errFile);
+        reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, fn, g_errFile);
         return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
     }
     if (const GError error = check())
     {
-        gerrorhand(error, fn, g_errFile);
+        reportError(error, fn, g_errFile);
         return error;
     }
 
@@ -597,12 +616,12 @@ Gint setGksValue(T &dest, T source, GFunction fn, const std::function<GError()> 
 {
     if (g_opState == GGKCL)
     {
-        gerrorhand(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, fn, g_errFile);
+        reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, fn, g_errFile);
         return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
     }
     if (const GError error = check())
     {
-        gerrorhand(error, fn, g_errFile);
+        reportError(error, fn, g_errFile);
         return error;
     }
 
@@ -615,17 +634,17 @@ Gint setGksValue(T &dest, T *source, GFunction fn, const std::function<GError()>
 {
     if (g_opState == GGKCL)
     {
-        gerrorhand(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, fn, g_errFile);
+        reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, fn, g_errFile);
         return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
     }
     if (!source)
     {
-        gerrorhand(GERROR_C_NULLPTR, fn, g_errFile);
+        reportError(GERROR_C_NULLPTR, fn, g_errFile);
         return GERROR_C_NULLPTR;
     }
     if (const GError error = check())
     {
-        gerrorhand(error, fn, g_errFile);
+        reportError(error, fn, g_errFile);
         return error;
     }
 
@@ -638,12 +657,12 @@ Gint getWorkstationValue(T *dest, const std::function<const T &()> &source, GFun
 {
     if (g_opState == GGKCL || g_opState == GGKOP)
     {
-        gerrorhand(GERROR_NOT_STATE_WSOP_WSAC_SGOP, fn, g_errFile);
+        reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, fn, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
     }
     if (const GError error = check())
     {
-        gerrorhand(error, fn, g_errFile);
+        reportError(error, fn, g_errFile);
         return error;
     }
 
@@ -656,12 +675,12 @@ Gint setWorkstationValue(const std::function<T &()> &dest, const T *source, GFun
 {
     if (g_opState == GGKCL || g_opState == GGKOP)
     {
-        gerrorhand(GERROR_NOT_STATE_WSOP_WSAC_SGOP, fn, g_errFile);
+        reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, fn, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
     }
     if (const Gint error = check())
     {
-        gerrorhand(error, fn, g_errFile);
+        reportError(error, fn, g_errFile);
         return error;
     }
 
@@ -787,27 +806,36 @@ Gint gerrorlog(Gint errNum, Gint funcName, Gfile *errFile)
 
 Gint gescape(Gint function, Gescin *indata, Gint bufsize, Gescout *outdata, Gint *escoutSize)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState == GGKCL)
     {
-        gerrorhand(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, GFN_ESCAPE, g_errFile);
+        reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, GFN_ESCAPE, g_errFile);
         return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
     }
-    return GERROR_NONE;
+    return reportError(function == 0 ? GERROR_INVALID_ESCAPE_ID : GERROR_ESCAPE_NOT_SUPPORTED,
+        GFN_ESCAPE, g_errFile);
 }
 
 ////////////////////////////////////////////////////////////////
 
 Gint gopengks(Gfile *errfile, Glong memory)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     // Validate errfile first before we use it to report state errors
     if (errfile == nullptr)
     {
-        gerrorhand(GERROR_INVALID_ERROR_FILE, GFN_OPEN_GKS, stderr);
+        reportError(GERROR_INVALID_ERROR_FILE, GFN_OPEN_GKS, stderr);
         return GERROR_INVALID_ERROR_FILE;
     }
     if (g_opState != GGKCL)
     {
-        gerrorhand(GERROR_NOT_STATE_GKCL, GFN_OPEN_GKS, errfile);
+        reportError(GERROR_NOT_STATE_GKCL, GFN_OPEN_GKS, errfile);
         return GERROR_NOT_STATE_GKCL;
     }
 
@@ -819,17 +847,157 @@ Gint gopengks(Gfile *errfile, Glong memory)
 
 Gint gclosegks()
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState != GGKOP)
     {
-        gerrorhand(GERROR_NOT_STATE_GKOP, GFN_CLOSE_GKS, g_errFile);
+        reportError(GERROR_NOT_STATE_GKOP, GFN_CLOSE_GKS, g_errFile);
         return GERROR_NOT_STATE_GKOP;
     }
 
     g_opState = GGKCL;
+    g_errFile = stderr;
     return GERROR_NONE;
 }
 
 ////////////////////////////////////////////////////////////////
+
+Gint gemergencyclosegks(void)
+{
+    GError result = GERROR_NONE;
+    for (GWSState &state : g_wsState)
+    {
+        if (!state.backend)
+        {
+            continue;
+        }
+        if (!state.backend->close())
+        {
+            result = GERROR_IO_ERROR_WHILE_WRITING_WS;
+        }
+        state = {};
+    }
+    g_gksState = g_initialGksState;
+    g_opState = GGKCL;
+    Gfile *const file = g_errFile;
+    g_errFile = stderr;
+    return reportError(result, GFN_EMERGENCY_CLOSE_GKS, file);
+}
+
+Gint ginqavailgdp(Gwstype wsType, Gintlist *identifiers)
+{
+    if (g_opState == GGKCL)
+    {
+        return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
+    }
+    if (!findWorkstationType(wsType))
+    {
+        return missingWorkstationTypeError(wsType);
+    }
+    if (!identifiers)
+    {
+        return GERROR_C_NULLPTR;
+    }
+    identifiers->number = 0;
+    return GERROR_NONE;
+}
+
+Gint ginqgdp(Gwstype wsType, Gint function, Ggdpfac *value)
+{
+    Gintlist identifiers{};
+    const Gint status = ginqavailgdp(wsType, &identifiers);
+    return status == GERROR_NONE ? GERROR_WSTYPE_INVALID_GDP : status;
+}
+
+static Gint rejectMetafileInput(Gint wsId, GFunction function)
+{
+    GError error = GERROR_WS_NOT_MI;
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        error = GERROR_NOT_STATE_WSOP_WSAC_SGOP;
+    }
+    else if (wsId < 0)
+    {
+        error = GERROR_INVALID_WSID;
+    }
+    else if (!wsIsOpen(wsId))
+    {
+        error = GERROR_WS_NOT_OPEN;
+    }
+    return reportError(error, function, g_errFile);
+}
+
+Gint gwritegksm(Gint wsId, Gint type, Gint length, const Gchar *data)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    GError error = GERROR_WS_NOT_MO;
+    if (g_opState != GWSAC && g_opState != GSGOP)
+    {
+        error = GERROR_NOT_STATE_WSAC_SGOP;
+    }
+    else if (wsId < 0)
+    {
+        error = GERROR_INVALID_WSID;
+    }
+    else if (!wsIsActive(wsId))
+    {
+        error = GERROR_WS_NOT_ACTIVE;
+    }
+    return reportError(error, GFN_WRITE_METAFILE_ITEM, g_errFile);
+}
+
+Gint ggetgksm(Gint wsId, Ggksmit *item)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    return rejectMetafileInput(wsId, GFN_GET_METAFILE_ITEM_TYPE);
+}
+
+Gint greadgksm(Gint wsId, Gint length, Gchar *data)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    return rejectMetafileInput(wsId, GFN_READ_METAFILE_ITEM);
+}
+
+Gint ginterpret(const Ggksmit *item, const Gchar *data)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    GError error = GERROR_FUNCTION_NOT_SUPPORTED;
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        error = GERROR_NOT_STATE_WSOP_WSAC_SGOP;
+    }
+    else if (!item)
+    {
+        error = GERROR_INVALID_ITEM;
+    }
+    else if (item->length < 0)
+    {
+        error = GERROR_INVALID_ITEM_LENGTH;
+    }
+    else if (item->length > 0 && !data)
+    {
+        error = GERROR_INVALID_ITEM_CONTENT_DATA;
+    }
+    else if (item->type > 100)
+    {
+        error = GERROR_CANT_INTERPRET_ITEM;
+    }
+    return reportError(error, GFN_INTERPRET_METAFILE_ITEM, g_errFile);
+}
 
 Gint ginqasf(Gasfs *value)
 {
@@ -1246,12 +1414,20 @@ Gint ginqmaxwssttables(Gwstype wsType, Gwstables *value)
 
 Gint gselntran(Gint value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentTransform, value, GFN_SELECT_NORMALIZATION_TRANSFORMATION,
         [value] { return value < 0 || value > g_gksDescription.numTrans ? GERROR_INVALID_TRAN_NUM : GERROR_NONE; });
 }
 
 Gint gsetasf(Gasfs *value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.asfs, value, GFN_SET_ASPECT_SOURCE_FLAGS, [value]
     {
         const Gasfs &flags = *value;
@@ -1267,12 +1443,20 @@ Gint gsetasf(Gasfs *value)
 
 Gint gsetcharexpan(Gfloat value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentCharExpandFactor, value, GFN_SET_CHARACTER_EXPANSION_FACTOR,
         [value] { return value > 0.0f && std::isfinite(value) ? GERROR_NONE : GERROR_CHAR_EXPANSION_NOT_POSITIVE; });
 }
 
 Gint gsetcharheight(Gfloat value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     const Gint status = setGksValue(g_gksState.currentCharHeight, value, GFN_SET_CHARACTER_HEIGHT,
         [value] { return value > 0.0f && std::isfinite(value)
             ? GERROR_NONE : GERROR_CHAR_HEIGHT_NOT_POSITIVE; });
@@ -1285,12 +1469,20 @@ Gint gsetcharheight(Gfloat value)
 
 Gint gsetcharspace(Gfloat value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentCharSpacing, value, GFN_SET_CHARACTER_SPACING,
         [value] { return std::isfinite(value) ? GERROR_NONE : GERROR_MATH_ERROR; });
 }
 
 Gint gsetcharup(Gpoint *value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     const double length = value ? std::hypot(static_cast<double>(value->x), value->y) : 0;
     const Gint status = setGksValue(g_gksState.currentCharUp, value, GFN_SET_CHARACTER_UP_VECTOR,
         [value, length]
@@ -1312,6 +1504,10 @@ Gint gsetcharup(Gpoint *value)
 
 Gint gsetclip(Gclip value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.clipping, value, GFN_SET_CLIPPING_INDICATOR);
 }
 
@@ -1323,52 +1519,88 @@ static Gint setPrimitiveColorIndex(Gint &current, Gint value, GFunction function
 
 Gint gsetfillcolorind(Gint value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setPrimitiveColorIndex(g_gksState.currentFillColorIndex, value, GFN_SET_FILL_AREA_COLOR_INDEX);
 }
 
 Gint gsetfillind(Gint value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentFillIndex, value, GFN_SET_FILL_AREA_INDEX,
         [value] { return value < 1 ? GERROR_INVALID_FILL_INDEX : GERROR_NONE; });
 }
 
 Gint gsetfillstyle(Gflinter value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentFillStyle, value, GFN_SET_FILL_AREA_INTERIOR_STYLE,
         [value] { return value >= GHOLLOW && value <= GHATCH ? GERROR_NONE : GERROR_INVALID_ENUM; });
 }
 
 Gint gsetfillstyleind(Gint value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentFillStyleIndex, value, GFN_SET_FILL_AREA_STYLE_INDEX,
         [value] { return value == 0 ? GERROR_FILL_STYLE_ZERO : GERROR_NONE; });
 }
 
 Gint gsetlinecolorind(Gint value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setPrimitiveColorIndex(g_gksState.currentLineColorIndex, value, GFN_SET_POLYLINE_COLOR_INDEX);
 }
 
 Gint gsetlineind(Gint value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentLineIndex, value, GFN_SET_POLYLINE_INDEX,
         [value] { return value < 1 ? GERROR_INVALID_LINE_INDEX : GERROR_NONE; });
 }
 
 Gint gsetlinetype(Gint value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentLineType, value, GFN_SET_LINETYPE,
         [value] { return value == 0 ? GERROR_LINE_TYPE_ZERO : GERROR_NONE; });
 }
 
 Gint gsetlinewidth(Gfloat value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentLineWidthScale, value, GFN_SET_LINE_WIDTH_SCALE_FACTOR,
         [value] { return value >= 0 && std::isfinite(value) ? GERROR_NONE : GERROR_NEGATIVE_LINE_WIDTH; });
 }
 
 Gint gsetpatsize(Gpoint *size)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentPatternSize, size, GFN_SET_PATTERN_SIZE,
         [size] { return size->x > 0 && size->y > 0 && std::isfinite(size->x) && std::isfinite(size->y)
             ? GERROR_NONE : GERROR_PATTERN_SIZE_NOT_POSITIVE; });
@@ -1376,6 +1608,10 @@ Gint gsetpatsize(Gpoint *size)
 
 Gint gsetpatrefpt(Gpoint *reference)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentPatternRef, reference, GFN_SET_PATTERN_REFERENCE_POINT,
         [reference] { return std::isfinite(reference->x) && std::isfinite(reference->y)
             ? GERROR_NONE : GERROR_MATH_ERROR; });
@@ -1383,29 +1619,49 @@ Gint gsetpatrefpt(Gpoint *reference)
 
 Gint gsetmarkercolorind(Gint value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setPrimitiveColorIndex(g_gksState.currentMarkerColorIndex, value, GFN_SET_POLYMARKER_COLOR_INDEX);
 }
 
 Gint gsetmarkerind(Gint value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentMarkerIndex, value, GFN_SET_POLYMARKER_INDEX,
         [value] { return value < 1 ? GERROR_INVALID_MARKER_INDEX : GERROR_NONE; });
 }
 
 Gint gsetmarkersize(Gfloat value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentMarkerSize, value, GFN_SET_MARKER_SIZE_SCALE_FACTOR,
         [value] { return value >= 0 && std::isfinite(value) ? GERROR_NONE : GERROR_NEGATIVE_MARKER_SIZE; });
 }
 
 Gint gsetmarkertype(Gint value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentMarkerType, value, GFN_SET_MARKER_TYPE,
         [value] { return value == 0 ? GERROR_MARKER_TYPE_ZERO : GERROR_NONE; });
 }
 
 Gint gsettextpath(Gtxpath value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentTextPath, value, GFN_SET_TEXT_PATH,
         [value] { return value >= GTP_RIGHT && value <= GTP_DOWN
             ? GERROR_NONE : GERROR_INVALID_ENUM; });
@@ -1413,6 +1669,10 @@ Gint gsettextpath(Gtxpath value)
 
 Gint gsettextalign(Gtxalign *value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentTextAlign, value, GFN_SET_TEXT_ALIGNMENT,
         [value] { return value->hor >= GAH_NORMAL && value->hor <= GAH_RIGHT
             && value->ver >= GAV_NORMAL && value->ver <= GAV_BOTTOM
@@ -1421,11 +1681,19 @@ Gint gsettextalign(Gtxalign *value)
 
 Gint gsettextcolorind(Gint value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setPrimitiveColorIndex(g_gksState.currentTextColorIndex, value, GFN_SET_TEXT_COLOR_INDEX);
 }
 
 Gint gsettextfontprec(Gtxfp *fontPrec)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentTextFontPrec, fontPrec, GFN_SET_TEXT_FONT_AND_PRECISION,
         [fontPrec]
         {
@@ -1440,12 +1708,20 @@ Gint gsettextfontprec(Gtxfp *fontPrec)
 
 Gint gsettextind(Gint value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.currentTextIndex, value, GFN_SET_TEXT_INDEX,
         [value] { return value < 1 ? GERROR_INVALID_TEXT_INDEX : GERROR_NONE; });
 }
 
 Gint gsetviewport(Gint transform, Glimit *value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.transforms[transform - 1].v, value, GFN_SET_VIEWPORT,
         [transform, value]
         {
@@ -1467,6 +1743,10 @@ Gint gsetviewport(Gint transform, Glimit *value)
 
 Gint gsetwindow(Gint tranId, Glimit *value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     return setGksValue(g_gksState.transforms[tranId-1].w, value, GFN_SET_WINDOW,
         [tranId, value] {
             if (tranId < 1)
@@ -1485,32 +1765,36 @@ Gint gsetwindow(Gint tranId, Glimit *value)
 
 Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState == GGKCL)
     {
-        gerrorhand(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, GFN_OPEN_WORKSTATION, g_errFile);
+        reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, GFN_OPEN_WORKSTATION, g_errFile);
         return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
     }
     const WorkstationType *type = findWorkstationType(wsType);
     if (!type)
     {
         const GError error = missingWorkstationTypeError(wsType);
-        gerrorhand(error, GFN_OPEN_WORKSTATION, g_errFile);
+        reportError(error, GFN_OPEN_WORKSTATION, g_errFile);
         return error;
     }
     if (wsId < 0)
     {
-        gerrorhand(GERROR_INVALID_WSID, GFN_OPEN_WORKSTATION, g_errFile);
+        reportError(GERROR_INVALID_WSID, GFN_OPEN_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
     }
     if (wsIsOpen(wsId))
     {
-        gerrorhand(GERROR_WS_IS_OPEN, GFN_OPEN_WORKSTATION, g_errFile);
+        reportError(GERROR_WS_IS_OPEN, GFN_OPEN_WORKSTATION, g_errFile);
         return GERROR_WS_IS_OPEN;
     }
 
     if (g_gksState.numOpenWs == g_gksDescription.wsmax.open)
     {
-        gerrorhand(GERROR_MAX_OPEN_WS_EXCEEDED, GFN_OPEN_WORKSTATION, g_errFile);
+        reportError(GERROR_MAX_OPEN_WS_EXCEEDED, GFN_OPEN_WORKSTATION, g_errFile);
         return GERROR_MAX_OPEN_WS_EXCEEDED;
     }
 
@@ -1536,7 +1820,7 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     if (!state.backend)
     {
         state = {};
-        gerrorhand(GERROR_WS_CANT_OPEN, GFN_OPEN_WORKSTATION, g_errFile);
+        reportError(GERROR_WS_CANT_OPEN, GFN_OPEN_WORKSTATION, g_errFile);
         return GERROR_WS_CANT_OPEN;
     }
 
@@ -1550,24 +1834,28 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
 
 Gint gclosews(Gint wsId)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState == GGKCL || g_opState == GGKOP)
     {
-        gerrorhand(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_CLOSE_WORKSTATION, g_errFile);
+        reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_CLOSE_WORKSTATION, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
     }
     if (wsId < 0)
     {
-        gerrorhand(GERROR_INVALID_WSID, GFN_CLOSE_WORKSTATION, g_errFile);
+        reportError(GERROR_INVALID_WSID, GFN_CLOSE_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
     }
     if (wsIsActive(wsId))
     {
-        gerrorhand(GERROR_WS_IS_ACTIVE, GFN_CLOSE_WORKSTATION, g_errFile);
+        reportError(GERROR_WS_IS_ACTIVE, GFN_CLOSE_WORKSTATION, g_errFile);
         return GERROR_WS_IS_ACTIVE;
     }
     if (!wsIsOpen(wsId))
     {
-        gerrorhand(GERROR_WS_NOT_OPEN, GFN_CLOSE_WORKSTATION, g_errFile);
+        reportError(GERROR_WS_NOT_OPEN, GFN_CLOSE_WORKSTATION, g_errFile);
         return GERROR_WS_NOT_OPEN;
     }
 
@@ -1582,7 +1870,7 @@ Gint gclosews(Gint wsId)
     }
     if (!closed)
     {
-        gerrorhand(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_CLOSE_WORKSTATION, g_errFile);
+        reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_CLOSE_WORKSTATION, g_errFile);
         return GERROR_IO_ERROR_WHILE_WRITING_WS;
     }
     return GERROR_NONE;
@@ -1592,24 +1880,28 @@ Gint gclosews(Gint wsId)
 
 Gint gactivatews(Gint wsId)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState != GWSOP && g_opState != GWSAC)
     {
-        gerrorhand(GERROR_NOT_STATE_WSOP_WSAC, GFN_ACTIVATE_WORKSTATION, g_errFile);
+        reportError(GERROR_NOT_STATE_WSOP_WSAC, GFN_ACTIVATE_WORKSTATION, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC;
     }
     if (wsId < 0)
     {
-        gerrorhand(GERROR_INVALID_WSID, GFN_ACTIVATE_WORKSTATION, g_errFile);
+        reportError(GERROR_INVALID_WSID, GFN_ACTIVATE_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
     }
     if (!wsIsOpen(wsId))
     {
-        gerrorhand(GERROR_WS_NOT_OPEN, GFN_ACTIVATE_WORKSTATION, g_errFile);
+        reportError(GERROR_WS_NOT_OPEN, GFN_ACTIVATE_WORKSTATION, g_errFile);
         return GERROR_WS_NOT_OPEN;
     }
     if (wsIsActive(wsId))
     {
-        gerrorhand(GERROR_WS_IS_ACTIVE, GFN_ACTIVATE_WORKSTATION, g_errFile);
+        reportError(GERROR_WS_IS_ACTIVE, GFN_ACTIVATE_WORKSTATION, g_errFile);
         return GERROR_WS_IS_ACTIVE;
     }
 
@@ -1628,25 +1920,29 @@ static void commitWorkstationTransform(GWSState &state)
 
 Gint gclearws(Gint wsId, Gclrflag flag)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState != GWSOP && g_opState != GWSAC)
     {
-        gerrorhand(GERROR_NOT_STATE_WSOP_WSAC, GFN_CLEAR_WORKSTATION, g_errFile);
+        reportError(GERROR_NOT_STATE_WSOP_WSAC, GFN_CLEAR_WORKSTATION, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC;
     }
     if (wsId < 0)
     {
-        gerrorhand(GERROR_INVALID_WSID, GFN_CLEAR_WORKSTATION, g_errFile);
+        reportError(GERROR_INVALID_WSID, GFN_CLEAR_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
     }
     GWSState *state = findWorkstation(wsId);
     if (!state)
     {
-        gerrorhand(GERROR_WS_NOT_OPEN, GFN_CLEAR_WORKSTATION, g_errFile);
+        reportError(GERROR_WS_NOT_OPEN, GFN_CLEAR_WORKSTATION, g_errFile);
         return GERROR_WS_NOT_OPEN;
     }
     if (!state->backend->clear(flag))
     {
-        gerrorhand(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_CLEAR_WORKSTATION, g_errFile);
+        reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_CLEAR_WORKSTATION, g_errFile);
         return GERROR_IO_ERROR_WHILE_WRITING_WS;
     }
     state->primitives.clear();
@@ -1656,19 +1952,23 @@ Gint gclearws(Gint wsId, Gclrflag flag)
 
 Gint gdeactivatews(Gint wsId)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState != GWSAC)
     {
-        gerrorhand(GERROR_NOT_STATE_WSAC, GFN_DEACTIVATE_WORKSTATION, g_errFile);
+        reportError(GERROR_NOT_STATE_WSAC, GFN_DEACTIVATE_WORKSTATION, g_errFile);
         return GERROR_NOT_STATE_WSAC;
     }
     if (wsId < 0)
     {
-        gerrorhand(GERROR_INVALID_WSID, GFN_DEACTIVATE_WORKSTATION, g_errFile);
+        reportError(GERROR_INVALID_WSID, GFN_DEACTIVATE_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
     }
     if (!wsIsActive(wsId))
     {
-        gerrorhand(GERROR_WS_NOT_ACTIVE, GFN_DEACTIVATE_WORKSTATION, g_errFile);
+        reportError(GERROR_WS_NOT_ACTIVE, GFN_DEACTIVATE_WORKSTATION, g_errFile);
         return GERROR_WS_NOT_ACTIVE;
     }
 
@@ -1786,26 +2086,30 @@ bool regenerateWorkstation(GWSState &state)
 
 Gint gupdatews(Gint wsId, Gregen flag)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState == GGKCL || g_opState == GGKOP)
     {
-        gerrorhand(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_UPDATE_WORKSTATION, g_errFile);
+        reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_UPDATE_WORKSTATION, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
     }
     if (wsId < 0)
     {
-        gerrorhand(GERROR_INVALID_WSID, GFN_UPDATE_WORKSTATION, g_errFile);
+        reportError(GERROR_INVALID_WSID, GFN_UPDATE_WORKSTATION, g_errFile);
         return GERROR_INVALID_WSID;
     }
     GWSState *state = findWorkstation(wsId);
     if (!state)
     {
-        gerrorhand(GERROR_WS_NOT_OPEN, GFN_UPDATE_WORKSTATION, g_errFile);
+        reportError(GERROR_WS_NOT_OPEN, GFN_UPDATE_WORKSTATION, g_errFile);
         return GERROR_WS_NOT_OPEN;
     }
     const bool perform = flag == GPERFORM;
     if ((perform && !regenerateWorkstation(*state)) || !state->backend->update())
     {
-        gerrorhand(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_UPDATE_WORKSTATION, g_errFile);
+        reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_UPDATE_WORKSTATION, g_errFile);
         return GERROR_IO_ERROR_WHILE_WRITING_WS;
     }
     if (perform)
@@ -1821,12 +2125,12 @@ Gint ginqcolorindices(Gint wsId, Gint sizeIndices, Gint start, Gintlist *indices
 {
     if (g_opState == GGKCL)
     {
-        gerrorhand(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_INQUIRE_COLOR_INDICES, g_errFile);
+        reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_INQUIRE_COLOR_INDICES, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
     }
     if (!wsIsOpen(wsId))
     {
-        gerrorhand(GERROR_WS_NOT_OPEN, GFN_INQUIRE_COLOR_INDICES, g_errFile);
+        reportError(GERROR_WS_NOT_OPEN, GFN_INQUIRE_COLOR_INDICES, g_errFile);
         return GERROR_WS_NOT_OPEN;
     }
 
@@ -1863,12 +2167,12 @@ Gint ginqwsconntype(Gint wsId, Gint buffSize, Gint *ctSize, Gwsct *ct)
 {
     if (g_opState == GGKCL || g_opState == GGKOP)
     {
-        gerrorhand(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_INQUIRE_WORKSTATION_CONNECTION_AND_TYPE, g_errFile);
+        reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_INQUIRE_WORKSTATION_CONNECTION_AND_TYPE, g_errFile);
         return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
     }
     if (!wsIsOpen(wsId))
     {
-        gerrorhand(GERROR_WS_NOT_OPEN, GFN_INQUIRE_WORKSTATION_CONNECTION_AND_TYPE, g_errFile);
+        reportError(GERROR_WS_NOT_OPEN, GFN_INQUIRE_WORKSTATION_CONNECTION_AND_TYPE, g_errFile);
         return GERROR_WS_NOT_OPEN;
     }
 
@@ -1948,6 +2252,10 @@ static bool isColorComponent(Gfloat component)
 
 Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     const Gint status = setWorkstationValue<Gcobundl>(
         [=]() -> Gcobundl & { return findWorkstation(wsId)->colorTable[index]; },
         value, GFN_SET_COLOR_REPRESENTATION,
@@ -1989,6 +2297,10 @@ static void requestTransform(GWSState &state)
 
 Gint gsetwsviewport(Gint wsId, Glimit *value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     const Gint status = setWorkstationValue<Glimit>(
         [=]() -> Glimit & { return findWorkstation(wsId)->transform.request.v; },
         value, GFN_SET_WORKSTATION_VIEWPORT,
@@ -2021,6 +2333,10 @@ Gint gsetwsviewport(Gint wsId, Glimit *value)
 
 Gint gsetwswindow(Gint wsId, Glimit *value)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     const Gint status = setWorkstationValue<Glimit>(
         [=]() -> Glimit & { return findWorkstation(wsId)->transform.request.w; },
         value, GFN_SET_WORKSTATION_WINDOW,
@@ -2046,15 +2362,19 @@ Gint gsetwswindow(Gint wsId, Glimit *value)
 
 Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState != GWSAC && g_opState != GSGOP)
     {
-        gerrorhand(GERROR_NOT_STATE_WSAC_SGOP, GFN_GENERALIZED_DRAWING_PRIMITIVE, g_errFile);
+        reportError(GERROR_NOT_STATE_WSAC_SGOP, GFN_GENERALIZED_DRAWING_PRIMITIVE, g_errFile);
         return GERROR_NOT_STATE_WSAC_SGOP;
     }
 
     // TODO: implement GDPs
-    gerrorhand(GERROR_INVALID_GDP_ID, GFN_GENERALIZED_DRAWING_PRIMITIVE, g_errFile);
-    return GERROR_INVALID_GDP_ID;
+    const GError error = numPoints < 0 ? GERROR_INVALID_NUM_POINTS : GERROR_INVALID_GDP_ID;
+    return reportError(error, GFN_GENERALIZED_DRAWING_PRIMITIVE, g_errFile);
 }
 
 namespace
@@ -2158,14 +2478,18 @@ void dispatchPolyline(const std::vector<Gpoint> &points, std::optional<Glimit> c
 
 Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState != GWSAC && g_opState != GSGOP)
     {
-        gerrorhand(GERROR_NOT_STATE_WSAC_SGOP, GFN_CELL_ARRAY, g_errFile);
+        reportError(GERROR_NOT_STATE_WSAC_SGOP, GFN_CELL_ARRAY, g_errFile);
         return GERROR_NOT_STATE_WSAC_SGOP;
     }
     if (!rect || !dims || !colors)
     {
-        gerrorhand(GERROR_C_NULLPTR, GFN_CELL_ARRAY, g_errFile);
+        reportError(GERROR_C_NULLPTR, GFN_CELL_ARRAY, g_errFile);
         return GERROR_C_NULLPTR;
     }
 
@@ -2173,7 +2497,7 @@ Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
     const std::size_t height = dims->y_dim;
     if (width == 0 || height == 0 || height > std::vector<Gint>{}.max_size() / width)
     {
-        gerrorhand(GERROR_INVALID_COLOR_DIMENSIONS, GFN_CELL_ARRAY, g_errFile);
+        reportError(GERROR_INVALID_COLOR_DIMENSIONS, GFN_CELL_ARRAY, g_errFile);
         return GERROR_INVALID_COLOR_DIMENSIONS;
     }
 
@@ -2204,7 +2528,7 @@ Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
         {
             findWorkstation(g_gksState.activeWs[i])->primitives.pop_back();
         }
-        gerrorhand(GERROR_GKS_STORAGE_OVERFLOW, GFN_CELL_ARRAY, g_errFile);
+        reportError(GERROR_GKS_STORAGE_OVERFLOW, GFN_CELL_ARRAY, g_errFile);
         return GERROR_GKS_STORAGE_OVERFLOW;
     }
 
@@ -2218,19 +2542,23 @@ Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
 
 Gint gfillarea(Gint numPoints, Gpoint *points)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState != GWSAC && g_opState != GSGOP)
     {
-        gerrorhand(GERROR_NOT_STATE_WSAC_SGOP, GFN_FILL_AREA, g_errFile);
+        reportError(GERROR_NOT_STATE_WSAC_SGOP, GFN_FILL_AREA, g_errFile);
         return GERROR_NOT_STATE_WSAC_SGOP;
     }
     if (numPoints < 3)
     {
-        gerrorhand(GERROR_INVALID_NUM_POINTS, GFN_FILL_AREA, g_errFile);
+        reportError(GERROR_INVALID_NUM_POINTS, GFN_FILL_AREA, g_errFile);
         return GERROR_INVALID_NUM_POINTS;
     }
     if (!points)
     {
-        gerrorhand(GERROR_C_NULLPTR, GFN_FILL_AREA, g_errFile);
+        reportError(GERROR_C_NULLPTR, GFN_FILL_AREA, g_errFile);
         return GERROR_C_NULLPTR;
     }
 
@@ -2256,14 +2584,18 @@ Gint gfillarea(Gint numPoints, Gpoint *points)
 
 Gint gpolyline(Gint numPoints, Gpoint *points)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState != GWSAC && g_opState != GSGOP)
     {
-        gerrorhand(GERROR_NOT_STATE_WSAC_SGOP, GFN_POLYLINE, g_errFile);
+        reportError(GERROR_NOT_STATE_WSAC_SGOP, GFN_POLYLINE, g_errFile);
         return GERROR_NOT_STATE_WSAC_SGOP;
     }
     if (numPoints < 2)
     {
-        gerrorhand(GERROR_INVALID_NUM_POINTS, GFN_POLYLINE, g_errFile);
+        reportError(GERROR_INVALID_NUM_POINTS, GFN_POLYLINE, g_errFile);
         return GERROR_INVALID_NUM_POINTS;
     }
     const Gtran &transform = currentNormalization();
@@ -2284,14 +2616,18 @@ Gint gpolyline(Gint numPoints, Gpoint *points)
 
 Gint gpolymarker(Gint numPoints, Gpoint *points)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState != GWSAC && g_opState != GSGOP)
     {
-        gerrorhand(GERROR_NOT_STATE_WSAC_SGOP, GFN_POLYMARKER, g_errFile);
+        reportError(GERROR_NOT_STATE_WSAC_SGOP, GFN_POLYMARKER, g_errFile);
         return GERROR_NOT_STATE_WSAC_SGOP;
     }
     if (numPoints < 1)
     {
-        gerrorhand(GERROR_INVALID_NUM_POINTS, GFN_POLYMARKER, g_errFile);
+        reportError(GERROR_INVALID_NUM_POINTS, GFN_POLYMARKER, g_errFile);
         return GERROR_INVALID_NUM_POINTS;
     }
     const Gtran &transform = currentNormalization();
@@ -2348,20 +2684,24 @@ Gint ginqtextextent(Gint wsId, Gpoint *pos, const Gchar *text, Gextent *value)
         }
         error = GERROR_FONT_PREC_NOT_SUPPORTED;
     }
-    gerrorhand(error, GFN_INQUIRE_TEXT_EXTENT, g_errFile);
+    reportError(error, GFN_INQUIRE_TEXT_EXTENT, g_errFile);
     return error;
 }
 
 Gint gtext(Gpoint *start, const Gchar *text)
 {
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
     if (g_opState != GWSAC && g_opState != GSGOP)
     {
-        gerrorhand(GERROR_NOT_STATE_WSAC_SGOP, GFN_TEXT, g_errFile);
+        reportError(GERROR_NOT_STATE_WSAC_SGOP, GFN_TEXT, g_errFile);
         return GERROR_NOT_STATE_WSAC_SGOP;
     }
     if (!start || !text)
     {
-        gerrorhand(GERROR_C_NULLPTR, GFN_TEXT, g_errFile);
+        reportError(GERROR_C_NULLPTR, GFN_TEXT, g_errFile);
         return GERROR_C_NULLPTR;
     }
     if (*text)

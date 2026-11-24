@@ -439,6 +439,24 @@ typedef struct Gwsti
 Gint gerrorhand(Gint errNum, Gint funcName, Gfile *errFile);
 Gint gerrorlog(Gint errNum, Gint funcName, Gfile *errFile);
 
+typedef struct Ggdpfac
+{
+    Gintlist attributes;
+} Ggdpfac;
+
+typedef struct Ggksmit
+{
+    Gint type;
+    Gint length;
+} Ggksmit;
+
+Gint gemergencyclosegks(void);
+Gint ginqavailgdp(Gwstype wsType, Gintlist *identifiers);
+Gint ginqgdp(Gwstype wsType, Gint function, Ggdpfac *value);
+Gint gwritegksm(Gint wsId, Gint type, Gint length, const Gchar *data);
+Gint ggetgksm(Gint wsId, Ggksmit *item);
+Gint greadgksm(Gint wsId, Gint length, Gchar *data);
+Gint ginterpret(const Ggksmit *item, const Gchar *data);
 Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint *escOutSize);
 
 Gint gopengks(Gfile *errfile, Glong memory);

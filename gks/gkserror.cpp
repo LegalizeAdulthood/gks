@@ -152,6 +152,7 @@ g_errorText[] =
     { GERROR_MATH_ERROR, "" },
     // C language binding
     { GERROR_C_NULLPTR, "" },
+    { GERROR_IN_ERROR_HANDLER, "This operation is unavailable during error handling" },
 };
 
 const char *gerrortext(Gint error)

@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <vector>
 
 struct Error
@@ -14,6 +15,7 @@ struct Error
 };
 
 extern std::vector<Error> g_recordedErrors;
+extern std::function<void()> g_errorObserver;
 
 inline enum Gopst getGksOpState()
 {
