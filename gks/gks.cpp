@@ -609,6 +609,29 @@ struct Segment
 static std::map<Gint, std::shared_ptr<Segment>> g_segments;
 static std::shared_ptr<Segment> g_openSegment;
 
+static void removeSegmentAssociation(Segment &segment, Gint wsId)
+{
+    std::vector<Gint> &ids = segment.workstations;
+    ids.erase(std::remove(ids.begin(), ids.end(), wsId), ids.end());
+}
+
+static void removeWorkstationSegments(Gint wsId)
+{
+    for (std::map<Gint, std::shared_ptr<Segment>>::iterator entry = g_segments.begin();
+        entry != g_segments.end();)
+    {
+        removeSegmentAssociation(*entry->second, wsId);
+        if (entry->second->workstations.empty())
+        {
+            entry = g_segments.erase(entry);
+        }
+        else
+        {
+            ++entry;
+        }
+    }
+}
+
 static GWSState g_wsState[MAX_WORKSTATIONS];
 static gks::WorkstationFactory g_testWorkstationFactory;
 
@@ -2057,6 +2080,7 @@ Gint gclosews(Gint wsId)
 
     GWSState &state = *findWorkstation(wsId);
     const bool closed = state.backend->close();
+    removeWorkstationSegments(wsId);
     state.backend.reset();
     state = {};
     removeWorkstationId(g_gksState.openWs, g_gksState.numOpenWs, wsId);
@@ -2152,6 +2176,7 @@ Gint gclearws(Gint wsId, Gclrflag flag)
         return GERROR_IO_ERROR_WHILE_WRITING_WS;
     }
     state->primitives.clear();
+    removeWorkstationSegments(wsId);
     commitWorkstationTransform(*state);
     return GERROR_NONE;
 }
@@ -2364,6 +2389,186 @@ Gint gupdatews(Gint wsId, Gregen flag)
 }
 
 ////////////////////////////////////////////////////////////////
+
+static bool segmentOnWorkstation(const Segment &segment, Gint wsId)
+{
+    return std::find(segment.workstations.begin(), segment.workstations.end(), wsId)
+        != segment.workstations.end();
+}
+
+static bool removeSegmentEntries(GWSState &state, const Segment &segment)
+{
+    const std::vector<PictureEntry>::iterator removed = std::remove_if(
+        state.primitives.begin(), state.primitives.end(), [&](const PictureEntry &entry) {
+            return entry.segment.get() == &segment;
+        });
+    if (removed == state.primitives.end())
+    {
+        return false;
+    }
+    state.primitives.erase(removed, state.primitives.end());
+    state.redrawNeeded = true;
+    return true;
+}
+
+Gint grenameseg(Gint oldName, Gint newName)
+{
+    constexpr GFunction function = GFN_RENAME_SEGMENT;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (const GError error = checkSegmentInquiry(oldName))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (newName < 1)
+    {
+        return reportError(GERROR_INVALID_SEGMENT_NAME, function, g_errFile);
+    }
+    if (g_segments.find(newName) != g_segments.end())
+    {
+        return reportError(GERROR_SEGMENT_IN_USE, function, g_errFile);
+    }
+    std::map<Gint, std::shared_ptr<Segment>>::node_type entry = g_segments.extract(oldName);
+    entry.key() = newName;
+    entry.mapped()->attributes.seg = newName;
+    g_segments.insert(std::move(entry));
+    return GERROR_NONE;
+}
+
+Gint gdelseg(Gint name)
+{
+    constexpr GFunction function = GFN_DELETE_SEGMENT;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (const GError error = checkSegmentInquiry(name))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    const std::shared_ptr<Segment> segment = g_segments.at(name);
+    if (segment == g_openSegment)
+    {
+        return reportError(GERROR_SEGMENT_IS_OPEN, function, g_errFile);
+    }
+
+    g_segments.erase(name);
+    for (Gint wsId : segment->workstations)
+    {
+        removeSegmentEntries(*findWorkstation(wsId), *segment);
+    }
+    for (Gint wsId : segment->workstations)
+    {
+        GWSState &state = *findWorkstation(wsId);
+        if (state.redrawNeeded && state.deferral.irgmode == GALLOWED)
+        {
+            if (const Gint error = updateWorkstation(state, true, function))
+            {
+                return error;
+            }
+        }
+    }
+    return GERROR_NONE;
+}
+
+Gint gdelsegws(Gint wsId, Gint name)
+{
+    constexpr GFunction function = GFN_DELETE_SEGMENT_FROM_WORKSTATION;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, function, g_errFile);
+    }
+    if (wsId < 0)
+    {
+        return reportError(GERROR_INVALID_WSID, function, g_errFile);
+    }
+    GWSState *state = findWorkstation(wsId);
+    if (!state)
+    {
+        return reportError(GERROR_WS_NOT_OPEN, function, g_errFile);
+    }
+    const Gwscat category = findWorkstationType(state->type)->category;
+    if (category == GMI || category == GINPUT)
+    {
+        return reportError(category == GMI ? GERROR_WS_IS_MI : GERROR_WS_IS_INPUT, function, g_errFile);
+    }
+    if (name < 1)
+    {
+        return reportError(GERROR_INVALID_SEGMENT_NAME, function, g_errFile);
+    }
+    const std::map<Gint, std::shared_ptr<Segment>>::iterator entry = g_segments.find(name);
+    if (entry == g_segments.end() || !segmentOnWorkstation(*entry->second, wsId))
+    {
+        return reportError(GERROR_SEGMENT_NOT_EXIST_ON_WS, function, g_errFile);
+    }
+    const std::shared_ptr<Segment> segment = entry->second;
+    if (segment == g_openSegment)
+    {
+        return reportError(GERROR_SEGMENT_IS_OPEN, function, g_errFile);
+    }
+
+    removeSegmentAssociation(*segment, wsId);
+    if (segment->workstations.empty())
+    {
+        g_segments.erase(entry);
+    }
+    return removeSegmentEntries(*state, *segment) && state->deferral.irgmode == GALLOWED
+        ? updateWorkstation(*state, true, function) : GERROR_NONE;
+}
+
+static Gint inquireSegmentNames(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count)
+{
+    if (g_opState == GGKCL || (wsId >= 0 && g_opState == GGKOP))
+    {
+        return wsId >= 0 ? GERROR_NOT_STATE_WSOP_WSAC_SGOP : GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
+    }
+    if (wsId >= 0 && !findWorkstation(wsId))
+    {
+        return GERROR_WS_NOT_OPEN;
+    }
+    if (!ids || !count || (maxIds > 0 && !ids->integers))
+    {
+        return GERROR_C_NULLPTR;
+    }
+    *count = 0;
+    ids->number = 0;
+    for (const auto &[name, segment] : g_segments)
+    {
+        if (wsId >= 0 && !segmentOnWorkstation(*segment, wsId))
+        {
+            continue;
+        }
+        if ((*count)++ >= start && ids->number < maxIds)
+        {
+            ids->integers[ids->number++] = name;
+        }
+    }
+    return GERROR_NONE;
+}
+
+Gint ginqsegnames(Gint maxIds, Gint start, Gintlist *ids, Gint *count)
+{
+    return inquireSegmentNames(-1, maxIds, start, ids, count);
+}
+
+Gint ginqsegnamesws(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count)
+{
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
+    }
+    if (wsId < 0)
+    {
+        return GERROR_INVALID_WSID;
+    }
+    return inquireSegmentNames(wsId, maxIds, start, ids, count);
+}
 
 Gint ginqcolorindices(Gint wsId, Gint sizeIndices, Gint start, Gintlist *indices, Gint *numIndices)
 {

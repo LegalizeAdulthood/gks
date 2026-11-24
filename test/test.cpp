@@ -3625,6 +3625,49 @@ TEST_F(TestSegments, replaysTheSegmentWithTheCurrentWorkstationBundle)
     EXPECT_EQ(GLN_DASHED, second->lines.back().type);
 }
 
+TEST_F(TestSegments, renamesAnOpenSegmentWithoutBreakingItsIdentity)
+{
+    activateBoth();
+    ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+
+    const Gint result = grenameseg(9, 10);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    Gint name = 0;
+    ASSERT_EQ(GERROR_NONE, ginqnameopenseg(&name));
+    EXPECT_EQ(10, name);
+}
+
+TEST_F(TestSegments, removesOnlyTheSelectedWorkstationAssociation)
+{
+    activateBoth();
+    ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+
+    const Gint result = gdelsegws(firstId, 9);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    Gint id = 0;
+    Gintlist ids{0, &id};
+    Gint count = 0;
+    ASSERT_EQ(GERROR_NONE, ginqassocws(9, 1, 0, &ids, &count));
+    EXPECT_EQ(1, count);
+    EXPECT_EQ(secondId, id);
+}
+
+TEST_F(TestSegments, removesADeletedSegmentFromGlobalInquiries)
+{
+    activateBoth();
+    ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+
+    const Gint result = gdelseg(9);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    Gsegattr attributes{};
+    EXPECT_EQ(GERROR_SEGMENT_NOT_EXIST, ginqsegattr(9, &attributes));
+}
+
 using PolylinePaths = std::vector<std::vector<Gpoint>>;
 
 struct ClippingCase

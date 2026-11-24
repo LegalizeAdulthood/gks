@@ -483,6 +483,11 @@ typedef struct Gsegattr
 } Gsegattr;
 
 Gint gcreateseg(Gint name);
+Gint grenameseg(Gint oldName, Gint newName);
+Gint gdelseg(Gint name);
+Gint gdelsegws(Gint wsId, Gint name);
+Gint ginqsegnames(Gint maxIds, Gint start, Gintlist *ids, Gint *count);
+Gint ginqsegnamesws(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count);
 Gint gcloseseg(void);
 Gint ginqnameopenseg(Gint *name);
 Gint ginqsegattr(Gint name, Gsegattr *value);
