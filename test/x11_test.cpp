@@ -1120,6 +1120,10 @@ TEST_F(TestX11Fill, closesTheHollowOutline)
 
 TEST_F(TestX11Fill, tilesTheIndexedPattern)
 {
+    Gpoint origin{0, static_cast<Gfloat>(lineY % 4) / 100};
+    Gpoint size{0.04f, 0.04f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
     ASSERT_NO_FATAL_FAILURE(draw(GSOLID));
 
     ASSERT_NO_FATAL_FAILURE(draw(GPATTERN));
@@ -1127,6 +1131,59 @@ TEST_F(TestX11Fill, tilesTheIndexedPattern)
     const int row = ((lineY - 50) / 4) * 4 + 1;
     EXPECT_EQ(foreground(), pixelAt(48, row));
     EXPECT_EQ(background(), pixelAt(50, row));
+}
+
+TEST_F(TestX11Fill, alignsAndScalesThePatternTile)
+{
+    Gpoint origin{0.33f, 0.61f};
+    Gpoint size{0.16f, 0.08f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+
+    ASSERT_NO_FATAL_FAILURE(draw(GPATTERN));
+
+    EXPECT_EQ(foreground(), pixelAt(36, lineY - 61));
+    EXPECT_EQ(background(), pixelAt(37, lineY - 61));
+    EXPECT_EQ(foreground(), pixelAt(52, lineY - 61));
+}
+
+TEST_F(TestX11Fill, clipsTheAlignedTile)
+{
+    Glimit clip{0.35f, 0.65f, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    Gpoint origin{0.33f, 0.61f};
+    Gpoint size{0.16f, 0.08f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+
+    ASSERT_NO_FATAL_FAILURE(draw(GPATTERN));
+
+    EXPECT_EQ(background(), pixelAt(34, lineY - 61));
+    EXPECT_EQ(foreground(), pixelAt(35, lineY - 61));
+    EXPECT_EQ(background(), pixelAt(37, lineY - 61));
+}
+
+TEST_F(TestX11Fill, replaysTheRetainedPatternPhase)
+{
+    Gpoint origin{0.33f, 0.61f};
+    Gpoint size{0.16f, 0.08f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+    ASSERT_NO_FATAL_FAILURE(draw(GPATTERN));
+    origin = {0, 0};
+    size = {0.04f, 0.04f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+    Glimit viewport{20, 120, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(foreground(), pixelAt(56, lineY - 61));
+    EXPECT_EQ(background(), pixelAt(57, lineY - 61));
 }
 
 TEST_F(TestX11Fill, stippleLeavesZeroCellsTransparent)

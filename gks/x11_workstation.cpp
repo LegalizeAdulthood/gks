@@ -1,5 +1,6 @@
 #include <gks/marker.h>
 #include <gks/raster_cell.h>
+#include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 #include <gks/x11_workstation.h>
 
@@ -311,7 +312,7 @@ public:
 
         Display *connection = display.get();
         XSetForeground(connection, graphics, area.colorIndex == 0 ? background : foreground);
-        const Pixmap pattern = applyFillPattern(area);
+        const Pixmap pattern = applyFillPattern(area, transform, scale);
         if (nativeClip)
         {
             setGraphicsClip(bounds);
@@ -542,7 +543,7 @@ private:
         return true;
     }
 
-    Pixmap applyFillPattern(const gks::FillArea &area)
+    Pixmap applyFillPattern(const gks::FillArea &area, const Gtran &transform, Gfloat scale)
     {
         if (area.interior != GHATCH && area.interior != GPATTERN)
         {
@@ -550,22 +551,30 @@ private:
         }
 
         const FillPattern &pattern = fillPattern(area.interior, area.styleIndex);
-        char bits[32]{};
-        const unsigned int stride = (pattern.size + 7) / 8;
-        for (unsigned int row = 0; row < pattern.size; ++row)
+        const int size = static_cast<int>(pattern.size);
+        const bool hatch = area.interior == GHATCH;
+        const gks::RasterPattern geometry = hatch ? gks::RasterPattern{size, size, 0, 0}
+            : gks::realizeRasterPattern(area, transform, scale, height - 1, size);
+        const int stride = (geometry.width + 7) / 8;
+        std::vector<char> bits(stride * geometry.height);
+        for (int y = 0; y < geometry.height; ++y)
         {
-            for (unsigned int byte = 0; byte < stride; ++byte)
+            const std::uint16_t row = pattern.rows[y * size / geometry.height];
+            for (int x = 0; x < geometry.width; ++x)
             {
-                bits[row * stride + byte] = static_cast<char>(pattern.rows[row] >> (8 * byte));
+                if ((row & (1u << (x * size / geometry.width))) != 0)
+                {
+                    bits[y * stride + x / 8] |= static_cast<char>(1u << (x % 8));
+                }
             }
         }
 
         Display *connection = display.get();
-        XSetTSOrigin(connection, graphics, 0, 0);
-        if (area.interior == GHATCH)
+        XSetTSOrigin(connection, graphics, geometry.xOrigin, geometry.yOrigin);
+        if (hatch)
         {
-            const Pixmap stipple =
-                XCreateBitmapFromData(connection, backing, bits, pattern.size, pattern.size);
+            const Pixmap stipple = XCreateBitmapFromData(connection, backing, bits.data(),
+                geometry.width, geometry.height);
             if (stipple != None)
             {
                 XSetStipple(connection, graphics, stipple);
@@ -574,8 +583,8 @@ private:
             return stipple;
         }
 
-        const Pixmap tile = XCreatePixmapFromBitmapData(connection, backing, bits,
-            pattern.size, pattern.size, foreground, background, DefaultDepth(connection, screen));
+        const Pixmap tile = XCreatePixmapFromBitmapData(connection, backing, bits.data(),
+            geometry.width, geometry.height, foreground, background, DefaultDepth(connection, screen));
         if (tile != None)
         {
             XSetTile(connection, graphics, tile);
