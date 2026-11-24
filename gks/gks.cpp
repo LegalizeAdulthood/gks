@@ -439,6 +439,7 @@ struct RetainedPolyline
     std::vector<Gpoint> points;
     Gint lineType;
     Gint colorIndex;
+    Gfloat widthScale;
 };
 
 struct RetainedPolymarker
@@ -1499,7 +1500,7 @@ namespace
 void drawPrimitive(gks::Workstation &backend, const RetainedPolyline &line,
     const Gtran &transform)
 {
-    backend.polyline(line.points, transform, line.lineType, line.colorIndex);
+    backend.polyline(line.points, transform, line.lineType, line.colorIndex, line.widthScale);
 }
 
 void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
@@ -1522,7 +1523,7 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
 
     const gks::PolylineVisitor drawStroke = [&](const std::vector<Gpoint> &stroke)
     {
-        backend.polyline(stroke, transform, GLN_SOLID, markers.colorIndex);
+        backend.polyline(stroke, transform, GLN_SOLID, markers.colorIndex, 1.0f);
     };
     gks::PolylineVisitor submitStroke = drawStroke;
     if (markers.clip)
@@ -1901,8 +1902,10 @@ void dispatchPrimitive(const Primitive &primitive)
 
 void dispatchPolyline(const std::vector<Gpoint> &points)
 {
+    const Gfloat widthScale = g_gksState.asfs.ln_width == GINDIVIDUAL
+        ? g_gksState.currentLineWidthScale : 1.0f;
     dispatchPrimitive(RetainedPolyline{points, g_gksState.currentLineType,
-        g_gksState.currentLineColorIndex});
+        g_gksState.currentLineColorIndex, widthScale});
 }
 
 } // namespace

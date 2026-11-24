@@ -2394,6 +2394,7 @@ public:
         std::vector<Gpoint> points;
         Gint type;
         Gint colorIndex;
+        Gfloat widthScale;
         Gtran transform;
     };
 
@@ -2409,9 +2410,9 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &points,
-        const Gtran &transform, Gint type, Gint colorIndex) override
+        const Gtran &transform, Gint type, Gint colorIndex, Gfloat widthScale) override
     {
-        lines.push_back({points, type, colorIndex, transform});
+        lines.push_back({points, type, colorIndex, widthScale, transform});
         drawOrder.push_back(GFN_POLYLINE);
     }
 
@@ -2462,6 +2463,36 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+TEST_F(TestPolylineDispatch, dispatchesTheIndividualLineWidthScale)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(2.5f));
+    Gpoint points[]{{0, 0}, {1, 1}};
+
+    const Gint status = gpolyline(numOf(points), points);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(1u, workstation->lines.size());
+    EXPECT_FLOAT_EQ(2.5f, workstation->lines.front().widthScale);
+}
+
+TEST_F(TestPolylineDispatch, replaysTheWidthScaleBoundAtSubmission)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(3.5f));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(0));
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(2u, workstation->lines.size());
+    EXPECT_FLOAT_EQ(3.5f, workstation->lines.back().widthScale);
+}
 
 TEST_F(TestPolylineDispatch, replaysTheOriginalNormalizedPatternGeometry)
 {

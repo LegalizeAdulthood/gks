@@ -178,7 +178,7 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        Gint lineType, Gint colorIndex) override
+        Gint lineType, Gint colorIndex, [[maybe_unused]] Gfloat widthScale) override
     {
         Display *connection = display.get();
         const std::string_view dashes = xgksLineDashes(lineType);
@@ -271,7 +271,7 @@ public:
             outline.push_back(outline.front());
             const gks::PolylineVisitor draw = [&](const std::vector<Gpoint> &path)
             {
-                polyline(path, transform, GLN_SOLID, area.colorIndex);
+                polyline(path, transform, GLN_SOLID, area.colorIndex, 1.0f);
             };
             if (clip)
             {
@@ -376,7 +376,7 @@ public:
         }
         const gks::PolylineVisitor drawStroke = [&](const std::vector<Gpoint> &points)
         {
-            polyline(points, transform, GLN_SOLID, text.colorIndex);
+            polyline(points, transform, GLN_SOLID, text.colorIndex, 1.0f);
         };
         gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &points)
         {

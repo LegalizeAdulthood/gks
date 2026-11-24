@@ -183,7 +183,7 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        Gint lineType, Gint colorIndex) override
+        Gint lineType, Gint colorIndex, [[maybe_unused]] Gfloat widthScale) override
     {
         const int penStyle = gdiPenStyle(lineType);
         if (penStyle != PS_SOLID && drawWithStyledPen(points, transform, penStyle, colorIndex))
@@ -284,7 +284,7 @@ public:
         {
             std::vector<Gpoint> closed = area.points;
             closed.push_back(closed.front());
-            polyline(closed, transform, GLN_SOLID, area.colorIndex);
+            polyline(closed, transform, GLN_SOLID, area.colorIndex, 1.0f);
         }
         RestoreDC(backing, saved);
         if (brush)
@@ -371,7 +371,7 @@ public:
 
         const gks::PolylineVisitor drawStroke = [&](const std::vector<Gpoint> &points)
         {
-            polyline(points, transform, GLN_SOLID, text.colorIndex);
+            polyline(points, transform, GLN_SOLID, text.colorIndex, 1.0f);
         };
         gks::forEachTextStroke(gks::win32StrokeText(text), [&](const std::vector<Gpoint> &points)
         {
