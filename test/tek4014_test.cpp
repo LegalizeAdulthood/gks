@@ -2043,6 +2043,9 @@ INSTANTIATE_TEST_SUITE_P(Tek4014, TestTerminalFixedWidth,
 INSTANTIATE_TEST_SUITE_P(Enhanced4014, TestTerminalFixedWidth,
     testing::Values(GWSTYPE_TEK4014_ENHANCED));
 
+INSTANTIATE_TEST_SUITE_P(Tek4105, TestTerminalFixedWidth,
+    testing::Values(GWSTYPE_TEK4105));
+
 class TestTekStorageCellArray : public TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {
