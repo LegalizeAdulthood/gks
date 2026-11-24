@@ -41,6 +41,13 @@ void TestGKSClosed::TearDown()
 
 } // namespace
 
+TEST_F(TestGKSClosed, rejectsPatternSizeBeforeCheckingThePointer)
+{
+    const Gint status = gsetpatsize(nullptr);
+
+    EXPECT_TRUE(expectGksOpen(status, GFN_SET_PATTERN_SIZE));
+}
+
 TEST_F(TestGKSClosed, closeGKS)
 {
     const Gint status = gclosegks();
@@ -236,7 +243,7 @@ TEST_F(TestGKSClosed, setFillStyleIndex)
 {
     const Gint status = gsetfillstyleind(1);
 
-    ASSERT_TRUE(expectGksOpen(status, GFN_SET_FILL_AREA_INTERIOR_STYLE));
+    ASSERT_TRUE(expectGksOpen(status, GFN_SET_FILL_AREA_STYLE_INDEX));
 }
 
 TEST_F(TestGKSClosed, setLineColorIndex)

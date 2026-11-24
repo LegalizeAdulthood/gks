@@ -24,6 +24,9 @@ struct FillArea
     Gflinter interior;
     Gint styleIndex;
     Gint colorIndex;
+    Gpoint patternWidth;
+    Gpoint patternHeight;
+    Gpoint patternReference;
 };
 
 struct CellArray

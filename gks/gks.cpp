@@ -95,8 +95,7 @@ struct GGKSState
     Gint currentFillStyleIndex;
     Gint currentFillColorIndex;
     Gint currentFillIndex;
-    Gpoint currentPatWidthVec;
-    Gpoint currentPatHeightVec;
+    Gpoint currentPatternSize;
     Gpoint currentPatternRef;
     // attribute source flags
     Gasfs asfs;
@@ -153,8 +152,7 @@ static GGKSState g_initialGksState =
     1,
     1,
     1,
-    {1.0f, 0.0f},
-    {0.0f, 1.0f},
+    {1.0f, 1.0f},
     {0.0f, 0.0f},
     // aspect source flags
     {
@@ -587,6 +585,11 @@ Gint setGksValue(T &dest, T *source, GFunction fn, const std::function<GError()>
         gerrorhand(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, fn, g_errFile);
         return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
     }
+    if (!source)
+    {
+        gerrorhand(GERROR_C_NULLPTR, fn, g_errFile);
+        return GERROR_C_NULLPTR;
+    }
     if (const GError error = check())
     {
         gerrorhand(error, fn, g_errFile);
@@ -917,7 +920,7 @@ Gint ginqopst(Gopst *value)
 
 Gint ginqpatheight(Gpoint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentPatHeightVec, GFN_INQUIRE_PATTERN_HEGIHT);
+    return inquireGKSValue(value, Gpoint{0, g_gksState.currentPatternSize.y}, GFN_INQUIRE_PATTERN_HEGIHT);
 }
 
 Gint ginqpatrefpt(Gpoint *value)
@@ -927,7 +930,7 @@ Gint ginqpatrefpt(Gpoint *value)
 
 Gint ginqpatwidth(Gpoint *value)
 {
-    return inquireGKSValue(value, g_gksState.currentPatWidthVec, GFN_INQUIRE_PATTERN_WIDTH);
+    return inquireGKSValue(value, Gpoint{g_gksState.currentPatternSize.x, 0}, GFN_INQUIRE_PATTERN_WIDTH);
 }
 
 Gint ginqtextpath(Gtxpath *value)
@@ -1063,13 +1066,23 @@ Gint gselntran(Gint value)
 
 Gint gsetasf(Gasfs *value)
 {
-    return setGksValue(g_gksState.asfs, value, GFN_SET_ASPECT_SOURCE_FLAGS);
+    return setGksValue(g_gksState.asfs, value, GFN_SET_ASPECT_SOURCE_FLAGS, [value]
+    {
+        const Gasfs &flags = *value;
+        const Gasf aspects[]{flags.ln_type, flags.ln_width, flags.ln_color,
+            flags.mk_type, flags.mk_size, flags.mk_color,
+            flags.tx_fp, flags.tx_exp, flags.tx_space, flags.tx_color,
+            flags.fl_inter, flags.fl_style, flags.fl_color};
+        return std::all_of(std::begin(aspects), std::end(aspects),
+            [](Gasf flag) { return flag == GBUNDLED || flag == GINDIVIDUAL; })
+            ? GERROR_NONE : GERROR_INVALID_ENUM;
+    });
 }
 
 Gint gsetcharexpan(Gfloat value)
 {
     return setGksValue(g_gksState.currentCharExpandFactor, value, GFN_SET_CHARACTER_EXPANSION_FACTOR,
-        [value] { return value <= 0.0f ? GERROR_CHAR_EXPANSION_NOT_POSITIVE : GERROR_NONE; });
+        [value] { return value > 0.0f && std::isfinite(value) ? GERROR_NONE : GERROR_CHAR_EXPANSION_NOT_POSITIVE; });
 }
 
 Gint gsetcharheight(Gfloat value)
@@ -1086,7 +1099,8 @@ Gint gsetcharheight(Gfloat value)
 
 Gint gsetcharspace(Gfloat value)
 {
-    return setGksValue(g_gksState.currentCharSpacing, value, GFN_SET_CHARACTER_SPACING);
+    return setGksValue(g_gksState.currentCharSpacing, value, GFN_SET_CHARACTER_SPACING,
+        [value] { return std::isfinite(value) ? GERROR_NONE : GERROR_MATH_ERROR; });
 }
 
 Gint gsetcharup(Gpoint *value)
@@ -1115,10 +1129,15 @@ Gint gsetclip(Gclip value)
     return setGksValue(g_gksState.clipping, value, GFN_SET_CLIPPING_INDICATOR);
 }
 
+static Gint setPrimitiveColorIndex(Gint &current, Gint value, GFunction function)
+{
+    return setGksValue(current, value, function,
+        [value] { return value < 0 ? GERROR_NEGATIVE_COLOR_INDEX : GERROR_NONE; });
+}
+
 Gint gsetfillcolorind(Gint value)
 {
-    return setGksValue(g_gksState.currentFillColorIndex, value, GFN_SET_FILL_AREA_COLOR_INDEX,
-        [value] { return value < 0 || value >= MAX_NUM_COLORS ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE; });
+    return setPrimitiveColorIndex(g_gksState.currentFillColorIndex, value, GFN_SET_FILL_AREA_COLOR_INDEX);
 }
 
 Gint gsetfillind(Gint value)
@@ -1129,25 +1148,25 @@ Gint gsetfillind(Gint value)
 
 Gint gsetfillstyle(Gflinter value)
 {
-    return setGksValue(g_gksState.currentFillStyle, value, GFN_SET_FILL_AREA_INTERIOR_STYLE);
+    return setGksValue(g_gksState.currentFillStyle, value, GFN_SET_FILL_AREA_INTERIOR_STYLE,
+        [value] { return value >= GHOLLOW && value <= GHATCH ? GERROR_NONE : GERROR_INVALID_ENUM; });
 }
 
 Gint gsetfillstyleind(Gint value)
 {
-    return setGksValue(g_gksState.currentFillStyleIndex, value, GFN_SET_FILL_AREA_INTERIOR_STYLE,
+    return setGksValue(g_gksState.currentFillStyleIndex, value, GFN_SET_FILL_AREA_STYLE_INDEX,
         [value] { return value == 0 ? GERROR_FILL_STYLE_ZERO : GERROR_NONE; });
 }
 
 Gint gsetlinecolorind(Gint value)
 {
-    return setGksValue(g_gksState.currentLineColorIndex, value, GFN_SET_POLYLINE_COLOR_INDEX,
-        [value] { return value < 0 || value >= MAX_NUM_COLORS ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE; });
+    return setPrimitiveColorIndex(g_gksState.currentLineColorIndex, value, GFN_SET_POLYLINE_COLOR_INDEX);
 }
 
 Gint gsetlineind(Gint value)
 {
     return setGksValue(g_gksState.currentLineIndex, value, GFN_SET_POLYLINE_INDEX,
-        [value] { return value < 1 || value > 1 ? GERROR_INVALID_LINE_INDEX : GERROR_NONE; });
+        [value] { return value < 1 ? GERROR_INVALID_LINE_INDEX : GERROR_NONE; });
 }
 
 Gint gsetlinetype(Gint value)
@@ -1156,22 +1175,41 @@ Gint gsetlinetype(Gint value)
         [value] { return value == 0 ? GERROR_LINE_TYPE_ZERO : GERROR_NONE; });
 }
 
+Gint gsetlinewidth(Gfloat value)
+{
+    return setGksValue(g_gksState.currentLineWidthScale, value, GFN_SET_LINE_WIDTH_SCALE_FACTOR,
+        [value] { return value >= 0 && std::isfinite(value) ? GERROR_NONE : GERROR_NEGATIVE_LINE_WIDTH; });
+}
+
+Gint gsetpatsize(Gpoint *size)
+{
+    return setGksValue(g_gksState.currentPatternSize, size, GFN_SET_PATTERN_SIZE,
+        [size] { return size->x > 0 && size->y > 0 && std::isfinite(size->x) && std::isfinite(size->y)
+            ? GERROR_NONE : GERROR_PATTERN_SIZE_NOT_POSITIVE; });
+}
+
+Gint gsetpatrefpt(Gpoint *reference)
+{
+    return setGksValue(g_gksState.currentPatternRef, reference, GFN_SET_PATTERN_REFERENCE_POINT,
+        [reference] { return std::isfinite(reference->x) && std::isfinite(reference->y)
+            ? GERROR_NONE : GERROR_MATH_ERROR; });
+}
+
 Gint gsetmarkercolorind(Gint value)
 {
-    return setGksValue(g_gksState.currentMarkerColorIndex, value, GFN_SET_POLYMARKER_COLOR_INDEX,
-        [value] { return value < 0 || value >= MAX_NUM_COLORS ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE; });
+    return setPrimitiveColorIndex(g_gksState.currentMarkerColorIndex, value, GFN_SET_POLYMARKER_COLOR_INDEX);
 }
 
 Gint gsetmarkerind(Gint value)
 {
     return setGksValue(g_gksState.currentMarkerIndex, value, GFN_SET_POLYMARKER_INDEX,
-        [value] { return value < 1 || value > 1 ? GERROR_INVALID_MARKER_INDEX : GERROR_NONE; });
+        [value] { return value < 1 ? GERROR_INVALID_MARKER_INDEX : GERROR_NONE; });
 }
 
 Gint gsetmarkersize(Gfloat value)
 {
     return setGksValue(g_gksState.currentMarkerSize, value, GFN_SET_MARKER_SIZE_SCALE_FACTOR,
-        [value] { return value < 0.0f ? GERROR_NEGATIVE_MARKER_SIZE : GERROR_NONE; });
+        [value] { return value >= 0 && std::isfinite(value) ? GERROR_NONE : GERROR_NEGATIVE_MARKER_SIZE; });
 }
 
 Gint gsetmarkertype(Gint value)
@@ -1189,19 +1227,29 @@ Gint gsettextpath(Gtxpath value)
 
 Gint gsettextalign(Gtxalign *value)
 {
-    return setGksValue(g_gksState.currentTextAlign, value, GFN_SET_TEXT_ALIGNMENT);
+    return setGksValue(g_gksState.currentTextAlign, value, GFN_SET_TEXT_ALIGNMENT,
+        [value] { return value->hor >= GAH_NORMAL && value->hor <= GAH_RIGHT
+            && value->ver >= GAV_NORMAL && value->ver <= GAV_BOTTOM
+            ? GERROR_NONE : GERROR_INVALID_ENUM; });
 }
 
 Gint gsettextcolorind(Gint value)
 {
-    return setGksValue(g_gksState.currentTextColorIndex, value, GFN_SET_TEXT_COLOR_INDEX,
-        [value] { return value < 0 || value >= MAX_NUM_COLORS ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE; });
+    return setPrimitiveColorIndex(g_gksState.currentTextColorIndex, value, GFN_SET_TEXT_COLOR_INDEX);
 }
 
 Gint gsettextfontprec(Gtxfp *fontPrec)
 {
     return setGksValue(g_gksState.currentTextFontPrec, fontPrec, GFN_SET_TEXT_FONT_AND_PRECISION,
-        [fontPrec] { return fontPrec->font == 0 ? GERROR_TEXT_FONT_ZERO : GERROR_NONE; });
+        [fontPrec]
+        {
+            if (fontPrec->font == 0)
+            {
+                return GERROR_TEXT_FONT_ZERO;
+            }
+            return fontPrec->prec >= GP_STRING && fontPrec->prec <= GP_STROKE
+                ? GERROR_NONE : GERROR_INVALID_ENUM;
+        });
 }
 
 Gint gsettextind(Gint value)
@@ -1948,7 +1996,10 @@ Gint gfillarea(Gint numPoints, Gpoint *points)
         g_gksState.clipping == GCLIP ? std::optional<Glimit>(transform.v) : std::nullopt,
         asf.fl_inter == GBUNDLED ? bundledInteriors[bundle] : g_gksState.currentFillStyle,
         asf.fl_style == GBUNDLED ? bundledStyles[bundle] : g_gksState.currentFillStyleIndex,
-        asf.fl_color == GBUNDLED ? 1 : g_gksState.currentFillColorIndex
+        asf.fl_color == GBUNDLED ? 1 : g_gksState.currentFillColorIndex,
+        normalizeVector({g_gksState.currentPatternSize.x, 0}, transform),
+        normalizeVector({0, g_gksState.currentPatternSize.y}, transform),
+        normalizePoint(g_gksState.currentPatternRef, transform)
     });
     return GERROR_NONE;
 }

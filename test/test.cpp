@@ -1756,7 +1756,7 @@ TEST_F(TestGKSSetStateListErrorHandling, fillAreaColor)
 {
     const Gint status = gsetfillcolorind(-1);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_COLOR_INDEX, GFN_SET_FILL_AREA_COLOR_INDEX));
+    ASSERT_TRUE(expectError(status, GERROR_NEGATIVE_COLOR_INDEX, GFN_SET_FILL_AREA_COLOR_INDEX));
     Gint value{};
     ginqfillcolorind(&value);
     ASSERT_EQ(1, value);
@@ -1776,7 +1776,7 @@ TEST_F(TestGKSSetStateListErrorHandling, fillAreaInteriorStyleIndex)
 {
     const Gint status = gsetfillstyleind(0);
 
-    ASSERT_TRUE(expectError(status, GERROR_FILL_STYLE_ZERO, GFN_SET_FILL_AREA_INTERIOR_STYLE));
+    ASSERT_TRUE(expectError(status, GERROR_FILL_STYLE_ZERO, GFN_SET_FILL_AREA_STYLE_INDEX));
     Gint value{};
     ginqfillstyleind(&value);
     ASSERT_EQ(1, value);
@@ -1786,20 +1786,137 @@ TEST_F(TestGKSSetStateListErrorHandling, lineColorTooSmall)
 {
     const Gint status = gsetlinecolorind(-1);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_COLOR_INDEX, GFN_SET_POLYLINE_COLOR_INDEX));
+    ASSERT_TRUE(expectError(status, GERROR_NEGATIVE_COLOR_INDEX, GFN_SET_POLYLINE_COLOR_INDEX));
     Gint value{};
     ginqlinecolorind(&value);
     ASSERT_EQ(1, value);
 }
 
-TEST_F(TestGKSSetStateListErrorHandling, lineColorTooLarge)
+TEST_F(TestGKSSetStateList, retainsLineColorBeyondThePalette)
 {
     const Gint status = gsetlinecolorind(64);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_COLOR_INDEX, GFN_SET_POLYLINE_COLOR_INDEX));
+    ASSERT_EQ(GERROR_NONE, status);
     Gint value{};
-    ginqlinecolorind(&value);
-    ASSERT_EQ(1, value);
+    ASSERT_EQ(GERROR_NONE, ginqlinecolorind(&value));
+    EXPECT_EQ(64, value);
+}
+
+TEST_F(TestGKSSetStateList, retainsPositiveLineBundleIndex)
+{
+    const Gint status = gsetlineind(5);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    Gint index = 0;
+    ASSERT_EQ(GERROR_NONE, ginqlineind(&index));
+    EXPECT_EQ(5, index);
+}
+
+TEST_F(TestGKSSetStateList, retainsPositiveMarkerBundleIndex)
+{
+    const Gint status = gsetmarkerind(5);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    Gint index = 0;
+    ASSERT_EQ(GERROR_NONE, ginqmarkerind(&index));
+    EXPECT_EQ(5, index);
+}
+
+class TestLineWidthScale : public TestGKSOpen, public testing::WithParamInterface<Gfloat>
+{
+};
+
+TEST_P(TestLineWidthScale, roundTripsNonnegativeScales)
+{
+    const Gint status = gsetlinewidth(GetParam());
+
+    ASSERT_EQ(GERROR_NONE, status);
+    Gfloat width = -1;
+    ASSERT_EQ(GERROR_NONE, ginqlinewidth(&width));
+    EXPECT_FLOAT_EQ(GetParam(), width);
+}
+
+INSTANTIATE_TEST_SUITE_P(Scales, TestLineWidthScale, testing::Values(0.0f, 2.5f));
+
+TEST_F(TestGKSSetStateListErrorHandling, rejectsNegativeLineWidth)
+{
+    const Gint status = gsetlinewidth(-1.0f);
+
+    EXPECT_TRUE(expectError(status, GERROR_NEGATIVE_LINE_WIDTH,
+        GFN_SET_LINE_WIDTH_SCALE_FACTOR));
+}
+
+TEST_F(TestGKSSetStateListErrorHandling, rejectsZeroPatternDimension)
+{
+    Gpoint size{1, 0};
+
+    const Gint status = gsetpatsize(&size);
+
+    EXPECT_TRUE(expectError(status, GERROR_PATTERN_SIZE_NOT_POSITIVE, GFN_SET_PATTERN_SIZE));
+}
+
+TEST_F(TestGKSSetStateListErrorHandling, rejectsNullPatternReferencePoint)
+{
+    const Gint status = gsetpatrefpt(nullptr);
+
+    EXPECT_TRUE(expectError(status, GERROR_C_NULLPTR, GFN_SET_PATTERN_REFERENCE_POINT));
+}
+
+TEST_F(TestGKSSetStateList, returnsWorldCoordinatesForThePatternReferencePoint)
+{
+    Gpoint reference{-0.25f, 2.0f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&reference));
+    Gpoint actual{};
+
+    const Gint status = ginqpatrefpt(&actual);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(reference.x, actual.x);
+    EXPECT_FLOAT_EQ(reference.y, actual.y);
+}
+
+TEST_F(TestGKSSetStateList, returnsWorldCoordinatePatternVectors)
+{
+    Gpoint size{2, 3};
+    Gpoint width{};
+    Gpoint height{};
+
+    const Gint status = gsetpatsize(&size);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GERROR_NONE, ginqpatwidth(&width));
+    ASSERT_EQ(GERROR_NONE, ginqpatheight(&height));
+    EXPECT_FLOAT_EQ(2.0f, width.x);
+    EXPECT_FLOAT_EQ(0.0f, width.y);
+    EXPECT_FLOAT_EQ(0.0f, height.x);
+    EXPECT_FLOAT_EQ(3.0f, height.y);
+}
+
+TEST_F(TestGKSSetStateListErrorHandling, rejectsInvalidTextPrecision)
+{
+    Gtxfp fontPrecision{1, static_cast<Gtxprec>(0)};
+
+    const Gint status = gsettextfontprec(&fontPrecision);
+
+    EXPECT_TRUE(expectError(status, GERROR_INVALID_ENUM, GFN_SET_TEXT_FONT_AND_PRECISION));
+}
+
+TEST_F(TestGKSSetStateListErrorHandling, rejectsInvalidAspectSource)
+{
+    Gasfs flags{};
+    ASSERT_EQ(GERROR_NONE, ginqasf(&flags));
+    flags.fl_color = static_cast<Gasf>(0);
+
+    const Gint status = gsetasf(&flags);
+
+    EXPECT_TRUE(expectError(status, GERROR_INVALID_ENUM, GFN_SET_ASPECT_SOURCE_FLAGS));
+}
+
+TEST_F(TestGKSSetStateListErrorHandling, rejectsInvalidFillInterior)
+{
+    const Gint status = gsetfillstyle(static_cast<Gflinter>(0));
+
+    EXPECT_TRUE(expectError(status, GERROR_INVALID_ENUM, GFN_SET_FILL_AREA_INTERIOR_STYLE));
 }
 
 TEST_F(TestGKSSetStateListErrorHandling, lineIndex)
@@ -1826,20 +1943,20 @@ TEST_F(TestGKSSetStateListErrorHandling, markerColorTooSmall)
 {
     const Gint status = gsetmarkercolorind(-1);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_COLOR_INDEX, GFN_SET_POLYMARKER_COLOR_INDEX));
+    ASSERT_TRUE(expectError(status, GERROR_NEGATIVE_COLOR_INDEX, GFN_SET_POLYMARKER_COLOR_INDEX));
     Gint value{};
     ginqmarkercolorind(&value);
     ASSERT_EQ(1, value);
 }
 
-TEST_F(TestGKSSetStateListErrorHandling, markerColorTooLarge)
+TEST_F(TestGKSSetStateList, retainsMarkerColorBeyondThePalette)
 {
     const Gint status = gsetmarkercolorind(64);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_COLOR_INDEX, GFN_SET_POLYMARKER_COLOR_INDEX));
+    ASSERT_EQ(GERROR_NONE, status);
     Gint value{};
-    ginqmarkercolorind(&value);
-    ASSERT_EQ(1, value);
+    ASSERT_EQ(GERROR_NONE, ginqmarkercolorind(&value));
+    EXPECT_EQ(64, value);
 }
 
 TEST_F(TestGKSSetStateListErrorHandling, markerIndex)
@@ -1899,7 +2016,7 @@ TEST_F(TestGKSSetStateListErrorHandling, textColor)
 {
     const Gint status = gsettextcolorind(-1);
 
-    ASSERT_TRUE(expectError(status, GERROR_INVALID_COLOR_INDEX, GFN_SET_TEXT_COLOR_INDEX));
+    ASSERT_TRUE(expectError(status, GERROR_NEGATIVE_COLOR_INDEX, GFN_SET_TEXT_COLOR_INDEX));
     Gint value{};
     ginqtextcolorind(&value);
     ASSERT_EQ(1, value);
@@ -2282,6 +2399,7 @@ public:
 
     std::vector<Line> lines;
     std::vector<gks::CellArray> arrays;
+    std::vector<gks::FillArea> fills;
     std::vector<GFunction> drawOrder;
     bool failUpdate = false;
 
@@ -2302,6 +2420,11 @@ public:
         arrays.push_back(array);
         arrayTransform = transform;
         drawOrder.push_back(GFN_CELL_ARRAY);
+    }
+
+    void fillArea(const gks::FillArea &area, [[maybe_unused]] const Gtran &transform) override
+    {
+        fills.push_back(area);
     }
 
     Gtran arrayTransform{};
@@ -2339,6 +2462,39 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+TEST_F(TestPolylineDispatch, replaysTheOriginalNormalizedPatternGeometry)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit window{0, 4, 0, 8};
+    Glimit viewport{0.25f, 0.75f, 0.125f, 0.625f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &window));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    Gpoint size{2, 2};
+    Gpoint reference{1, 2};
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&reference));
+    Gpoint points[]{{0, 0}, {4, 0}, {4, 8}};
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gselntran(0));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&reference));
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&size));
+    Glimit workstationViewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &workstationViewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(2u, workstation->fills.size());
+    const gks::FillArea &fill = workstation->fills.back();
+    EXPECT_FLOAT_EQ(0.25f, fill.patternWidth.x);
+    EXPECT_FLOAT_EQ(0.0f, fill.patternWidth.y);
+    EXPECT_FLOAT_EQ(0.0f, fill.patternHeight.x);
+    EXPECT_FLOAT_EQ(0.125f, fill.patternHeight.y);
+    EXPECT_FLOAT_EQ(0.375f, fill.patternReference.x);
+    EXPECT_FLOAT_EQ(0.25f, fill.patternReference.y);
+}
 
 class TestCellArrayDispatch : public TestPolylineDispatch
 {
