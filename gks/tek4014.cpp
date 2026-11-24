@@ -99,7 +99,7 @@ public:
         std::string &output) override
     {
         const Gfloat scale = gks::workstationScale(transform);
-        if (isEnhanced() || !(scale > 0) || !std::isfinite(scale))
+        if (!(scale > 0) || !std::isfinite(scale))
         {
             return;
         }
@@ -128,6 +128,10 @@ public:
                     array.cellRectangle(column, row), transform, scale, bottomRow, bounds);
                 if (cell)
                 {
+                    if (isEnhanced() && color != 0)
+                    {
+                        selectVectorMode(solidVectors, output);
+                    }
                     beginVectors(color, output);
                     appendCellSpans(*cell, bottomRow, output);
                     endVectors(color, output);

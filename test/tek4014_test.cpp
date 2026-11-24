@@ -1986,16 +1986,28 @@ protected:
         ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
     }
 
-    static std::string span(int left, int right, int y)
+    std::string span(int left, int right, int y) const
     {
-        return {'\x1d', '\x20', static_cast<char>(0x60 + y), '\x20',
-            static_cast<char>(0x40 + left), '\x20', static_cast<char>(0x60 + y), '\x20',
-            static_cast<char>(0x40 + right)};
+        const auto address = [this, y](int x) -> std::string
+        {
+            if (GetParam() == GWSTYPE_TEK4014_ENHANCED)
+            {
+                return {'\x20', static_cast<char>(0x60 + (y % 4) * 4 + x % 4),
+                    static_cast<char>(0x60 + y / 4), '\x20', static_cast<char>(0x40 + x / 4)};
+            }
+            return {'\x20', static_cast<char>(0x60 + y), '\x20', static_cast<char>(0x40 + x)};
+        };
+        return '\x1d' + address(left) + address(right);
     }
 
     std::string background(const std::string &spans) const
     {
-        return GetParam() == GWSTYPE_TEK4014 ? "\x1bp" + spans + "\x1b\x60" : "";
+        return GetParam() == GWSTYPE_TEK4010 ? "" : "\x1bp" + spans + "\x1b\x60";
+    }
+
+    const char *resetMode() const
+    {
+        return GetParam() == GWSTYPE_TEK4014_ENHANCED ? "\x1b\x60" : "";
     }
 };
 
@@ -2010,7 +2022,7 @@ TEST_P(TestTekStorageCellArray, clipsReversedCellsWithoutMovingTheirEdges)
 
     ASSERT_NO_FATAL_FAILURE(submit());
 
-    EXPECT_EQ((TerminalBytes{"\x1f" + span(2, 5, 4) + span(2, 5, 3)
+    EXPECT_EQ((TerminalBytes{std::string{"\x1f"} + resetMode() + span(2, 5, 4) + span(2, 5, 3)
         + background(span(1, 1, 4) + span(1, 1, 3)) + background(span(2, 5, 5))
         + span(1, 1, 5)}), readOutput());
 }
@@ -2043,16 +2055,41 @@ TEST_P(TestTekStorageCellArray, replaysSpansAtTheRemappedViewport)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1b\x0c" + span(0, 1, 2) + span(0, 1, 1)}),
+    EXPECT_EQ((TerminalBytes{std::string{"\x1b\x0c"} + resetMode() + span(0, 1, 2) + span(0, 1, 1)}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
 INSTANTIATE_TEST_SUITE_P(StorageTerminals, TestTekStorageCellArray,
-    testing::Values(GWSTYPE_TEK4010, GWSTYPE_TEK4014),
+    testing::Values(GWSTYPE_TEK4010, GWSTYPE_TEK4014, GWSTYPE_TEK4014_ENHANCED),
     [](const testing::TestParamInfo<Gwstype> &info)
     {
+        if (info.param == GWSTYPE_TEK4014_ENHANCED)
+        {
+            return "Enhanced";
+        }
         return info.param == GWSTYPE_TEK4010 ? "Tek4010" : "Tek4014";
     });
+
+TEST_F(TestTek4014Enhanced, drawsCellSpansInSolidModeAfterADashedLine)
+{
+    Glimit viewport{0, 8, 0, 8};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    Gpoint line[]{{0, 0}, {1, 0}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(line), line));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t offset = readOutput().bytes.size();
+    Grect rectangle{{0.125f, 0.125f}, {0.375f, 0}};
+    Gidim dimensions{1, 1};
+    Gint colors[]{1};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1b\x60\x1d\x20\x65\x60\x20\x40\x20\x66\x60\x20\x40"}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
 
 class TestHp2648a : public TestTerminalCapture
 {
