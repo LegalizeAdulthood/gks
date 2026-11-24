@@ -3600,6 +3600,31 @@ TEST_F(TestSegments, returnsToWorkstationActiveWhenTheSegmentCloses)
     EXPECT_EQ(GWSAC, getGksOpState());
 }
 
+TEST_F(TestSegments, replaysTheSegmentWithTheCurrentWorkstationBundle)
+{
+    activateBoth();
+    Gasfs aspects{};
+    ASSERT_EQ(GERROR_NONE, ginqasf(&aspects));
+    aspects.ln_type = GBUNDLED;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    aspects.ln_type = GINDIVIDUAL;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+    const Glnbundl selected{GLN_DASHED, 1.0f, 2};
+    ASSERT_EQ(GERROR_NONE, gsetlinerep(secondId, 1, &selected));
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(secondId, &viewport));
+
+    const Gint result = gupdatews(secondId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(2u, second->lines.size());
+    EXPECT_EQ(GLN_DASHED, second->lines.back().type);
+}
+
 using PolylinePaths = std::vector<std::vector<Gpoint>>;
 
 struct ClippingCase
