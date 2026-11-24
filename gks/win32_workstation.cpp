@@ -1,6 +1,7 @@
 #include <gks/marker.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
+#include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 #include <gks/win32_workstation.h>
 
@@ -108,7 +109,8 @@ const FillBitmap &selectFillBitmap(Gflinter interior, Gint index)
     return fillBitmaps[index >= 1 && index < bitmapCount ? index : 1];
 }
 
-HBRUSH createFillBrush(HDC target, const gks::FillArea &area)
+HBRUSH createFillBrush(HDC target, const gks::FillArea &area, const Gtran &transform,
+    Gfloat scale, int bottomRow)
 {
     const COLORREF color = area.colorIndex == 0 ? RGB(0, 0, 0) : RGB(255, 255, 255);
     if (area.interior == GSOLID)
@@ -117,7 +119,29 @@ HBRUSH createFillBrush(HDC target, const gks::FillArea &area)
     }
 
     const FillBitmap &pattern = selectFillBitmap(area.interior, area.styleIndex);
-    const HBITMAP bitmap = CreateBitmap(pattern.size, pattern.size, 1, 1, pattern.rows);
+    const bool hatch = area.interior == GHATCH;
+    const gks::RasterPattern geometry = hatch
+        ? gks::RasterPattern{pattern.size, pattern.size, 0, 0}
+        : gks::realizeRasterPattern(area, transform, scale, bottomRow, pattern.size);
+    const int stride = (geometry.width + 15) / 16;
+    std::vector<std::uint16_t> bits(stride * geometry.height);
+    const auto mask = [](int column)
+    {
+        // Each monochrome GDI scanline starts on a word boundary.
+        return static_cast<std::uint16_t>((0x80u >> (column % 8)) << (8 * ((column % 16) / 8)));
+    };
+    for (int y = 0; y < geometry.height; ++y)
+    {
+        const std::uint16_t row = pattern.rows[y * pattern.size / geometry.height];
+        for (int x = 0; x < geometry.width; ++x)
+        {
+            if ((row & mask(x * pattern.size / geometry.width)) != 0)
+            {
+                bits[y * stride + x / 16] |= mask(x);
+            }
+        }
+    }
+    const HBITMAP bitmap = CreateBitmap(geometry.width, geometry.height, 1, 1, bits.data());
     if (!bitmap)
     {
         return nullptr;
@@ -127,7 +151,7 @@ HBRUSH createFillBrush(HDC target, const gks::FillArea &area)
     SetTextColor(target, color);
     SetBkColor(target, RGB(0, 0, 0));
     SetBkMode(target, OPAQUE);
-    SetBrushOrgEx(target, 0, 0, nullptr);
+    SetBrushOrgEx(target, geometry.xOrigin, geometry.yOrigin, nullptr);
     return brush;
 }
 
@@ -274,7 +298,7 @@ public:
         HBRUSH brush = nullptr;
         if (clipped && filled)
         {
-            brush = createFillBrush(backing, area);
+            brush = createFillBrush(backing, area, transform, scale, height - 1);
             if (brush && SelectObject(backing, brush) && SelectObject(backing, GetStockObject(NULL_PEN)))
             {
                 SetPolyFillMode(backing, ALTERNATE);

@@ -19,7 +19,7 @@ struct RasterPattern
 inline RasterPattern realizeRasterPattern(const FillArea &area, const Gtran &transform,
     Gfloat scale, int bottomRow, int nativeSize)
 {
-    constexpr int maxTileDimension = 1024;
+    static constexpr int maxTileDimension = 1024;
     const auto tileDimension = [nativeSize](Gfloat vector, Gfloat factor) -> int
     {
         const double pixels = static_cast<double>(vector) * factor;

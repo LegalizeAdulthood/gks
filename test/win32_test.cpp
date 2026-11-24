@@ -787,11 +787,70 @@ TEST_F(TestWin32Fill, clipsAHollowOutlineWithoutAddingAnEdge)
 
 TEST_F(TestWin32Fill, tilesTheGliPattern)
 {
+    Gpoint origin{0, static_cast<Gfloat>(lineY % 8) / 100};
+    Gpoint size{0.08f, 0.08f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+
     ASSERT_NO_FATAL_FAILURE(draw(GPATTERN));
 
     const int row = ((lineY - 50) / 4) * 4 + 2;
     EXPECT_EQ(black, pixelAt(48, row));
     EXPECT_EQ(white, pixelAt(49, row));
+}
+
+TEST_F(TestWin32Fill, alignsAndScalesTheGliPattern)
+{
+    Gpoint origin{0.33f, 0.61f};
+    Gpoint size{0.16f, 0.16f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+
+    ASSERT_NO_FATAL_FAILURE(draw(GPATTERN));
+
+    EXPECT_EQ(black, pixelAt(34, lineY - 57));
+    EXPECT_EQ(white, pixelAt(35, lineY - 57));
+    EXPECT_EQ(white, pixelAt(36, lineY - 57));
+    EXPECT_EQ(black, pixelAt(37, lineY - 57));
+}
+
+TEST_F(TestWin32Fill, clipsTheAlignedGliPattern)
+{
+    Glimit clip{0.35f, 0.65f, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    Gpoint origin{0.33f, 0.61f};
+    Gpoint size{0.16f, 0.16f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+
+    ASSERT_NO_FATAL_FAILURE(draw(GPATTERN));
+
+    EXPECT_EQ(black, pixelAt(34, lineY - 57));
+    EXPECT_EQ(white, pixelAt(35, lineY - 57));
+    EXPECT_EQ(black, pixelAt(37, lineY - 57));
+}
+
+TEST_F(TestWin32Fill, replaysTheRetainedGliPatternPhase)
+{
+    Gpoint origin{0.33f, 0.61f};
+    Gpoint size{0.16f, 0.16f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+    ASSERT_NO_FATAL_FAILURE(draw(GPATTERN));
+    origin = {0, 0};
+    size = {0.08f, 0.08f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+    Glimit viewport{20, 120, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(white, pixelAt(55, lineY - 57));
+    EXPECT_EQ(black, pixelAt(57, lineY - 57));
 }
 
 TEST_F(TestWin32Fill, realizesTheGliHatch)
