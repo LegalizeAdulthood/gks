@@ -531,14 +531,45 @@ TEST_F(TestWin32Marker, replaysANativeDotAtTheRemappedPosition)
     EXPECT_EQ(black, pixelAt(markerX, markerY));
 }
 
-TEST_F(TestWin32Marker, fallsBackForADotLargerThanOnePixel)
+TEST_F(TestWin32Marker, keepsTheDotAtItsMinimumSize)
 {
     ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
     ASSERT_EQ(GERROR_NONE, gsetmarkersize(6.0f));
 
     ASSERT_NO_FATAL_FAILURE(plotMarker());
 
-    EXPECT_EQ(white, pixelAt(markerX - 2, markerY));
+    EXPECT_EQ(white, pixelAt(markerX, markerY));
+    EXPECT_EQ(black, pixelAt(markerX - 1, markerY));
+    EXPECT_EQ(black, pixelAt(markerX + 1, markerY));
+}
+
+TEST_F(TestWin32Marker, replaysTheOriginalPlusSize)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2));
+    ASSERT_NO_FATAL_FAILURE(plotMarker());
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(1));
+    Glimit viewport{10, 110, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(white, pixelAt(55, markerY));
+    EXPECT_EQ(black, pixelAt(53, markerY));
+}
+
+TEST_F(TestWin32Marker, reportsRealizableMarkerSizes)
+{
+    Gmkfac facilities{};
+    Gint count = 0;
+
+    const Gint status = ginqmarkerfacil(GWSTYPE_WIN32, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(6, facilities.nom_size);
+    EXPECT_FLOAT_EQ(2, facilities.min_size);
+    EXPECT_FLOAT_EQ(384, facilities.max_size);
 }
 
 class TestWin32Text : public TestWin32

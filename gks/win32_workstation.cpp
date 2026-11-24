@@ -235,13 +235,8 @@ public:
     }
 
     bool drawMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
-        Gint type, Gfloat size, Gint colorIndex, Gfloat deviceRadius) override
+        Gint type, [[maybe_unused]] Gfloat size, Gint colorIndex, Gfloat deviceRadius) override
     {
-        if (type == GMK_DOT && size > 1.0f)
-        {
-            return false;
-        }
-
         const Gfloat scale = gks::workstationScale(transform);
         const Gpoint device = gks::mapWorkstationPoint(center, transform, scale);
         const double x = std::round(device.x);
