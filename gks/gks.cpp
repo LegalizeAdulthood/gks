@@ -23,6 +23,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <locale>
 #include <map>
 #include <new>
 #include <numeric>
@@ -518,26 +519,9 @@ static const WorkstationType g_workstationTypes[] =
 #endif
 };
 
-struct RetainedPolyline
-{
-    std::vector<Gpoint> points;
-    Gint lineType;
-    Gint colorIndex;
-    Gfloat widthScale;
-    std::optional<Glimit> clip;
-};
-
-struct RetainedPolymarker
-{
-    std::vector<Gpoint> centers;
-    std::optional<Glimit> clip;
-    Gint type;
-    Gfloat size;
-    Gint colorIndex;
-};
-
-using RetainedPrimitive =
-    std::variant<RetainedPolyline, RetainedPolymarker, gks::Text, gks::FillArea, gks::CellArray>;
+using gks::RetainedPolyline;
+using gks::RetainedPolymarker;
+using gks::RetainedPrimitive;
 
 struct Segment;
 
@@ -1142,36 +1126,6 @@ Gint greadgksm(Gint wsId, Gint length, Gchar *data)
     }
     const GError result = findWorkstation(wsId)->backend->readMetafileItem(length, data);
     return reportError(result, function, g_errFile);
-}
-
-Gint ginterpret(const Ggksmit *item, const Gchar *data)
-{
-    if (g_inErrorHandler)
-    {
-        return GERROR_IN_ERROR_HANDLER;
-    }
-    GError error = GERROR_FUNCTION_NOT_SUPPORTED;
-    if (g_opState == GGKCL || g_opState == GGKOP)
-    {
-        error = GERROR_NOT_STATE_WSOP_WSAC_SGOP;
-    }
-    else if (!item)
-    {
-        error = GERROR_INVALID_ITEM;
-    }
-    else if (item->length < 0)
-    {
-        error = GERROR_INVALID_ITEM_LENGTH;
-    }
-    else if (item->length > 0 && !data)
-    {
-        error = GERROR_INVALID_ITEM_CONTENT_DATA;
-    }
-    else if (item->type > 100)
-    {
-        error = GERROR_CANT_INTERPRET_ITEM;
-    }
-    return reportError(error, GFN_INTERPRET_METAFILE_ITEM, g_errFile);
 }
 
 Gint ginqasf(Gasfs *value)
@@ -4388,4 +4342,265 @@ Gint gtext(Gpoint *start, const Gchar *text)
         dispatchPrimitive(makeText(*start, text, currentNormalization()), g_gksState.currentTextIndex);
     }
     return GERROR_NONE;
+}
+
+namespace
+{
+using gks::MetafileItem;
+
+Gint invalidMetafileData()
+{
+    return reportError(GERROR_INVALID_ITEM_CONTENT_DATA, GFN_INTERPRET_METAFILE_ITEM, g_errFile);
+}
+
+template<typename... Values>
+bool metafileFields(std::istream &data, Values &... values)
+{
+    return ((static_cast<bool>(data >> values)) && ...) && gks::metafileAtEnd(data);
+}
+
+template<typename Operation>
+Gint forActiveWorkstations(const Operation &apply)
+{
+    for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
+    {
+        if (const Gint error = apply(g_gksState.activeWs[i]))
+        {
+            return error;
+        }
+    }
+    return GERROR_NONE;
+}
+
+template<typename Primitive>
+void limitMetafileColors(Primitive &primitive, Gint colorCount)
+{
+    primitive.colorIndex = realizeColorIndex(primitive.colorIndex, colorCount);
+}
+
+void limitMetafileColors(gks::CellArray &array, Gint colorCount)
+{
+    for (Gint &color : array.colors)
+    {
+        color = realizeColorIndex(color, colorCount);
+    }
+}
+
+void limitMetafileColors(gks::FillArea &area, Gint colorCount)
+{
+    area.colorIndex = realizeColorIndex(area.colorIndex, colorCount);
+    if (!area.indexedPattern || std::none_of(area.indexedPattern->colors.begin(),
+            area.indexedPattern->colors.end(), [colorCount](Gint index) { return index >= colorCount; }))
+    {
+        return;
+    }
+    std::shared_ptr<gks::IndexedPattern> pattern =
+        std::make_shared<gks::IndexedPattern>(*area.indexedPattern);
+    for (Gint &index : pattern->colors)
+    {
+        index = realizeColorIndex(index, colorCount);
+    }
+    area.indexedPattern = std::move(pattern);
+}
+
+Gint interpretPrimitive(MetafileItem type, std::string_view payload)
+{
+    const std::optional<RetainedPrimitive> primitive = gks::decodeMetafilePrimitive(type, payload);
+    if (!primitive)
+    {
+        return invalidMetafileData();
+    }
+    if (g_opState != GWSAC && g_opState != GSGOP)
+    {
+        return reportError(GERROR_NOT_STATE_WSAC_SGOP, GFN_INTERPRET_METAFILE_ITEM, g_errFile);
+    }
+
+    // Stage each copy before publishing any part of this item.
+    std::vector<PictureEntry> copies;
+    copies.reserve(g_gksState.numActiveWs);
+    for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
+    {
+        GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
+        PictureEntry &entry = copies.emplace_back(PictureEntry{*primitive, g_openSegment, {}});
+        std::visit([&](auto &value) { limitMetafileColors(value, state.colorCount); }, entry.primitive);
+        state.primitives.reserve(state.primitives.size() + 1);
+    }
+    for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
+    {
+        GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
+        state.primitives.push_back(std::move(copies[i]));
+        state.redrawNeeded = state.redrawNeeded
+            || (g_openSegment && g_openSegment->attributes.hilight == GHIGHLIGHTED);
+        drawPictureEntry(state, state.primitives.back(), state.transform.current);
+    }
+    return GERROR_NONE;
+}
+
+Gint interpretWorkstationItem(MetafileItem type, std::istream &data)
+{
+    Gint first = 0, second = 0;
+    switch (type)
+    {
+    case MetafileItem::Clear:
+        if (!metafileFields(data, first) || (first != GCONDITIONALLY && first != GALWAYS))
+        {
+            return invalidMetafileData();
+        }
+        return forActiveWorkstations([&](Gint id) { return gclearws(id, static_cast<Gclrflag>(first)); });
+    case MetafileItem::Redraw:
+        return gks::metafileAtEnd(data) ? forActiveWorkstations(gredrawsegws) : invalidMetafileData();
+    case MetafileItem::Update:
+        if (!metafileFields(data, first) || (first != GPOSTPONE && first != GPERFORM))
+        {
+            return invalidMetafileData();
+        }
+        return forActiveWorkstations([&](Gint id) { return gupdatews(id, static_cast<Gregen>(first)); });
+    case MetafileItem::Deferral:
+        if (!metafileFields(data, first, second) || first < GASAP || first > GASTI
+            || (second != GSUPPRESSED && second != GALLOWED))
+        {
+            return invalidMetafileData();
+        }
+        return forActiveWorkstations([&](Gint id) {
+            return gsetdeferst(id, static_cast<Gdefmode>(first), static_cast<Girgmode>(second));
+        });
+    case MetafileItem::Color:
+    {
+        Gcobundl color{};
+        if (!metafileFields(data, first, color.red, color.green, color.blue) || first < 0
+            || !isColorComponent(color.red) || !isColorComponent(color.green) || !isColorComponent(color.blue))
+        {
+            return invalidMetafileData();
+        }
+        return forActiveWorkstations([&](Gint id) {
+            return first < findWorkstation(id)->colorCount ? gsetcolorrep(id, first, &color) : GERROR_NONE;
+        });
+    }
+    case MetafileItem::Window:
+    case MetafileItem::Viewport:
+    {
+        Glimit limits{};
+        if (!metafileFields(data, limits.xmin, limits.xmax, limits.ymin, limits.ymax)
+            || !rectIsValid(&limits))
+        {
+            return invalidMetafileData();
+        }
+        if (type == MetafileItem::Window)
+        {
+            return forActiveWorkstations([&](Gint id) { return gsetwswindow(id, &limits); });
+        }
+        for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
+        {
+            const Glimit &bounds = findWorkstation(g_gksState.activeWs[i])->deviceViewport;
+            if (limits.xmin < bounds.xmin || limits.xmax > bounds.xmax
+                || limits.ymin < bounds.ymin || limits.ymax > bounds.ymax)
+            {
+                return invalidMetafileData();
+            }
+        }
+        return forActiveWorkstations([&](Gint id) { return gsetwsviewport(id, &limits); });
+    }
+    default:
+        return reportError(GERROR_FUNCTION_NOT_SUPPORTED, GFN_INTERPRET_METAFILE_ITEM, g_errFile);
+    }
+}
+
+Gint interpretSegmentItem(MetafileItem type, std::istream &data)
+{
+    Gint name = 0, value = 0;
+    switch (type)
+    {
+    case MetafileItem::CreateSegment:
+        return metafileFields(data, name) ? gcreateseg(name) : invalidMetafileData();
+    case MetafileItem::CloseSegment:
+        return gks::metafileAtEnd(data) ? gcloseseg() : invalidMetafileData();
+    case MetafileItem::RenameSegment:
+        return metafileFields(data, name, value) ? grenameseg(name, value) : invalidMetafileData();
+    case MetafileItem::DeleteSegment:
+        return metafileFields(data, name) ? gdelseg(name) : invalidMetafileData();
+    case MetafileItem::SegmentTransform:
+    {
+        Gfloat matrix[2][3]{};
+        return metafileFields(data, name, matrix[0][0], matrix[0][1], matrix[0][2],
+                matrix[1][0], matrix[1][1], matrix[1][2])
+            ? gsetsegtran(name, matrix) : invalidMetafileData();
+    }
+    case MetafileItem::Visibility:
+        return metafileFields(data, name, value) && (value == GVISIBLE || value == GINVISIBLE)
+            ? gsetvis(name, static_cast<Gsegvis>(value)) : invalidMetafileData();
+    case MetafileItem::Highlight:
+        return metafileFields(data, name, value) && (value == GNORMAL || value == GHIGHLIGHTED)
+            ? gsethighlight(name, static_cast<Gseghi>(value)) : invalidMetafileData();
+    case MetafileItem::Priority:
+    {
+        Gfloat priority = 0;
+        return metafileFields(data, name, priority) ? gsetsegpri(name, priority) : invalidMetafileData();
+    }
+    default:
+        return reportError(GERROR_FUNCTION_NOT_SUPPORTED, GFN_INTERPRET_METAFILE_ITEM, g_errFile);
+    }
+}
+} // namespace
+
+Gint ginterpret(const Ggksmit *item, const Gchar *data)
+{
+    constexpr GFunction function = GFN_INTERPRET_METAFILE_ITEM;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, function, g_errFile);
+    }
+    if (!item)
+    {
+        return reportError(GERROR_INVALID_ITEM, function, g_errFile);
+    }
+    if (item->length < 0)
+    {
+        return reportError(GERROR_INVALID_ITEM_LENGTH, function, g_errFile);
+    }
+    if (item->length && !data)
+    {
+        return invalidMetafileData();
+    }
+    if (item->type < 0)
+    {
+        return reportError(GERROR_INVALID_ITEM_TYPE, function, g_errFile);
+    }
+    if (item->type > 100)
+    {
+        return reportError(GERROR_CANT_INTERPRET_ITEM, function, g_errFile);
+    }
+    try
+    {
+        const MetafileItem type = static_cast<MetafileItem>(item->type);
+        const std::string_view payload(data ? data : "", static_cast<std::size_t>(item->length));
+        if (type == MetafileItem::End)
+        {
+            return payload.empty() ? GERROR_NONE : invalidMetafileData();
+        }
+        if (type >= MetafileItem::Polyline && type <= MetafileItem::CellArray)
+        {
+            return interpretPrimitive(type, payload);
+        }
+        if (type == MetafileItem::Message)
+        {
+            if (payload.find('\0') != std::string_view::npos)
+            {
+                return invalidMetafileData();
+            }
+            const std::string message(payload);
+            return forActiveWorkstations([&](Gint id) { return gmessage(id, message.c_str()); });
+        }
+        std::istringstream input{std::string(payload)};
+        input.imbue(std::locale::classic());
+        return type >= MetafileItem::CreateSegment ? interpretSegmentItem(type, input)
+            : interpretWorkstationItem(type, input);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return reportError(GERROR_GKS_STORAGE_OVERFLOW, function, g_errFile);
+    }
 }

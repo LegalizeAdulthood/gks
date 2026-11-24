@@ -3,6 +3,7 @@
 #include <gks/workstation.h>
 
 #include <sstream>
+#include <variant>
 
 namespace gks
 {
@@ -17,6 +18,29 @@ enum class MetafileItem : Gint
     SegmentTransform = 91, Visibility = 92, Highlight = 93, Priority = 94
 };
 
+struct RetainedPolyline
+{
+    std::vector<Gpoint> points;
+    Gint lineType;
+    Gint colorIndex;
+    Gfloat widthScale;
+    std::optional<Glimit> clip;
+};
+
+struct RetainedPolymarker
+{
+    std::vector<Gpoint> centers;
+    std::optional<Glimit> clip;
+    Gint type;
+    Gfloat size;
+    Gint colorIndex;
+};
+
+using RetainedPrimitive =
+    std::variant<RetainedPolyline, RetainedPolymarker, gks::Text, gks::FillArea, gks::CellArray>;
+
+std::optional<RetainedPrimitive> decodeMetafilePrimitive(MetafileItem type, std::string_view data);
+bool metafileAtEnd(std::istream &input);
 std::ostringstream metafilePayload();
 
 template<typename... Values>

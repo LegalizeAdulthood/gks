@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <new>
 #include <cstdio>
 #include <cstring>
@@ -324,6 +325,173 @@ std::unique_ptr<gks::Workstation> openMetafile(const Gconn *connection, bool out
     return std::make_unique<MetafileWorkstation>(std::move(file), output);
 }
 } // namespace
+
+namespace
+{
+bool readPoint(std::istream &input, Gpoint &point)
+{
+    return (input >> point.x >> point.y) && std::isfinite(point.x) && std::isfinite(point.y);
+}
+
+bool readClip(std::istream &input, std::optional<Glimit> &clip)
+{
+    int enabled = 0;
+    if (!(input >> enabled) || (enabled != 0 && enabled != 1))
+    {
+        return false;
+    }
+    if (!enabled)
+    {
+        return true;
+    }
+    Glimit limits{};
+    if (!(input >> limits.xmin >> limits.xmax >> limits.ymin >> limits.ymax)
+        || !(limits.xmin < limits.xmax && limits.ymin < limits.ymax))
+    {
+        return false;
+    }
+    clip = limits;
+    return true;
+}
+
+bool readPoints(std::istream &input, std::size_t limit, std::size_t minimum,
+    std::vector<Gpoint> &points)
+{
+    std::size_t count = 0;
+    if (!(input >> count) || count < minimum || count > limit || count > points.max_size())
+    {
+        return false;
+    }
+    points.resize(count);
+    return std::all_of(points.begin(), points.end(),
+        [&](Gpoint &point) { return readPoint(input, point); });
+}
+
+bool readColors(std::istream &input, std::size_t limit, Gidim dims, std::vector<Gint> &colors)
+{
+    const std::size_t width = dims.x_dim;
+    const std::size_t height = dims.y_dim;
+    if (!width || !height || height > std::min(limit, colors.max_size()) / width)
+    {
+        return false;
+    }
+    colors.resize(width * height);
+    return std::all_of(colors.begin(), colors.end(),
+        [&](Gint &color) { return (input >> color) && color >= 0; });
+}
+
+bool readPrimitive(std::istream &input, std::size_t limit, gks::RetainedPolyline &line)
+{
+    return (input >> line.lineType >> line.widthScale >> line.colorIndex)
+        && line.lineType != 0 && std::isfinite(line.widthScale) && line.widthScale >= 0
+        && line.colorIndex >= 0 && readClip(input, line.clip)
+        && readPoints(input, limit, 2, line.points);
+}
+
+bool readPrimitive(std::istream &input, std::size_t limit, gks::RetainedPolymarker &markers)
+{
+    return (input >> markers.type >> markers.size >> markers.colorIndex)
+        && markers.type != 0 && std::isfinite(markers.size) && markers.size >= 0
+        && markers.colorIndex >= 0 && readClip(input, markers.clip)
+        && readPoints(input, limit, 1, markers.centers);
+}
+
+bool readPrimitive(std::istream &input, std::size_t, gks::Text &text)
+{
+    Gint precision = 0, path = 0, horizontal = 0, vertical = 0;
+    if (!readPoint(input, text.anchor) || !readPoint(input, text.base) || !readPoint(input, text.up)
+        || !(input >> text.font.font >> precision >> text.colorIndex >> text.expansion
+            >> text.spacing >> path >> horizontal >> vertical)
+        || text.font.font == 0 || precision < GP_STRING || precision > GP_STROKE
+        || text.colorIndex < 0 || !(text.expansion > 0) || !std::isfinite(text.expansion)
+        || !std::isfinite(text.spacing) || path < GTP_RIGHT || path > GTP_DOWN
+        || horizontal < GAH_NORMAL || horizontal > GAH_RIGHT
+        || vertical < GAV_NORMAL || vertical > GAV_BOTTOM || !readClip(input, text.clip))
+    {
+        return false;
+    }
+    text.font.prec = static_cast<Gtxprec>(precision);
+    text.path = static_cast<Gtxpath>(path);
+    text.alignment = {static_cast<Gtxhor>(horizontal), static_cast<Gtxver>(vertical)};
+    input >> std::ws;
+    return input.peek() == '"' && (input >> std::quoted(text.string)) && !text.string.empty()
+        && text.string.find('\0') == std::string::npos;
+}
+
+bool readPrimitive(std::istream &input, std::size_t limit, gks::FillArea &area)
+{
+    Gint interior = 0;
+    if (!(input >> interior >> area.styleIndex >> area.colorIndex)
+        || interior < GHOLLOW || interior > GHATCH || area.styleIndex == 0 || area.colorIndex < 0
+        || !readPoint(input, area.patternWidth) || !readPoint(input, area.patternHeight)
+        || !readPoint(input, area.patternReference) || !readClip(input, area.clip)
+        || !readPoints(input, limit, 3, area.points))
+    {
+        return false;
+    }
+    area.interior = static_cast<Gflinter>(interior);
+    Gidim dims{};
+    if (!(input >> dims.x_dim >> dims.y_dim))
+    {
+        return false;
+    }
+    if (dims.x_dim == 0 && dims.y_dim == 0)
+    {
+        return true;
+    }
+    gks::IndexedPattern pattern{dims, {}};
+    if (area.interior != GPATTERN || !readColors(input, limit, dims, pattern.colors))
+    {
+        return false;
+    }
+    area.indexedPattern = std::make_shared<gks::IndexedPattern>(std::move(pattern));
+    return true;
+}
+
+bool readPrimitive(std::istream &input, std::size_t limit, gks::CellArray &array)
+{
+    if (!readPoint(input, array.rectangle.ul) || !readPoint(input, array.rectangle.lr)
+        || !readClip(input, array.clip) || !(input >> array.dimensions.x_dim >> array.dimensions.y_dim))
+    {
+        return false;
+    }
+    array.rowStride = array.dimensions.x_dim;
+    return readColors(input, limit, array.dimensions, array.colors);
+}
+
+template<typename Primitive>
+std::optional<gks::RetainedPrimitive> readTypedPrimitive(std::istream &input, std::size_t limit)
+{
+    Primitive primitive{};
+    if (!readPrimitive(input, limit, primitive) || !gks::metafileAtEnd(input))
+    {
+        return std::nullopt;
+    }
+    return gks::RetainedPrimitive(std::move(primitive));
+}
+} // namespace
+
+bool gks::metafileAtEnd(std::istream &input)
+{
+    input >> std::ws;
+    return input.eof();
+}
+
+std::optional<gks::RetainedPrimitive> gks::decodeMetafilePrimitive(
+    MetafileItem type, std::string_view data)
+{
+    std::istringstream input{std::string(data)};
+    input.imbue(std::locale::classic());
+    switch (type)
+    {
+    case MetafileItem::Polyline: return readTypedPrimitive<RetainedPolyline>(input, data.size());
+    case MetafileItem::Polymarker: return readTypedPrimitive<RetainedPolymarker>(input, data.size());
+    case MetafileItem::Text: return readTypedPrimitive<Text>(input, data.size());
+    case MetafileItem::Fill: return readTypedPrimitive<FillArea>(input, data.size());
+    case MetafileItem::CellArray: return readTypedPrimitive<CellArray>(input, data.size());
+    default: return std::nullopt;
+    }
+}
 
 std::unique_ptr<gks::Workstation> gks::openMetafileInput(const Gconn *connection)
 {

@@ -3782,7 +3782,24 @@ class TestMetafile : public TestGKSOpen
 {
 protected:
     static constexpr Gint wsId = 33;
+    static constexpr Gint inputId = 34;
     std::string path;
+    bool inputOpen = false;
+
+    PolylineWorkstation *openRecording()
+    {
+        PolylineWorkstation *recording = nullptr;
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection)
+        {
+            std::unique_ptr<PolylineWorkstation> backend = std::make_unique<PolylineWorkstation>();
+            recording = backend.get();
+            return backend;
+        });
+        const Gint result = gopenws(wsId, "recording", GWSTYPE_TEK4105);
+        gks::setWorkstationFactoryForTest({});
+        EXPECT_EQ(GERROR_NONE, result);
+        return recording;
+    }
 
     void SetUp() override
     {
@@ -3793,6 +3810,14 @@ protected:
 
     void TearDown() override
     {
+        if (getGksOpState() == GSGOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gcloseseg());
+        }
+        if (inputOpen)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(inputId));
+        }
         if (getGksOpState() == GWSAC)
         {
             EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
@@ -3883,6 +3908,90 @@ TEST_F(TestMetafile, readingAPrefixSkipsTheRestOfTheCurrentItem)
     Ggksmit next{};
     ASSERT_EQ(GERROR_NONE, ggetgksm(wsId, &next));
     EXPECT_EQ(102, next.type);
+}
+
+TEST_F(TestMetafile, interpretsAPolylineWrittenToAFile)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_OUTPUT));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    Gpoint points[]{{0.25f, 0.5f}, {0.75f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_INPUT));
+    Ggksmit item{};
+    ASSERT_EQ(GERROR_NONE, ggetgksm(wsId, &item));
+    ASSERT_EQ(11, item.type);
+    ASSERT_GT(item.length, 0);
+    std::vector<Gchar> record(item.length);
+    ASSERT_EQ(GERROR_NONE, greadgksm(wsId, item.length, record.data()));
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+
+    const PolylineWorkstation *recording = openRecording();
+    ASSERT_NE(nullptr, recording);
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(1));
+
+    const Gint result = ginterpret(&item, record.data());
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, recording->lines.size());
+    EXPECT_EQ(2, recording->lines.front().colorIndex);
+    EXPECT_FLOAT_EQ(points[0].x, recording->lines.front().points.front().x);
+    EXPECT_FLOAT_EQ(points[1].x, recording->lines.front().points.back().x);
+}
+
+TEST_F(TestMetafile, replaysATransformedSegmentCellArrayFromTheFile)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_OUTPUT));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(17));
+    Grect rect{{0.25f, 0.5f}, {0.5f, 0.25f}};
+    Gidim dimensions{2, 1};
+    Gint colors[]{2, 3};
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rect, &dimensions, colors));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const Gfloat matrix[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(17, matrix));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+
+    ASSERT_EQ(GERROR_NONE, gopenws(inputId, path.c_str(), GWSTYPE_GKSM_INPUT));
+    inputOpen = true;
+    const PolylineWorkstation *recording = openRecording();
+    ASSERT_NE(nullptr, recording);
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+
+    Ggksmit item{};
+    ASSERT_EQ(GERROR_NONE, ggetgksm(inputId, &item));
+    while (item.type != 0)
+    {
+        std::vector<Gchar> payload(item.length);
+        ASSERT_EQ(GERROR_NONE, greadgksm(inputId, item.length, payload.data()));
+        ASSERT_EQ(GERROR_NONE, ginterpret(&item, payload.data()));
+        ASSERT_EQ(GERROR_NONE, ggetgksm(inputId, &item));
+    }
+    const Gint result = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(2u, recording->arrays.size());
+    const gks::CellArray &array = recording->arrays.back();
+    EXPECT_FLOAT_EQ(0.375f, array.rectangle.ul.x);
+    EXPECT_FLOAT_EQ(0.625f, array.rectangle.lr.x);
+    EXPECT_EQ((std::vector<Gint>{2, 3}), array.colors);
+}
+
+TEST_F(TestMetafile, rejectsMalformedPolylineItems)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_OUTPUT));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    const Gchar malformed[] = "1 1 1 0 2 0 0";
+    const Ggksmit item{11, numOf(malformed) - 1};
+
+    const Gint result = ginterpret(&item, malformed);
+
+    EXPECT_TRUE(expectError(result, GERROR_INVALID_ITEM_CONTENT_DATA, GFN_INTERPRET_METAFILE_ITEM));
 }
 
 using PolylinePaths = std::vector<std::vector<Gpoint>>;
