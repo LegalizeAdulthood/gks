@@ -2195,6 +2195,9 @@ TEST_P(TestTerminalMarkerScale, reportsTheImplementedMarkerSizeRange)
 
 INSTANTIATE_TEST_SUITE_P(Tek4010, TestTerminalMarkerScale, testing::Values(GWSTYPE_TEK4010));
 
+INSTANTIATE_TEST_SUITE_P(Tek4014, TestTerminalMarkerScale,
+    testing::Values(GWSTYPE_TEK4014));
+
 class TestTekStorageCellArray : public TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {
