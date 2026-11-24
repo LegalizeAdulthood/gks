@@ -100,17 +100,18 @@ struct TekColorProfile
     Gint graphicGlyphWidth;
     Gint graphicGlyphHeight;
     std::string_view graphicTextSetup;
+    bool nativeLineStyles;
 };
 
 constexpr TekColorProfile tek4105{
     gks::tek4105Width, gks::tek4105Height, gks::tek4105Colors.data(), gks::tek4105ColorCount,
-    "", "", "", toTektronixHls, 5, 7, {}
+    "", "", "", toTektronixHls, 5, 7, {}, true
 };
 
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
     // Give view 1 a four-bit surface and select RGB with opaque overlay.
-    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1"
+    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", false
 };
 
 struct GraphicTextLayout
@@ -256,6 +257,17 @@ bool isPredefinedPanelPattern(Gint index)
     return (index >= 1 && index <= 16) || (index >= 50 && index <= 174);
 }
 
+Gint tekLineStyle(Gint lineType)
+{
+    switch (lineType)
+    {
+    case GLN_DOTTED: return 1;
+    case GLN_DASHDOT: return 2;
+    case GLN_DASHED: return 3;
+    default: return 0;
+    }
+}
+
 class TekColorProtocol : public gks::TerminalProtocol
 {
 public:
@@ -280,13 +292,23 @@ public:
         configure(output, {});
     }
 
-    void polyline(const std::vector<Gpoint> &devicePoints, [[maybe_unused]] Gint lineType,
+    void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output) override
     {
+        const Gint style = profile.nativeLineStyles ? tekLineStyle(lineType) : 0;
+        if (style != 0)
+        {
+            appendLineStyle(style, output);
+        }
         appendLineColor(colorIndex, output);
         output.append("\x1bLF");
         appendAddress(devicePoints.front(), output);
         appendDrawCommands(devicePoints, output);
+        if (style != 0)
+        {
+            // Panel boundaries and other primitives share terminal line state.
+            appendLineStyle(0, output);
+        }
     }
 
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
@@ -463,6 +485,12 @@ private:
         }
     }
 
+    static void appendLineStyle(Gint style, std::string &output)
+    {
+        output.append("\x1bMV");
+        appendInteger(style, output);
+    }
+
     static void appendLineColor(Gint colorIndex, std::string &output)
     {
         output.append("\x1bML");
@@ -477,7 +505,8 @@ private:
         output.append("\x1bRW");
         appendAddress({0.0f, 0.0f}, output);
         appendAddress({profile.width - 1.0f, profile.height - 1.0f}, output);
-        output.append("\x1bMV0\x1bRA100");
+        appendLineStyle(0, output);
+        output.append("\x1bRA100");
         appendPalette(0, profile.colorCount, output);
     }
 
