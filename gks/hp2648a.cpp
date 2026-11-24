@@ -44,6 +44,18 @@ public:
         }
     }
 
+    bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
+        std::string &output) override
+    {
+        if (type != GMK_DOT)
+        {
+            return false;
+        }
+
+        appendDot(deviceCenter, colorIndex, output);
+        return true;
+    }
+
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
@@ -180,11 +192,16 @@ private:
         }
         else
         {
-            appendDrawingMode(color, output);
-            output.append("1B\x1b*pfa");
-            appendPosition(lower, output);
-            output.push_back('D');
+            appendDot(lower, color, output);
         }
+    }
+
+    static void appendDot(const Gpoint &point, Gint colorIndex, std::string &output)
+    {
+        appendDrawingMode(colorIndex, output);
+        output.append("1B\x1b*pfa");
+        appendPosition(point, output);
+        output.push_back('D');
     }
 
     static bool supportsLabel(const gks::Text &text)
