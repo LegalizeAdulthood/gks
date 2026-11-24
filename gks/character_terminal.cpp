@@ -136,8 +136,9 @@ public:
         Gint type, Gfloat size, Gint colorIndex, Gfloat deviceRadius) override
     {
         const Gfloat scale = gks::workstationScale(transform);
-        const Gfloat radius = deviceRadius / scale;
-        if (size != 1.0f || !containsExtent(transform.w, center, radius)
+        const bool dot = type == GMK_DOT;
+        const Gfloat radius = dot ? 0.0f : deviceRadius / scale;
+        if ((!dot && size != 1.0f) || !containsExtent(transform.w, center, radius)
             || (clip && !containsExtent(*clip, center, radius)))
         {
             return false;

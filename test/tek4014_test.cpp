@@ -2115,6 +2115,86 @@ INSTANTIATE_TEST_SUITE_P(Tek4205, TestTerminalFixedWidth,
 INSTANTIATE_TEST_SUITE_P(Hp2648a, TestTerminalFixedWidth,
     testing::Values(GWSTYPE_HP2648A));
 
+class TestTerminalMarkerScale : public TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+public:
+    TestTerminalMarkerScale() : TestTerminalCapture(GetParam()) {}
+
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        Glimit viewport{0, 32, 0, 32};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void submit()
+    {
+        Gpoint center{0.5f, 0.5f};
+        ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_P(TestTerminalMarkerScale, keepsTheDotAtItsMinimumSize)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    const std::size_t startup = readOutput().bytes.size();
+    ASSERT_NO_FATAL_FAILURE(submit());
+    const TerminalBytes nominal{readOutput().bytes.substr(startup)};
+    ASSERT_FALSE(nominal.bytes.empty());
+    const std::size_t offset = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(12));
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ(nominal, (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+TEST_P(TestTerminalMarkerScale, replaysTheRetainedMarkerScale)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2));
+    ASSERT_NO_FATAL_FAILURE(submit());
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(1));
+    Glimit viewport{0, 24, 0, 24};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const std::size_t offset = readOutput().bytes.size();
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const TerminalBytes replay{readOutput().bytes.substr(offset)};
+    const std::size_t nominalOffset = readOutput().bytes.size();
+    ASSERT_NO_FATAL_FAILURE(submit());
+    const TerminalBytes nominal{readOutput().bytes.substr(nominalOffset)};
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2));
+    const std::size_t scaledOffset = readOutput().bytes.size();
+    ASSERT_NO_FATAL_FAILURE(submit());
+    const TerminalBytes scaled{readOutput().bytes.substr(scaledOffset)};
+    EXPECT_FALSE(scaled.bytes.empty());
+    EXPECT_NE(scaled.bytes, nominal.bytes);
+    ASSERT_GE(replay.bytes.size(), scaled.bytes.size());
+    EXPECT_EQ(scaled, (TerminalBytes{replay.bytes.substr(replay.bytes.size() - scaled.bytes.size())}));
+}
+
+TEST_P(TestTerminalMarkerScale, reportsTheImplementedMarkerSizeRange)
+{
+    Gmkfac facilities{};
+    Gint count = 0;
+
+    const Gint status = ginqmarkerfacil(GetParam(), 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(6, facilities.nom_size);
+    EXPECT_FLOAT_EQ(2, facilities.min_size);
+    EXPECT_FLOAT_EQ(384, facilities.max_size);
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4010, TestTerminalMarkerScale, testing::Values(GWSTYPE_TEK4010));
+
 class TestTekStorageCellArray : public TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {
