@@ -21,6 +21,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <new>
 #include <numeric>
 #include <optional>
@@ -2642,6 +2643,122 @@ Gint gpolymarker(Gint numPoints, Gpoint *points)
     };
     dispatchPrimitive(markers, [](RetainedPolymarker &markers, const WorkstationType &type) {});
     return GERROR_NONE;
+}
+
+namespace
+{
+GError checkPixelInquiry(Gint wsId, const GWSState *state)
+{
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
+    }
+    if (wsId < 0)
+    {
+        return GERROR_INVALID_WSID;
+    }
+    if (!state)
+    {
+        return GERROR_WS_NOT_OPEN;
+    }
+    return state->backend->supportsPixelReadback() ? GERROR_NONE : GERROR_WS_NO_PIXEL_READBACK;
+}
+
+Gpoint mapPixel(const GWSState &state, const Gpoint &point)
+{
+    const Gtran &workstation = state.transform.current;
+    const Gpoint ndc = normalizePoint(point, currentNormalization());
+    const Gpoint device =
+        gks::mapWorkstationPoint(ndc, workstation, gks::workstationScale(workstation));
+    return {std::round(device.x), std::round(device.y)};
+}
+
+bool validPixelPoint(const Gpoint &point)
+{
+    return std::isfinite(point.x) && std::isfinite(point.y);
+}
+}
+
+Gint ginqpixelarraydim(Gint wsId, const Grect *rectangle, Gipoint *dimensions)
+{
+    const GWSState *state = findWorkstation(wsId);
+    if (const GError error = checkPixelInquiry(wsId, state))
+    {
+        return error;
+    }
+    if (!rectangle || !dimensions)
+    {
+        return GERROR_C_NULLPTR;
+    }
+    const Gpoint first = mapPixel(*state, rectangle->ul);
+    const Gpoint last = mapPixel(*state, rectangle->lr);
+    const double columns = std::abs(static_cast<double>(first.x) - last.x) + 1.0;
+    const double rows = std::abs(static_cast<double>(first.y) - last.y) + 1.0;
+    const Gint maximum = std::numeric_limits<Gint>::max();
+    if (!(columns <= maximum && rows <= maximum))
+    {
+        return GERROR_INVALID_COLOR_DIMENSIONS;
+    }
+    *dimensions = {static_cast<Gint>(columns), static_cast<Gint>(rows)};
+    return GERROR_NONE;
+}
+
+Gint ginqpixelarray(Gint wsId, const Gpoint *upperLeft, const Gipoint *dimensions,
+    size_t capacity, Gpxarray *value)
+{
+    const GWSState *state = findWorkstation(wsId);
+    if (const GError error = checkPixelInquiry(wsId, state))
+    {
+        return error;
+    }
+    if (!upperLeft || !dimensions || !value || !value->array)
+    {
+        return GERROR_C_NULLPTR;
+    }
+    if (dimensions->x <= 0 || dimensions->y <= 0
+        || capacity / static_cast<std::size_t>(dimensions->x)
+            < static_cast<std::size_t>(dimensions->y))
+    {
+        return GERROR_INVALID_COLOR_DIMENSIONS;
+    }
+    const Gpoint origin = mapPixel(*state, *upperLeft);
+    if (!validPixelPoint(origin))
+    {
+        return GERROR_INVALID_RECT;
+    }
+
+    const std::size_t stride = dimensions->x;
+    const double left = std::max(0.0, static_cast<double>(origin.x));
+    const double top = std::min(static_cast<double>(state->deviceViewport.ymax),
+        static_cast<double>(origin.y));
+    const double right = std::min(static_cast<double>(state->deviceViewport.xmax),
+        static_cast<double>(origin.x) + dimensions->x - 1);
+    const double bottom = std::max(0.0, static_cast<double>(origin.y) - dimensions->y + 1);
+    const bool outside = left != origin.x || top != origin.y
+        || right - left + 1 != dimensions->x || top - bottom + 1 != dimensions->y;
+    value->covalid = outside ? GPRESENT : GABSENT;
+    if (outside)
+    {
+        std::fill_n(value->array, stride * dimensions->y, -1);
+    }
+    if (left > right || top < bottom)
+    {
+        return GERROR_NONE;
+    }
+
+    const std::size_t offset = static_cast<std::size_t>(origin.y - top) * stride
+        + static_cast<std::size_t>(left - origin.x);
+    const Gipoint clippedOrigin{static_cast<Gint>(left), static_cast<Gint>(top)};
+    const Gipoint clippedSize{static_cast<Gint>(right - left + 1), static_cast<Gint>(top - bottom + 1)};
+    return state->backend->readPixels(clippedOrigin, clippedSize, value->array + offset, stride)
+        ? GERROR_NONE : GERROR_IO_ERROR_WHILE_READING_WS;
+}
+
+Gint ginqpixel(Gint wsId, const Gpoint *point, Gint *color)
+{
+    const Gipoint dimensions{1, 1};
+    Gpxarray value{GABSENT, color};
+    return ginqpixelarray(wsId, point, &dimensions, 1, &value);
 }
 
 Gint ginqtextextent(Gint wsId, Gpoint *pos, const Gchar *text, Gextent *value)

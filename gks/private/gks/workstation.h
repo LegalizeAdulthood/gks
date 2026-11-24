@@ -83,6 +83,11 @@ public:
     }
     virtual void setColor([[maybe_unused]] Gint index,
         [[maybe_unused]] const Gcobundl &color) {}
+    virtual bool supportsPixelReadback() const { return false; }
+    // The origin is in upward device coordinates. Rows run down the surface.
+    virtual bool readPixels([[maybe_unused]] Gipoint upperLeft,
+        [[maybe_unused]] Gipoint dimensions, [[maybe_unused]] Gint *colors,
+        [[maybe_unused]] std::size_t stride) const { return false; }
     virtual bool clear(Gclrflag flag) { return true; }
     // Report the new client size when a backing surface was resized.
     virtual bool prepareRegeneration([[maybe_unused]] Gipoint &newSize) { return true; }

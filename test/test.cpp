@@ -2550,6 +2550,25 @@ public:
     std::vector<gks::FillArea> fills;
     std::vector<GFunction> drawOrder;
     bool failUpdate = false;
+    bool readablePixels = false;
+
+    bool supportsPixelReadback() const override
+    {
+        return readablePixels;
+    }
+
+    bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
+        std::size_t stride) const override
+    {
+        for (Gint row = 0; row < dimensions.y; ++row)
+        {
+            for (Gint column = 0; column < dimensions.x; ++column)
+            {
+                colors[row * stride + column] = upperLeft.x + column + 10 * (upperLeft.y - row);
+            }
+        }
+        return true;
+    }
 
     bool update() override
     {
@@ -2611,6 +2630,64 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+TEST_F(TestPolylineDispatch, rejectsPixelInquiriesWithoutReadback)
+{
+    Gpoint point{};
+    Gint color = 57;
+
+    const Gint result = ginqpixel(wsId, &point, &color);
+
+    EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, result);
+    EXPECT_EQ(57, color);
+    EXPECT_TRUE(g_recordedErrors.empty());
+}
+
+TEST_F(TestPolylineDispatch, usesInclusiveRoundedPixelDimensions)
+{
+    workstation->readablePixels = true;
+    const Grect rectangle{{0.0f, 5.6f / 359.0f}, {7.1f / 359.0f, 0.0f}};
+    Gipoint dimensions{};
+
+    const Gint result = ginqpixelarraydim(wsId, &rectangle, &dimensions);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(8, dimensions.x);
+    EXPECT_EQ(7, dimensions.y);
+}
+
+TEST_F(TestPolylineDispatch, marksOutsidePixelsInTopToBottomOrder)
+{
+    workstation->readablePixels = true;
+    const Gpoint upperLeft{-1.0f / 359.0f, 1.0f / 359.0f};
+    const Gipoint dimensions{3, 2};
+    Gint colors[6]{};
+    Gpxarray array{GABSENT, colors};
+
+    const Gint result = ginqpixelarray(wsId, &upperLeft, &dimensions, 6, &array);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(GPRESENT, array.covalid);
+    EXPECT_EQ((std::vector<Gint>{-1, 10, 11, -1, 0, 1}),
+        (std::vector<Gint>{std::begin(colors), std::end(colors)}));
+}
+
+TEST_F(TestPolylineDispatch, pixelQueriesUseTheCurrentWorkstationMapping)
+{
+    workstation->readablePixels = true;
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const Gpoint point{1.0f / 359.0f, 0.0f};
+    Gint color = -1;
+
+    const Gint result = ginqpixel(wsId, &point, &color);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(1, color);
+}
 
 TEST_F(TestPolylineDispatch, emergencyClosesAnActiveWorkstation)
 {

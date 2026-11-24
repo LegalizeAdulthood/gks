@@ -291,6 +291,14 @@ typedef struct Gipoint
     Gint y;
 } Gipoint;
 
+typedef enum Gcovalid { GABSENT, GPRESENT } Gcovalid;
+
+typedef struct Gpxarray
+{
+    Gcovalid covalid;
+    Gint *array;
+} Gpxarray;
+
 typedef struct Gdspsize
 {
     Gdevunits units;
@@ -555,6 +563,12 @@ Gint gupdatews(Gint wsId, Gregen flag);
 
 Gint ginqcolorindices(Gint wsId, Gint sizeIndices, Gint start, Gintlist *indices, Gint *numIndices);
 Gint ginqcolorrep(Gint wsId, Gint index, Gcobundl *value);
+Gint ginqpixelarraydim(Gint wsId, const Grect *rectangle, Gipoint *dimensions);
+// Output rows start at upperLeft, run left to right, and advance down.
+// Outside pixels have index -1. Capacity is in color indices.
+Gint ginqpixelarray(Gint wsId, const Gpoint *upperLeft, const Gipoint *dimensions,
+    size_t capacity, Gpxarray *value);
+Gint ginqpixel(Gint wsId, const Gpoint *point, Gint *color);
 Gint ginqtextextent(Gint wsId, Gpoint *pos, const Gchar *text, Gextent *value);
 Gint ginqwsconntype(Gint wsId, Gint buffSize, Gint *ctSize, Gwsct *ct);
 Gint ginqwscategory(Gwstype wsType, Gwscat *value);
