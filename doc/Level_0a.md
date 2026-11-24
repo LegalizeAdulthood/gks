@@ -3,7 +3,8 @@
 ## Scope
 Compare the public interface and workstation behavior with ANSI
 X3.124-1985, section 4.10, Table 2, section 5, and Annex A. Read
-this alongside [Level_ma.txt](Level_ma.txt) for the inherited output entry points.
+this alongside [Level_ma.md](Level_ma.md) for the inherited output
+entry points.
 
 [ANSI X3.124-1985](https://bitsavers.trailing-edge.com/pdf/ansi/X3/X3.124-1985_Graphical_Kernel_System_GKS_Functional_Description.pdf)
 
