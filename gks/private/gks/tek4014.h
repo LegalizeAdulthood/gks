@@ -11,6 +11,8 @@ inline constexpr Gint tek4010Height = 781;
 
 inline constexpr Gint tek4014Width = 1024;
 inline constexpr Gint tek4014Height = 780;
+inline constexpr Gint tek4014EnhancedWidth = 4096;
+inline constexpr Gint tek4014EnhancedHeight = 3120;
 
 Gtxfac tek4014TextFacilities();
 FillFacilities tek4014FillFacilities();

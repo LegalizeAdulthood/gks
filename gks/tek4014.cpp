@@ -12,21 +12,19 @@ namespace
 constexpr char graphMode = '\x1d';
 constexpr char pointPlotMode = '\x1c';
 constexpr char alphaMode = '\x1f';
-constexpr char storageMode[] = "\x1b`";
-constexpr char writeThroughMode[] = "\x1bp";
+constexpr char solidVectors = '`';
+constexpr char transientSolidVectors = 'p';
 
-void appendAddress(const Gpoint &point, Gint height, std::string &output)
+char vectorStyle(Gint lineType)
 {
-    const int x = static_cast<int>(std::lround(
-        std::clamp(point.x, 0.0f, static_cast<Gfloat>(gks::tek4014Width - 1))));
-    const int y = static_cast<int>(std::lround(
-        std::clamp(point.y, 0.0f, static_cast<Gfloat>(height - 1))));
-
-    // Send high Y, low Y, high X, then low X in baseline address mode.
-    output.push_back(static_cast<char>(0x20 | (y >> 5)));
-    output.push_back(static_cast<char>(0x60 | (y & 0x1f)));
-    output.push_back(static_cast<char>(0x20 | (x >> 5)));
-    output.push_back(static_cast<char>(0x40 | (x & 0x1f)));
+    switch (lineType)
+    {
+    case GLN_DOTTED: return 'a';
+    case GLN_DASHDOT: return 'b';
+    case GLN_DASHED: return 'c';
+    case GLN_LONG_DASHED: return 'd';
+    default: return solidVectors;
+    }
 }
 
 enum class TekStorageModel { tek4010, tek4014, enhanced4014 };
@@ -39,32 +37,38 @@ public:
     void open(std::string &output) override
     {
         output.push_back(alphaMode);
+        resetEnhancedVectorMode(output);
     }
 
     void resynchronize(std::string &output) override
     {
         // Allow for an interrupted escape sequence before selecting alpha mode.
         output.append(2, alphaMode);
-        if (usedWriteThrough)
+        if (isEnhanced() || usedWriteThrough)
         {
-            output.append(storageMode);
+            appendVectorMode(solidVectors, output);
         }
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output) override
     {
-        if (model == TekStorageModel::tek4010)
+        // A stock 4010 cannot erase a vector or draw it in write-through.
+        if (model == TekStorageModel::tek4010 && colorIndex == 0)
         {
-            // A stock 4010 cannot erase a vector or draw it in write-through.
-            if (colorIndex != 0)
-            {
-                gks::forEachDashedPolyline(devicePoints, lineType,
-                    [&](const std::vector<Gpoint> &run) { appendGraph(run, output); });
-            }
             return;
         }
-        appendGraph(devicePoints, output);
+        if (isEnhanced())
+        {
+            if (vectorMode != transientSolidVectors)
+            {
+                selectVectorMode(vectorStyle(lineType), output);
+            }
+            appendGraph(devicePoints, output);
+            return;
+        }
+        gks::forEachDashedPolyline(devicePoints, lineType,
+            [&](const std::vector<Gpoint> &run) { appendGraph(run, output); });
     }
 
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
@@ -75,17 +79,18 @@ public:
             return false;
         }
 
-        if (model == TekStorageModel::enhanced4014)
+        if (isEnhanced())
         {
+            selectVectorMode(solidVectors, output);
             output.push_back(pointPlotMode);
-            appendAddress(deviceCenter, height(), output);
+            appendAddress(deviceCenter, output);
             output.push_back(alphaMode);
         }
         else
         {
             // The first address moves the dark beam. The second writes the dot.
             beginGraph(deviceCenter, output);
-            appendAddress(deviceCenter, height(), output);
+            appendAddress(deviceCenter, output);
         }
         return true;
     }
@@ -100,7 +105,7 @@ public:
     {
         if (colorIndex == 0 && model != TekStorageModel::tek4010)
         {
-            output.append(writeThroughMode);
+            appendVectorMode(transientSolidVectors, output);
             usedWriteThrough = true;
         }
     }
@@ -109,13 +114,14 @@ public:
     {
         if (colorIndex == 0 && model != TekStorageModel::tek4010)
         {
-            output.append(storageMode);
+            appendVectorMode(solidVectors, output);
         }
     }
 
     void clear(std::string &output) override
     {
         output.append("\x1b\x0c");
+        resetEnhancedVectorMode(output);
     }
 
     void close(std::string &output) override
@@ -124,16 +130,60 @@ public:
     }
 
 private:
-    Gint height() const
+    bool isEnhanced() const { return model == TekStorageModel::enhanced4014; }
+
+    void resetEnhancedVectorMode(std::string &output)
     {
-        return model == TekStorageModel::tek4010 ? gks::tek4010Height : gks::tek4014Height;
+        if (isEnhanced())
+        {
+            appendVectorMode(solidVectors, output);
+        }
+    }
+
+    void selectVectorMode(char mode, std::string &output)
+    {
+        if (vectorMode != mode)
+        {
+            appendVectorMode(mode, output);
+        }
+    }
+
+    void appendVectorMode(char mode, std::string &output)
+    {
+        output.push_back('\x1b');
+        output.push_back(mode);
+        vectorMode = mode;
+    }
+
+    void appendAddress(const Gpoint &point, std::string &output) const
+    {
+        const bool enhanced = isEnhanced();
+        const Gint width = enhanced ? gks::tek4014EnhancedWidth : gks::tek4014Width;
+        const Gint height = enhanced ? gks::tek4014EnhancedHeight
+            : model == TekStorageModel::tek4010 ? gks::tek4010Height : gks::tek4014Height;
+        const int x = static_cast<int>(std::lround(
+            std::clamp(point.x, 0.0f, static_cast<Gfloat>(width - 1))));
+        const int y = static_cast<int>(std::lround(
+            std::clamp(point.y, 0.0f, static_cast<Gfloat>(height - 1))));
+
+        const int coarseX = enhanced ? x >> 2 : x;
+        const int coarseY = enhanced ? y >> 2 : y;
+        output.push_back(static_cast<char>(0x20 | (coarseY >> 5)));
+        if (enhanced)
+        {
+            // Extra precedes Low Y and holds the two least significant bits of each axis.
+            output.push_back(static_cast<char>(0x60 | ((y & 3) << 2) | (x & 3)));
+        }
+        output.push_back(static_cast<char>(0x60 | (coarseY & 0x1f)));
+        output.push_back(static_cast<char>(0x20 | (coarseX >> 5)));
+        output.push_back(static_cast<char>(0x40 | (coarseX & 0x1f)));
     }
 
     void beginGraph(const Gpoint &point, std::string &output) const
     {
         // The first address after GS moves the beam with the beam dark.
         output.push_back(graphMode);
-        appendAddress(point, height(), output);
+        appendAddress(point, output);
     }
 
     void appendGraph(const std::vector<Gpoint> &points, std::string &output) const
@@ -141,11 +191,12 @@ private:
         beginGraph(points.front(), output);
         for (std::size_t i = 1; i < points.size(); ++i)
         {
-            appendAddress(points[i], height(), output);
+            appendAddress(points[i], output);
         }
     }
 
     TekStorageModel model;
+    char vectorMode = 0;
     bool usedWriteThrough = false;
 };
 } // namespace

@@ -206,18 +206,153 @@ public:
     TestTek4014Enhanced() : TestTekCapture(GWSTYPE_TEK4014_ENHANCED) {}
 };
 
-TEST_F(TestTek4014Enhanced, entersAndExitsPointPlotForADot)
+TEST_F(TestTek4014Enhanced, restoresSolidForPointPlot)
 {
     Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
     Gpoint center{0.5f, 0.5f};
+    Gpoint points[]{{0, 0}, {1, 0}};
     ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t offset = readOutput().bytes.size();
 
     ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    EXPECT_EQ((TerminalBytes{"\x1f\x1c\x21\x72\x21\x52\x1f"}), readOutput());
+    EXPECT_EQ((TerminalBytes{"\x1b`\x1c\x20\x6a\x6c\x20\x4c\x1f"}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+TEST_F(TestTek4014, reportsStockRasterSize)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(GWSTYPE_TEK4014, &size);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1024, size.raster.x);
+    EXPECT_EQ(780, size.raster.y);
+}
+
+TEST_F(TestTek4014Enhanced, reportsEnhancedRasterSize)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(GWSTYPE_TEK4014_ENHANCED, &size);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(4096, size.raster.x);
+    EXPECT_EQ(3120, size.raster.y);
+}
+
+TEST_F(TestTek4014Enhanced, clipsVectorsAtVisibleTopAndHorizontalEdges)
+{
+    constexpr Gfloat top = 3119.0f / 4095.0f;
+    Glimit window{0, 1, 0, top};
+    Gpoint points[]{{-1, top}, {2, top}};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1f\x1b`\x1d\x38\x6c\x6b\x20\x40"
+        "\x38\x6f\x6b\x3f\x5f"}), readOutput());
+}
+
+TEST_F(TestTek4014Enhanced, replaysPointPlotWithLowCoordinateBits)
+{
+    Glimit viewport{0, 100, 0, 100};
+    Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t offset = readOutput().bytes.size();
+    viewport = {0, 102, 0, 102};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b\x0c\x1b`\x1c\x20\x6f\x6c\x20\x4c\x1f"}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+class TestTek4014LineMode : public TestTek4014Enhanced,
+    public testing::WithParamInterface<std::tuple<Gint, char>>
+{
+};
+
+TEST_P(TestTek4014LineMode, restoresSolidAfterNativeLineStyle)
+{
+    Glimit viewport{0, 16, 0, 16};
+    Gpoint points[]{{0, 0}, {0.3125f, 0.4375f}};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(std::get<0>(GetParam())));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_SOLID));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    constexpr char vector[] = "\x1d\x20\x60\x60\x20\x40\x20\x6d\x61\x20\x41";
+    EXPECT_EQ((TerminalBytes{std::string{"\x1f\x1b`\x1b"} + std::get<1>(GetParam())
+        + vector + "\x1b`" + vector}), readOutput());
+}
+
+INSTANTIATE_TEST_SUITE_P(Native, TestTek4014LineMode, testing::Values(
+    std::tuple<Gint, char>{GLN_DOTTED, 'a'}, std::tuple<Gint, char>{GLN_DASHDOT, 'b'},
+    std::tuple<Gint, char>{GLN_DASHED, 'c'}, std::tuple<Gint, char>{GLN_LONG_DASHED, 'd'}));
+
+TEST_F(TestTek4014Enhanced, reportsNativeLineTypes)
+{
+    Gint types[5]{};
+    Gint count = 0;
+    Glnfac facilities{};
+    facilities.types = {numOf(types), types};
+
+    const Gint status = ginqlinefacil(GWSTYPE_TEK4014_ENHANCED, numOf(types), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(5, count);
+    EXPECT_EQ((std::vector<Gint>{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED}),
+        (std::vector<Gint>{std::begin(types), std::end(types)}));
+}
+
+TEST_F(TestTek4014, reportsSoftwareLineTypes)
+{
+    Gint types[4]{};
+    Gint count = 0;
+    Glnfac facilities{};
+    facilities.types = {numOf(types), types};
+
+    const Gint status = ginqlinefacil(GWSTYPE_TEK4014, numOf(types), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(4, count);
+    EXPECT_EQ((std::vector<Gint>{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT}),
+        (std::vector<Gint>{std::begin(types), std::end(types)}));
+}
+
+TEST_F(TestTek4014, drawsSoftwareDashesWithTenBitAddresses)
+{
+    Glimit viewport{0, 16, 0, 16};
+    Gpoint points[]{{0, 0}, {1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1f\x1d\x20\x60\x20\x40\x20\x60\x20\x48"
+        "\x1d\x20\x60\x20\x4d\x20\x60\x20\x50"}), readOutput());
 }
 
 TEST_F(TestTek4014, plotsADotWithARepeatedAddress)
@@ -402,6 +537,12 @@ const std::string glyphA{
     "\x1d\x20\x7d\x20\x5c\x20\x7d\x21\x45"
 };
 
+const std::string glyphAEnhanced{
+    "\x1d\x20\x68\x69\x20\x48\x20\x65\x66\x20\x46"
+    "\x1d\x20\x68\x69\x20\x48\x20\x64\x66\x20\x4a"
+    "\x1d\x20\x64\x67\x20\x47\x20\x65\x67\x20\x49"
+};
+
 class TestTek4014Text : public TestTekCapture, public testing::WithParamInterface<Gwstype>
 {
 public:
@@ -448,7 +589,9 @@ TEST_P(TestTek4014Text, drawsTheGlyphAsSolidStorageVectors)
 {
     ASSERT_NO_FATAL_FAILURE(plotA());
 
-    EXPECT_EQ((TerminalBytes{"\x1f" + glyphA}), readOutput());
+    const TerminalBytes expected{GetParam() == GWSTYPE_TEK4014_ENHANCED
+        ? "\x1f\x1b`" + glyphAEnhanced : "\x1f" + glyphA};
+    EXPECT_EQ(expected, readOutput());
 }
 
 TEST_P(TestTek4014Text, fillsTheGliOutlineFontWithScanlineVectors)
@@ -482,7 +625,9 @@ TEST_P(TestTek4014Text, usesWriteThroughForBackgroundText)
 
     ASSERT_NO_FATAL_FAILURE(plotA());
 
-    EXPECT_EQ((TerminalBytes{"\x1f\x1bp" + glyphA + "\x1b`"}), readOutput());
+    const TerminalBytes expected{GetParam() == GWSTYPE_TEK4014_ENHANCED
+        ? "\x1f\x1b`\x1bp" + glyphAEnhanced + "\x1b`" : "\x1f\x1bp" + glyphA + "\x1b`"};
+    EXPECT_EQ(expected, readOutput());
 }
 
 TEST_P(TestTek4014Text, clipsGlyphStrokesAtTheNormalizationViewport)
@@ -495,9 +640,14 @@ TEST_P(TestTek4014Text, clipsGlyphStrokesAtTheNormalizationViewport)
 
     ASSERT_NO_FATAL_FAILURE(plotA());
 
-    EXPECT_EQ((TerminalBytes{"\x1f"
-        "\x1d\x21\x60\x21\x52\x20\x79\x21\x50"
-        "\x1d\x20\x7d\x21\x51\x20\x7d\x21\x52"}), readOutput());
+    const TerminalBytes expected{GetParam() == GWSTYPE_TEK4014_ENHANCED
+        ? "\x1f\x1b`"
+          "\x1d\x20\x62\x68\x20\x4c\x20\x64\x66\x20\x4c"
+          "\x1d\x20\x65\x67\x20\x4c\x20\x66\x67\x20\x4c"
+        : "\x1f"
+          "\x1d\x21\x60\x21\x52\x20\x79\x21\x50"
+          "\x1d\x20\x7d\x21\x51\x20\x7d\x21\x52"};
+    EXPECT_EQ(expected, readOutput());
 }
 
 TEST_P(TestTek4014Text, replaysTheRetainedLayoutAfterRemapping)
@@ -509,10 +659,16 @@ TEST_P(TestTek4014Text, replaysTheRetainedLayoutAfterRemapping)
     ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    EXPECT_EQ((TerminalBytes{"\x1f" + glyphA + "\x1b\x0c"
-        "\x1d\x21\x6e\x21\x47\x20\x7e\x20\x5e"
-        "\x1d\x21\x6e\x21\x47\x20\x7e\x21\x4f"
-        "\x1d\x21\x63\x21\x41\x21\x63\x21\x4c"}), readOutput());
+    const TerminalBytes expected{GetParam() == GWSTYPE_TEK4014_ENHANCED
+        ? "\x1f\x1b`" + glyphAEnhanced + "\x1b\x0c\x1b`"
+          "\x1d\x20\x6b\x6b\x20\x49\x20\x6a\x67\x20\x47"
+          "\x1d\x20\x6b\x6b\x20\x49\x20\x6b\x67\x20\x4b"
+          "\x1d\x20\x6d\x68\x20\x48\x20\x6c\x68\x20\x4b"
+        : "\x1f" + glyphA + "\x1b\x0c"
+          "\x1d\x21\x6e\x21\x47\x20\x7e\x20\x5e"
+          "\x1d\x21\x6e\x21\x47\x20\x7e\x21\x4f"
+          "\x1d\x21\x63\x21\x41\x21\x63\x21\x4c"};
+    EXPECT_EQ(expected, readOutput());
 }
 
 INSTANTIATE_TEST_SUITE_P(Terminals, TestTek4014Text,
@@ -536,7 +692,7 @@ TEST_F(TestTek4014Enhanced, drawsTextAfterLeavingPointPlot)
     ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    EXPECT_EQ((TerminalBytes{"\x1f\x1c\x21\x72\x21\x52\x1f" + glyphA}),
+    EXPECT_EQ((TerminalBytes{"\x1f\x1b`\x1c\x20\x6a\x6c\x20\x4c\x1f" + glyphAEnhanced}),
         readOutput());
 }
 
@@ -1010,13 +1166,20 @@ TEST_P(TestTek4014Fill, clipsHollowOutline)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1f\x1d\x20\x60\x20\x40\x20\x60\x20\x42"
-        "\x20\x62\x20\x42\x20\x62\x20\x40"}), readOutput());
+    const TerminalBytes expected{GetParam() == GWSTYPE_TEK4014_ENHANCED
+        ? "\x1f\x1b`\x1d\x20\x60\x60\x20\x40\x20\x62\x60\x20\x40\x20\x6a\x60\x20\x40\x20\x68\x60\x20\x40"
+        : "\x1f\x1d\x20\x60\x20\x40\x20\x60\x20\x42"
+          "\x20\x62\x20\x42\x20\x62\x20\x40"};
+    EXPECT_EQ(expected, readOutput());
 }
 
 constexpr char solidFillVectors[] =
     "\x1d\x20\x60\x20\x40\x20\x60\x20\x42"
     "\x1d\x20\x61\x20\x40\x20\x61\x20\x42";
+
+constexpr char solidFillVectorsEnhanced[] =
+    "\x1d\x20\x60\x60\x20\x40\x20\x62\x60\x20\x40"
+    "\x1d\x20\x64\x60\x20\x40\x20\x66\x60\x20\x40";
 
 TEST_P(TestTek4014Fill, clipsSolidScanlines)
 {
@@ -1025,7 +1188,10 @@ TEST_P(TestTek4014Fill, clipsSolidScanlines)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{std::string{"\x1f"} + solidFillVectors}), readOutput());
+    const TerminalBytes expected{GetParam() == GWSTYPE_TEK4014_ENHANCED
+        ? std::string{"\x1f\x1b`"} + solidFillVectorsEnhanced
+        : std::string{"\x1f"} + solidFillVectors};
+    EXPECT_EQ(expected, readOutput());
 }
 
 TEST_P(TestTek4014Fill, simulatesHorizontalHatch)
@@ -1036,8 +1202,13 @@ TEST_P(TestTek4014Fill, simulatesHorizontalHatch)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1f\x1d\x20\x60\x20\x40\x20\x60\x20\x42"
-        "\x1d\x20\x60\x20\x40\x20\x60\x20\x42"}), readOutput());
+    const TerminalBytes expected{GetParam() == GWSTYPE_TEK4014_ENHANCED
+        ? "\x1f\x1b`"
+          "\x1d\x20\x60\x60\x20\x40\x20\x62\x60\x20\x40"
+          "\x1d\x20\x60\x60\x20\x40\x20\x62\x60\x20\x40"
+        : "\x1f\x1d\x20\x60\x20\x40\x20\x60\x20\x42"
+          "\x1d\x20\x60\x20\x40\x20\x60\x20\x42"};
+    EXPECT_EQ(expected, readOutput());
 }
 
 TEST_P(TestTek4014Fill, restoresStorageAfterBackgroundFill)
@@ -1047,8 +1218,10 @@ TEST_P(TestTek4014Fill, restoresStorageAfterBackgroundFill)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1f\x1bp\x1d\x20\x60\x20\x40\x20\x60\x20\x42"
-        "\x1d\x20\x61\x20\x40\x20\x61\x20\x42\x1b`"}), readOutput());
+    const TerminalBytes expected{GetParam() == GWSTYPE_TEK4014_ENHANCED
+        ? std::string{"\x1f\x1b`\x1bp"} + solidFillVectorsEnhanced + "\x1b`"
+        : std::string{"\x1f\x1bp"} + solidFillVectors + "\x1b`"};
+    EXPECT_EQ(expected, readOutput());
 }
 
 TEST_P(TestTek4014Fill, replaysRetainedFillAfterRemapping)
@@ -1062,8 +1235,10 @@ TEST_P(TestTek4014Fill, replaysRetainedFillAfterRemapping)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1b\x0c\x1d\x20\x60\x20\x40\x20\x60\x20\x41"}),
-        (TerminalBytes{readOutput().bytes.substr(originalSize)}));
+    const TerminalBytes expected{GetParam() == GWSTYPE_TEK4014_ENHANCED
+        ? "\x1b\x0c\x1b`\x1d\x20\x60\x60\x20\x40\x20\x61\x60\x20\x40"
+        : "\x1b\x0c\x1d\x20\x60\x20\x40\x20\x60\x20\x41"};
+    EXPECT_EQ(expected, (TerminalBytes{readOutput().bytes.substr(originalSize)}));
 }
 
 TEST_P(TestTek4014Fill, reportsSimulatedFillFacilities)
@@ -1105,8 +1280,8 @@ TEST_F(TestTek4014Enhanced, drawsFillAfterLeavingPointPlot)
     ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    EXPECT_EQ((TerminalBytes{std::string{"\x1f\x1c\x20\x68\x20\x48\x1f"}
-        + solidFillVectors}), readOutput());
+    EXPECT_EQ((TerminalBytes{std::string{"\x1f\x1b`\x1c\x20\x60\x62\x20\x42\x1f"}
+        + solidFillVectorsEnhanced}), readOutput());
 }
 
 class TekColorFillCapture : public TestTekCapture

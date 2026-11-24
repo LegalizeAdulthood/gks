@@ -32,6 +32,7 @@ typedef Gint Gwstype;
 #define GLN_DASHED 2
 #define GLN_DOTTED 3
 #define GLN_DASHDOT 4
+#define GLN_LONG_DASHED 5 // Workstation-specific extension
 
 // Predefined marker types
 #define GMK_DOT 1
