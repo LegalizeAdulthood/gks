@@ -2201,6 +2201,9 @@ INSTANTIATE_TEST_SUITE_P(Tek4014, TestTerminalMarkerScale,
 INSTANTIATE_TEST_SUITE_P(Enhanced4014, TestTerminalMarkerScale,
     testing::Values(GWSTYPE_TEK4014_ENHANCED));
 
+INSTANTIATE_TEST_SUITE_P(Tek4105, TestTerminalMarkerScale,
+    testing::Values(GWSTYPE_TEK4105));
+
 class TestTekStorageCellArray : public TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {
