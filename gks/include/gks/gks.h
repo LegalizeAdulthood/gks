@@ -496,6 +496,7 @@ Gint ginqmarkertype(Gint *value);
 Gint ginqmaxntrannum(Gint *value);
 Gint ginqntrannum(Gint bufSize, Gint start, Gintlist *numbers, Gint *count);
 Gint ginqntran(Gint num, Gtran *value);
+Gint ginqactivews(Gint maxIds, Gint start, Gintlist *wsids, Gint *actualIds);
 Gint ginqopenws(Gint maxIds, Gint start, Gintlist *wsids, Gint *actualIds);
 Gint ginqopst(Gopst *value);
 Gint ginqpatheight(Gpoint *value);

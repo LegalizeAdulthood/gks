@@ -3330,6 +3330,21 @@ TEST_F(TestMultipleWorkstations, listsOpenIdsInOpeningOrder)
     EXPECT_EQ(secondId, listedId);
 }
 
+TEST_F(TestMultipleWorkstations, listsActiveIdsInActivationOrder)
+{
+    activateBoth();
+    Gint listedId = -1;
+    Gintlist ids{0, &listedId};
+    Gint count = 0;
+
+    const Gint status = ginqactivews(1, 1, &ids, &count);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(2, count);
+    ASSERT_EQ(1, ids.number);
+    EXPECT_EQ(secondId, listedId);
+}
+
 using PolylinePaths = std::vector<std::vector<Gpoint>>;
 
 struct ClippingCase

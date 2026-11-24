@@ -353,6 +353,7 @@ struct WorkstationType
     Glimit defaultViewport;
     const Gcobundl *defaultColors;
     Gcobundl (*realizeColor)(const Gcobundl &color) = nullptr;
+    Gwscat category = GOUTPUT;
     Gwsclass classification = GRASTER;
     Gint predefinedPatterns = 0;
     void (*predefinedPattern)(Gint index, Gint buffSize, Gptbundl &value) = nullptr;
@@ -1166,19 +1167,33 @@ Gint ginqntran(Gint num, Gtran *value)
         });
 }
 
+static Gint inquireWorkstationIds(const Gint *source, Gint total, Gint maxIds,
+    Gint start, Gintlist *wsids, Gint *actualIds)
+{
+    return inquireGKSValue([&] {
+        *actualIds = total;
+        const Gint offset = std::clamp(start, 0, total);
+        wsids->number = std::clamp(maxIds, 0, total - offset);
+        if (wsids->number > 0)
+        {
+            std::copy_n(source + offset, wsids->number, wsids->integers);
+        }
+    }, [&] {
+        return !wsids || !actualIds || (maxIds > 0 && start < total && !wsids->integers)
+            ? GERROR_C_NULLPTR : GERROR_NONE;
+    });
+}
+
 Gint ginqopenws(Gint maxIds, Gint start, Gintlist *wsids, Gint *actualIds)
 {
-    return inquireGKSValue([=]
-        {
-            *actualIds = g_gksState.numOpenWs;
-            const Gint offset = std::clamp(start, 0, *actualIds);
-            const Gint count = std::clamp(maxIds, 0, *actualIds - offset);
-            wsids->number = count;
-            if (count > 0)
-            {
-                std::copy_n(g_gksState.openWs + offset, count, wsids->integers);
-            }
-        });
+    return inquireWorkstationIds(g_gksState.openWs, g_gksState.numOpenWs,
+        maxIds, start, wsids, actualIds);
+}
+
+Gint ginqactivews(Gint maxIds, Gint start, Gintlist *wsids, Gint *actualIds)
+{
+    return inquireWorkstationIds(g_gksState.activeWs, g_gksState.numActiveWs,
+        maxIds, start, wsids, actualIds);
 }
 
 Gint ginqopst(Gopst *value)
@@ -1896,6 +1911,11 @@ Gint gactivatews(Gint wsId)
         return GERROR_WS_IS_ACTIVE;
     }
 
+    if (g_gksState.numActiveWs >= g_gksDescription.wsmax.active)
+    {
+        return reportError(GERROR_MAX_ACTIVE_WS_EXCEEDED, GFN_ACTIVATE_WORKSTATION, g_errFile);
+    }
+
     g_gksState.activeWs[g_gksState.numActiveWs] = wsId;
     ++g_gksState.numActiveWs;
     g_opState = GWSAC;
@@ -2191,7 +2211,7 @@ Gint ginqwsconntype(Gint wsId, Gint buffSize, Gint *ctSize, Gwsct *ct)
 Gint ginqwscategory(Gwstype wsType, Gwscat *value)
 {
     const WorkstationType *type = findWorkstationType(wsType);
-    return inquireGKSValue([&] { *value = GOUTPUT; },
+    return inquireGKSValue([&] { *value = type->category; },
         [&] {
             return !type ? missingWorkstationTypeError(wsType)
                 : (value ? GERROR_NONE : GERROR_C_NULLPTR);
