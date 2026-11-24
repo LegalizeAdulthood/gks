@@ -498,6 +498,23 @@ Gint gdelsegws(Gint wsId, Gint name);
 Gint ginqsegnames(Gint maxIds, Gint start, Gintlist *ids, Gint *count);
 Gint ginqsegnamesws(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count);
 Gint gcloseseg(void);
+typedef enum Gmodtype { GIRG, GIMM } Gmodtype;
+
+typedef struct Gmodseg
+{
+    Gmodtype transform, appear, disappear, highlight, priority, addition, deletion;
+} Gmodseg;
+
+typedef struct Gmodws
+{
+    Gmodtype line, mark, text, fill, pat, color, wstran;
+} Gmodws;
+
+Gint gsetsegpri(Gint name, Gfloat priority);
+Gint gredrawsegws(Gint wsId);
+Gint ginqnumsegpri(Gwstype wsType, Gint *value);
+Gint ginqmodsegattr(Gwstype wsType, Gmodseg *value);
+Gint ginqmodwsattr(Gwstype wsType, Gmodws *value);
 Gint gsetvis(Gint name, Gsegvis visibility);
 Gint gsethighlight(Gint name, Gseghi highlighting);
 Gint gsetsegtran(Gint name, const Gfloat matrix[2][3]);

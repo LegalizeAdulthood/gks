@@ -3752,6 +3752,29 @@ TEST_F(TestSegments, marksTheVisibleSegmentWithAHighlightOutline)
     EXPECT_EQ(5u, first->lines.back().points.size());
 }
 
+TEST_F(TestSegments, redrawsSegmentsWithTheHighestPriorityLast)
+{
+    activateBoth();
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(10));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(3));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetsegpri(9, 0.75f));
+    ASSERT_EQ(GERROR_NONE, gsetsegpri(10, 0.25f));
+
+    const Gint result = gredrawsegws(firstId);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(4u, first->lines.size());
+    EXPECT_EQ(3, first->lines[2].colorIndex);
+    EXPECT_EQ(2, first->lines[3].colorIndex);
+}
+
 using PolylinePaths = std::vector<std::vector<Gpoint>>;
 
 struct ClippingCase

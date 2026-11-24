@@ -2311,9 +2311,25 @@ bool regenerateWorkstation(GWSState &state)
     {
         return false;
     }
+    std::vector<const PictureEntry *> ordered;
     for (const PictureEntry &entry : state.primitives)
     {
-        drawPictureEntry(state, entry, state.transform.request);
+        if (entry.segment)
+        {
+            ordered.push_back(&entry);
+        }
+        else
+        {
+            drawPictureEntry(state, entry, state.transform.request);
+        }
+    }
+    std::stable_sort(ordered.begin(), ordered.end(),
+        [](const PictureEntry *left, const PictureEntry *right) {
+            return left->segment->attributes.pri < right->segment->attributes.pri;
+        });
+    for (const PictureEntry *entry : ordered)
+    {
+        drawPictureEntry(state, *entry, state.transform.request);
     }
     drawSegmentHighlights(state, state.transform.request);
     return true;
@@ -2577,6 +2593,13 @@ Gint gsetvis(Gint name, Gsegvis visibility)
         visibility == GVISIBLE || visibility == GINVISIBLE, GFN_SET_SEGMENT_VISIBILITY);
 }
 
+Gint gsetsegpri(Gint name, Gfloat priority)
+{
+    return setSegmentAttribute(name, priority, &Gsegattr::pri,
+        priority >= 0.0f && priority <= 1.0f, GFN_SET_SEGMENT_PRIORITY,
+        GERROR_INVALID_SEGMENT_PRIORITY_RANGE);
+}
+
 Gint gsethighlight(Gint name, Gseghi highlighting)
 {
     return setSegmentAttribute(name, highlighting, &Gsegattr::hilight,
@@ -2658,6 +2681,75 @@ Gint ginqsegnamesws(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *cou
         return GERROR_INVALID_WSID;
     }
     return inquireSegmentNames(wsId, maxIds, start, ids, count);
+}
+
+Gint gredrawsegws(Gint wsId)
+{
+    constexpr GFunction function = GFN_REDRAW_ALL_SEGMENTS;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, function, g_errFile);
+    }
+    if (wsId < 0)
+    {
+        return reportError(GERROR_INVALID_WSID, function, g_errFile);
+    }
+    GWSState *state = findWorkstation(wsId);
+    if (!state)
+    {
+        return reportError(GERROR_WS_NOT_OPEN, function, g_errFile);
+    }
+    switch (findWorkstationType(state->type)->category)
+    {
+    case GMI: return reportError(GERROR_WS_IS_MI, function, g_errFile);
+    case GINPUT: return reportError(GERROR_WS_IS_INPUT, function, g_errFile);
+    case GWISS: return reportError(GERROR_WS_IS_WISS, function, g_errFile);
+    default: break;
+    }
+
+    state->primitives.erase(std::remove_if(state->primitives.begin(), state->primitives.end(),
+        [](const PictureEntry &entry) { return !entry.segment; }), state->primitives.end());
+    state->redrawNeeded = true;
+    return updateWorkstation(*state, true, function);
+}
+
+template<typename Result>
+Gint inquireOutputCapability(Gwstype wsType, Result *value, const Result &capability)
+{
+    const WorkstationType *type = findWorkstationType(wsType);
+    return inquireGKSValue(value, capability, [&] {
+        if (!type)
+        {
+            return missingWorkstationTypeError(wsType);
+        }
+        if (type->category != GOUTPUT && type->category != GOUTIN && type->category != GMO)
+        {
+            return GERROR_WS_NOT_OUTPUT_OUTIN;
+        }
+        return value ? GERROR_NONE : GERROR_C_NULLPTR;
+    });
+}
+
+Gint ginqnumsegpri(Gwstype wsType, Gint *value)
+{
+    // Zero denotes a continuous range of priorities.
+    return inquireOutputCapability(wsType, value, Gint{0});
+}
+
+Gint ginqmodsegattr(Gwstype wsType, Gmodseg *value)
+{
+    return inquireOutputCapability(wsType, value,
+        Gmodseg{GIRG, GIRG, GIRG, GIRG, GIRG, GIRG, GIRG});
+}
+
+Gint ginqmodwsattr(Gwstype wsType, Gmodws *value)
+{
+    return inquireOutputCapability(wsType, value,
+        Gmodws{GIRG, GIRG, GIRG, GIRG, GIRG, GIMM, GIRG});
 }
 
 Gint ginqcolorindices(Gint wsId, Gint sizeIndices, Gint start, Gintlist *indices, Gint *numIndices)
@@ -2852,6 +2944,18 @@ Gint ginqwstran(Gint wsId, Gwsti *value)
 
 ////////////////////////////////////////////////////////////////
 
+static Gint requestBundleRegeneration(GWSState &state, GFunction function)
+{
+    if (!std::any_of(state.primitives.begin(), state.primitives.end(),
+            [](const PictureEntry &entry) { return static_cast<bool>(entry.segment); }))
+    {
+        return GERROR_NONE;
+    }
+    state.redrawNeeded = true;
+    return state.deferral.irgmode == GALLOWED
+        ? updateWorkstation(state, true, function) : GERROR_NONE;
+}
+
 template<typename Bundle, typename Validate>
 Gint setBundle(Gint wsId, Gint index, const Bundle *value,
     BundleTable<Bundle> GWSState::*member, GError invalidIndex, GFunction function,
@@ -2862,7 +2966,7 @@ Gint setBundle(Gint wsId, Gint index, const Bundle *value,
         return GERROR_IN_ERROR_HANDLER;
     }
     const std::optional<Bundle> requested = value ? std::optional<Bundle>(*value) : std::nullopt;
-    return setWorkstationValue<std::optional<Bundle>>(
+    const Gint status = setWorkstationValue<std::optional<Bundle>>(
         [&]() -> std::optional<Bundle> & { return (findWorkstation(wsId)->*member)[index]; },
         &requested, function, [&] {
             if (const GError error = checkWorkstationInquiry(wsId, value))
@@ -2881,6 +2985,7 @@ Gint setBundle(Gint wsId, Gint index, const Bundle *value,
             return value->color < 0 || value->color >= state.colorCount
                 ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE;
         });
+    return status == GERROR_NONE ? requestBundleRegeneration(*findWorkstation(wsId), function) : status;
 }
 
 template<typename Bundle, typename Realize>
@@ -3142,7 +3247,7 @@ Gint gsetpatrep(Gint wsId, Gint index, size_t capacity, const Gptbundl *value)
     {
         return reportError(GERROR_GKS_STORAGE_OVERFLOW, function, g_errFile);
     }
-    return GERROR_NONE;
+    return requestBundleRegeneration(state, function);
 }
 
 Gint ginqpatrep(Gint wsId, Gint index, Ginqtype type, size_t capacity, Gptbundl *value)
