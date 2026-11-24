@@ -4,6 +4,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <algorithm>
+#include <cmath>
 #include <initializer_list>
 #include <iterator>
 #include <string>
@@ -665,6 +667,36 @@ TEST_F(TestWin32Text, replaysNativeTextAfterRemapping)
 
     EXPECT_TRUE(hasInk(40, 68, 40, 73));
     EXPECT_FALSE(hasInk(25, 37, 25, 37));
+}
+
+TEST_F(TestWin32, reportsCharacterPrecision)
+{
+    Gtxfp fonts[64]{};
+    Gtxfac facilities{};
+    facilities.fp_list = fonts;
+    Gint count = 0;
+
+    const Gint status = ginqtextfacil(GWSTYPE_WIN32, numOf(fonts), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_TRUE(std::any_of(fonts, fonts + facilities.fps,
+        [](const Gtxfp &font) { return font.font == 1 && font.prec == GP_CHAR; }));
+}
+
+TEST_F(TestWin32Text, placesCharacterPrecisionGlyphsWithinTheExpandedExtent)
+{
+    Gtxfp precision{1, GP_CHAR};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&precision));
+    ASSERT_EQ(GERROR_NONE, gsetcharexpan(1.5f));
+    ASSERT_EQ(GERROR_NONE, gsetcharspace(0.2f));
+    Gextent extent{};
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "A", &extent));
+
+    ASSERT_NO_FATAL_FAILURE(plotText("A"));
+
+    EXPECT_GT(extent.corner_3.x, anchor.x);
+    EXPECT_TRUE(hasInk(25, static_cast<int>(std::lround(extent.corner_3.x * 100)),
+        25, static_cast<int>(std::lround(extent.corner_3.y * 100))));
 }
 
 TEST_F(TestWin32Text, drawsExplicitStrokePrecisionWithTheStrokeFont)

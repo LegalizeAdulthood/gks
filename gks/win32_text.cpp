@@ -209,9 +209,9 @@ bool measureNativeText(HDC target, const gks::Text &text, const Gtran &transform
 
 Gtxfac gks::win32TextFacilities()
 {
-    static std::array<Gtxfp, 41> fonts = []
+    static std::array<Gtxfp, 42> fonts = []
     {
-        std::array<Gtxfp, 41> entries{};
+        std::array<Gtxfp, 42> entries{};
         for (Gint i = 0; i < 32; ++i)
         {
             entries[i] = {i + 1, GP_STRING};
@@ -220,6 +220,7 @@ Gtxfac gks::win32TextFacilities()
         {
             entries[32 + i] = {i + 1, GP_STROKE};
         }
+        entries.back() = {1, GP_CHAR};
         return entries;
     }();
     return {static_cast<Gint>(fonts.size()), fonts.data(), 0, 0.01f, 1024.0f,
