@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/text.h>
+#include <gks/gkserror.h>
 
 #include <cstddef>
 #include <functional>
@@ -99,6 +100,14 @@ public:
     virtual bool clear(Gclrflag flag) { return true; }
     // Report the new client size when a backing surface was resized.
     virtual bool prepareRegeneration([[maybe_unused]] Gipoint &newSize) { return true; }
+    virtual GError inspectMetafileItem([[maybe_unused]] Ggksmit &item)
+    {
+        return GERROR_WS_NOT_MI;
+    }
+    virtual GError readMetafileItem([[maybe_unused]] Gint length, [[maybe_unused]] Gchar *data)
+    {
+        return GERROR_WS_NOT_MI;
+    }
     virtual bool writeMetafileItem([[maybe_unused]] Gint type,
         [[maybe_unused]] std::string_view data) { return false; }
     virtual bool message([[maybe_unused]] const Gchar *text) { return true; }

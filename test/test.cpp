@@ -3844,6 +3844,47 @@ TEST_F(TestMetafile, writesUserItemsWithoutChangingTheirBytes)
     EXPECT_NE(std::string::npos, bytes.find(std::string("101 3\nA\0B\n", 10)));
 }
 
+TEST_F(TestMetafile, inspectingAnItemDoesNotAdvanceTheInput)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_OUTPUT));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gwritegksm(wsId, 101, 3, "abc"));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_INPUT));
+    Ggksmit first{}, second{};
+
+    const Gint result = ggetgksm(wsId, &first);
+    const Gint again = ggetgksm(wsId, &second);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(GERROR_NONE, again);
+    EXPECT_EQ(101, first.type);
+    EXPECT_EQ(3, first.length);
+    EXPECT_EQ(first.type, second.type);
+    EXPECT_EQ(first.length, second.length);
+}
+
+TEST_F(TestMetafile, readingAPrefixSkipsTheRestOfTheCurrentItem)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_OUTPUT));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gwritegksm(wsId, 101, 3, "abc"));
+    ASSERT_EQ(GERROR_NONE, gwritegksm(wsId, 102, 1, "d"));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_INPUT));
+    Gchar prefix[2]{};
+
+    const Gint result = greadgksm(wsId, numOf(prefix), prefix);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ("ab", std::string(prefix, numOf(prefix)));
+    Ggksmit next{};
+    ASSERT_EQ(GERROR_NONE, ggetgksm(wsId, &next));
+    EXPECT_EQ(102, next.type);
+}
+
 using PolylinePaths = std::vector<std::vector<Gpoint>>;
 
 struct ClippingCase

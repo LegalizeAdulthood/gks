@@ -1,6 +1,9 @@
 #include <gks/metafile.h>
 
+#include <algorithm>
 #include <array>
+#include <charconv>
+#include <new>
 #include <cstdio>
 #include <cstring>
 #include <iomanip>
@@ -50,6 +53,75 @@ class MetafileWorkstation : public gks::Workstation
 {
 public:
     MetafileWorkstation(File file, bool output) : file(std::move(file)), output(output) {}
+
+    GError inspectMetafileItem(Ggksmit &item) override
+    {
+        if (output)
+        {
+            return GERROR_WS_NOT_MI;
+        }
+        if (readFailure != GERROR_NONE)
+        {
+            return readFailure;
+        }
+        if (!current)
+        {
+            const GError status = readHeader();
+            if (status != GERROR_NONE)
+            {
+                return status;
+            }
+        }
+        item = *current;
+        return GERROR_NONE;
+    }
+
+    GError readMetafileItem(Gint length, Gchar *data) override
+    {
+        Ggksmit item{};
+        if (const GError status = inspectMetafileItem(item))
+        {
+            return status;
+        }
+        const Gint preserved = std::min(length, item.length);
+        std::vector<Gchar> prefix;
+        try
+        {
+            prefix.resize(preserved);
+        }
+        catch (const std::bad_alloc &)
+        {
+            return GERROR_GKS_STORAGE_OVERFLOW;
+        }
+        if (preserved > 0 && !readExact(prefix.data(), preserved))
+        {
+            return recordTruncation();
+        }
+        std::array<Gchar, 4096> discard{};
+        for (Gint remaining = item.length - preserved; remaining > 0;)
+        {
+            const Gint count = std::min(remaining, static_cast<Gint>(discard.size()));
+            if (!readExact(discard.data(), count))
+            {
+                return recordTruncation();
+            }
+            remaining -= count;
+        }
+        if (std::fgetc(file.get()) != '\n')
+        {
+            return recordTruncation();
+        }
+        if (!prefix.empty())
+        {
+            std::copy(prefix.begin(), prefix.end(), data);
+        }
+        current.reset();
+        if (item.type == static_cast<Gint>(MetafileItem::End))
+        {
+            readFailure = GERROR_NO_MORE_ITEMS;
+        }
+        return GERROR_NONE;
+    }
 
     bool writeMetafileItem(Gint type, std::string_view data) override
     {
@@ -167,6 +239,47 @@ public:
     }
 
 private:
+    bool readExact(Gchar *target, Gint length)
+    {
+        const std::size_t count = length;
+        return std::fread(target, 1, count, file.get()) == count;
+    }
+
+    GError recordTruncation()
+    {
+        readFailure = std::ferror(file.get()) ? GERROR_IO_ERROR_WHILE_READING_WS : GERROR_INVALID_ITEM;
+        return readFailure;
+    }
+
+    GError readHeader()
+    {
+        std::array<char, 64> line{};
+        if (!std::fgets(line.data(), static_cast<int>(line.size()), file.get()))
+        {
+            return std::ferror(file.get()) ? recordTruncation() : GERROR_NO_MORE_ITEMS;
+        }
+        const std::string_view entry(line.data());
+        if (entry.empty() || entry.back() != '\n')
+        {
+            return recordTruncation();
+        }
+        const char *const end = entry.data() + entry.size() - 1;
+        Ggksmit item{};
+        const std::from_chars_result type = std::from_chars(entry.data(), end, item.type);
+        if (type.ec != std::errc{} || type.ptr == end || *type.ptr != ' ' || item.type < 0)
+        {
+            return recordTruncation();
+        }
+        const std::from_chars_result length = std::from_chars(type.ptr + 1, end, item.length);
+        if (length.ec != std::errc{} || length.ptr != end || item.length < 0
+            || (item.type == static_cast<Gint>(MetafileItem::End) && item.length != 0))
+        {
+            return recordTruncation();
+        }
+        current = item;
+        return GERROR_NONE;
+    }
+
     void write(MetafileItem type, const std::ostringstream &payload)
     {
         writeMetafileItem(static_cast<Gint>(type), payload.str());
@@ -175,6 +288,8 @@ private:
     File file;
     bool output;
     bool failed = false;
+    std::optional<Ggksmit> current;
+    GError readFailure = GERROR_NONE;
 };
 
 std::unique_ptr<gks::Workstation> openMetafile(const Gconn *connection, bool output)

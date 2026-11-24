@@ -1043,22 +1043,22 @@ Gint ginqgdp(Gwstype wsType, Gint function, Ggdpfac *value)
     return status == GERROR_NONE ? GERROR_WSTYPE_INVALID_GDP : status;
 }
 
-static Gint rejectMetafileInput(Gint wsId, GFunction function)
+static GError checkMetafileInput(Gint wsId)
 {
-    GError error = GERROR_WS_NOT_MI;
     if (g_opState == GGKCL || g_opState == GGKOP)
     {
-        error = GERROR_NOT_STATE_WSOP_WSAC_SGOP;
+        return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
     }
-    else if (wsId < 0)
+    if (wsId < 0)
     {
-        error = GERROR_INVALID_WSID;
+        return GERROR_INVALID_WSID;
     }
-    else if (!wsIsOpen(wsId))
+    const GWSState *state = findWorkstation(wsId);
+    if (!state)
     {
-        error = GERROR_WS_NOT_OPEN;
+        return GERROR_WS_NOT_OPEN;
     }
-    return reportError(error, function, g_errFile);
+    return findWorkstationType(state->type)->category == GMI ? GERROR_NONE : GERROR_WS_NOT_MI;
 }
 
 Gint gwritegksm(Gint wsId, Gint type, Gint length, const Gchar *data)
@@ -1108,7 +1108,17 @@ Gint ggetgksm(Gint wsId, Ggksmit *item)
     {
         return GERROR_IN_ERROR_HANDLER;
     }
-    return rejectMetafileInput(wsId, GFN_GET_METAFILE_ITEM_TYPE);
+    constexpr GFunction function = GFN_GET_METAFILE_ITEM_TYPE;
+    if (const GError error = checkMetafileInput(wsId))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (!item)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    const GError result = findWorkstation(wsId)->backend->inspectMetafileItem(*item);
+    return reportError(result, function, g_errFile);
 }
 
 Gint greadgksm(Gint wsId, Gint length, Gchar *data)
@@ -1117,7 +1127,21 @@ Gint greadgksm(Gint wsId, Gint length, Gchar *data)
     {
         return GERROR_IN_ERROR_HANDLER;
     }
-    return rejectMetafileInput(wsId, GFN_READ_METAFILE_ITEM);
+    constexpr GFunction function = GFN_READ_METAFILE_ITEM;
+    if (const GError error = checkMetafileInput(wsId))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (length < 0)
+    {
+        return reportError(GERROR_INVALID_MAX_ITEM_DATA_LENGTH, function, g_errFile);
+    }
+    if (length && !data)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    const GError result = findWorkstation(wsId)->backend->readMetafileItem(length, data);
+    return reportError(result, function, g_errFile);
 }
 
 Gint ginterpret(const Ggksmit *item, const Gchar *data)
