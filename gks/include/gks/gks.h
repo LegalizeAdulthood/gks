@@ -467,6 +467,26 @@ typedef struct Ggksmit
 } Ggksmit;
 
 Gint gemergencyclosegks(void);
+
+typedef enum Gsegvis { GVISIBLE, GINVISIBLE } Gsegvis;
+typedef enum Gseghi { GNORMAL, GHIGHLIGHTED } Gseghi;
+typedef enum Gsegdet { GUNDETECTABLE, GDETECTABLE } Gsegdet;
+
+typedef struct Gsegattr
+{
+    Gint seg;
+    Gfloat segtran[2][3];
+    Gsegvis vis;
+    Gseghi hilight;
+    Gfloat pri;
+    Gsegdet det;
+} Gsegattr;
+
+Gint gcreateseg(Gint name);
+Gint gcloseseg(void);
+Gint ginqnameopenseg(Gint *name);
+Gint ginqsegattr(Gint name, Gsegattr *value);
+Gint ginqassocws(Gint name, Gint maxIds, Gint start, Gintlist *ids, Gint *count);
 Gint ginqavailgdp(Gwstype wsType, Gintlist *identifiers);
 Gint ginqgdp(Gwstype wsType, Gint function, Ggdpfac *value);
 Gint gwritegksm(Gint wsId, Gint type, Gint length, const Gchar *data);

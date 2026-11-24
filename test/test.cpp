@@ -3548,6 +3548,58 @@ TEST_F(TestMultipleWorkstations, listsActiveIdsInActivationOrder)
     EXPECT_EQ(secondId, listedId);
 }
 
+class TestSegments : public TestMultipleWorkstations
+{
+    void TearDown() override
+    {
+        if (getGksOpState() == GSGOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gcloseseg());
+        }
+        TestMultipleWorkstations::TearDown();
+    }
+};
+
+TEST_F(TestSegments, opensANamedSegment)
+{
+    activateBoth();
+
+    const Gint status = gcreateseg(9);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GSGOP, getGksOpState());
+    Gint name = 0;
+    ASSERT_EQ(GERROR_NONE, ginqnameopenseg(&name));
+    EXPECT_EQ(9, name);
+}
+
+TEST_F(TestSegments, associatesTheSegmentWithEachActiveWorkstation)
+{
+    activateBoth();
+    ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+    Gint ids[2]{};
+    Gintlist list{0, ids};
+    Gint count = 0;
+
+    const Gint result = ginqassocws(9, 2, 0, &list, &count);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(2, count);
+    EXPECT_EQ(firstId, ids[0]);
+    EXPECT_EQ(secondId, ids[1]);
+}
+
+TEST_F(TestSegments, returnsToWorkstationActiveWhenTheSegmentCloses)
+{
+    activateBoth();
+    ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+
+    const Gint status = gcloseseg();
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GWSAC, getGksOpState());
+}
+
 using PolylinePaths = std::vector<std::vector<Gpoint>>;
 
 struct ClippingCase

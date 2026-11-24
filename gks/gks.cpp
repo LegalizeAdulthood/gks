@@ -22,6 +22,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <map>
 #include <new>
 #include <numeric>
 #include <optional>
@@ -584,6 +585,15 @@ static GWSState initialWsState()
     };
 }
 
+struct Segment
+{
+    Gsegattr attributes;
+    std::vector<Gint> workstations;
+};
+
+static std::map<Gint, std::shared_ptr<Segment>> g_segments;
+static std::shared_ptr<Segment> g_openSegment;
+
 static GWSState g_wsState[MAX_WORKSTATIONS];
 static gks::WorkstationFactory g_testWorkstationFactory;
 
@@ -897,6 +907,7 @@ Gint gclosegks()
         return GERROR_NOT_STATE_GKOP;
     }
 
+    g_segments.clear();
     g_opState = GGKCL;
     g_errFile = stderr;
     return GERROR_NONE;
@@ -920,6 +931,8 @@ Gint gemergencyclosegks(void)
         state = {};
     }
     g_gksState = g_initialGksState;
+    g_openSegment.reset();
+    g_segments.clear();
     g_opState = GGKCL;
     Gfile *const file = g_errFile;
     g_errFile = stderr;
@@ -1235,6 +1248,110 @@ Gint ginqactivews(Gint maxIds, Gint start, Gintlist *wsids, Gint *actualIds)
 {
     return inquireWorkstationIds(g_gksState.activeWs, g_gksState.numActiveWs,
         maxIds, start, wsids, actualIds);
+}
+
+Gint gcreateseg(Gint name)
+{
+    constexpr GFunction function = GFN_CREATE_SEGMENT;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (g_opState != GWSAC)
+    {
+        return reportError(GERROR_NOT_STATE_WSAC, function, g_errFile);
+    }
+    if (name < 1)
+    {
+        return reportError(GERROR_INVALID_SEGMENT_NAME, function, g_errFile);
+    }
+    if (g_segments.find(name) != g_segments.end())
+    {
+        return reportError(GERROR_SEGMENT_IN_USE, function, g_errFile);
+    }
+    try
+    {
+        const Gsegattr defaults{name, {{1, 0, 0}, {0, 1, 0}},
+            GVISIBLE, GNORMAL, 0.0f, GUNDETECTABLE};
+        const Gint *start = g_gksState.activeWs;
+        std::shared_ptr<Segment> segment = std::make_shared<Segment>(
+            Segment{defaults, std::vector<Gint>(start, start + g_gksState.numActiveWs)});
+        g_segments.emplace(name, segment);
+        g_openSegment = std::move(segment);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return reportError(GERROR_SEGMENT_STORAGE_OVERFLOW, function, g_errFile);
+    }
+    g_opState = GSGOP;
+    return GERROR_NONE;
+}
+
+Gint gcloseseg(void)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (g_opState != GSGOP)
+    {
+        return reportError(GERROR_NOT_STATE_SGOP, GFN_CLOSE_SEGMENT, g_errFile);
+    }
+    g_openSegment.reset();
+    g_opState = GWSAC;
+    return GERROR_NONE;
+}
+
+Gint ginqnameopenseg(Gint *name)
+{
+    if (g_opState != GSGOP)
+    {
+        return GERROR_NOT_STATE_SGOP;
+    }
+    if (!name)
+    {
+        return GERROR_C_NULLPTR;
+    }
+    *name = g_openSegment->attributes.seg;
+    return GERROR_NONE;
+}
+
+static GError checkSegmentInquiry(Gint name)
+{
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
+    }
+    if (name < 1)
+    {
+        return GERROR_INVALID_SEGMENT_NAME;
+    }
+    return g_segments.find(name) != g_segments.end() ? GERROR_NONE : GERROR_SEGMENT_NOT_EXIST;
+}
+
+Gint ginqsegattr(Gint name, Gsegattr *value)
+{
+    if (const GError error = checkSegmentInquiry(name))
+    {
+        return error;
+    }
+    if (!value)
+    {
+        return GERROR_C_NULLPTR;
+    }
+    *value = g_segments.at(name)->attributes;
+    return GERROR_NONE;
+}
+
+Gint ginqassocws(Gint name, Gint maxIds, Gint start, Gintlist *ids, Gint *count)
+{
+    if (const GError error = checkSegmentInquiry(name))
+    {
+        return error;
+    }
+    const std::vector<Gint> &workstations = g_segments.at(name)->workstations;
+    return inquireWorkstationIds(workstations.data(), static_cast<Gint>(workstations.size()),
+        maxIds, start, ids, count);
 }
 
 Gint ginqopst(Gopst *value)
