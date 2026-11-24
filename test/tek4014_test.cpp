@@ -2037,6 +2037,9 @@ TEST_P(TestTerminalFixedWidth, reportsOneNominalLineWidth)
 
 INSTANTIATE_TEST_SUITE_P(Tek4010, TestTerminalFixedWidth, testing::Values(GWSTYPE_TEK4010));
 
+INSTANTIATE_TEST_SUITE_P(Tek4014, TestTerminalFixedWidth,
+    testing::Values(GWSTYPE_TEK4014));
+
 class TestTekStorageCellArray : public TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {
