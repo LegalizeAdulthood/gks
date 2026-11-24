@@ -504,6 +504,11 @@ public:
         return true;
     }
 
+    bool message(const Gchar *text) override
+    {
+        return window && SetWindowTextA(window, text) != FALSE;
+    }
+
     bool update() override
     {
         if (window && dirty)

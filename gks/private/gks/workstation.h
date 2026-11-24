@@ -91,6 +91,7 @@ public:
     virtual bool clear(Gclrflag flag) { return true; }
     // Report the new client size when a backing surface was resized.
     virtual bool prepareRegeneration([[maybe_unused]] Gipoint &newSize) { return true; }
+    virtual bool message([[maybe_unused]] const Gchar *text) { return true; }
     virtual bool update() { return true; }
     virtual bool close() { return true; }
 };

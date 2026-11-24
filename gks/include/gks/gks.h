@@ -566,6 +566,7 @@ Gint gclosews(Gint wsId);
 Gint gactivatews(Gint wsId);
 Gint gclearws(Gint wsId, Gclrflag flag);
 Gint gdeactivatews(Gint wsId);
+Gint gmessage(Gint wsId, const Gchar *text);
 Gint gupdatews(Gint wsId, Gregen flag);
 
 Gint ginqcolorindices(Gint wsId, Gint sizeIndices, Gint start, Gintlist *indices, Gint *numIndices);

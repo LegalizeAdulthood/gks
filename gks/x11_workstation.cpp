@@ -492,6 +492,17 @@ public:
         return true;
     }
 
+    bool message(const Gchar *text) override
+    {
+        pollEvents();
+        if (window == None || !XStoreName(display.get(), window, text))
+        {
+            return false;
+        }
+        XFlush(display.get());
+        return true;
+    }
+
     bool update() override
     {
         pollEvents();

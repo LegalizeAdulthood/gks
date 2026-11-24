@@ -2116,6 +2116,39 @@ Gint updateWorkstation(GWSState &state, bool perform, GFunction function)
 }
 } // namespace
 
+Gint gmessage(Gint wsId, const Gchar *text)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, GFN_MESSAGE, g_errFile);
+    }
+    if (wsId < 0)
+    {
+        return reportError(GERROR_INVALID_WSID, GFN_MESSAGE, g_errFile);
+    }
+    GWSState *state = findWorkstation(wsId);
+    if (!state)
+    {
+        return reportError(GERROR_WS_NOT_OPEN, GFN_MESSAGE, g_errFile);
+    }
+    const Gwscat category = findWorkstationType(state->type)->category;
+    if (category == GMI || category == GWISS)
+    {
+        return reportError(category == GMI ? GERROR_WS_IS_MI : GERROR_WS_IS_WISS,
+            GFN_MESSAGE, g_errFile);
+    }
+    if (!text)
+    {
+        return reportError(GERROR_C_NULLPTR, GFN_MESSAGE, g_errFile);
+    }
+    return state->backend->message(text) ? GERROR_NONE
+        : reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_MESSAGE, g_errFile);
+}
+
 Gint gupdatews(Gint wsId, Gregen flag)
 {
     if (g_inErrorHandler)

@@ -2557,6 +2557,7 @@ public:
     std::vector<gks::CellArray> arrays;
     std::vector<gks::FillArea> fills;
     std::vector<GFunction> drawOrder;
+    std::vector<std::string> messages;
     bool failUpdate = false;
     bool readablePixels = false;
 
@@ -2575,6 +2576,12 @@ public:
                 colors[row * stride + column] = upperLeft.x + column + 10 * (upperLeft.y - row);
             }
         }
+        return true;
+    }
+
+    bool message(const Gchar *text) override
+    {
+        messages.emplace_back(text);
         return true;
     }
 
@@ -3354,6 +3361,25 @@ TEST_F(TestMultipleWorkstations, listsOpenIdsInOpeningOrder)
     EXPECT_EQ(2, count);
     ASSERT_EQ(1, ids.number);
     EXPECT_EQ(secondId, listedId);
+}
+
+TEST_F(TestMultipleWorkstations, routesAMessageToTheRequestedOpenWorkstation)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(firstId));
+    activeIds.push_back(firstId);
+
+    const Gint result = gmessage(secondId, "Load paper");
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_TRUE(first->messages.empty());
+    EXPECT_EQ((std::vector<std::string>{"Load paper"}), second->messages);
+}
+
+TEST_F(TestMultipleWorkstations, rejectsMessagesForClosedWorkstations)
+{
+    const Gint result = gmessage(123, "Load paper");
+
+    EXPECT_TRUE(expectError(result, GERROR_WS_NOT_OPEN, GFN_MESSAGE));
 }
 
 TEST_F(TestMultipleWorkstations, listsActiveIdsInActivationOrder)
