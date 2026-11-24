@@ -2049,6 +2049,9 @@ INSTANTIATE_TEST_SUITE_P(Tek4105, TestTerminalFixedWidth,
 INSTANTIATE_TEST_SUITE_P(Tek4205, TestTerminalFixedWidth,
     testing::Values(GWSTYPE_TEK4205));
 
+INSTANTIATE_TEST_SUITE_P(Hp2648a, TestTerminalFixedWidth,
+    testing::Values(GWSTYPE_HP2648A));
+
 class TestTekStorageCellArray : public TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {
