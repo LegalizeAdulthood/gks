@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace
@@ -907,6 +908,113 @@ protected:
         ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
     }
 };
+
+class TestX11CellArray : public TestX11Fill
+{
+protected:
+    Grect rectangle{{0.25f, 0.75f}, {0.85f, 0.25f}};
+    Gidim dimensions{3, 2};
+    Gint colors[6]{1, 0, 0, 0, 1, 1};
+
+    void submit()
+    {
+        ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    unsigned long gridPixel(int x, int y)
+    {
+        return pixelAt(x, lineY - y);
+    }
+};
+
+TEST_F(TestX11CellArray, drawsAsymmetricRowsAndOverwritesWithBackground)
+{
+    ASSERT_NO_FATAL_FAILURE(draw(GSOLID));
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ(foreground(), gridPixel(35, 65));
+    EXPECT_EQ(background(), gridPixel(55, 65));
+    EXPECT_EQ(background(), gridPixel(75, 65));
+    EXPECT_EQ(background(), gridPixel(35, 35));
+    EXPECT_EQ(foreground(), gridPixel(55, 35));
+    EXPECT_EQ(foreground(), gridPixel(75, 35));
+}
+
+TEST_F(TestX11CellArray, followsBothReversedAxes)
+{
+    std::swap(rectangle.ul, rectangle.lr);
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ(foreground(), gridPixel(75, 35));
+    EXPECT_EQ(background(), gridPixel(55, 35));
+    EXPECT_EQ(background(), gridPixel(75, 65));
+    EXPECT_EQ(foreground(), gridPixel(35, 65));
+}
+
+TEST_F(TestX11CellArray, clipsCellsWithoutRedistributingTheGrid)
+{
+    Glimit clip{0.35f, 0.65f, 0.4f, 0.7f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ(background(), gridPixel(34, 65));
+    EXPECT_EQ(foreground(), gridPixel(35, 65));
+    EXPECT_EQ(foreground(), gridPixel(44, 65));
+    EXPECT_EQ(background(), gridPixel(46, 65));
+    EXPECT_EQ(background(), gridPixel(40, 71));
+    EXPECT_EQ(foreground(), gridPixel(60, 40));
+    EXPECT_EQ(background(), gridPixel(60, 39));
+    EXPECT_EQ(background(), gridPixel(66, 45));
+}
+
+TEST_F(TestX11CellArray, samplesPixelsAtFractionalCellEdges)
+{
+    rectangle = {{0.2525f, 0.75f}, {0.4525f, 0.25f}};
+    dimensions = {2, 1};
+    colors[1] = 1;
+    colors[0] = 0;
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ(background(), gridPixel(35, 50));
+    EXPECT_EQ(foreground(), gridPixel(36, 50));
+    EXPECT_EQ(foreground(), gridPixel(45, 50));
+    EXPECT_EQ(background(), gridPixel(46, 50));
+}
+
+TEST_F(TestX11CellArray, clipsWideCellsBeforeEncodingXCoordinates)
+{
+    rectangle = {{-1000, 0.75f}, {1000, 0.25f}};
+    dimensions = {1, 1};
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ(foreground(), gridPixel(1, 50));
+    EXPECT_EQ(foreground(), gridPixel(99, 50));
+    EXPECT_EQ(background(), gridPixel(101, 50));
+}
+
+TEST_F(TestX11CellArray, replaysAtTheRemappedViewport)
+{
+    ASSERT_NO_FATAL_FAILURE(submit());
+    colors[0] = 0;
+    Glimit viewport{20, 120, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(background(), gridPixel(35, 65));
+    EXPECT_EQ(foreground(), gridPixel(55, 65));
+    EXPECT_EQ(background(), gridPixel(75, 65));
+}
 
 TEST_F(TestX11Fill, realizesTheBundledInterior)
 {

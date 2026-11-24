@@ -316,6 +316,38 @@ public:
         markDrawn();
     }
 
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return;
+        }
+
+        const Glimit *clip = array.clip ? &*array.clip : nullptr;
+        const gks::MarkerPixelClip bounds =
+            gks::markerPixelClip(transform, clip, scale, width, height);
+        if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+        {
+            return;
+        }
+
+        XSetFillStyle(display.get(), graphics, FillSolid);
+        bool drew = false;
+        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+        {
+            for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+            {
+                drew |= fillCell(array.cellRectangle(column, row), array.colorAt(column, row),
+                    transform, scale, bounds);
+            }
+        }
+        if (drew)
+        {
+            markDrawn();
+        }
+    }
+
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
         const Glimit *clip = text.clip ? &*text.clip : nullptr;
@@ -428,6 +460,53 @@ public:
     }
 
 private:
+    bool fillCell(const Grect &cell, Gint colorIndex, const Gtran &transform,
+        Gfloat scale, const gks::MarkerPixelClip &bounds)
+    {
+        const Gpoint first = gks::mapWorkstationPoint(cell.ul, transform, scale);
+        const Gpoint last = gks::mapWorkstationPoint(cell.lr, transform, scale);
+        if (!std::isfinite(first.x) || !std::isfinite(first.y)
+            || !std::isfinite(last.x) || !std::isfinite(last.y))
+        {
+            return false;
+        }
+
+        // X drawable coordinates count down from the top. Use half-open
+        // bounds to assign a pixel on a shared edge to exactly one cell.
+        const auto [minX, maxX] = std::minmax(first.x, last.x);
+        const auto [minY, maxY] = std::minmax(first.y, last.y);
+        const double bottomRow = height - 1;
+        const double left = std::max(bounds.left, std::ceil(static_cast<double>(minX)));
+        const double right = std::min(bounds.right + 1, std::ceil(static_cast<double>(maxX)));
+        const double top = std::max(bounds.top, std::ceil(bottomRow - maxY));
+        const double bottom = std::min(bounds.bottom + 1, std::ceil(bottomRow - minY));
+        if (left >= right || top >= bottom || !fitsXCoordinate(left) || !fitsXCoordinate(top))
+        {
+            return false;
+        }
+
+        Display *connection = display.get();
+        XSetForeground(connection, graphics, colorIndex == 0 ? background : foreground);
+        if (fitsXCoordinate(right) && fitsXCoordinate(bottom))
+        {
+            const short x1 = static_cast<short>(left);
+            const short y1 = static_cast<short>(top);
+            const short x2 = static_cast<short>(right);
+            const short y2 = static_cast<short>(bottom);
+            // Each Xgks-style cell polygon is a fixed four-point request.
+            XPoint vertices[]{{x1, y1}, {x2, y1}, {x2, y2}, {x1, y2}};
+            XFillPolygon(connection, backing, graphics, vertices, 4, Convex, CoordModeOrigin);
+        }
+        else
+        {
+            // The rectangle request encodes the extent independently of the origin.
+            XFillRectangle(connection, backing, graphics, static_cast<int>(left),
+                static_cast<int>(top), static_cast<unsigned int>(right - left),
+                static_cast<unsigned int>(bottom - top));
+        }
+        return true;
+    }
+
     bool encodeFillVertices(const std::vector<Gpoint> &points, const Gtran &transform,
         Gfloat scale, std::vector<XPoint> &vertices) const
     {
