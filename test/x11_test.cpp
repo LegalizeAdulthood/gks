@@ -4,6 +4,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -735,7 +736,7 @@ TEST_F(TestGKSOpen, reportsTheNineXgksStrokeFonts)
     const Gint status = ginqtextfacil(GWSTYPE_X11, numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(10, count);
+    ASSERT_EQ(11, count);
     ASSERT_EQ(9, facilities.fps);
     for (Gint i = 0; i < facilities.fps; ++i)
     {
@@ -937,7 +938,7 @@ TEST_F(TestX11NativeText, usesStrokeMetricsForUnsupportedSpacing)
 
 TEST_F(TestGKSOpen, reportsNativeStringPrecision)
 {
-    Gtxfp fonts[10]{};
+    Gtxfp fonts[11]{};
     Gtxfac facilities{};
     facilities.fp_list = fonts;
     Gint count = 0;
@@ -945,10 +946,48 @@ TEST_F(TestGKSOpen, reportsNativeStringPrecision)
     const Gint status = ginqtextfacil(GWSTYPE_X11, numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(10, count);
+    ASSERT_EQ(11, count);
     ASSERT_EQ(count, facilities.fps);
     EXPECT_EQ(1, fonts[9].font);
     EXPECT_EQ(GP_STRING, fonts[9].prec);
+}
+
+TEST_F(TestGKSOpen, reportsX11CharacterPrecision)
+{
+    Gtxfp fonts[20]{};
+    Gtxfac facilities{};
+    facilities.fp_list = fonts;
+    Gint count = 0;
+
+    const Gint status = ginqtextfacil(GWSTYPE_X11, numOf(fonts), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_TRUE(std::any_of(fonts, fonts + facilities.fps,
+        [](const Gtxfp &font) { return font.font == 1 && font.prec == GP_CHAR; }));
+}
+
+TEST_F(TestX11Text, placesCharacterPrecisionGlyphsWithinTheExpandedExtent)
+{
+    Gtxfp precision{1, GP_CHAR};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&precision));
+    ASSERT_EQ(GERROR_NONE, gsetcharexpan(1.5f));
+    ASSERT_EQ(GERROR_NONE, gsetcharspace(0.2f));
+    Gextent extent{};
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "A", &extent));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const int left = static_cast<int>(std::lround(extent.corner_1.x * 100));
+    const int right = static_cast<int>(std::lround(extent.corner_3.x * 100));
+    const int top = static_cast<int>(std::lround(extent.corner_3.y * 100));
+    int capPixels = 0;
+    for (int x = left; x <= right; ++x)
+    {
+        capPixels += pixelAt(x, lineY - top) == foreground() ? 1 : 0;
+    }
+    EXPECT_GT(capPixels, 0);
+    EXPECT_EQ(background(), pixelAt(left - 1, lineY - top));
 }
 
 TEST_F(TestX11Text, drawsTheReferenceGlyphAtTheInquiredExtent)
