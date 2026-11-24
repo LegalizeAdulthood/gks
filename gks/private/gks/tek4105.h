@@ -14,5 +14,6 @@ inline constexpr std::array<Gcobundl, tek4105ColorCount> tek4105Colors{{
     {0, 0, 1}, {0, 1, 1}, {1, 0, 1}, {1, 1, 0}
 }};
 
+Gcobundl realizeTek4105Color(const Gcobundl &color);
 std::unique_ptr<Workstation> openTek4105(const Gconn *connection);
 }

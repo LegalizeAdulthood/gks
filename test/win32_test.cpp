@@ -377,6 +377,20 @@ TEST_F(TestWin32, inquiresTheNativePredefinedPattern)
     EXPECT_EQ(1, colors[17]);
 }
 
+TEST_F(TestWin32, inquiresTheFixedForegroundAsRealized)
+{
+    Gcobundl requested{1, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &requested));
+    Gcobundl realized{};
+
+    const Gint result = ginqcolorrepvalue(wsId, 1, GREALIZED, &realized);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_FLOAT_EQ(1.0f, realized.red);
+    EXPECT_FLOAT_EQ(1.0f, realized.green);
+    EXPECT_FLOAT_EQ(1.0f, realized.blue);
+}
+
 TEST_F(TestWin32, reportsRealizableWidthLimits)
 {
     Gint count = 0;

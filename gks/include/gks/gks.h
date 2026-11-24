@@ -562,7 +562,11 @@ Gint gdeactivatews(Gint wsId);
 Gint gupdatews(Gint wsId, Gregen flag);
 
 Gint ginqcolorindices(Gint wsId, Gint sizeIndices, Gint start, Gintlist *indices, Gint *numIndices);
+typedef enum Ginqtype { GSET, GREALIZED } Ginqtype;
+
+// The legacy inquiry returns the requested representation.
 Gint ginqcolorrep(Gint wsId, Gint index, Gcobundl *value);
+Gint ginqcolorrepvalue(Gint wsId, Gint index, Ginqtype type, Gcobundl *value);
 Gint ginqpixelarraydim(Gint wsId, const Grect *rectangle, Gipoint *dimensions);
 // Output rows start at upperLeft, run left to right, and advance down.
 // Outside pixels have index -1. Capacity is in color indices.

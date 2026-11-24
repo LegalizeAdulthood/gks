@@ -16,5 +16,6 @@ inline constexpr std::array<Gcobundl, tek4205ColorCount> tek4205Colors{{
     {0.5f, 0, 1}, {1, 0, 0.5f}, {0.33f, 0.33f, 0.33f}, {0.66f, 0.66f, 0.66f}
 }};
 
+Gcobundl realizeTek4205Color(const Gcobundl &color);
 std::unique_ptr<Workstation> openTek4205(const Gconn *connection);
 }

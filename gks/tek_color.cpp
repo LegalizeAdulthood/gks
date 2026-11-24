@@ -588,6 +588,27 @@ std::unique_ptr<gks::Workstation> openTekColor(const Gconn *connection,
 }
 } // namespace
 
+Gcobundl gks::realizeTek4105Color(const Gcobundl &color)
+{
+    const ColorCoordinates encoded = toTektronixHls(color);
+    // Convert the terminal's blue-origin hue back to red-origin HSL.
+    const double hueSector = ((encoded.first + 240) % 360) / 30.0;
+    const double lightness = encoded.second / 100.0;
+    const double amplitude = encoded.third / 100.0 * std::min(lightness, 1.0 - lightness);
+    const auto component = [&](double offset) -> Gfloat {
+        const double position = std::fmod(offset + hueSector, 12.0);
+        const double fraction = std::max(-1.0, std::min({position - 3.0, 9.0 - position, 1.0}));
+        return static_cast<Gfloat>(lightness - amplitude * fraction);
+    };
+    return {component(0.0), component(8.0), component(4.0)};
+}
+
+Gcobundl gks::realizeTek4205Color(const Gcobundl &color)
+{
+    const ColorCoordinates encoded = toTektronixRgb(color);
+    return {encoded.first / 100.0f, encoded.second / 100.0f, encoded.third / 100.0f};
+}
+
 std::unique_ptr<gks::Workstation> gks::openTek4105(const Gconn *connection)
 {
     return openTekColor(connection, tek4105);

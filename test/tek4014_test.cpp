@@ -171,6 +171,20 @@ public:
     TestTek4105() : TestTerminalCapture(GWSTYPE_TEK4105) {}
 };
 
+TEST_F(TestTek4105, reportsTheEncodedGrayLevelAsRealized)
+{
+    Gcobundl requested{0.501f, 0.501f, 0.501f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &requested));
+    Gcobundl realized{};
+
+    const Gint result = ginqcolorrepvalue(wsId, 2, GREALIZED, &realized);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_FLOAT_EQ(0.5f, realized.red);
+    EXPECT_FLOAT_EQ(0.5f, realized.green);
+    EXPECT_FLOAT_EQ(0.5f, realized.blue);
+}
+
 const TerminalBytes tek4105Setup{
     "\x1b%!0\x1bLV0\x1bRW\x20\x60\x60\x20\x40\x22\x6f\x79\x23\x57"
     "\x1bMV0\x1bRA100\x1bTG1B0"
@@ -182,6 +196,34 @@ class TestTek4205 : public TestTerminalCapture
 public:
     TestTek4205() : TestTerminalCapture(GWSTYPE_TEK4205) {}
 };
+
+TEST_F(TestTek4205, reportsTheEncodedRgbPercentagesAsRealized)
+{
+    Gcobundl requested{0.123f, 0.456f, 0.789f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &requested));
+    Gcobundl realized{};
+
+    const Gint result = ginqcolorrepvalue(wsId, 2, GREALIZED, &realized);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_FLOAT_EQ(0.12f, realized.red);
+    EXPECT_FLOAT_EQ(0.46f, realized.green);
+    EXPECT_FLOAT_EQ(0.79f, realized.blue);
+}
+
+TEST_F(TestTek4205, preservesTheRequestedColor)
+{
+    Gcobundl requested{0.123f, 0.456f, 0.789f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &requested));
+    Gcobundl value{};
+
+    const Gint result = ginqcolorrepvalue(wsId, 2, GSET, &value);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_FLOAT_EQ(requested.red, value.red);
+    EXPECT_FLOAT_EQ(requested.green, value.green);
+    EXPECT_FLOAT_EQ(requested.blue, value.blue);
+}
 
 const TerminalBytes tek4205Setup{
     "\x1b%!0\x1bLV0\x1bRD14\x1bRC1\x1bTM110"

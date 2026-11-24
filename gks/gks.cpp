@@ -352,6 +352,7 @@ struct WorkstationType
     gks::WorkstationFactory open;
     Glimit defaultViewport;
     const Gcobundl *defaultColors;
+    Gcobundl (*realizeColor)(const Gcobundl &color) = nullptr;
     Gwsclass classification = GRASTER;
     Gint predefinedPatterns = 0;
     void (*predefinedPattern)(Gint index, Gint buffSize, Gptbundl &value) = nullptr;
@@ -442,13 +443,15 @@ gks::FillFacilities tekColorFillFacilities()
 
 template <std::size_t Count>
 WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
-    gks::WorkstationFactory open, const std::array<Gcobundl, Count> &palette)
+    gks::WorkstationFactory open, const std::array<Gcobundl, Count> &palette,
+    Gcobundl (*realizeColor)(const Gcobundl &color))
 {
     constexpr Gint colorCount = static_cast<Gint>(Count);
     WorkstationType type = polylineWorkstation(id, width, height,
         std::move(open), {colorCount, GCOLOR, colorCount}, palette.data());
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
+    type.realizeColor = realizeColor;
     describeFill(type, tekColorFillFacilities());
     return type;
 }
@@ -467,11 +470,11 @@ WorkstationType hp2648aWorkstationType()
 static const WorkstationType g_workstationTypes[] =
 {
     tekColorWorkstationType(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
-        gks::openTek4105, gks::tek4105Colors),
+        gks::openTek4105, gks::tek4105Colors, gks::realizeTek4105Color),
     tekStorageWorkstationType(GWSTYPE_TEK4014, gks::tek4014Width,
         gks::tek4014Height, gks::openTek4014),
     tekColorWorkstationType(GWSTYPE_TEK4205, gks::tek4205Width, gks::tek4205Height,
-        gks::openTek4205, gks::tek4205Colors),
+        gks::openTek4205, gks::tek4205Colors, gks::realizeTek4205Color),
     tekStorageWorkstationType(GWSTYPE_TEK4014_ENHANCED, gks::tek4014EnhancedWidth,
         gks::tek4014EnhancedHeight, gks::openTek4014Enhanced),
     tekStorageWorkstationType(GWSTYPE_TEK4010, gks::tek4010Width,
@@ -650,7 +653,7 @@ Gint setGksValue(T &dest, T *source, GFunction fn, const std::function<GError()>
 }
 
 template <typename T>
-Gint getWorkstationValue(T *dest, const std::function<const T &()> &source, const std::function<GError()> &check)
+Gint getWorkstationValue(T *dest, const std::function<T()> &source, const std::function<GError()> &check)
 {
     if (g_opState == GGKCL || g_opState == GGKOP)
     {
@@ -2132,20 +2135,39 @@ Gint ginqcolorindices(Gint wsId, Gint sizeIndices, Gint start, Gintlist *indices
 
 Gint ginqcolorrep(Gint wsId, Gint index, Gcobundl *value)
 {
-    return getWorkstationValue<Gcobundl>(value,
-        [=]() -> const Gcobundl & { return findWorkstation(wsId)->colorTable[index]; },
-        [wsId, index]
+    return ginqcolorrepvalue(wsId, index, GSET, value);
+}
+
+Gint ginqcolorrepvalue(Gint wsId, Gint index, Ginqtype type, Gcobundl *value)
+{
+    const GWSState *state = findWorkstation(wsId);
+    return getWorkstationValue<Gcobundl>(value, [&] {
+        if (type == GSET)
         {
-            if (!wsIsOpen(wsId))
-            {
-                return GERROR_WS_NOT_OPEN;
-            }
-            if (index < 0 || index >= findWorkstation(wsId)->colorCount)
-            {
-                return GERROR_INVALID_COLOR_INDEX;
-            }
-            return GERROR_NONE;
-        });
+            return state->colorTable[index];
+        }
+        const WorkstationType &profile = *findWorkstationType(state->type);
+        return profile.realizeColor ? profile.realizeColor(state->colorTable[index])
+            : profile.defaultColors[index];
+    }, [&] {
+        if (wsId < 0)
+        {
+            return GERROR_INVALID_WSID;
+        }
+        if (!state)
+        {
+            return GERROR_WS_NOT_OPEN;
+        }
+        if (index < 0 || index >= state->colorCount)
+        {
+            return GERROR_INVALID_COLOR_INDEX;
+        }
+        if (type != GSET && type != GREALIZED)
+        {
+            return GERROR_INVALID_ENUM;
+        }
+        return value ? GERROR_NONE : GERROR_C_NULLPTR;
+    });
 }
 
 Gint ginqwsconntype(Gint wsId, Gint buffSize, Gint *ctSize, Gwsct *ct)
