@@ -1532,15 +1532,17 @@ protected:
     std::size_t startup = 0;
 };
 
-class TestTek4105CellArray : public TekColorFillCapture
+class TestTekColorCellArray : public TekColorFillCapture, public testing::WithParamInterface<Gwstype>
 {
 public:
-    TestTek4105CellArray() : TekColorFillCapture(GWSTYPE_TEK4105) {}
+    TestTekColorCellArray() : TekColorFillCapture(GetParam()) {}
 
 protected:
     Grect rectangle{{0, 0.25f}, {0.5f, 0}};
     Gidim dimensions{1, 1};
-    Gint colors[4]{7, 2, 0, 4};
+    const bool is4205 = GetParam() == GWSTYPE_TEK4205;
+    const Gint lastColor = is4205 ? 15 : 7;
+    Gint colors[4]{lastColor, lastColor - 5, 0, 4};
 
     void submit()
     {
@@ -1563,7 +1565,7 @@ protected:
     }
 };
 
-TEST_F(TestTek4105CellArray, drawsClippedPanelsInDirectedRowOrder)
+TEST_P(TestTekColorCellArray, drawsClippedPanelsInDirectedRowOrder)
 {
     rectangle = {{0.75f, 0.25f}, {-0.25f, 0.75f}};
     dimensions = {2, 2};
@@ -1575,30 +1577,31 @@ TEST_F(TestTek4105CellArray, drawsClippedPanelsInDirectedRowOrder)
 
     ASSERT_NO_FATAL_FAILURE(submit());
 
-    EXPECT_EQ((TerminalBytes{panel(7, 4, 6, 10, 8) + panel(2, 2, 6, 4, 8)
+    EXPECT_EQ((TerminalBytes{panel(lastColor, 4, 6, 10, 8) + panel(lastColor - 5, 2, 6, 4, 8)
         + panel(0, 4, 8, 10, 10) + panel(4, 2, 8, 4, 10)}), drawing());
 }
 
-TEST_F(TestTek4105CellArray, usesForegroundForAnUnavailableColor)
+TEST_P(TestTekColorCellArray, usesForegroundForAnUnavailableColor)
 {
-    colors[0] = 8;
+    colors[0] = lastColor + 1;
 
     ASSERT_NO_FATAL_FAILURE(submit());
 
     EXPECT_EQ((TerminalBytes{panel(1, 0, 0, 8, 4)}), drawing());
 }
 
-TEST_F(TestTek4105CellArray, usesTheReprogrammedPaletteSlot)
+TEST_P(TestTekColorCellArray, usesTheReprogrammedPaletteSlot)
 {
-    Gcobundl color{1, 0, 0};
-    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 7, &color));
+    Gcobundl color = is4205 ? Gcobundl{0.25f, 0.5f, 0.75f} : Gcobundl{1, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, lastColor, &color));
 
     ASSERT_NO_FATAL_FAILURE(submit());
 
-    EXPECT_EQ((TerminalBytes{"\x1bTG147G8C2F4" + panel(7, 0, 0, 8, 4)}), drawing());
+    const char *palette = is4205 ? "\x1bTG14?A9C2D;" : "\x1bTG147G8C2F4";
+    EXPECT_EQ((TerminalBytes{palette + panel(lastColor, 0, 0, 8, 4)}), drawing());
 }
 
-TEST_F(TestTek4105CellArray, replaysTheRetainedPanelAtTheNewViewport)
+TEST_P(TestTekColorCellArray, replaysTheRetainedPanelAtTheNewViewport)
 {
     ASSERT_NO_FATAL_FAILURE(submit());
     startup = readOutput().bytes.size();
@@ -1609,8 +1612,12 @@ TEST_F(TestTek4105CellArray, replaysTheRetainedPanelAtTheNewViewport)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1b\x0c" + panel(7, 0, 0, 4, 2)}), drawing());
+    EXPECT_EQ((TerminalBytes{"\x1b\x0c" + panel(lastColor, 0, 0, 4, 2)}), drawing());
 }
+
+INSTANTIATE_TEST_SUITE_P(Terminals, TestTekColorCellArray,
+    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205),
+    [](const testing::TestParamInfo<Gwstype> &info) { return tekColorTestName(info.param); });
 
 class TestTekColorFill : public TekColorFillCapture, public testing::WithParamInterface<Gwstype>
 {

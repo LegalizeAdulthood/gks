@@ -100,18 +100,17 @@ struct TekColorProfile
     Gint graphicGlyphWidth;
     Gint graphicGlyphHeight;
     std::string_view graphicTextSetup;
-    bool cellPanels;
 };
 
 constexpr TekColorProfile tek4105{
     gks::tek4105Width, gks::tek4105Height, gks::tek4105Colors.data(), gks::tek4105ColorCount,
-    "", "", "", toTektronixHls, 5, 7, {}, true
+    "", "", "", toTektronixHls, 5, 7, {}
 };
 
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
     // Give view 1 a four-bit surface and select RGB with opaque overlay.
-    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", false
+    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1"
 };
 
 struct GraphicTextLayout
@@ -416,7 +415,7 @@ public:
     {
         const Gfloat scale = gks::workstationScale(transform);
         const Grect &rectangle = array.rectangle;
-        if (!profile.cellPanels || !(scale > 0) || !std::isfinite(scale)
+        if (!(scale > 0) || !std::isfinite(scale)
             || !std::isfinite(rectangle.ul.x) || !std::isfinite(rectangle.ul.y)
             || !std::isfinite(rectangle.lr.x) || !std::isfinite(rectangle.lr.y))
         {
