@@ -468,6 +468,15 @@ typedef struct Ggksmit
 
 Gint gemergencyclosegks(void);
 
+typedef enum Gcsw { GWC, GNDC } Gcsw;
+
+// The matrix stores basis vectors in its first two columns by index:
+// x' = x * m[0][0] + y * m[1][0] + m[0][2].
+Gint gevaltran(const Gpoint *fixed, const Gpoint *shift, Gfloat angle,
+    const Gpoint *scale, Gcsw coordinates, Gfloat result[2][3]);
+Gint gaccumtran(const Gfloat matrix[2][3], const Gpoint *fixed, const Gpoint *shift,
+    Gfloat angle, const Gpoint *scale, Gcsw coordinates, Gfloat result[2][3]);
+
 typedef enum Gsegvis { GVISIBLE, GINVISIBLE } Gsegvis;
 typedef enum Gseghi { GNORMAL, GHIGHLIGHTED } Gseghi;
 typedef enum Gsegdet { GUNDETECTABLE, GDETECTABLE } Gsegdet;

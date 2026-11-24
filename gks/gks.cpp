@@ -3405,6 +3405,88 @@ void dispatchPolyline(const std::vector<Gpoint> &points, std::optional<Glimit> c
 
 } // namespace
 
+static GError checkTransformationArguments(const Gpoint *fixed, const Gpoint *shift,
+    const Gpoint *scale, Gcsw coordinates, const Gfloat result[2][3])
+{
+    if (g_opState == GGKCL)
+    {
+        return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
+    }
+    if (coordinates != GWC && coordinates != GNDC)
+    {
+        return GERROR_INVALID_ENUM;
+    }
+    return fixed && shift && scale && result ? GERROR_NONE : GERROR_C_NULLPTR;
+}
+
+static void evaluateTransformation(const Gpoint &fixed, const Gpoint &shift,
+    Gfloat angle, const Gpoint &scale, Gcsw coordinates, Gfloat result[2][3])
+{
+    const Gtran &normalization = currentNormalization();
+    const Gpoint anchor = coordinates == GWC ? normalizePoint(fixed, normalization) : fixed;
+    const Gpoint offset = coordinates == GWC ? normalizeVector(shift, normalization) : shift;
+    const Gfloat cosine = std::cos(angle);
+    const Gfloat sine = std::sin(angle);
+    result[0][0] = scale.x * cosine;
+    result[0][1] = scale.x * sine;
+    result[1][0] = -scale.y * sine;
+    result[1][1] = scale.y * cosine;
+    for (int axis = 0; axis < 2; ++axis)
+    {
+        const Gfloat target = axis == 0 ? anchor.x + offset.x : anchor.y + offset.y;
+        result[axis][2] = target - anchor.x * result[0][axis] - anchor.y * result[1][axis];
+    }
+}
+
+Gint gevaltran(const Gpoint *fixed, const Gpoint *shift, Gfloat angle,
+    const Gpoint *scale, Gcsw coordinates, Gfloat result[2][3])
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (const GError error = checkTransformationArguments(fixed, shift, scale, coordinates, result))
+    {
+        return reportError(error, GFN_EVALUATE_TRANSFORMATION_MATRIX, g_errFile);
+    }
+    evaluateTransformation(*fixed, *shift, angle, *scale, coordinates, result);
+    return GERROR_NONE;
+}
+
+Gint gaccumtran(const Gfloat matrix[2][3], const Gpoint *fixed, const Gpoint *shift,
+    Gfloat angle, const Gpoint *scale, Gcsw coordinates, Gfloat result[2][3])
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    constexpr GFunction function = GFN_ACCUMULATE_TRANSFORMATION_MATRIX;
+    if (const GError error = checkTransformationArguments(fixed, shift, scale, coordinates, result))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (!matrix)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    Gfloat next[2][3]{};
+    evaluateTransformation(*fixed, *shift, angle, *scale, coordinates, next);
+    Gfloat composed[2][3]{};
+    for (int axis = 0; axis < 2; ++axis)
+    {
+        for (int basis = 0; basis < 2; ++basis)
+        {
+            composed[basis][axis] = next[0][axis] * matrix[basis][0]
+                + next[1][axis] * matrix[basis][1];
+        }
+        composed[axis][2] = next[0][axis] * matrix[0][2]
+            + next[1][axis] * matrix[1][2] + next[axis][2];
+    }
+    std::copy_n(composed[0], 3, result[0]);
+    std::copy_n(composed[1], 3, result[1]);
+    return GERROR_NONE;
+}
+
 Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
 {
     if (g_inErrorHandler)

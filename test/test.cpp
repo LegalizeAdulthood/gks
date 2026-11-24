@@ -3668,6 +3668,40 @@ TEST_F(TestSegments, removesADeletedSegmentFromGlobalInquiries)
     EXPECT_EQ(GERROR_SEGMENT_NOT_EXIST, ginqsegattr(9, &attributes));
 }
 
+TEST_F(TestGKSOpen, evaluatesWorldCoordinatesUsingTheCurrentNormalization)
+{
+    Glimit window{0, 4, 0, 8};
+    Glimit viewport{0.25f, 0.75f, 0.125f, 0.625f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &window));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    const Gpoint fixed{2.0f, 4.0f};
+    const Gpoint shift{1.0f, 2.0f};
+    const Gpoint scale{2.0f, 3.0f};
+    Gfloat matrix[2][3]{};
+
+    const Gint result = gevaltran(&fixed, &shift, 0.0f, &scale, GWC, matrix);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_FLOAT_EQ(2.0f, matrix[0][0]);
+    EXPECT_FLOAT_EQ(3.0f, matrix[1][1]);
+    EXPECT_FLOAT_EQ(-0.375f, matrix[0][2]);
+    EXPECT_FLOAT_EQ(-0.625f, matrix[1][2]);
+}
+
+TEST_F(TestGKSOpen, accumulatesTheNewTransformationAfterTheExistingMatrix)
+{
+    Gfloat matrix[2][3]{{1, 0, 2}, {0, 1, 3}};
+    const Gpoint origin{0, 0};
+    const Gpoint scale{2, 4};
+
+    const Gint result = gaccumtran(matrix, &origin, &origin, 0, &scale, GNDC, matrix);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_FLOAT_EQ(4.0f, matrix[0][2]);
+    EXPECT_FLOAT_EQ(12.0f, matrix[1][2]);
+}
+
 using PolylinePaths = std::vector<std::vector<Gpoint>>;
 
 struct ClippingCase
