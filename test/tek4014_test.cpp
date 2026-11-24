@@ -13,6 +13,7 @@
 #include <iterator>
 #include <ostream>
 #include <string>
+#include <tuple>
 #include <utility>
 
 namespace
@@ -47,7 +48,8 @@ protected:
     void SetUp() override
     {
         TestGKSOpen::SetUp();
-        std::string testName = testing::UnitTest::GetInstance()->current_test_info()->name();
+        const testing::TestInfo *test = testing::UnitTest::GetInstance()->current_test_info();
+        std::string testName = std::string{test->test_suite_name()} + "-" + test->name();
         std::replace(testName.begin(), testName.end(), '/', '-');
         path = "tek-capture-" + testName + ".tek";
         ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), type));
@@ -1107,12 +1109,23 @@ TEST_F(TestTek4014Enhanced, drawsFillAfterLeavingPointPlot)
         + solidFillVectors}), readOutput());
 }
 
-class TestTek4105Fill : public TestTekCapture
+class TekColorFillCapture : public TestTekCapture
 {
-public:
-    TestTek4105Fill() : TestTekCapture(GWSTYPE_TEK4105) {}
-
 protected:
+    explicit TekColorFillCapture(Gwstype type) : TestTekCapture(type),
+        fillColor(type == GWSTYPE_TEK4205 ? 15 : 5) {}
+
+    const Gint fillColor;
+
+    std::string lineColor() const
+    {
+        return std::string{"\x1bML"} + static_cast<char>('0' + fillColor);
+    }
+
+    std::string solidPanelColor() const
+    {
+        return lineColor() + "\x1bMP" + static_cast<char>(' ' + fillColor);
+    }
     void SetUp() override
     {
         ASSERT_NO_FATAL_FAILURE(TestTekCapture::SetUp());
@@ -1131,7 +1144,13 @@ protected:
     std::size_t startup = 0;
 };
 
-TEST_F(TestTek4105Fill, clipsHollowBoundaryWithoutAddingClipEdge)
+class TestTekColorFill : public TekColorFillCapture, public testing::WithParamInterface<Gwstype>
+{
+public:
+    TestTekColorFill() : TekColorFillCapture(GetParam()) {}
+};
+
+TEST_P(TestTekColorFill, clipsHollowBoundaryWithoutAddingClipEdge)
 {
     points[0].x = points[3].x = -0.25f;
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
@@ -1145,21 +1164,21 @@ TEST_F(TestTek4105Fill, clipsHollowBoundaryWithoutAddingClipEdge)
         "\x1bLG\x20\x68\x60\x20\x40"}), drawing());
 }
 
-TEST_F(TestTek4105Fill, fillsPanelWithRequestedColor)
+TEST_P(TestTekColorFill, fillsPanelWithRequestedColor)
 {
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
-    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(5));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(fillColor));
 
     const Gint status = gfillarea(numOf(points), points);
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1bML5\x1bMP%\x1bLP\x20\x60\x60\x20\x40" "0"
+    EXPECT_EQ((TerminalBytes{solidPanelColor() + "\x1bLP\x20\x60\x60\x20\x40" "0"
         "\x1bLG\x20\x60\x60\x20\x41\x1bLG\x20\x68\x60\x20\x41"
         "\x1bLG\x20\x68\x60\x20\x40\x1bLE"}), drawing());
 }
 
-TEST_F(TestTek4105Fill, clipsSolidScanlines)
+TEST_P(TestTekColorFill, clipsSolidScanlines)
 {
     points[0].x = points[3].x = -0.25f;
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
@@ -1173,13 +1192,16 @@ TEST_F(TestTek4105Fill, clipsSolidScanlines)
         "\x1bLG\x20\x64\x60\x20\x41"}), drawing());
 }
 
-class TestTek4105Pattern : public TestTek4105Fill, public testing::WithParamInterface<int>
+class TestTekColorPattern : public TekColorFillCapture,
+    public testing::WithParamInterface<std::tuple<Gwstype, int>>
 {
+public:
+    TestTekColorPattern() : TekColorFillCapture(std::get<0>(GetParam())) {}
 };
 
-TEST_P(TestTek4105Pattern, selectsNativePattern)
+TEST_P(TestTekColorPattern, selectsNativePattern)
 {
-    const int pattern = GetParam();
+    const int pattern = std::get<1>(GetParam());
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
     ASSERT_EQ(GERROR_NONE, gsetfillstyleind(pattern));
     std::string expected = "\x1bML1\x1bMP";
@@ -1199,25 +1221,28 @@ TEST_P(TestTek4105Pattern, selectsNativePattern)
     EXPECT_EQ((TerminalBytes{expected}), drawing());
 }
 
-INSTANTIATE_TEST_SUITE_P(Standard, TestTek4105Pattern, testing::Range(1, 17));
-INSTANTIATE_TEST_SUITE_P(Dither, TestTek4105Pattern, testing::Range(50, 175));
+INSTANTIATE_TEST_SUITE_P(Standard, TestTekColorPattern,
+    testing::Combine(testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205), testing::Range(1, 17)));
+INSTANTIATE_TEST_SUITE_P(Dither, TestTekColorPattern,
+    testing::Combine(testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205), testing::Range(50, 175)));
 
-TEST_F(TestTek4105Fill, clipsNativePatternPanel)
+TEST_P(TestTekColorFill, clipsNativePatternPanel)
 {
     points[0].x = points[3].x = -0.25f;
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
     ASSERT_EQ(GERROR_NONE, gsetfillstyleind(16));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(fillColor));
 
     const Gint status = gfillarea(numOf(points), points);
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1bML1\x1bMPA0\x1bLP\x20\x60\x60\x20\x40" "0"
+    EXPECT_EQ((TerminalBytes{lineColor() + "\x1bMPA0\x1bLP\x20\x60\x60\x20\x40" "0"
         "\x1bLG\x20\x60\x60\x20\x41\x1bLG\x20\x68\x60\x20\x41"
         "\x1bLG\x20\x68\x60\x20\x40\x1bLE"}), drawing());
 }
 
-TEST_F(TestTek4105Fill, outlinesReservedPattern)
+TEST_P(TestTekColorFill, outlinesReservedPattern)
 {
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
     ASSERT_EQ(GERROR_NONE, gsetfillstyleind(17));
@@ -1231,29 +1256,29 @@ TEST_F(TestTek4105Fill, outlinesReservedPattern)
         "\x1bLG\x20\x68\x60\x20\x40\x1bLG\x20\x60\x60\x20\x40"}), drawing());
 }
 
-TEST_F(TestTek4105Fill, simulatesHatchInRequestedColor)
+TEST_P(TestTekColorFill, simulatesHatchInRequestedColor)
 {
     points[2].y = points[3].y = 0.0078125f;
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHATCH));
     ASSERT_EQ(GERROR_NONE, gsetfillstyleind(-2));
-    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(5));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(fillColor));
 
     const Gint status = gfillarea(numOf(points), points);
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1bML5\x1bLF\x20\x60\x60\x20\x40"
+    EXPECT_EQ((TerminalBytes{lineColor() + "\x1bLF\x20\x60\x60\x20\x40"
         "\x1bLG\x20\x60\x60\x20\x41"}), drawing());
 }
 
-TEST_F(TestTek4105Fill, reportsFillFacilities)
+TEST_P(TestTekColorFill, reportsFillFacilities)
 {
     Gflinter styles[4]{};
     Gint hatches[12]{};
     Gflfac facilities{0, styles, hatches, 0};
     Gint count = 0;
 
-    const Gint status = ginqfillfacil(GWSTYPE_TEK4105, numOf(hatches), &count, &facilities);
+    const Gint status = ginqfillfacil(GetParam(), numOf(hatches), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ(4, facilities.n_interiors);
@@ -1264,7 +1289,7 @@ TEST_F(TestTek4105Fill, reportsFillFacilities)
     EXPECT_EQ(12, count);
 }
 
-TEST_F(TestTek4105Fill, replaysPanelAtNewViewport)
+TEST_P(TestTekColorFill, replaysPanelAtNewViewport)
 {
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
     ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
@@ -1280,6 +1305,13 @@ TEST_F(TestTek4105Fill, replaysPanelAtNewViewport)
         "\x1bLG\x20\x62\x60\x20\x40\x1bLG\x20\x66\x60\x20\x40"
         "\x1bLG\x20\x64\x60\x20\x40\x1bLE"}), drawing());
 }
+
+INSTANTIATE_TEST_SUITE_P(Terminals, TestTekColorFill,
+    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205),
+    [](const testing::TestParamInfo<Gwstype> &info)
+    {
+        return info.param == GWSTYPE_TEK4105 ? "Tek4105" : "Tek4205";
+    });
 
 class ScriptedByteSink : public gks::TerminalByteSink
 {

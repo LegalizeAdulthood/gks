@@ -100,18 +100,17 @@ struct TekColorProfile
     Gint graphicGlyphWidth;
     Gint graphicGlyphHeight;
     std::string_view graphicTextSetup;
-    bool panelFill;
 };
 
 constexpr TekColorProfile tek4105{
     gks::tek4105Width, gks::tek4105Height, gks::tek4105Colors.data(), gks::tek4105ColorCount,
-    "", "", "", toTektronixHls, 5, 7, {}, true
+    "", "", "", toTektronixHls, 5, 7, {}
 };
 
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
     // Give view 1 a four-bit surface and select RGB with opaque overlay.
-    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", false
+    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1"
 };
 
 struct GraphicTextLayout
@@ -251,9 +250,9 @@ Glimit fillBounds(const gks::FillArea &area, const Glimit &window)
         std::max(window.ymin, area.clip->ymin), std::min(window.ymax, area.clip->ymax)};
 }
 
-bool is4105Pattern(Gint index)
+bool isPredefinedPanelPattern(Gint index)
 {
-    // The 4105 reserves 17 through 49 between standard and dither patterns.
+    // Both terminals reserve 17 through 49 between standard and dither patterns.
     return (index >= 1 && index <= 16) || (index >= 50 && index <= 174);
 }
 
@@ -349,7 +348,7 @@ public:
         return true;
     }
 
-    bool supportsVectorFill() const override { return profile.panelFill; }
+    bool supportsVectorFill() const override { return true; }
 
     Gint realizeFillColor(Gint colorIndex) const override
     {
@@ -359,12 +358,12 @@ public:
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
         std::string &output) override
     {
-        if (!profile.panelFill || realizeFillColor(area.colorIndex) != area.colorIndex)
+        if (realizeFillColor(area.colorIndex) != area.colorIndex)
         {
             return false;
         }
 
-        const bool patterned = area.interior == GPATTERN && is4105Pattern(area.styleIndex);
+        const bool patterned = area.interior == GPATTERN && isPredefinedPanelPattern(area.styleIndex);
         if (area.interior != GSOLID && !patterned)
         {
             return false;
@@ -507,13 +506,6 @@ std::unique_ptr<gks::Workstation> openTekColor(const Gconn *connection,
         std::make_unique<TekColorProtocol>(profile));
 }
 } // namespace
-
-gks::FillFacilities gks::tek4105FillFacilities()
-{
-    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
-    static Gint hatches[]{-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12};
-    return {4, interiors, {12, hatches}, 5};
-}
 
 std::unique_ptr<gks::Workstation> gks::openTek4105(const Gconn *connection)
 {

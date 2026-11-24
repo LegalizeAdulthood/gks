@@ -374,6 +374,13 @@ WorkstationType tek4014WorkstationType(Gwstype id, gks::WorkstationFactory open)
     return type;
 }
 
+gks::FillFacilities tekColorFillFacilities()
+{
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
+    static Gint hatches[]{-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12};
+    return {4, interiors, {12, hatches}, 5};
+}
+
 template <std::size_t Count>
 WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
     gks::WorkstationFactory open, const std::array<Gcobundl, Count> &palette)
@@ -382,10 +389,7 @@ WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
     WorkstationType type = polylineWorkstation(id, width, height,
         std::move(open), {colorCount, GCOLOR, colorCount}, palette.data());
     type.description.textFacilities = gks::terminalTextFacilities(true);
-    if (id == GWSTYPE_TEK4105)
-    {
-        describeFill(type, gks::tek4105FillFacilities());
-    }
+    describeFill(type, tekColorFillFacilities());
     return type;
 }
 
