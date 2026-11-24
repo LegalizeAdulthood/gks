@@ -373,7 +373,7 @@ static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
         id,
         {
             {GDC_OTHER, {width - 1.0f, height - 1.0f}, {width, height}},
-            {maxBundleIndex, maxBundleIndex, 0, 0, 0, colors.colors},
+            {maxBundleIndex, maxBundleIndex, maxBundleIndex, 0, 0, colors.colors},
             {{1, g_standardLineTypes}, 1, 1.0f, 1.0f, 1.0f, numOf(g_lineBundles)},
             {{numOf(g_availMarkerTypes), g_availMarkerTypes}, 0,
                 2.0f * gks::nominalMarkerRadius, 2.0f, 2.0f * gks::maxMarkerRadius, numOf(g_markerBundles)},
@@ -542,6 +542,7 @@ struct GWSState
     Gdefer deferral{GASAP, GSUPPRESSED};
     BundleTable<Glnbundl> lineBundles{};
     BundleTable<Gmkbundl> markerBundles{};
+    BundleTable<Gtxbundl> textBundles{};
     Gint colorCount = 0;
     //- category INPUT, OUTIN
     //-- locator
@@ -1837,6 +1838,10 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     state.connection = connId ? connId : "";
     state.type = wsType;
     state.deferral = type->defaultDeferral;
+    for (Gint index = 1; index <= numOf(g_textBundles); ++index)
+    {
+        state.textBundles[index] = g_textBundles[index - 1];
+    }
     for (Gint index = 1; index <= numOf(g_markerBundles); ++index)
     {
         state.markerBundles[index] = g_markerBundles[index - 1];
@@ -2551,6 +2556,46 @@ Gint ginqmarkerindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *
     return inquireBundleIndices(wsId, maxIds, start, ids, count, &GWSState::markerBundles);
 }
 
+static Gtxbundl realizeTextBundle(const WorkstationType &type, Gtxbundl bundle)
+{
+    const Gtxfac &facility = type.description.textFacilities;
+    bundle.expansion = std::clamp(bundle.expansion, facility.min_exp, facility.max_exp);
+    return bundle;
+}
+
+Gint gsettextrep(Gint wsId, Gint index, const Gtxbundl *value)
+{
+    return setBundle(wsId, index, value, &GWSState::textBundles, GERROR_INVALID_TEXT_INDEX,
+        GFN_SET_TEXT_REPRESENTATION, [](const GWSState &state, const Gtxbundl &bundle) {
+            if (bundle.fp.font == 0)
+            {
+                return GERROR_TEXT_FONT_ZERO;
+            }
+            const Gtxfac &facility = findWorkstationType(state.type)->description.textFacilities;
+            const Gtxfp *begin = facility.fp_list;
+            const Gtxfp *end = begin + facility.fps;
+            if (std::none_of(begin, end, [&](const Gtxfp &entry) {
+                    return entry.font == bundle.fp.font && entry.prec == bundle.fp.prec;
+                }))
+            {
+                return GERROR_FONT_PREC_NOT_SUPPORTED;
+            }
+            return bundle.expansion > 0 && std::isfinite(bundle.expansion)
+                ? GERROR_NONE : GERROR_CHAR_EXPANSION_NOT_POSITIVE;
+        });
+}
+
+Gint ginqtextrep(Gint wsId, Gint index, Ginqtype type, Gtxbundl *value)
+{
+    return inquireBundle(wsId, index, type, value, &GWSState::textBundles,
+        GERROR_INVALID_TEXT_INDEX, GERROR_TEXT_REP_NOT_DEFINED, realizeTextBundle);
+}
+
+Gint ginqtextindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count)
+{
+    return inquireBundleIndices(wsId, maxIds, start, ids, count, &GWSState::textBundles);
+}
+
 static bool isColorComponent(Gfloat component)
 {
     return component >= 0.0f && component <= 1.0f;
@@ -2715,9 +2760,11 @@ Gpoint normalizeVector(const Gpoint &vector, const Gtran &transform)
     };
 }
 
-gks::Text makeText(const Gpoint &anchor, const Gchar *string, const Gtran &transform)
+gks::Text makeText(const Gpoint &anchor, const Gchar *string, const Gtran &transform,
+    const GWSState &state)
 {
-    const Gtxbundl &bundle = selectBundle(g_textBundles, g_gksState.currentTextIndex);
+    const Gtxbundl bundle = realizeTextBundle(*findWorkstationType(state.type),
+        bundleForDrawing(state.textBundles, g_gksState.currentTextIndex));
     const Gasfs &asf = g_gksState.asfs;
     const Gpoint base = g_gksState.currentCharBase;
     const Gfloat height = g_gksState.currentCharHeight;
@@ -2753,6 +2800,14 @@ Gint realizeColorIndex(Gint index, Gint colorCount)
     return index < 0 || index >= colorCount ? 1 : index;
 }
 
+template <typename Primitive>
+void submitPrimitive(GWSState &state, Primitive primitive)
+{
+    primitive.colorIndex = realizeColorIndex(primitive.colorIndex, state.colorCount);
+    state.primitives.emplace_back(std::move(primitive));
+    drawRetainedPrimitive(*state.backend, state.primitives.back(), state.transform.current);
+}
+
 template <typename Primitive, typename Realize>
 void dispatchPrimitive(const Primitive &primitive, const Realize &realize)
 {
@@ -2761,9 +2816,7 @@ void dispatchPrimitive(const Primitive &primitive, const Realize &realize)
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
         Primitive realized = primitive;
         realize(realized, state);
-        realized.colorIndex = realizeColorIndex(realized.colorIndex, state.colorCount);
-        state.primitives.emplace_back(std::move(realized));
-        drawRetainedPrimitive(*state.backend, state.primitives.back(), state.transform.current);
+        submitPrimitive(state, std::move(realized));
     }
 }
 
@@ -3099,7 +3152,7 @@ Gint ginqtextextent(Gint wsId, Gpoint *pos, const Gchar *text, Gextent *value)
     {
         const Gtran &normalization = currentNormalization();
         Gextent ndc{};
-        if (state->backend->textExtent(makeText(*pos, text, normalization),
+        if (state->backend->textExtent(makeText(*pos, text, normalization, *state),
                 state->transform.current, ndc))
         {
             *value = {denormalizePoint(ndc.concat, normalization),
@@ -3132,8 +3185,12 @@ Gint gtext(Gpoint *start, const Gchar *text)
     }
     if (*text)
     {
-        dispatchPrimitive(makeText(*start, text, currentNormalization()),
-            [](gks::Text &text, const GWSState &state) {});
+        const Gtran &normalization = currentNormalization();
+        for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
+        {
+            GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
+            submitPrimitive(state, makeText(*start, text, normalization, state));
+        }
     }
     return GERROR_NONE;
 }

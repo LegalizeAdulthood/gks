@@ -485,7 +485,7 @@ TEST_F(TestWorkstationDescTable, workstationStateTableLengths)
     ASSERT_EQ(GERROR_NONE, status);
     ASSERT_EQ(20, tables.line);
     ASSERT_EQ(20, tables.mark);
-    ASSERT_EQ(0, tables.text);
+    ASSERT_EQ(20, tables.text);
     ASSERT_EQ(0, tables.fill);
     ASSERT_EQ(0, tables.pat);
     ASSERT_EQ(8, tables.color);
@@ -2558,6 +2558,7 @@ public:
     std::vector<gks::FillArea> fills;
     std::vector<GFunction> drawOrder;
     std::vector<std::string> messages;
+    std::vector<gks::Text> texts;
     bool failUpdate = false;
     bool readablePixels = false;
 
@@ -2577,6 +2578,11 @@ public:
             }
         }
         return true;
+    }
+
+    void drawText(const gks::Text &text, [[maybe_unused]] const Gtran &transform) override
+    {
+        texts.push_back(text);
     }
 
     bool message(const Gchar *text) override
@@ -3446,6 +3452,26 @@ TEST_F(TestMultipleWorkstations, realizesTheRequestedMarkerBundle)
     EXPECT_EQ(GMK_PLUS, realized.type);
     EXPECT_GT(realized.size, requested.size);
     EXPECT_EQ(2, realized.color);
+}
+
+TEST_F(TestMultipleWorkstations, dispatchesEachWorkstationsOwnTextBundle)
+{
+    activateBoth();
+    const Gtxbundl requested{{1, GP_STROKE}, 2.0f, 0.0f, 2};
+    ASSERT_EQ(GERROR_NONE, gsettextrep(secondId, 1, &requested));
+    Gasfs aspects{};
+    ASSERT_EQ(GERROR_NONE, ginqasf(&aspects));
+    aspects.tx_exp = GBUNDLED;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+    Gpoint anchor{0.25f, 0.25f};
+
+    const Gint result = gtext(&anchor, "A");
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, first->texts.size());
+    ASSERT_EQ(1u, second->texts.size());
+    EXPECT_FLOAT_EQ(1.0f, first->texts.front().expansion);
+    EXPECT_FLOAT_EQ(2.0f, second->texts.front().expansion);
 }
 
 TEST_F(TestMultipleWorkstations, listsActiveIdsInActivationOrder)

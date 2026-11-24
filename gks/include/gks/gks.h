@@ -536,6 +536,9 @@ Gint gsetmarkerrep(Gint wsId, Gint index, const Gmkbundl *value);
 Gint ginqmarkerrep(Gint wsId, Gint index, Ginqtype type, Gmkbundl *value);
 Gint ginqmarkerindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count);
 Gint ginqmarkerfacil(Gwstype wsType, Gint buffSIze, Gint *numMarkerTypes, Gmkfac *value);
+Gint gsettextrep(Gint wsId, Gint index, const Gtxbundl *value);
+Gint ginqtextrep(Gint wsId, Gint index, Ginqtype type, Gtxbundl *value);
+Gint ginqtextindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count);
 Gint ginqtextfacil(Gwstype wsType, Gint buffSize, Gint *numFontPrecs, Gtxfac *value);
 Gint ginqmaxwssttables(Gwstype wsType, Gwstables *value);
 
