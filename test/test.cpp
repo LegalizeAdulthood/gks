@@ -2537,6 +2537,66 @@ protected:
     }
 };
 
+TEST_F(TestPolylineDispatch, usesBundledLineTypeWithIndividualWidth)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gasfs aspects{};
+    ASSERT_EQ(GERROR_NONE, ginqasf(&aspects));
+    aspects.ln_type = GBUNDLED;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+    ASSERT_EQ(GERROR_NONE, gsetlineind(2));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(2.5f));
+    Gpoint points[]{{0, 0}, {1, 1}};
+
+    const Gint result = gpolyline(numOf(points), points);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, workstation->lines.size());
+    EXPECT_EQ(GLN_DASHED, workstation->lines.front().type);
+    EXPECT_FLOAT_EQ(2.5f, workstation->lines.front().widthScale);
+}
+
+TEST_F(TestPolylineDispatch, usesBundleOneForAnUnrepresentedLineIndex)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gasfs aspects{};
+    ASSERT_EQ(GERROR_NONE, ginqasf(&aspects));
+    aspects.ln_type = GBUNDLED;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DOTTED));
+    ASSERT_EQ(GERROR_NONE, gsetlineind(100));
+    Gpoint points[]{{0, 0}, {1, 1}};
+
+    const Gint result = gpolyline(numOf(points), points);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, workstation->lines.size());
+    EXPECT_EQ(GLN_SOLID, workstation->lines.front().type);
+}
+
+TEST_F(TestPolylineDispatch, retainsTheRealizedBundleAcrossRegeneration)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gasfs aspects{};
+    ASSERT_EQ(GERROR_NONE, ginqasf(&aspects));
+    aspects.ln_type = GBUNDLED;
+    aspects.ln_width = GBUNDLED;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+    ASSERT_EQ(GERROR_NONE, gsetlineind(5));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gsetlineind(2));
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint result = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(2u, workstation->lines.size());
+    EXPECT_EQ(GLN_SOLID, workstation->lines.back().type);
+    EXPECT_FLOAT_EQ(1.0f, workstation->lines.back().widthScale);
+}
+
 TEST_F(TestPolylineDispatch, dispatchesTheIndividualLineWidthScale)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));

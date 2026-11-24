@@ -667,6 +667,32 @@ Gint setWorkstationValue(const std::function<T &()> &dest, const T *source, GFun
     return GERROR_NONE;
 }
 
+template<typename T, std::size_t Count>
+const T &selectBundle(const T (&bundles)[Count], Gint index)
+{
+    return bundles[index >= 1 && index <= numOf(bundles) ? index - 1 : 0];
+}
+
+Glnbundl lineBundle(const WorkstationType &type, Gint index)
+{
+    Glnbundl bundle = selectBundle(g_lineBundles, index);
+    bundle.width = std::min(bundle.width, type.description.lineFacilities.max_width);
+    return bundle;
+}
+
+Gflbundl fillBundle(const WorkstationType &type, Gint index)
+{
+    Gflbundl bundle = selectBundle(g_fillBundles, index);
+    const Gflinter *styles = type.description.availFillAreaIntStyles;
+    const Gflinter *end = styles + type.description.numAvailFillAreaIntStyles;
+    if (std::find(styles, end, bundle.interior) == end)
+    {
+        bundle.interior = GHOLLOW;
+        bundle.style = 1;
+    }
+    return bundle;
+}
+
 const WorkstationType *findWorkstationType(Gwstype wsType)
 {
     const WorkstationType *const end = std::cend(g_workstationTypes);
@@ -1050,9 +1076,7 @@ Gint ginqpredlinerep(Gwstype wsType, Gint index, Glnbundl *value)
         GERROR_INVALID_LINE_INDEX, GERROR_LINE_REP_NOT_PREDEFINED,
         [](const WorkstationType &) { return numOf(g_lineBundles); },
         [&](const WorkstationType &type) {
-            Glnbundl rep = g_lineBundles[index - 1];
-            rep.width = std::min(rep.width, type.description.lineFacilities.max_width);
-            *value = rep;
+            *value = lineBundle(type, index);
         });
 }
 
@@ -1082,14 +1106,7 @@ Gint ginqpredfillrep(Gwstype wsType, Gint index, Gflbundl *value)
         GERROR_INVALID_FILL_INDEX, GERROR_FILL_REP_NOT_PREDEFINED,
         [](const WorkstationType &) { return numOf(g_fillBundles); },
         [&](const WorkstationType &type) {
-            Gflbundl rep = g_fillBundles[index - 1];
-            const Gflinter *styles = type.description.availFillAreaIntStyles;
-            const Gflinter *end = styles + type.description.numAvailFillAreaIntStyles;
-            if (std::find(styles, end, rep.interior) == end)
-            {
-                rep.interior = GHOLLOW;
-            }
-            *value = rep;
+            *value = fillBundle(type, index);
         });
 }
 
@@ -1988,9 +2005,7 @@ Gpoint normalizeVector(const Gpoint &vector, const Gtran &transform)
 
 gks::Text makeText(const Gpoint &anchor, const Gchar *string, const Gtran &transform)
 {
-    constexpr Gfloat bundleSpacing[]{0.15f, 0.15f, 0.20f, 0.15f, 0.10f, 0.10f};
-    const Gint index = g_gksState.currentTextIndex;
-    const Gint bundle = index >= 1 && index <= numOf(bundleSpacing) ? index : 1;
+    const Gtxbundl &bundle = selectBundle(g_textBundles, g_gksState.currentTextIndex);
     const Gasfs &asf = g_gksState.asfs;
     const Gpoint base = g_gksState.currentCharBase;
     const Gfloat height = g_gksState.currentCharHeight;
@@ -2003,10 +2018,10 @@ gks::Text makeText(const Gpoint &anchor, const Gchar *string, const Gtran &trans
         g_gksState.clipping == GCLIP ? std::optional<Glimit>(transform.v) : std::nullopt,
         g_gksState.currentTextAlign,
         g_gksState.currentTextPath,
-        asf.tx_fp == GBUNDLED ? Gtxfp{bundle, GP_STROKE} : g_gksState.currentTextFontPrec,
-        asf.tx_color == GBUNDLED ? 1 : g_gksState.currentTextColorIndex,
-        asf.tx_exp == GBUNDLED ? 1.0f : g_gksState.currentCharExpandFactor,
-        asf.tx_space == GBUNDLED ? bundleSpacing[bundle - 1] : g_gksState.currentCharSpacing
+        asf.tx_fp == GBUNDLED ? bundle.fp : g_gksState.currentTextFontPrec,
+        asf.tx_color == GBUNDLED ? bundle.color : g_gksState.currentTextColorIndex,
+        asf.tx_exp == GBUNDLED ? bundle.expansion : g_gksState.currentCharExpandFactor,
+        asf.tx_space == GBUNDLED ? bundle.spacing : g_gksState.currentCharSpacing
     };
 }
 
@@ -2026,13 +2041,14 @@ Gint realizeColorIndex(Gint index, Gint colorCount)
     return index < 0 || index >= colorCount ? 1 : index;
 }
 
-template <typename Primitive>
-void dispatchPrimitive(const Primitive &primitive)
+template <typename Primitive, typename Realize>
+void dispatchPrimitive(const Primitive &primitive, const Realize &realize)
 {
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
         Primitive realized = primitive;
+        realize(realized, *findWorkstationType(state.type));
         realized.colorIndex = realizeColorIndex(realized.colorIndex, state.colorCount);
         state.primitives.emplace_back(std::move(realized));
         drawRetainedPrimitive(*state.backend, state.primitives.back(), state.transform.current);
@@ -2041,10 +2057,15 @@ void dispatchPrimitive(const Primitive &primitive)
 
 void dispatchPolyline(const std::vector<Gpoint> &points, std::optional<Glimit> clip)
 {
-    const Gfloat widthScale = g_gksState.asfs.ln_width == GINDIVIDUAL
-        ? g_gksState.currentLineWidthScale : 1.0f;
     dispatchPrimitive(RetainedPolyline{points, g_gksState.currentLineType,
-        g_gksState.currentLineColorIndex, widthScale, clip});
+        g_gksState.currentLineColorIndex, g_gksState.currentLineWidthScale, clip},
+        [](RetainedPolyline &line, const WorkstationType &type) {
+            const Glnbundl bundle = lineBundle(type, g_gksState.currentLineIndex);
+            const Gasfs &asf = g_gksState.asfs;
+            line.lineType = asf.ln_type == GBUNDLED ? bundle.type : line.lineType;
+            line.widthScale = asf.ln_width == GBUNDLED ? bundle.width : line.widthScale;
+            line.colorIndex = asf.ln_color == GBUNDLED ? bundle.color : line.colorIndex;
+        });
 }
 
 } // namespace
@@ -2127,21 +2148,22 @@ Gint gfillarea(Gint numPoints, Gpoint *points)
         return GERROR_C_NULLPTR;
     }
 
-    constexpr Gflinter bundledInteriors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH, GHATCH};
-    constexpr Gint bundledStyles[]{1, 1, 1, -1, -10};
-    const Gint index = g_gksState.currentFillIndex;
-    const Gint bundle = index >= 1 && index <= numOf(bundledStyles) ? index - 1 : 0;
-    const Gasfs &asf = g_gksState.asfs;
+
     const Gtran &transform = currentNormalization();
     dispatchPrimitive(gks::FillArea{
         normalizePoints(numPoints, points, transform),
         g_gksState.clipping == GCLIP ? std::optional<Glimit>(transform.v) : std::nullopt,
-        asf.fl_inter == GBUNDLED ? bundledInteriors[bundle] : g_gksState.currentFillStyle,
-        asf.fl_style == GBUNDLED ? bundledStyles[bundle] : g_gksState.currentFillStyleIndex,
-        asf.fl_color == GBUNDLED ? 1 : g_gksState.currentFillColorIndex,
+        g_gksState.currentFillStyle, g_gksState.currentFillStyleIndex,
+        g_gksState.currentFillColorIndex,
         normalizeVector({g_gksState.currentPatternSize.x, 0}, transform),
         normalizeVector({0, g_gksState.currentPatternSize.y}, transform),
         normalizePoint(g_gksState.currentPatternRef, transform)
+    }, [](gks::FillArea &area, const WorkstationType &type) {
+        const Gflbundl bundle = fillBundle(type, g_gksState.currentFillIndex);
+        const Gasfs &asf = g_gksState.asfs;
+        area.interior = asf.fl_inter == GBUNDLED ? bundle.interior : area.interior;
+        area.styleIndex = asf.fl_style == GBUNDLED ? bundle.style : area.styleIndex;
+        area.colorIndex = asf.fl_color == GBUNDLED ? bundle.color : area.colorIndex;
     });
     return GERROR_NONE;
 }
@@ -2188,14 +2210,15 @@ Gint gpolymarker(Gint numPoints, Gpoint *points)
     }
     const Gtran &transform = currentNormalization();
     const Gasfs &asf = g_gksState.asfs;
+    const Gmkbundl &bundle = selectBundle(g_markerBundles, g_gksState.currentMarkerIndex);
     RetainedPolymarker markers{
         normalizePoints(numPoints, points, transform),
         g_gksState.clipping == GCLIP ? std::optional<Glimit>(transform.v) : std::nullopt,
-        asf.mk_type == GBUNDLED ? defaultMarkerType : g_gksState.currentMarkerType,
-        asf.mk_size == GBUNDLED ? defaultMarkerSize : g_gksState.currentMarkerSize,
-        asf.mk_color == GBUNDLED ? defaultMarkerColor : g_gksState.currentMarkerColorIndex
+        asf.mk_type == GBUNDLED ? bundle.type : g_gksState.currentMarkerType,
+        asf.mk_size == GBUNDLED ? bundle.size : g_gksState.currentMarkerSize,
+        asf.mk_color == GBUNDLED ? bundle.color : g_gksState.currentMarkerColorIndex
     };
-    dispatchPrimitive(markers);
+    dispatchPrimitive(markers, [](RetainedPolymarker &markers, const WorkstationType &type) {});
     return GERROR_NONE;
 }
 
@@ -2256,7 +2279,8 @@ Gint gtext(Gpoint *start, const Gchar *text)
     }
     if (*text)
     {
-        dispatchPrimitive(makeText(*start, text, currentNormalization()));
+        dispatchPrimitive(makeText(*start, text, currentNormalization()),
+            [](gks::Text &text, const WorkstationType &type) {});
     }
     return GERROR_NONE;
 }
