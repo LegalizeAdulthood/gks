@@ -2294,6 +2294,9 @@ TEST_P(TestTerminalCharacterPrecision, replaysCharacterGeometryAfterAttributesCh
 
 INSTANTIATE_TEST_SUITE_P(Tek4010, TestTerminalCharacterPrecision, testing::Values(GWSTYPE_TEK4010));
 
+INSTANTIATE_TEST_SUITE_P(Tek4014, TestTerminalCharacterPrecision,
+    testing::Values(GWSTYPE_TEK4014));
+
 class TestTekStorageCellArray : public TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {
