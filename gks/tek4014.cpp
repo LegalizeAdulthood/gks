@@ -99,26 +99,28 @@ public:
         std::string &output) override
     {
         const Gfloat scale = gks::workstationScale(transform);
-        if (model != TekStorageModel::tek4010 || !(scale > 0) || !std::isfinite(scale))
+        if (isEnhanced() || !(scale > 0) || !std::isfinite(scale))
         {
             return;
         }
 
+        const Gipoint raster = rasterSize();
         const Glimit *clip = array.clip ? &*array.clip : nullptr;
         const gks::MarkerPixelClip bounds = gks::markerPixelClip(
-            transform, clip, scale, gks::tek4010Width, gks::tek4010Height);
+            transform, clip, scale, raster.x, raster.y);
         if (bounds.left > bounds.right || bounds.top > bounds.bottom)
         {
             return;
         }
 
-        constexpr int bottomRow = gks::tek4010Height - 1;
+        const int bottomRow = raster.y - 1;
         for (Guint row = 0; row < array.dimensions.y_dim; ++row)
         {
             for (Guint column = 0; column < array.dimensions.x_dim; ++column)
             {
-                // A background cell leaves stored marks on the screen.
-                if (array.colorAt(column, row) == 0)
+                const Gint color = array.colorAt(column, row);
+                // The 4010 has no write-through beam mode.
+                if (color == 0 && model == TekStorageModel::tek4010)
                 {
                     continue;
                 }
@@ -126,7 +128,9 @@ public:
                     array.cellRectangle(column, row), transform, scale, bottomRow, bounds);
                 if (cell)
                 {
+                    beginVectors(color, output);
                     appendCellSpans(*cell, bottomRow, output);
+                    endVectors(color, output);
                 }
             }
         }
@@ -192,16 +196,27 @@ private:
         vectorMode = mode;
     }
 
+    Gipoint rasterSize() const
+    {
+        if (isEnhanced())
+        {
+            return {gks::tek4014EnhancedWidth, gks::tek4014EnhancedHeight};
+        }
+        if (model == TekStorageModel::tek4010)
+        {
+            return {gks::tek4010Width, gks::tek4010Height};
+        }
+        return {gks::tek4014Width, gks::tek4014Height};
+    }
+
     void appendAddress(const Gpoint &point, std::string &output) const
     {
         const bool enhanced = isEnhanced();
-        const Gint width = enhanced ? gks::tek4014EnhancedWidth : gks::tek4014Width;
-        const Gint height = enhanced ? gks::tek4014EnhancedHeight
-            : model == TekStorageModel::tek4010 ? gks::tek4010Height : gks::tek4014Height;
+        const Gipoint raster = rasterSize();
         const int x = static_cast<int>(std::lround(
-            std::clamp(point.x, 0.0f, static_cast<Gfloat>(width - 1))));
+            std::clamp(point.x, 0.0f, static_cast<Gfloat>(raster.x - 1))));
         const int y = static_cast<int>(std::lround(
-            std::clamp(point.y, 0.0f, static_cast<Gfloat>(height - 1))));
+            std::clamp(point.y, 0.0f, static_cast<Gfloat>(raster.y - 1))));
 
         const int coarseX = enhanced ? x >> 2 : x;
         const int coarseY = enhanced ? y >> 2 : y;
