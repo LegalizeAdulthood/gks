@@ -2,6 +2,7 @@
 
 #include <gks/text.h>
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -25,6 +26,36 @@ struct FillArea
     Gint colorIndex;
 };
 
+struct CellArray
+{
+    Grect rectangle;
+    Gidim dimensions;
+    std::size_t rowStride;
+    std::vector<Gint> colors;
+    std::optional<Glimit> clip;
+
+    // Indices address the original grid. Clip the resulting cells, not the grid.
+    Grect cellRectangle(Guint column, Guint row) const
+    {
+        const auto edge = [](Gfloat first, Gfloat last, Guint index, Guint count)
+        {
+            const double fraction = static_cast<double>(index) / count;
+            return static_cast<Gfloat>((1.0 - fraction) * first + fraction * last);
+        };
+        return {
+            {edge(rectangle.ul.x, rectangle.lr.x, column, dimensions.x_dim),
+                edge(rectangle.ul.y, rectangle.lr.y, row, dimensions.y_dim)},
+            {edge(rectangle.ul.x, rectangle.lr.x, column + 1, dimensions.x_dim),
+                edge(rectangle.ul.y, rectangle.lr.y, row + 1, dimensions.y_dim)}
+        };
+    }
+
+    Gint colorAt(Guint column, Guint row) const
+    {
+        return colors[row * rowStride + column];
+    }
+};
+
 class Workstation
 {
 public:
@@ -37,6 +68,8 @@ public:
         [[maybe_unused]] Gint type, [[maybe_unused]] Gfloat size,
         [[maybe_unused]] Gint colorIndex, [[maybe_unused]] Gfloat deviceRadius) { return false; }
     virtual void fillArea([[maybe_unused]] const FillArea &area,
+        [[maybe_unused]] const Gtran &transform) {}
+    virtual void cellArray([[maybe_unused]] const CellArray &array,
         [[maybe_unused]] const Gtran &transform) {}
     virtual void drawText([[maybe_unused]] const Text &text,
         [[maybe_unused]] const Gtran &transform) {}

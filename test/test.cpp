@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <limits>
 #include <ostream>
 #include <string>
 
@@ -22,6 +23,11 @@ using namespace testing;
 void PrintTo(const Gpoint &point, std::ostream *output)
 {
     *output << '(' << point.x << ", " << point.y << ')';
+}
+
+void PrintTo(const Gidim &dimensions, std::ostream *output)
+{
+    *output << dimensions.x_dim << " x " << dimensions.y_dim;
 }
 
 TEST(TestGKS, initiallyClosed)
@@ -1076,7 +1082,7 @@ TEST_F(TestOutputPrimitives, cellArray)
     };
     Gidim dim =
     {
-    128, 128
+    2, 1
     };
     Gint colors[] = { 0, 1 };
 
@@ -2275,6 +2281,8 @@ public:
     };
 
     std::vector<Line> lines;
+    std::vector<gks::CellArray> arrays;
+    std::vector<GFunction> drawOrder;
     bool failUpdate = false;
 
     bool update() override
@@ -2286,7 +2294,17 @@ public:
         const Gtran &transform, Gint type, Gint colorIndex) override
     {
         lines.push_back({points, type, colorIndex, transform});
+        drawOrder.push_back(GFN_POLYLINE);
     }
+
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        arrays.push_back(array);
+        arrayTransform = transform;
+        drawOrder.push_back(GFN_CELL_ARRAY);
+    }
+
+    Gtran arrayTransform{};
 };
 
 class TestPolylineDispatch : public TestGKSOpen
@@ -2321,6 +2339,167 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+class TestCellArrayDispatch : public TestPolylineDispatch
+{
+protected:
+    Grect rect{{0.75f, 0.25f}, {0.25f, 0.75f}};
+    Gidim dims{3, 2};
+    Gint colors[6]{2, 0, 3, 4, 5, 1};
+};
+
+TEST_F(TestCellArrayDispatch, rejectsOutputWithoutActiveWorkstation)
+{
+    const Gint status = gcellarray(&rect, &dims, colors);
+
+    EXPECT_TRUE(expectError(status, GERROR_NOT_STATE_WSAC_SGOP, GFN_CELL_ARRAY));
+}
+
+TEST_F(TestCellArrayDispatch, dispatchesRowsWithDirectedNormalizedCorners)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit window{0, 1, 0, 1};
+    Glimit viewport{0.125f, 0.625f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &window));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+
+    const Gint status = gcellarray(&rect, &dims, colors);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(1u, workstation->arrays.size());
+    const gks::CellArray &array = workstation->arrays.front();
+    EXPECT_EQ(3u, array.dimensions.x_dim);
+    EXPECT_EQ(2u, array.dimensions.y_dim);
+    EXPECT_EQ(3u, array.rowStride);
+    EXPECT_EQ((std::vector<Gint>{2, 0, 3, 4, 5, 1}), array.colors);
+    EXPECT_FLOAT_EQ(0.5f, array.rectangle.ul.x);
+    EXPECT_FLOAT_EQ(0.375f, array.rectangle.ul.y);
+    EXPECT_FLOAT_EQ(0.25f, array.rectangle.lr.x);
+    EXPECT_FLOAT_EQ(0.625f, array.rectangle.lr.y);
+    ASSERT_TRUE(array.clip.has_value());
+    EXPECT_FLOAT_EQ(viewport.xmin, array.clip->xmin);
+    EXPECT_FLOAT_EQ(viewport.xmax, array.clip->xmax);
+    EXPECT_FLOAT_EQ(viewport.ymin, array.clip->ymin);
+    EXPECT_FLOAT_EQ(viewport.ymax, array.clip->ymax);
+}
+
+TEST_F(TestCellArrayDispatch, realizesUnavailableColorsAsForeground)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    colors[0] = -1;
+    colors[3] = std::numeric_limits<Gint>::max();
+
+    const Gint status = gcellarray(&rect, &dims, colors);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(1u, workstation->arrays.size());
+    EXPECT_EQ((std::vector<Gint>{1, 0, 3, 1, 5, 1}), workstation->arrays.front().colors);
+}
+
+TEST_F(TestCellArrayDispatch, replayUsesOwnedCells)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rect, &dims, colors));
+    colors[0] = 7;
+    rect.ul.x = 0;
+    dims.x_dim = 1;
+    Glimit viewport{0, 32, 0, 32};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(2u, workstation->arrays.size());
+    const gks::CellArray &replayed = workstation->arrays.back();
+    EXPECT_EQ((std::vector<Gint>{2, 0, 3, 4, 5, 1}), replayed.colors);
+    EXPECT_FLOAT_EQ(0.75f, replayed.rectangle.ul.x);
+    EXPECT_EQ(3u, replayed.dimensions.x_dim);
+    EXPECT_FLOAT_EQ(32.0f, workstation->arrayTransform.v.xmax);
+}
+
+TEST_F(TestCellArrayDispatch, replaysArraysInPrimitiveOrder)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rect, &dims, colors));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    workstation->drawOrder.clear();
+    Glimit viewport{0, 32, 0, 32};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::vector<GFunction>{GFN_POLYLINE, GFN_CELL_ARRAY, GFN_POLYLINE}),
+        workstation->drawOrder);
+}
+
+class TestNullCellArray : public TestCellArrayDispatch, public testing::WithParamInterface<int>
+{
+};
+
+TEST_P(TestNullCellArray, rejectsMissingInput)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+
+    const Gint status = gcellarray(GetParam() == 0 ? nullptr : &rect,
+        GetParam() == 1 ? nullptr : &dims, GetParam() == 2 ? nullptr : colors);
+
+    EXPECT_TRUE(expectError(status, GERROR_C_NULLPTR, GFN_CELL_ARRAY));
+    EXPECT_TRUE(workstation->arrays.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(Arguments, TestNullCellArray, testing::Values(0, 1, 2));
+
+class TestCellArrayDimensions : public TestCellArrayDispatch,
+    public testing::WithParamInterface<Gidim>
+{
+};
+
+TEST_P(TestCellArrayDimensions, rejectsInvalidExtent)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    dims = GetParam();
+
+    const Gint status = gcellarray(&rect, &dims, colors);
+
+    EXPECT_TRUE(expectError(status, GERROR_INVALID_COLOR_DIMENSIONS, GFN_CELL_ARRAY));
+    EXPECT_TRUE(workstation->arrays.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(Extents, TestCellArrayDimensions,
+    testing::Values(Gidim{0, 2}, Gidim{3, 0},
+        Gidim{std::numeric_limits<Guint>::max(), std::numeric_limits<Guint>::max()}));
+
+TEST(TestCellArrayGeometry, derivesSharedEdgesFromTheUnclippedRectangle)
+{
+    const gks::CellArray array{{{1, 0}, {0, 1}}, {3, 2}, 4, {1, 2, 3, 9, 4, 5, 6, 9},
+        Glimit{0.2f, 0.8f, 0.125f, 0.875f}};
+
+    const Grect first = array.cellRectangle(0, 0);
+    const Grect last = array.cellRectangle(2, 1);
+
+    EXPECT_FLOAT_EQ(1.0f, first.ul.x);
+    EXPECT_FLOAT_EQ(0.0f, first.ul.y);
+    EXPECT_FLOAT_EQ(2.0f / 3.0f, first.lr.x);
+    EXPECT_FLOAT_EQ(0.5f, first.lr.y);
+    EXPECT_FLOAT_EQ(first.lr.x, array.cellRectangle(1, 0).ul.x);
+    EXPECT_FLOAT_EQ(1.0f / 3.0f, last.ul.x);
+    EXPECT_FLOAT_EQ(0.5f, last.ul.y);
+    EXPECT_FLOAT_EQ(0.0f, last.lr.x);
+    EXPECT_FLOAT_EQ(1.0f, last.lr.y);
+}
+
+TEST(TestCellArrayGeometry, addressesColorsWithTheRowStride)
+{
+    const gks::CellArray array{{{0, 1}, {1, 0}}, {2, 2}, 3, {0, 1, 9, 2, 3, 9}, {}};
+
+    const Gint color = array.colorAt(1, 1);
+
+    EXPECT_EQ(3, color);
+}
 
 TEST_F(TestPolylineDispatch, rejectsOutputWithoutActiveWorkstation)
 {

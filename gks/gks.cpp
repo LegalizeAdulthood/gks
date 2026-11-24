@@ -21,6 +21,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <new>
 #include <numeric>
 #include <optional>
 #include <variant>
@@ -452,7 +453,7 @@ struct RetainedPolymarker
 };
 
 using RetainedPrimitive =
-    std::variant<RetainedPolyline, RetainedPolymarker, gks::Text, gks::FillArea>;
+    std::variant<RetainedPolyline, RetainedPolymarker, gks::Text, gks::FillArea, gks::CellArray>;
 
 struct GWSState
 {
@@ -1503,6 +1504,11 @@ void drawPrimitive(gks::Workstation &backend, const gks::FillArea &area, const G
     backend.fillArea(area, transform);
 }
 
+void drawPrimitive(gks::Workstation &backend, const gks::CellArray &array, const Gtran &transform)
+{
+    backend.cellArray(array, transform);
+}
+
 void drawRetainedPrimitive(gks::Workstation &backend, const RetainedPrimitive &primitive,
     const Gtran &transform)
 {
@@ -1751,21 +1757,6 @@ Gint gsetwswindow(Gint wsId, Glimit *value)
 
 ////////////////////////////////////////////////////////////////
 
-Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
-{
-    if (g_opState != GWSAC && g_opState != GSGOP)
-    {
-        gerrorhand(GERROR_NOT_STATE_WSAC_SGOP, GFN_CELL_ARRAY, g_errFile);
-        return GERROR_NOT_STATE_WSAC_SGOP;
-    }
-    if (dims->x_dim < 1 || dims->y_dim < 1)
-    {
-        gerrorhand(GERROR_INVALID_COLOR_DIMENSIONS, GFN_CELL_ARRAY, g_errFile);
-        return GERROR_INVALID_COLOR_DIMENSIONS;
-    }
-    return GERROR_NONE;
-}
-
 Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
 {
     if (g_opState != GWSAC && g_opState != GSGOP)
@@ -1842,6 +1833,11 @@ std::vector<Gpoint> normalizePoints(Gint count, const Gpoint *points, const Gtra
     return normalized;
 }
 
+Gint realizeColorIndex(Gint index, Gint colorCount)
+{
+    return index < 0 || index >= colorCount ? 1 : index;
+}
+
 template <typename Primitive>
 void dispatchPrimitive(const Primitive &primitive)
 {
@@ -1849,10 +1845,7 @@ void dispatchPrimitive(const Primitive &primitive)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
         Primitive realized = primitive;
-        if (realized.colorIndex >= state.colorCount)
-        {
-            realized.colorIndex = 1;
-        }
+        realized.colorIndex = realizeColorIndex(realized.colorIndex, state.colorCount);
         state.primitives.emplace_back(std::move(realized));
         drawRetainedPrimitive(*state.backend, state.primitives.back(), state.transform.current);
     }
@@ -1865,6 +1858,66 @@ void dispatchPolyline(const std::vector<Gpoint> &points)
 }
 
 } // namespace
+
+Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
+{
+    if (g_opState != GWSAC && g_opState != GSGOP)
+    {
+        gerrorhand(GERROR_NOT_STATE_WSAC_SGOP, GFN_CELL_ARRAY, g_errFile);
+        return GERROR_NOT_STATE_WSAC_SGOP;
+    }
+    if (!rect || !dims || !colors)
+    {
+        gerrorhand(GERROR_C_NULLPTR, GFN_CELL_ARRAY, g_errFile);
+        return GERROR_C_NULLPTR;
+    }
+
+    const std::size_t width = dims->x_dim;
+    const std::size_t height = dims->y_dim;
+    if (width == 0 || height == 0 || height > std::vector<Gint>{}.max_size() / width)
+    {
+        gerrorhand(GERROR_INVALID_COLOR_DIMENSIONS, GFN_CELL_ARRAY, g_errFile);
+        return GERROR_INVALID_COLOR_DIMENSIONS;
+    }
+
+    const Gtran &transform = currentNormalization();
+    // Finish retaining all copies before any workstation draws the array.
+    Gint retained = 0;
+    try
+    {
+        const gks::CellArray array{
+            {normalizePoint(rect->ul, transform), normalizePoint(rect->lr, transform)},
+            *dims, width, std::vector<Gint>(colors, colors + width * height),
+            g_gksState.clipping == GCLIP ? std::optional<Glimit>(transform.v) : std::nullopt
+        };
+        for (; retained < g_gksState.numActiveWs; ++retained)
+        {
+            GWSState &state = *findWorkstation(g_gksState.activeWs[retained]);
+            gks::CellArray realized = array;
+            for (Gint &color : realized.colors)
+            {
+                color = realizeColorIndex(color, state.colorCount);
+            }
+            state.primitives.emplace_back(std::move(realized));
+        }
+    }
+    catch (const std::bad_alloc &)
+    {
+        for (Gint i = 0; i < retained; ++i)
+        {
+            findWorkstation(g_gksState.activeWs[i])->primitives.pop_back();
+        }
+        gerrorhand(GERROR_GKS_STORAGE_OVERFLOW, GFN_CELL_ARRAY, g_errFile);
+        return GERROR_GKS_STORAGE_OVERFLOW;
+    }
+
+    for (Gint i = 0; i < retained; ++i)
+    {
+        GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
+        drawRetainedPrimitive(*state.backend, state.primitives.back(), state.transform.current);
+    }
+    return GERROR_NONE;
+}
 
 Gint gfillarea(Gint numPoints, Gpoint *points)
 {
