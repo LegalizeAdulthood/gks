@@ -486,7 +486,7 @@ TEST_F(TestWorkstationDescTable, workstationStateTableLengths)
     ASSERT_EQ(20, tables.line);
     ASSERT_EQ(20, tables.mark);
     ASSERT_EQ(20, tables.text);
-    ASSERT_EQ(0, tables.fill);
+    ASSERT_EQ(20, tables.fill);
     ASSERT_EQ(0, tables.pat);
     ASSERT_EQ(8, tables.color);
 }
@@ -3472,6 +3472,28 @@ TEST_F(TestMultipleWorkstations, dispatchesEachWorkstationsOwnTextBundle)
     ASSERT_EQ(1u, second->texts.size());
     EXPECT_FLOAT_EQ(1.0f, first->texts.front().expansion);
     EXPECT_FLOAT_EQ(2.0f, second->texts.front().expansion);
+}
+
+TEST_F(TestMultipleWorkstations, dispatchesEachWorkstationsOwnFillBundle)
+{
+    activateBoth();
+    const Gflbundl requested{GSOLID, 1, 3};
+    ASSERT_EQ(GERROR_NONE, gsetfillrep(secondId, 1, &requested));
+    Gasfs aspects{};
+    ASSERT_EQ(GERROR_NONE, ginqasf(&aspects));
+    aspects.fl_inter = GBUNDLED;
+    aspects.fl_color = GBUNDLED;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+    Gpoint triangle[]{{0, 0}, {1, 0}, {0, 1}};
+
+    const Gint result = gfillarea(numOf(triangle), triangle);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, first->fills.size());
+    ASSERT_EQ(1u, second->fills.size());
+    EXPECT_EQ(GHOLLOW, first->fills.front().interior);
+    EXPECT_EQ(GSOLID, second->fills.front().interior);
+    EXPECT_EQ(3, second->fills.front().colorIndex);
 }
 
 TEST_F(TestMultipleWorkstations, listsActiveIdsInActivationOrder)

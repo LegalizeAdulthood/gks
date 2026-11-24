@@ -519,6 +519,9 @@ Gint ginqwsmaxnum(Gwsmax *value);
 
 Gint ginqcolorfacil(Gwstype wsType, Gint buffSize, Gint *numColorIndices, Gcofac *value);
 Gint ginqdisplaysize(Gwstype wsType, Gdspsize *value);
+Gint gsetfillrep(Gint wsId, Gint index, const Gflbundl *value);
+Gint ginqfillrep(Gint wsId, Gint index, Ginqtype type, Gflbundl *value);
+Gint ginqfillindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count);
 Gint ginqfillfacil(Gwstype wsType, Gint buffSize, Gint *facilSize, Gflfac *value);
 Gint ginqpredlinerep(Gwstype wsType, Gint index, Glnbundl *value);
 Gint ginqpredmarkerrep(Gwstype wsType, Gint index, Gmkbundl *value);
