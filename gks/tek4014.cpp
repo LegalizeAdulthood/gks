@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/polyline.h>
+#include <gks/raster_cell.h>
 #include <gks/tek4014.h>
 
 #include <algorithm>
@@ -94,6 +95,43 @@ public:
         return true;
     }
 
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform,
+        std::string &output) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (model != TekStorageModel::tek4010 || !(scale > 0) || !std::isfinite(scale))
+        {
+            return;
+        }
+
+        const Glimit *clip = array.clip ? &*array.clip : nullptr;
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(
+            transform, clip, scale, gks::tek4010Width, gks::tek4010Height);
+        if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+        {
+            return;
+        }
+
+        constexpr int bottomRow = gks::tek4010Height - 1;
+        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+        {
+            for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+            {
+                // A background cell leaves stored marks on the screen.
+                if (array.colorAt(column, row) == 0)
+                {
+                    continue;
+                }
+                const std::optional<gks::CellPixelRect> cell = gks::mapCellToPixels(
+                    array.cellRectangle(column, row), transform, scale, bottomRow, bounds);
+                if (cell)
+                {
+                    appendCellSpans(*cell, bottomRow, output);
+                }
+            }
+        }
+    }
+
     Gint realizeFillColor(Gint colorIndex) const override { return colorIndex <= 1 ? colorIndex : 1; }
 
     bool supportsVectorFill() const override { return true; }
@@ -176,6 +214,17 @@ private:
         output.push_back(static_cast<char>(0x60 | (coarseY & 0x1f)));
         output.push_back(static_cast<char>(0x20 | (coarseX >> 5)));
         output.push_back(static_cast<char>(0x40 | (coarseX & 0x1f)));
+    }
+
+    void appendCellSpans(const gks::CellPixelRect &cell, int bottomRow,
+        std::string &output) const
+    {
+        for (int row = cell.top; row < cell.bottom; ++row)
+        {
+            const Gfloat y = static_cast<Gfloat>(bottomRow - row);
+            beginGraph({static_cast<Gfloat>(cell.left), y}, output);
+            appendAddress({static_cast<Gfloat>(cell.right - 1), y}, output);
+        }
     }
 
     void beginGraph(const Gpoint &point, std::string &output) const

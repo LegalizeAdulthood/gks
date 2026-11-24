@@ -1961,6 +1961,81 @@ TEST_F(TestTek4010Vectors, clearsBeforeReplayingRemappedVectors)
         (TerminalBytes{readOutput().bytes.substr(size)}));
 }
 
+class TestTek4010CellArray : public TestTek4010
+{
+protected:
+    Grect rectangle{{0, 0.5f}, {0.5f, 0}};
+    Gidim dimensions{1, 1};
+    Gint colors[4]{1, 0, 0, 1};
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4010::SetUp());
+        Glimit viewport{0, 8, 0, 8};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void submit()
+    {
+        ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    static std::string span(int left, int right, int y)
+    {
+        return {'\x1d', '\x20', static_cast<char>(0x60 + y), '\x20',
+            static_cast<char>(0x40 + left), '\x20', static_cast<char>(0x60 + y), '\x20',
+            static_cast<char>(0x40 + right)};
+    }
+};
+
+TEST_F(TestTek4010CellArray, clipsReversedCellsWithoutMovingTheirEdges)
+{
+    rectangle = {{0.75f, 0.25f}, {-0.25f, 0.75f}};
+    dimensions = {2, 2};
+    Glimit clip{0.125f, 0.625f, 0.25f, 0.625f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ((TerminalBytes{"\x1f" + span(2, 5, 4) + span(2, 5, 3) + span(1, 1, 5)}),
+        readOutput());
+}
+
+TEST_F(TestTek4010CellArray, leavesExistingMarksUnderBackgroundCells)
+{
+    Gpoint line[]{{0, 0.25f}, {0.5f, 0.25f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(line), line));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const TerminalBytes prior = readOutput();
+    dimensions = {2, 1};
+    rectangle = {{0, 0.25f}, {1, 0}};
+    colors[0] = 0;
+    colors[1] = 1;
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ((TerminalBytes{prior.bytes + span(4, 7, 2) + span(4, 7, 1)}), readOutput());
+}
+
+TEST_F(TestTek4010CellArray, replaysSpansAtTheRemappedViewport)
+{
+    ASSERT_NO_FATAL_FAILURE(submit());
+    const std::size_t offset = readOutput().bytes.size();
+    colors[0] = 0;
+    Glimit viewport{0, 4, 0, 4};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b\x0c" + span(0, 1, 2) + span(0, 1, 1)}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
 class TestHp2648a : public TestTerminalCapture
 {
 public:
