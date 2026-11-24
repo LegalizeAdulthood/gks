@@ -265,6 +265,7 @@ typedef enum GFunction
     GFN_SET_DEFERRAL_STATE,
     GFN_MESSAGE,
     GFN_SET_LINE_REPRESENTATION,
+    GFN_SET_MARKER_REPRESENTATION,
 } GFunction;
 
 // Non-standard

@@ -484,7 +484,7 @@ TEST_F(TestWorkstationDescTable, workstationStateTableLengths)
 
     ASSERT_EQ(GERROR_NONE, status);
     ASSERT_EQ(20, tables.line);
-    ASSERT_EQ(0, tables.mark);
+    ASSERT_EQ(20, tables.mark);
     ASSERT_EQ(0, tables.text);
     ASSERT_EQ(0, tables.fill);
     ASSERT_EQ(0, tables.pat);
@@ -3432,6 +3432,20 @@ TEST_F(TestMultipleWorkstations, dispatchesEachWorkstationsOwnLineBundle)
     EXPECT_EQ(GLN_SOLID, first->lines.front().type);
     EXPECT_EQ(GLN_DASHED, second->lines.front().type);
     EXPECT_EQ(2, second->lines.front().colorIndex);
+}
+
+TEST_F(TestMultipleWorkstations, realizesTheRequestedMarkerBundle)
+{
+    const Gmkbundl requested{GMK_PLUS, 0.0f, 2};
+    ASSERT_EQ(GERROR_NONE, gsetmarkerrep(secondId, 8, &requested));
+    Gmkbundl realized{};
+
+    const Gint result = ginqmarkerrep(secondId, 8, GREALIZED, &realized);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(GMK_PLUS, realized.type);
+    EXPECT_GT(realized.size, requested.size);
+    EXPECT_EQ(2, realized.color);
 }
 
 TEST_F(TestMultipleWorkstations, listsActiveIdsInActivationOrder)

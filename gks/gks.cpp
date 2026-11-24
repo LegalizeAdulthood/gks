@@ -373,7 +373,7 @@ static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
         id,
         {
             {GDC_OTHER, {width - 1.0f, height - 1.0f}, {width, height}},
-            {maxBundleIndex, 0, 0, 0, 0, colors.colors},
+            {maxBundleIndex, maxBundleIndex, 0, 0, 0, colors.colors},
             {{1, g_standardLineTypes}, 1, 1.0f, 1.0f, 1.0f, numOf(g_lineBundles)},
             {{numOf(g_availMarkerTypes), g_availMarkerTypes}, 0,
                 2.0f * gks::nominalMarkerRadius, 2.0f, 2.0f * gks::maxMarkerRadius, numOf(g_markerBundles)},
@@ -541,6 +541,7 @@ struct GWSState
     bool redrawNeeded = false;
     Gdefer deferral{GASAP, GSUPPRESSED};
     BundleTable<Glnbundl> lineBundles{};
+    BundleTable<Gmkbundl> markerBundles{};
     Gint colorCount = 0;
     //- category INPUT, OUTIN
     //-- locator
@@ -1836,6 +1837,10 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     state.connection = connId ? connId : "";
     state.type = wsType;
     state.deferral = type->defaultDeferral;
+    for (Gint index = 1; index <= numOf(g_markerBundles); ++index)
+    {
+        state.markerBundles[index] = g_markerBundles[index - 1];
+    }
     for (Gint index = 1; index <= numOf(g_lineBundles); ++index)
     {
         state.lineBundles[index] = lineBundle(*type, index);
@@ -2393,16 +2398,18 @@ Gint ginqwstran(Gint wsId, Gwsti *value)
 
 ////////////////////////////////////////////////////////////////
 
-Gint gsetlinerep(Gint wsId, Gint index, const Glnbundl *value)
+template<typename Bundle, typename Validate>
+Gint setBundle(Gint wsId, Gint index, const Bundle *value,
+    BundleTable<Bundle> GWSState::*member, GError invalidIndex, GFunction function,
+    const Validate &validate)
 {
     if (g_inErrorHandler)
     {
         return GERROR_IN_ERROR_HANDLER;
     }
-    constexpr GFunction function = GFN_SET_LINE_REPRESENTATION;
-    const std::optional<Glnbundl> requested = value ? std::optional<Glnbundl>(*value) : std::nullopt;
-    return setWorkstationValue<std::optional<Glnbundl>>(
-        [&]() -> std::optional<Glnbundl> & { return findWorkstation(wsId)->lineBundles[index]; },
+    const std::optional<Bundle> requested = value ? std::optional<Bundle>(*value) : std::nullopt;
+    return setWorkstationValue<std::optional<Bundle>>(
+        [&]() -> std::optional<Bundle> & { return (findWorkstation(wsId)->*member)[index]; },
         &requested, function, [&] {
             if (const GError error = checkWorkstationInquiry(wsId, value))
             {
@@ -2410,36 +2417,27 @@ Gint gsetlinerep(Gint wsId, Gint index, const Glnbundl *value)
             }
             if (index < 1 || index > maxBundleIndex)
             {
-                return GERROR_INVALID_LINE_INDEX;
+                return invalidIndex;
             }
             const GWSState &state = *findWorkstation(wsId);
-            const WorkstationType &type = *findWorkstationType(state.type);
-            const Gintlist &types = type.description.lineFacilities.types;
-            if (value->type == 0)
+            if (const GError error = validate(state, *value))
             {
-                return GERROR_LINE_TYPE_ZERO;
-            }
-            const Gint *begin = types.integers;
-            const Gint *end = begin + types.number;
-            if (std::find(begin, end, value->type) == end)
-            {
-                return GERROR_LINE_TYPE_NOT_SUPPORTED;
-            }
-            if (!(value->width >= 0) || !std::isfinite(value->width))
-            {
-                return GERROR_NEGATIVE_LINE_WIDTH;
+                return error;
             }
             return value->color < 0 || value->color >= state.colorCount
                 ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE;
         });
 }
 
-Gint ginqlinerep(Gint wsId, Gint index, Ginqtype type, Glnbundl *value)
+template<typename Bundle, typename Realize>
+Gint inquireBundle(Gint wsId, Gint index, Ginqtype type, Bundle *value,
+    BundleTable<Bundle> GWSState::*member, GError invalidIndex, GError undefined,
+    const Realize &realize)
 {
-    return getWorkstationValue<Glnbundl>(value, [&] {
+    return getWorkstationValue<Bundle>(value, [&] {
         const GWSState &state = *findWorkstation(wsId);
-        const Glnbundl &bundle = *state.lineBundles[index];
-        return type == GREALIZED ? realizeLineBundle(*findWorkstationType(state.type), bundle) : bundle;
+        const Bundle &bundle = *(state.*member)[index];
+        return type == GREALIZED ? realize(*findWorkstationType(state.type), bundle) : bundle;
     }, [&] {
         if (const GError error = checkWorkstationInquiry(wsId, value))
         {
@@ -2447,18 +2445,19 @@ Gint ginqlinerep(Gint wsId, Gint index, Ginqtype type, Glnbundl *value)
         }
         if (index < 1 || index > maxBundleIndex)
         {
-            return GERROR_INVALID_LINE_INDEX;
+            return invalidIndex;
         }
         if (type != GSET && type != GREALIZED)
         {
             return GERROR_INVALID_ENUM;
         }
-        return findWorkstation(wsId)->lineBundles[index]
-            ? GERROR_NONE : GERROR_LINE_REP_NOT_DEFINED;
+        return (findWorkstation(wsId)->*member)[index] ? GERROR_NONE : undefined;
     });
 }
 
-Gint ginqlineindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count)
+template<typename Bundle>
+Gint inquireBundleIndices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids,
+    Gint *count, BundleTable<Bundle> GWSState::*member)
 {
     if (g_opState == GGKCL || g_opState == GGKOP)
     {
@@ -2468,7 +2467,7 @@ Gint ginqlineindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *co
     {
         return error;
     }
-    const BundleTable<Glnbundl> &table = findWorkstation(wsId)->lineBundles;
+    const BundleTable<Bundle> &table = findWorkstation(wsId)->*member;
     Gint indices[maxBundleIndex]{};
     Gint total = 0;
     for (Gint index = 1; index <= maxBundleIndex; ++index)
@@ -2479,6 +2478,77 @@ Gint ginqlineindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *co
         }
     }
     return inquireWorkstationIds(indices, total, maxIds, start, ids, count);
+}
+
+Gint gsetlinerep(Gint wsId, Gint index, const Glnbundl *value)
+{
+    return setBundle(wsId, index, value, &GWSState::lineBundles, GERROR_INVALID_LINE_INDEX,
+        GFN_SET_LINE_REPRESENTATION, [](const GWSState &state, const Glnbundl &bundle) {
+            const Glnfac &facility = findWorkstationType(state.type)->description.lineFacilities;
+            if (bundle.type == 0)
+            {
+                return GERROR_LINE_TYPE_ZERO;
+            }
+            const Gint *begin = facility.types.integers;
+            const Gint *end = begin + facility.types.number;
+            if (std::find(begin, end, bundle.type) == end)
+            {
+                return GERROR_LINE_TYPE_NOT_SUPPORTED;
+            }
+            return bundle.width >= 0 && std::isfinite(bundle.width)
+                ? GERROR_NONE : GERROR_NEGATIVE_LINE_WIDTH;
+        });
+}
+
+Gint ginqlinerep(Gint wsId, Gint index, Ginqtype type, Glnbundl *value)
+{
+    return inquireBundle(wsId, index, type, value, &GWSState::lineBundles,
+        GERROR_INVALID_LINE_INDEX, GERROR_LINE_REP_NOT_DEFINED, realizeLineBundle);
+}
+
+Gint ginqlineindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count)
+{
+    return inquireBundleIndices(wsId, maxIds, start, ids, count, &GWSState::lineBundles);
+}
+
+static Gmkbundl realizeMarkerBundle(const WorkstationType &type, Gmkbundl bundle)
+{
+    const Gmkfac &facility = type.description.markerFacilities;
+    const Gfloat diameter = bundle.type == GMK_DOT ? 1.0f : facility.nom_size;
+    bundle.size = std::clamp(bundle.size, facility.min_size / diameter,
+        facility.max_size / diameter);
+    return bundle;
+}
+
+Gint gsetmarkerrep(Gint wsId, Gint index, const Gmkbundl *value)
+{
+    return setBundle(wsId, index, value, &GWSState::markerBundles, GERROR_INVALID_MARKER_INDEX,
+        GFN_SET_MARKER_REPRESENTATION, [](const GWSState &state, const Gmkbundl &bundle) {
+            const Gmkfac &facility = findWorkstationType(state.type)->description.markerFacilities;
+            if (bundle.type == 0)
+            {
+                return GERROR_MARKER_TYPE_ZERO;
+            }
+            const Gint *begin = facility.types.integers;
+            const Gint *end = begin + facility.types.number;
+            if (std::find(begin, end, bundle.type) == end)
+            {
+                return GERROR_MARKER_TYPE_NOT_SUPPORTED;
+            }
+            return bundle.size >= 0 && std::isfinite(bundle.size)
+                ? GERROR_NONE : GERROR_NEGATIVE_MARKER_SIZE;
+        });
+}
+
+Gint ginqmarkerrep(Gint wsId, Gint index, Ginqtype type, Gmkbundl *value)
+{
+    return inquireBundle(wsId, index, type, value, &GWSState::markerBundles,
+        GERROR_INVALID_MARKER_INDEX, GERROR_MARKER_REP_NOT_DEFINED, realizeMarkerBundle);
+}
+
+Gint ginqmarkerindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count)
+{
+    return inquireBundleIndices(wsId, maxIds, start, ids, count, &GWSState::markerBundles);
 }
 
 static bool isColorComponent(Gfloat component)
@@ -2869,16 +2939,19 @@ Gint gpolymarker(Gint numPoints, Gpoint *points)
         return GERROR_INVALID_NUM_POINTS;
     }
     const Gtran &transform = currentNormalization();
-    const Gasfs &asf = g_gksState.asfs;
-    const Gmkbundl &bundle = selectBundle(g_markerBundles, g_gksState.currentMarkerIndex);
     RetainedPolymarker markers{
         normalizePoints(numPoints, points, transform),
         g_gksState.clipping == GCLIP ? std::optional<Glimit>(transform.v) : std::nullopt,
-        asf.mk_type == GBUNDLED ? bundle.type : g_gksState.currentMarkerType,
-        asf.mk_size == GBUNDLED ? bundle.size : g_gksState.currentMarkerSize,
-        asf.mk_color == GBUNDLED ? bundle.color : g_gksState.currentMarkerColorIndex
+        g_gksState.currentMarkerType, g_gksState.currentMarkerSize,
+        g_gksState.currentMarkerColorIndex
     };
-    dispatchPrimitive(markers, [](RetainedPolymarker &markers, const GWSState &state) {});
+    dispatchPrimitive(markers, [](RetainedPolymarker &realized, const GWSState &state) {
+        const Gmkbundl &bundle = bundleForDrawing(state.markerBundles, g_gksState.currentMarkerIndex);
+        const Gasfs &asf = g_gksState.asfs;
+        realized.type = asf.mk_type == GBUNDLED ? bundle.type : realized.type;
+        realized.size = asf.mk_size == GBUNDLED ? bundle.size : realized.size;
+        realized.colorIndex = asf.mk_color == GBUNDLED ? bundle.color : realized.colorIndex;
+    });
     return GERROR_NONE;
 }
 
