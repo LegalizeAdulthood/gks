@@ -118,7 +118,8 @@ std::uint16_t patternBit(int column)
 HBRUSH createFillBrush(HDC target, const gks::FillArea &area, const Gtran &transform,
     Gfloat scale, int bottomRow)
 {
-    const COLORREF color = area.colorIndex == 0 ? RGB(0, 0, 0) : RGB(255, 255, 255);
+    const COLORREF color = area.colorIndex == 0 && !area.indexedPattern
+        ? RGB(0, 0, 0) : RGB(255, 255, 255);
     if (area.interior == GSOLID)
     {
         return CreateSolidBrush(color);
@@ -126,9 +127,10 @@ HBRUSH createFillBrush(HDC target, const gks::FillArea &area, const Gtran &trans
 
     const FillBitmap &pattern = selectFillBitmap(area.interior, area.styleIndex);
     const bool hatch = area.interior == GHATCH;
-    const gks::RasterPattern geometry = hatch
-        ? gks::RasterPattern{pattern.size, pattern.size, 0, 0}
-        : gks::realizeRasterPattern(area, transform, scale, bottomRow, pattern.size);
+    const gks::RasterPattern geometry = area.indexedPattern
+        ? gks::realizeIndexedPattern(area, transform, scale, bottomRow)
+        : (hatch ? gks::RasterPattern{pattern.size, pattern.size, 0, 0}
+            : gks::realizeRasterPattern(area, transform, scale, bottomRow, pattern.size));
     const int stride = (geometry.width + 15) / 16;
     std::vector<std::uint16_t> bits(stride * geometry.height);
     for (int y = 0; y < geometry.height; ++y)
@@ -136,7 +138,10 @@ HBRUSH createFillBrush(HDC target, const gks::FillArea &area, const Gtran &trans
         const std::uint16_t row = pattern.rows[y * pattern.size / geometry.height];
         for (int x = 0; x < geometry.width; ++x)
         {
-            if ((row & patternBit(x * pattern.size / geometry.width)) != 0)
+            const bool background = area.indexedPattern
+                ? gks::indexedPatternColor(*area.indexedPattern, geometry, x, y) == 0
+                : (row & patternBit(x * pattern.size / geometry.width)) != 0;
+            if (background)
             {
                 bits[y * stride + x / 16] |= patternBit(x);
             }

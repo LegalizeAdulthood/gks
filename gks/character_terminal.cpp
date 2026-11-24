@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/polyline.h>
+#include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 
 #include <algorithm>
@@ -163,6 +164,12 @@ public:
 
         prepareOutput();
         const std::size_t initialSize = pending.size();
+        if (area.indexedPattern)
+        {
+            encodeIndexedPattern(area, transform);
+            hasDrawing = hasDrawing || pending.size() > initialSize;
+            return;
+        }
         if (protocol->nativeFillArea(area, transform, pending))
         {
             hasDrawing = hasDrawing || pending.size() > initialSize;
@@ -191,6 +198,56 @@ public:
             protocol->endVectors(color, pending);
             hasDrawing = true;
         }
+    }
+
+    void encodeIndexedPattern(const gks::FillArea &area, const Gtran &transform)
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0.0f) || !std::isfinite(scale))
+        {
+            return;
+        }
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        const gks::RasterPattern grid = gks::realizeIndexedPattern(area, transform, scale, 0);
+        const auto wrap = [](int offset, int period) { return (offset % period + period) % period; };
+        const Gfloat left = clip ? std::max(clip->xmin, transform.w.xmin) : transform.w.xmin;
+        const Gfloat right = clip ? std::min(clip->xmax, transform.w.xmax) : transform.w.xmax;
+        gks::forEachFillSpan(area.points, transform, clip, [&](const std::vector<Gpoint> &span) {
+            const Gfloat start = std::max(span.front().x, left);
+            const Gfloat end = std::min(span.back().x, right);
+            if (start > end)
+            {
+                return;
+            }
+            const Gpoint a = gks::mapWorkstationPoint({start, span.front().y}, transform, scale);
+            const Gpoint b = gks::mapWorkstationPoint({end, span.front().y}, transform, scale);
+            const int first = static_cast<int>(std::ceil(a.x));
+            const int last = static_cast<int>(std::floor(b.x));
+            const int y = static_cast<int>(std::lround(a.y));
+            const int tileY = wrap(-y - grid.yOrigin, grid.height);
+            const auto colorAt = [&](int x) {
+                return gks::indexedPatternColor(*area.indexedPattern, grid,
+                    wrap(x - grid.xOrigin, grid.width), tileY);
+            };
+            for (int begin = first; begin <= last;)
+            {
+                const Gint color = colorAt(begin);
+                int finish = begin;
+                while (finish < last && colorAt(finish + 1) == color)
+                {
+                    ++finish;
+                }
+                protocol->beginVectors(color, pending);
+                const Gpoint origin{static_cast<Gfloat>(begin), static_cast<Gfloat>(y)};
+                const Gpoint final{static_cast<Gfloat>(finish), static_cast<Gfloat>(y)};
+                if (begin != finish || !protocol->drawMarker(origin, GMK_DOT, color, pending))
+                {
+                    protocol->polyline({origin, final}, GLN_SOLID, color, pending);
+                }
+                protocol->endVectors(color, pending);
+                begin = finish + 1;
+            }
+        });
     }
 
     void cellArray(const gks::CellArray &array, const Gtran &transform) override

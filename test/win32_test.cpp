@@ -363,6 +363,30 @@ TEST_F(TestWin32Line, replaysTheRetainedLineWidth)
     EXPECT_EQ(RGB(0, 0, 0), pixelAt(24, lineY - 18));
 }
 
+TEST_F(TestWin32, rendersCustomPatternColorIndices)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gint colors[]{1, 0};
+    const Gptbundl pattern{{2, 1}, colors};
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 1, 2, &pattern));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    Gpoint size{4.0f / lineY, 4.0f / lineY};
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+    Gpoint square[]{{0, 0}, {0.25f, 0}, {0.25f, 0.25f}, {0, 0.25f}};
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(square), square));
+    const Gpoint upperLeft{1.0f / lineY, 5.0f / lineY};
+    const Gipoint dimensions{3, 1};
+    Gint actual[3]{};
+    Gpxarray pixels{GABSENT, actual};
+
+    const Gint result = ginqpixelarray(wsId, &upperLeft, &dimensions, 3, &pixels);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(1, actual[0]);
+    EXPECT_EQ(0, actual[1]);
+    EXPECT_EQ(0, actual[2]);
+}
+
 TEST_F(TestWin32, inquiresTheNativePredefinedPattern)
 {
     Gint colors[64]{};

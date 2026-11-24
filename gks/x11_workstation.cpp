@@ -589,8 +589,10 @@ private:
         const FillPattern &pattern = fillPattern(area.interior, area.styleIndex);
         const int size = static_cast<int>(pattern.size);
         const bool hatch = area.interior == GHATCH;
-        const gks::RasterPattern geometry = hatch ? gks::RasterPattern{size, size, 0, 0}
-            : gks::realizeRasterPattern(area, transform, scale, height - 1, size);
+        const gks::RasterPattern geometry = area.indexedPattern
+            ? gks::realizeIndexedPattern(area, transform, scale, height - 1)
+            : (hatch ? gks::RasterPattern{size, size, 0, 0}
+                : gks::realizeRasterPattern(area, transform, scale, height - 1, size));
         const int stride = (geometry.width + 7) / 8;
         std::vector<char> bits(stride * geometry.height);
         for (int y = 0; y < geometry.height; ++y)
@@ -598,7 +600,10 @@ private:
             const std::uint16_t row = pattern.rows[y * size / geometry.height];
             for (int x = 0; x < geometry.width; ++x)
             {
-                if ((row & (1u << (x * size / geometry.width))) != 0)
+                const bool painted = area.indexedPattern
+                    ? gks::indexedPatternColor(*area.indexedPattern, geometry, x, y) != 0
+                    : (row & (1u << (x * size / geometry.width))) != 0;
+                if (painted)
                 {
                     bits[y * stride + x / 8] |= static_cast<char>(1u << (x % 8));
                 }

@@ -327,6 +327,7 @@ static Gint g_standardLineTypes[] = {GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASH
 static Gint g_availMarkerTypes[] = {GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS};
 
 static constexpr Gint maxBundleIndex = 20;
+static constexpr Gint maxPatternIndex = 256;
 
 template<typename Bundle>
 using BundleTable = std::array<std::optional<Bundle>, maxBundleIndex + 1>;
@@ -393,6 +394,10 @@ void describeFill(WorkstationType &type, const gks::FillFacilities &fill)
     type.description.availFillAreaIntStyles = fill.styles;
     type.description.availFillAreaHatchStyles = fill.hatches;
     type.description.numFillAreaBundles = numOf(g_fillBundles);
+    if (std::find(fill.styles, fill.styles + fill.interiors, GPATTERN) != fill.styles + fill.interiors)
+    {
+        type.description.tableSizes.pat = maxPatternIndex;
+    }
 }
 
 #ifdef GKS_HAVE_X11
@@ -544,6 +549,7 @@ struct GWSState
     BundleTable<Gmkbundl> markerBundles{};
     BundleTable<Gtxbundl> textBundles{};
     BundleTable<Gflbundl> fillBundles{};
+    std::array<std::shared_ptr<const gks::IndexedPattern>, maxPatternIndex + 1> patterns{};
     Gint colorCount = 0;
     //- category INPUT, OUTIN
     //-- locator
@@ -2652,6 +2658,119 @@ Gint ginqfillindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *co
     return inquireBundleIndices(wsId, maxIds, start, ids, count, &GWSState::fillBundles);
 }
 
+static GError checkPatternWorkstation(Gint wsId, const void *value)
+{
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
+    }
+    if (const GError error = checkWorkstationInquiry(wsId, value))
+    {
+        return error;
+    }
+    return supportsFillInterior(*findWorkstationType(findWorkstation(wsId)->type), GPATTERN)
+        ? GERROR_NONE : GERROR_PATTERN_NOT_SUPPORTED;
+}
+
+Gint gsetpatrep(Gint wsId, Gint index, size_t capacity, const Gptbundl *value)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    constexpr GFunction function = GFN_SET_PATTERN_REPRESENTATION;
+    if (const GError error = checkPatternWorkstation(wsId, value))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (index < 1 || index > maxPatternIndex)
+    {
+        return reportError(GERROR_INVALID_PATTERN_INDEX, function, g_errFile);
+    }
+    if (!value->colors)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    const std::size_t width = value->dimensions.x_dim;
+    const std::size_t height = value->dimensions.y_dim;
+    if (!width || !height || height > std::min(capacity, std::vector<Gint>{}.max_size()) / width)
+    {
+        return reportError(GERROR_INVALID_COLOR_DIMENSIONS, function, g_errFile);
+    }
+    GWSState &state = *findWorkstation(wsId);
+    const Gint *end = value->colors + width * height;
+    const Gint *begin = value->colors;
+    if (std::any_of(begin, end, [&](Gint color) { return color < 0 || color >= state.colorCount; }))
+    {
+        return reportError(GERROR_INVALID_COLOR_INDEX, function, g_errFile);
+    }
+    try
+    {
+        state.patterns[index] = std::make_shared<gks::IndexedPattern>(
+            gks::IndexedPattern{value->dimensions, std::vector<Gint>(begin, end)});
+    }
+    catch (const std::bad_alloc &)
+    {
+        return reportError(GERROR_GKS_STORAGE_OVERFLOW, function, g_errFile);
+    }
+    return GERROR_NONE;
+}
+
+Gint ginqpatrep(Gint wsId, Gint index, Ginqtype type, size_t capacity, Gptbundl *value)
+{
+    if (const GError error = checkPatternWorkstation(wsId, value))
+    {
+        return error;
+    }
+    if (index < 1 || index > maxPatternIndex)
+    {
+        return GERROR_INVALID_PATTERN_INDEX;
+    }
+    if (type != GSET && type != GREALIZED)
+    {
+        return GERROR_INVALID_ENUM;
+    }
+    if (capacity && !value->colors)
+    {
+        return GERROR_C_NULLPTR;
+    }
+    const GWSState &state = *findWorkstation(wsId);
+    if (const std::shared_ptr<const gks::IndexedPattern> &pattern = state.patterns[index])
+    {
+        value->dimensions = pattern->dimensions;
+        std::copy_n(pattern->colors.begin(), std::min(capacity, pattern->colors.size()), value->colors);
+        return GERROR_NONE;
+    }
+    const WorkstationType &profile = *findWorkstationType(state.type);
+    if (index > profile.predefinedPatterns || !profile.predefinedPattern)
+    {
+        return GERROR_PATTERN_REP_NOT_DEFINED;
+    }
+    const std::size_t limit = std::numeric_limits<Gint>::max();
+    profile.predefinedPattern(index, static_cast<Gint>(std::min(capacity, limit)), *value);
+    return GERROR_NONE;
+}
+
+Gint ginqpatindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count)
+{
+    if (const GError error = checkPatternWorkstation(wsId, ids))
+    {
+        return error;
+    }
+    const GWSState &state = *findWorkstation(wsId);
+    const Gint predefined = findWorkstationType(state.type)->predefinedPatterns;
+    Gint indices[maxPatternIndex]{};
+    Gint total = 0;
+    for (Gint index = 1; index <= maxPatternIndex; ++index)
+    {
+        if (index <= predefined || state.patterns[index])
+        {
+            indices[total++] = index;
+        }
+    }
+    return inquireWorkstationIds(indices, total, maxIds, start, ids, count);
+}
+
 static bool isColorComponent(Gfloat component)
 {
     return component >= 0.0f && component <= 1.0f;
@@ -2995,6 +3114,10 @@ Gint gfillarea(Gint numPoints, Gpoint *points)
         area.interior = asf.fl_inter == GBUNDLED ? bundle.interior : area.interior;
         area.styleIndex = asf.fl_style == GBUNDLED ? bundle.style : area.styleIndex;
         area.colorIndex = asf.fl_color == GBUNDLED ? bundle.color : area.colorIndex;
+        if (area.interior == GPATTERN && area.styleIndex >= 1 && area.styleIndex <= maxPatternIndex)
+        {
+            area.indexedPattern = state.patterns[area.styleIndex];
+        }
     });
     return GERROR_NONE;
 }

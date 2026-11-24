@@ -487,7 +487,7 @@ TEST_F(TestWorkstationDescTable, workstationStateTableLengths)
     ASSERT_EQ(20, tables.mark);
     ASSERT_EQ(20, tables.text);
     ASSERT_EQ(20, tables.fill);
-    ASSERT_EQ(0, tables.pat);
+    ASSERT_EQ(256, tables.pat);
     ASSERT_EQ(8, tables.color);
 }
 
@@ -3494,6 +3494,43 @@ TEST_F(TestMultipleWorkstations, dispatchesEachWorkstationsOwnFillBundle)
     EXPECT_EQ(GHOLLOW, first->fills.front().interior);
     EXPECT_EQ(GSOLID, second->fills.front().interior);
     EXPECT_EQ(3, second->fills.front().colorIndex);
+}
+
+TEST_F(TestMultipleWorkstations, copiesCustomPatternCellsOnSubmission)
+{
+    Gint source[]{2, 3, 4, 5};
+    const Gptbundl pattern{{2, 2}, source};
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(secondId, 4, 4, &pattern));
+    source[0] = 0;
+    Gint cells[4]{};
+    Gptbundl value{{}, cells};
+
+    const Gint result = ginqpatrep(secondId, 4, GSET, 4, &value);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(2u, value.dimensions.x_dim);
+    EXPECT_EQ(2u, value.dimensions.y_dim);
+    EXPECT_EQ((std::vector<Gint>{2, 3, 4, 5}),
+        (std::vector<Gint>{std::begin(cells), std::end(cells)}));
+}
+
+TEST_F(TestMultipleWorkstations, usesTheCustomPatternOnlyOnItsWorkstation)
+{
+    activateBoth();
+    Gint colors[]{2, 3};
+    const Gptbundl pattern{{2, 1}, colors};
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(secondId, 1, 2, &pattern));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    Gpoint points[]{{0, 0}, {1, 0}, {0, 1}};
+
+    const Gint result = gfillarea(numOf(points), points);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, first->fills.size());
+    ASSERT_EQ(1u, second->fills.size());
+    EXPECT_FALSE(first->fills.front().indexedPattern);
+    ASSERT_TRUE(second->fills.front().indexedPattern);
+    EXPECT_EQ((std::vector<Gint>{2, 3}), second->fills.front().indexedPattern->colors);
 }
 
 TEST_F(TestMultipleWorkstations, listsActiveIdsInActivationOrder)

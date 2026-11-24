@@ -17,6 +17,12 @@ struct FillFacilities
     Gint bundles;
 };
 
+struct IndexedPattern
+{
+    Gidim dimensions;
+    std::vector<Gint> colors;
+};
+
 struct FillArea
 {
     std::vector<Gpoint> points;
@@ -27,6 +33,7 @@ struct FillArea
     Gpoint patternWidth;
     Gpoint patternHeight;
     Gpoint patternReference;
+    std::shared_ptr<const IndexedPattern> indexedPattern;
 };
 
 struct CellArray
