@@ -5,6 +5,9 @@
 #include <windows.h>
 
 #include <initializer_list>
+#include <iterator>
+#include <string>
+#include <vector>
 
 namespace
 {
@@ -113,6 +116,171 @@ TEST_F(TestWin32, updateReplaysLineAfterClientResize)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ(RGB(255, 255, 255), pixelAt(lineX, client.bottom - 1));
+}
+
+class TestWin32Line : public TestWin32
+{
+protected:
+    static constexpr int left = 16;
+    static constexpr int length = 17;
+    Gpoint points[2]{{0, 0.5f}, {1, 0.5f}};
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestWin32::SetUp());
+        Glimit viewport{left, left + 32, 0, 32};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    Gint drawLine()
+    {
+        return gpolyline(numOf(points), points);
+    }
+
+    std::string linePixels(int start, int count = length)
+    {
+        DisplayPixels pixels{GetDC(window), start, lineY - 16, count};
+        const std::string result = pixelPattern(pixels);
+        ReleaseDC(window, pixels.dc);
+        return result;
+    }
+
+    void readReferenceLine(int penStyle, std::string &result, int count = length)
+    {
+        HDC windowDc = GetDC(window);
+        ASSERT_NE(nullptr, windowDc);
+        HDC reference = CreateCompatibleDC(windowDc);
+        HBITMAP bitmap = CreateCompatibleBitmap(windowDc, 32, 1);
+        ReleaseDC(window, windowDc);
+        HPEN pen = CreatePen(penStyle, 1, RGB(255, 255, 255));
+        if (reference && bitmap && pen)
+        {
+            HGDIOBJ originalBitmap = SelectObject(reference, bitmap);
+            HGDIOBJ originalPen = SelectObject(reference, pen);
+            EXPECT_NE(nullptr, originalBitmap);
+            EXPECT_NE(nullptr, originalPen);
+            EXPECT_TRUE(PatBlt(reference, 0, 0, 32, 1, BLACKNESS));
+            EXPECT_NE(0, SetBkMode(reference, TRANSPARENT));
+            POINT vertices[]{{0, 0}, {32, 0}};
+            EXPECT_TRUE(Polyline(reference, vertices, numOf(vertices)));
+            result = pixelPattern({reference, 0, 0, count});
+            SelectObject(reference, originalPen);
+            SelectObject(reference, originalBitmap);
+        }
+        else
+        {
+            ADD_FAILURE() << "Cannot create the reference line surface";
+        }
+        DeleteObject(pen);
+        DeleteObject(bitmap);
+        DeleteDC(reference);
+    }
+
+private:
+    struct DisplayPixels
+    {
+        HDC dc;
+        int x;
+        int y;
+        int count;
+    };
+
+    static std::string pixelPattern(const DisplayPixels &pixels)
+    {
+        std::string result;
+        for (int offset = 0; offset < pixels.count; ++offset)
+        {
+            const COLORREF color = GetPixel(pixels.dc, pixels.x + offset, pixels.y);
+            result.push_back(color == RGB(255, 255, 255) ? '#'
+                : color == RGB(0, 0, 0) ? '.' : '?');
+        }
+        return result;
+    }
+};
+
+struct Win32LineStyle
+{
+    const char *name;
+    Gint type;
+    int penStyle;
+};
+
+void PrintTo(const Win32LineStyle &style, std::ostream *output)
+{
+    *output << style.name;
+}
+
+class TestWin32LineStyle : public TestWin32Line, public testing::WithParamInterface<Win32LineStyle>
+{
+};
+
+TEST_P(TestWin32LineStyle, matchesNativeGdiLineStyle)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GetParam().type));
+    ASSERT_EQ(GERROR_NONE, drawLine());
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    std::string expected;
+    ASSERT_NO_FATAL_FAILURE(readReferenceLine(GetParam().penStyle, expected));
+    EXPECT_EQ(expected, linePixels(left));
+}
+
+INSTANTIATE_TEST_SUITE_P(Standard, TestWin32LineStyle, testing::Values(
+    Win32LineStyle{"Solid", GLN_SOLID, PS_SOLID},
+    Win32LineStyle{"Dashed", GLN_DASHED, PS_DASH},
+    Win32LineStyle{"Dotted", GLN_DOTTED, PS_DOT},
+    Win32LineStyle{"DashDot", GLN_DASHDOT, PS_DASHDOT}),
+    [](const testing::TestParamInfo<Win32LineStyle> &info) { return info.param.name; });
+
+TEST_F(TestWin32Line, clipsDashedLineToWorkstationWindow)
+{
+    Glimit windowLimits{0.25f, 0.75f, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &windowLimits));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, drawLine());
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    std::string expected;
+    ASSERT_NO_FATAL_FAILURE(readReferenceLine(PS_DASH, expected, 13));
+    EXPECT_EQ("." + expected, linePixels(left - 1, 14));
+}
+
+TEST_F(TestWin32Line, replaysRetainedDashStyleAfterRemapping)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, drawLine());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_SOLID));
+    Glimit viewport{32, 64, 0, 32};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ("........", linePixels(left, 8));
+    std::string expected;
+    ASSERT_NO_FATAL_FAILURE(readReferenceLine(PS_DASH, expected));
+    EXPECT_EQ(expected, linePixels(32));
+}
+
+TEST_F(TestWin32, reportsFourStandardLineTypes)
+{
+    Gint types[4]{};
+    Gint count = 0;
+    Glnfac facilities{};
+    facilities.types = {numOf(types), types};
+
+    const Gint status = ginqlinefacil(GWSTYPE_WIN32, numOf(types), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(4, count);
+    EXPECT_EQ((std::vector<Gint>{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT}),
+        (std::vector<Gint>{std::begin(types), std::end(types)}));
 }
 
 class TestWin32Marker : public TestWin32

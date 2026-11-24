@@ -1,4 +1,5 @@
 #include <gks/marker.h>
+#include <gks/polyline.h>
 #include <gks/stroke_text.h>
 #include <gks/win32_workstation.h>
 
@@ -10,11 +11,21 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
-#include <limits>
 
 namespace
 {
 constexpr wchar_t windowClass[] = L"GKS.Workstation";
+
+int gdiPenStyle(Gint lineType)
+{
+    switch (lineType)
+    {
+    case GLN_DASHED: return PS_DASH;
+    case GLN_DOTTED: return PS_DOT;
+    case GLN_DASHDOT: return PS_DASHDOT;
+    default: return PS_SOLID;
+    }
+}
 
 struct MarkerRays
 {
@@ -171,23 +182,23 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        [[maybe_unused]] Gint lineType, Gint colorIndex) override
+        Gint lineType, Gint colorIndex) override
     {
-        HGDIOBJ originalPen = SelectObject(backing,
+        const int penStyle = gdiPenStyle(lineType);
+        if (penStyle != PS_SOLID && drawWithStyledPen(points, transform, penStyle, colorIndex))
+        {
+            return;
+        }
+
+        const HGDIOBJ originalPen = SelectObject(backing,
             GetStockObject(colorIndex == 0 ? BLACK_PEN : WHITE_PEN));
-        gks::forEachDevicePolyline(points, transform,
-            [&](const std::vector<Gpoint> &devicePoints)
-            {
-                std::vector<POINT> vertices;
-                vertices.reserve(devicePoints.size());
-                for (const Gpoint &point : devicePoints)
-                {
-                    vertices.push_back({std::lround(point.x),
-                        height - 1 - std::lround(point.y)});
-                }
-                Polyline(backing, vertices.data(), static_cast<int>(vertices.size()));
-                markDrawn();
-            });
+        if (!originalPen)
+        {
+            return;
+        }
+
+        // GLI draws software dash runs with the same pen as solid lines.
+        drawMappedPolyline(points, transform, lineType);
         SelectObject(backing, originalPen);
     }
 
@@ -395,6 +406,54 @@ public:
     }
 
 private:
+    bool drawWithStyledPen(const std::vector<Gpoint> &points, const Gtran &transform,
+        int penStyle, Gint colorIndex)
+    {
+        const COLORREF color = colorIndex == 0 ? RGB(0, 0, 0) : RGB(255, 255, 255);
+        const HPEN pen = CreatePen(penStyle, 1, color);
+        if (!pen)
+        {
+            return false;
+        }
+
+        const int originalMode = SetBkMode(backing, TRANSPARENT);
+        const HGDIOBJ originalPen = originalMode ? SelectObject(backing, pen) : nullptr;
+        if (originalPen)
+        {
+            // The selected pen supplies the dash pattern.
+            drawMappedPolyline(points, transform, GLN_SOLID);
+            SelectObject(backing, originalPen);
+        }
+        if (originalMode)
+        {
+            SetBkMode(backing, originalMode);
+        }
+        DeleteObject(pen);
+        return originalPen != nullptr;
+    }
+
+    void drawMappedPolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint softwareLineType)
+    {
+        const gks::PolylineVisitor drawRun = [&](const std::vector<Gpoint> &devicePoints)
+        {
+            std::vector<POINT> vertices;
+            vertices.reserve(devicePoints.size());
+            for (const Gpoint &point : devicePoints)
+            {
+                vertices.push_back({std::lround(point.x),
+                    height - 1 - std::lround(point.y)});
+            }
+            Polyline(backing, vertices.data(), static_cast<int>(vertices.size()));
+            markDrawn();
+        };
+        gks::forEachDevicePolyline(points, transform,
+            [&](const std::vector<Gpoint> &devicePoints)
+            {
+                gks::forEachDashedPolyline(devicePoints, softwareLineType, drawRun);
+            });
+    }
+
     bool encodeFillVertices(const std::vector<Gpoint> &points, const Gtran &transform,
         Gfloat scale, std::vector<POINT> &vertices) const
     {

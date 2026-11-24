@@ -304,7 +304,7 @@ struct GWSDesc
     // STRING
 };
 
-static Gint g_availLineTypes[] = {GLN_SOLID};
+static Gint g_standardLineTypes[] = {GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT};
 static Gint g_availMarkerTypes[] = {GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS};
 
 struct WorkstationType
@@ -325,7 +325,7 @@ static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
         {
             {GDC_OTHER, {width - 1.0f, height - 1.0f}, {width, height}},
             {0, 0, 0, 0, 0, colors.colors},
-            {{numOf(g_availLineTypes), g_availLineTypes}, 1, 1.0f, 1.0f, 1.0f, 1},
+            {{1, g_standardLineTypes}, 1, 1.0f, 1.0f, 1.0f, 1},
             {{numOf(g_availMarkerTypes), g_availMarkerTypes}, 0,
                 2.0f * gks::nominalMarkerRadius, 2.0f, 2.0f * gks::maxMarkerRadius, 1},
             {},
@@ -351,8 +351,7 @@ WorkstationType x11WorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_X11, gks::x11Width,
         gks::x11Height, gks::openX11);
-    static Gint lineTypes[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT};
-    type.description.lineFacilities.types = {numOf(lineTypes), lineTypes};
+    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::x11TextFacilities();
     describeFill(type, gks::x11FillFacilities());
     return type;
@@ -364,6 +363,7 @@ WorkstationType win32WorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_WIN32, gks::win32Width,
         gks::win32Height, gks::openWin32);
+    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::win32TextFacilities();
     describeFill(type, gks::win32FillFacilities());
     return type;
