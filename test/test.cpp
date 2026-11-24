@@ -3702,6 +3702,25 @@ TEST_F(TestGKSOpen, accumulatesTheNewTransformationAfterTheExistingMatrix)
     EXPECT_FLOAT_EQ(12.0f, matrix[1][2]);
 }
 
+TEST_F(TestSegments, clipsAStoredPolylineAfterItsSegmentTransformation)
+{
+    activateBoth();
+    ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+    Gpoint points[]{{1.25f, 0.5f}, {1.5f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_TRUE(first->lines.empty());
+    const Gfloat matrix[2][3]{{1, 0, -0.75f}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(9, matrix));
+
+    const Gint result = gupdatews(firstId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, first->lines.size());
+    EXPECT_FLOAT_EQ(0.5f, first->lines.back().points.front().x);
+    EXPECT_FLOAT_EQ(0.75f, first->lines.back().points.back().x);
+}
+
 using PolylinePaths = std::vector<std::vector<Gpoint>>;
 
 struct ClippingCase

@@ -470,7 +470,7 @@ Gint gemergencyclosegks(void);
 
 typedef enum Gcsw { GWC, GNDC } Gcsw;
 
-// The matrix stores basis vectors in its first two columns by index:
+// These matrices use the Xgks layout:
 // x' = x * m[0][0] + y * m[1][0] + m[0][2].
 Gint gevaltran(const Gpoint *fixed, const Gpoint *shift, Gfloat angle,
     const Gpoint *scale, Gcsw coordinates, Gfloat result[2][3]);
@@ -498,6 +498,7 @@ Gint gdelsegws(Gint wsId, Gint name);
 Gint ginqsegnames(Gint maxIds, Gint start, Gintlist *ids, Gint *count);
 Gint ginqsegnamesws(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count);
 Gint gcloseseg(void);
+Gint gsetsegtran(Gint name, const Gfloat matrix[2][3]);
 Gint ginqnameopenseg(Gint *name);
 Gint ginqsegattr(Gint name, Gsegattr *value);
 Gint ginqassocws(Gint name, Gint maxIds, Gint start, Gintlist *ids, Gint *count);

@@ -2522,6 +2522,55 @@ Gint gdelsegws(Gint wsId, Gint name)
         ? updateWorkstation(*state, true, function) : GERROR_NONE;
 }
 
+static Gint regenerateAssociatedWorkstations(const Segment &segment, GFunction function)
+{
+    for (Gint wsId : segment.workstations)
+    {
+        findWorkstation(wsId)->redrawNeeded = true;
+    }
+    for (Gint wsId : segment.workstations)
+    {
+        GWSState &state = *findWorkstation(wsId);
+        if (state.deferral.irgmode == GALLOWED)
+        {
+            if (const Gint error = updateWorkstation(state, true, function))
+            {
+                return error;
+            }
+        }
+    }
+    return GERROR_NONE;
+}
+
+Gint gsetsegtran(Gint name, const Gfloat matrix[2][3])
+{
+    constexpr GFunction function = GFN_SET_SEGMENT_TRANSFORMATION;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (const GError error = checkSegmentInquiry(name))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (!matrix)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    for (int row = 0; row < 2; ++row)
+    {
+        if (!std::all_of(matrix[row], matrix[row] + 3,
+                [](Gfloat value) { return std::isfinite(value); }))
+        {
+            return reportError(GERROR_MATH_ERROR, function, g_errFile);
+        }
+    }
+    const std::shared_ptr<Segment> segment = g_segments.at(name);
+    std::copy_n(matrix[0], 3, segment->attributes.segtran[0]);
+    std::copy_n(matrix[1], 3, segment->attributes.segtran[1]);
+    return regenerateAssociatedWorkstations(*segment, function);
+}
+
 static Gint inquireSegmentNames(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count)
 {
     if (g_opState == GGKCL || (wsId >= 0 && g_opState == GGKOP))
@@ -3363,16 +3412,122 @@ void realizePrimitive(gks::CellArray &array, const GWSState &state, const Primit
     }
 }
 
+Gpoint applySegmentVector(const Gpoint &point, const Gfloat matrix[2][3])
+{
+    return {point.x * matrix[0][0] + point.y * matrix[1][0],
+        point.x * matrix[0][1] + point.y * matrix[1][1]};
+}
+
+Gpoint applySegmentPoint(const Gpoint &point, const Gfloat matrix[2][3])
+{
+    const Gpoint vector = applySegmentVector(point, matrix);
+    return {vector.x + matrix[0][2], vector.y + matrix[1][2]};
+}
+
+void transformSegmentPoints(std::vector<Gpoint> &points, const Gfloat matrix[2][3])
+{
+    for (Gpoint &point : points)
+    {
+        point = applySegmentPoint(point, matrix);
+    }
+}
+
+void drawTransformed(GWSState &state, RetainedPolyline &line,
+    const Gfloat matrix[2][3], const Gtran &transform)
+{
+    transformSegmentPoints(line.points, matrix);
+    if (line.clip)
+    {
+        gks::forEachClippedPolyline(line.points, *line.clip, [&](const std::vector<Gpoint> &path) {
+            state.backend->polyline(path, transform, line.lineType, line.colorIndex,
+                line.widthScale, &*line.clip);
+        });
+    }
+    else
+    {
+        drawPrimitive(*state.backend, line, transform);
+    }
+}
+
+void drawTransformed(GWSState &state, RetainedPolymarker &markers,
+    const Gfloat matrix[2][3], const Gtran &transform)
+{
+    transformSegmentPoints(markers.centers, matrix);
+    drawPrimitive(*state.backend, markers, transform);
+}
+
+void drawTransformed(GWSState &state, gks::Text &text,
+    const Gfloat matrix[2][3], const Gtran &transform)
+{
+    text.anchor = applySegmentPoint(text.anchor, matrix);
+    text.base = applySegmentVector(text.base, matrix);
+    text.up = applySegmentVector(text.up, matrix);
+    drawPrimitive(*state.backend, text, transform);
+}
+
+void drawTransformed(GWSState &state, gks::FillArea &area,
+    const Gfloat matrix[2][3], const Gtran &transform)
+{
+    transformSegmentPoints(area.points, matrix);
+    area.patternReference = applySegmentPoint(area.patternReference, matrix);
+    area.patternWidth = applySegmentVector(area.patternWidth, matrix);
+    area.patternHeight = applySegmentVector(area.patternHeight, matrix);
+    drawPrimitive(*state.backend, area, transform);
+}
+
+void drawTransformed(GWSState &state, gks::CellArray &array,
+    const Gfloat matrix[2][3], const Gtran &transform)
+{
+    if (matrix[0][1] == 0.0f && matrix[1][0] == 0.0f)
+    {
+        array.rectangle.ul = applySegmentPoint(array.rectangle.ul, matrix);
+        array.rectangle.lr = applySegmentPoint(array.rectangle.lr, matrix);
+        drawPrimitive(*state.backend, array, transform);
+        return;
+    }
+    const bool solid = supportsFillInterior(*findWorkstationType(state.type), GSOLID);
+    const Glimit *clip = array.clip ? &*array.clip : nullptr;
+    for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+    {
+        for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+        {
+            const Grect cell = array.cellRectangle(column, row);
+            std::vector<Gpoint> contour{cell.ul, {cell.lr.x, cell.ul.y},
+                cell.lr, {cell.ul.x, cell.lr.y}};
+            transformSegmentPoints(contour, matrix);
+            const Gint color = array.colorAt(column, row);
+            if (solid)
+            {
+                state.backend->fillArea({std::move(contour), array.clip, GSOLID, 1, color}, transform);
+            }
+            else
+            {
+                const Glimit &bounds = clip ? *clip : transform.w;
+                gks::forEachFillSpan(contour, transform, clip, [&](const std::vector<Gpoint> &span) {
+                    gks::forEachClippedPolyline(span, bounds, [&](const std::vector<Gpoint> &path) {
+                        state.backend->polyline(path, transform, GLN_SOLID, color, 1.0f, clip);
+                    });
+                });
+            }
+        }
+    }
+}
+
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform)
 {
-    if (!entry.binding)
+    if (!entry.segment)
     {
         drawRetainedPrimitive(*state.backend, entry.primitive, transform);
         return;
     }
     RetainedPrimitive primitive = entry.primitive;
-    std::visit([&](auto &value) { realizePrimitive(value, state, *entry.binding); }, primitive);
-    drawRetainedPrimitive(*state.backend, primitive, transform);
+    std::visit([&](auto &value) {
+        if (entry.binding)
+        {
+            realizePrimitive(value, state, *entry.binding);
+        }
+        drawTransformed(state, value, entry.segment->attributes.segtran, transform);
+    }, primitive);
 }
 
 template <typename Primitive>
@@ -3609,6 +3764,12 @@ Gint gpolyline(Gint numPoints, Gpoint *points)
     if (g_gksState.clipping == GNOCLIP)
     {
         dispatchPolyline(normalized, std::nullopt);
+        return GERROR_NONE;
+    }
+
+    if (g_openSegment)
+    {
+        dispatchPolyline(normalized, transform.v);
         return GERROR_NONE;
     }
 
