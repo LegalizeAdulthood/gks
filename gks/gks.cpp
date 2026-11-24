@@ -365,12 +365,21 @@ WorkstationType win32WorkstationType()
 }
 #endif
 
-WorkstationType tek4014WorkstationType(Gwstype id, gks::WorkstationFactory open)
+WorkstationType tekStorageWorkstationType(Gwstype id, Gint width, Gint height,
+    gks::WorkstationFactory open)
 {
-    WorkstationType type = polylineWorkstation(id, gks::tek4014Width,
-        gks::tek4014Height, std::move(open));
+    WorkstationType type = polylineWorkstation(id, width, height, std::move(open));
     type.description.textFacilities = gks::tek4014TextFacilities();
     describeFill(type, gks::tek4014FillFacilities());
+    return type;
+}
+
+WorkstationType tek4010WorkstationType()
+{
+    static Gint lineTypes[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT};
+    WorkstationType type = tekStorageWorkstationType(GWSTYPE_TEK4010, gks::tek4010Width,
+        gks::tek4010Height, gks::openTek4010);
+    type.description.lineFacilities.types = {numOf(lineTypes), lineTypes};
     return type;
 }
 
@@ -397,10 +406,13 @@ static const WorkstationType g_workstationTypes[] =
 {
     tekColorWorkstationType(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
         gks::openTek4105, gks::tek4105Colors),
-    tek4014WorkstationType(GWSTYPE_TEK4014, gks::openTek4014),
+    tekStorageWorkstationType(GWSTYPE_TEK4014, gks::tek4014Width,
+        gks::tek4014Height, gks::openTek4014),
     tekColorWorkstationType(GWSTYPE_TEK4205, gks::tek4205Width, gks::tek4205Height,
         gks::openTek4205, gks::tek4205Colors),
-    tek4014WorkstationType(GWSTYPE_TEK4014_ENHANCED, gks::openTek4014Enhanced),
+    tekStorageWorkstationType(GWSTYPE_TEK4014_ENHANCED, gks::tek4014Width,
+        gks::tek4014Height, gks::openTek4014Enhanced),
+    tek4010WorkstationType(),
 #ifdef GKS_HAVE_X11
     x11WorkstationType(),
 #endif

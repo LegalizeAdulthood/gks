@@ -1313,6 +1313,179 @@ INSTANTIATE_TEST_SUITE_P(Terminals, TestTekColorFill,
         return info.param == GWSTYPE_TEK4105 ? "Tek4105" : "Tek4205";
     });
 
+class TestTek4010 : public TestTekCapture
+{
+public:
+    TestTek4010() : TestTekCapture(GWSTYPE_TEK4010) {}
+};
+
+TEST_F(TestTek4010, opensAndClosesInAlphaMode)
+{
+    const Gint status = gclosews(wsId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1f\x1f"}), readOutput());
+}
+
+TEST_F(TestTek4010, reportsVisibleRasterSize)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(GWSTYPE_TEK4010, &size);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1024, size.raster.x);
+    EXPECT_EQ(781, size.raster.y);
+}
+
+TEST_F(TestTek4010, reportsSoftwareLineTypes)
+{
+    Gint types[4]{};
+    Gint count = 0;
+    Glnfac facilities{};
+    facilities.types = {numOf(types), types};
+
+    const Gint status = ginqlinefacil(GWSTYPE_TEK4010, numOf(types), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(4, count);
+    EXPECT_EQ((std::vector<Gint>{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT}),
+        (std::vector<Gint>{std::begin(types), std::end(types)}));
+}
+
+TEST_F(TestTek4010, clipsVectorsAtVisibleTopAndHorizontalEdges)
+{
+    constexpr Gfloat top = 780.0f / 1023.0f;
+    Glimit window{0, 1, 0, top};
+    Gpoint points[]{{-1, top}, {2, top}};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1f\x1d\x38\x6c\x20\x40\x38\x6c\x3f\x5f"}), readOutput());
+}
+
+class TestTek4010Vectors : public TestTek4010
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4010::SetUp());
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+};
+
+using DashCapture = std::tuple<Gint, TerminalBytes>;
+
+class TestTek4010Dash : public TestTek4010Vectors, public testing::WithParamInterface<DashCapture>
+{
+};
+
+TEST_P(TestTek4010Dash, drawsPatternAcrossVertex)
+{
+    Gpoint points[]{{0, 0}, {0.04f, 0}, {0.16f, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(std::get<0>(GetParam())));
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(std::get<1>(GetParam()), readOutput());
+}
+
+INSTANTIATE_TEST_SUITE_P(LineTypes, TestTek4010Dash, testing::Values(
+    DashCapture{GLN_DASHED, {"\x1f"
+        "\x1d\x20\x60\x20\x40\x20\x60\x20\x44\x20\x60\x20\x48"
+        "\x1d\x20\x60\x20\x4d\x20\x60\x20\x50"}},
+    DashCapture{GLN_DOTTED, {"\x1f"
+        "\x1d\x20\x60\x20\x40\x20\x60\x20\x41"
+        "\x1d\x20\x60\x20\x43\x20\x60\x20\x44"
+        "\x1d\x20\x60\x20\x46\x20\x60\x20\x47"
+        "\x1d\x20\x60\x20\x49\x20\x60\x20\x4a"
+        "\x1d\x20\x60\x20\x4c\x20\x60\x20\x4d"
+        "\x1d\x20\x60\x20\x4f\x20\x60\x20\x50"}},
+    DashCapture{GLN_DASHDOT, {"\x1f"
+        "\x1d\x20\x60\x20\x40\x20\x60\x20\x44\x20\x60\x20\x48"
+        "\x1d\x20\x60\x20\x4c\x20\x60\x20\x4d"}}));
+
+TEST_F(TestTek4010Vectors, drawsDotWithCoincidentGraphAddresses)
+{
+    Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1f\x1d\x21\x72\x21\x52\x21\x72\x21\x52"}), readOutput());
+}
+
+TEST_F(TestTek4010Vectors, keepsShapedMarkerStrokesSolid)
+{
+    Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1f\x1d\x21\x72\x21\x4f\x21\x72\x21\x55"
+        "\x1d\x21\x6f\x21\x52\x21\x75\x21\x52"}), readOutput());
+}
+
+TEST_F(TestTek4010Vectors, drawsStrokeText)
+{
+    Gpoint anchor{0.25f, 0.25f};
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.2f));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1f" + glyphA}), readOutput());
+}
+
+TEST_F(TestTek4010Vectors, skipsBackgroundTextOnStorageTube)
+{
+    Gpoint anchor{0.25f, 0.25f};
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.2f));
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(0));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1f"}), readOutput());
+}
+
+TEST_F(TestTek4010Vectors, fillsSolidAreaWithScanlines)
+{
+    Gpoint rectangle[]{{0, 0}, {0.04f, 0}, {0.04f, 0.015625f}, {0, 0.015625f}};
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(rectangle), rectangle));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1f\x1d\x20\x60\x20\x40\x20\x60\x20\x44"
+        "\x1d\x20\x61\x20\x40\x20\x61\x20\x44"}), readOutput());
+}
+
+TEST_F(TestTek4010Vectors, clearsBeforeReplayingRemappedVectors)
+{
+    Gpoint points[]{{0, 0}, {1, 0}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t size = readOutput().bytes.size();
+    Glimit viewport{0, 16, 0, 16};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b\x0c\x1d\x20\x60\x20\x40\x20\x60\x20\x50"}),
+        (TerminalBytes{readOutput().bytes.substr(size)}));
+}
+
 class ScriptedByteSink : public gks::TerminalByteSink
 {
 public:

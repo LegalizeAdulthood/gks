@@ -12,6 +12,10 @@ using PolylineVisitor = std::function<void(const std::vector<Gpoint> &points)>;
 void forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit &clip,
     const PolylineVisitor &visit);
 
+// Split a device polyline into visible runs for the standard GKS line types.
+void forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType,
+    const PolylineVisitor &visit);
+
 std::vector<Gpoint> clipFillContour(const std::vector<Gpoint> &points, const Glimit &clip);
 
 Gfloat workstationScale(const Gtran &transform);

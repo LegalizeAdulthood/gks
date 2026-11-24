@@ -149,6 +149,72 @@ void gks::forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit
     }
 }
 
+void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType,
+    const PolylineVisitor &visit)
+{
+    // Standard nominal-width dash lengths from GR, in device coordinates.
+    static constexpr double dashed[]{8, 5};
+    static constexpr double dotted[]{1, 2};
+    static constexpr double dashDot[]{8, 4, 1, 4};
+    const double *pattern;
+    std::size_t count;
+    switch (lineType)
+    {
+    case GLN_DASHED: pattern = dashed; count = std::size(dashed); break;
+    case GLN_DOTTED: pattern = dotted; count = std::size(dotted); break;
+    case GLN_DASHDOT: pattern = dashDot; count = std::size(dashDot); break;
+    default: visit(points); return;
+    }
+
+    std::vector<Gpoint> run;
+    std::size_t phase = 0;
+    double remaining = pattern[phase];
+    for (std::size_t i = 1; i < points.size(); ++i)
+    {
+        const Gpoint &start = points[i - 1];
+        const Gpoint &end = points[i];
+        const double dx = static_cast<double>(end.x) - start.x;
+        const double dy = static_cast<double>(end.y) - start.y;
+        const double length = std::hypot(dx, dy);
+        const auto at = [&](double distance) -> Gpoint
+        {
+            return distance == length ? end : Gpoint{
+                static_cast<Gfloat>(start.x + dx * (distance / length)),
+                static_cast<Gfloat>(start.y + dy * (distance / length))
+            };
+        };
+        for (double offset = 0; offset < length;)
+        {
+            const double step = std::min(length - offset, remaining);
+            const double next = std::min(length, offset + step);
+            if (phase % 2 == 0)
+            {
+                if (run.empty())
+                {
+                    run.push_back(at(offset));
+                }
+                run.push_back(at(next));
+            }
+            offset = next;
+            remaining -= step;
+            if (remaining == 0)
+            {
+                if (!run.empty())
+                {
+                    visit(run);
+                    run.clear();
+                }
+                phase = (phase + 1) % count;
+                remaining = pattern[phase];
+            }
+        }
+    }
+    if (!run.empty())
+    {
+        visit(run);
+    }
+}
+
 std::vector<Gpoint> gks::clipFillContour(const std::vector<Gpoint> &points, const Glimit &clip)
 {
     if (clip.xmin >= clip.xmax || clip.ymin >= clip.ymax)

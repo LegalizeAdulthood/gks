@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/polyline.h>
 #include <gks/stroke_text.h>
 #include <gks/tek4014.h>
 
@@ -14,12 +15,12 @@ constexpr char alphaMode = '\x1f';
 constexpr char storageMode[] = "\x1b`";
 constexpr char writeThroughMode[] = "\x1bp";
 
-void appendAddress(const Gpoint &point, std::string &output)
+void appendAddress(const Gpoint &point, Gint height, std::string &output)
 {
     const int x = static_cast<int>(std::lround(
         std::clamp(point.x, 0.0f, static_cast<Gfloat>(gks::tek4014Width - 1))));
     const int y = static_cast<int>(std::lround(
-        std::clamp(point.y, 0.0f, static_cast<Gfloat>(gks::tek4014Height - 1))));
+        std::clamp(point.y, 0.0f, static_cast<Gfloat>(height - 1))));
 
     // Send high Y, low Y, high X, then low X in baseline address mode.
     output.push_back(static_cast<char>(0x20 | (y >> 5)));
@@ -28,10 +29,12 @@ void appendAddress(const Gpoint &point, std::string &output)
     output.push_back(static_cast<char>(0x40 | (x & 0x1f)));
 }
 
-class Tek4014Protocol : public gks::TerminalProtocol
+enum class TekStorageModel { tek4010, tek4014, enhanced4014 };
+
+class TekStorageProtocol : public gks::TerminalProtocol
 {
 public:
-    explicit Tek4014Protocol(bool enhanced) : enhanced(enhanced) {}
+    explicit TekStorageProtocol(TekStorageModel model) : model(model) {}
 
     void open(std::string &output) override
     {
@@ -48,15 +51,20 @@ public:
         }
     }
 
-    void polyline(const std::vector<Gpoint> &devicePoints, [[maybe_unused]] Gint lineType,
-        [[maybe_unused]] Gint colorIndex, std::string &output) override
+    void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
+        Gint colorIndex, std::string &output) override
     {
-        // The first address after GS moves the beam with the beam dark.
-        output.push_back(graphMode);
-        for (const Gpoint &point : devicePoints)
+        if (model == TekStorageModel::tek4010)
         {
-            appendAddress(point, output);
+            // A stock 4010 cannot erase a vector or draw it in write-through.
+            if (colorIndex != 0)
+            {
+                gks::forEachDashedPolyline(devicePoints, lineType,
+                    [&](const std::vector<Gpoint> &run) { appendGraph(run, output); });
+            }
+            return;
         }
+        appendGraph(devicePoints, output);
     }
 
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
@@ -67,18 +75,17 @@ public:
             return false;
         }
 
-        if (enhanced)
+        if (model == TekStorageModel::enhanced4014)
         {
             output.push_back(pointPlotMode);
-            appendAddress(deviceCenter, output);
+            appendAddress(deviceCenter, height(), output);
             output.push_back(alphaMode);
         }
         else
         {
             // The first address moves the dark beam. The second writes the dot.
-            output.push_back(graphMode);
-            appendAddress(deviceCenter, output);
-            appendAddress(deviceCenter, output);
+            beginGraph(deviceCenter, output);
+            appendAddress(deviceCenter, height(), output);
         }
         return true;
     }
@@ -91,7 +98,7 @@ public:
 
     void beginVectors(Gint colorIndex, std::string &output) override
     {
-        if (colorIndex == 0)
+        if (colorIndex == 0 && model != TekStorageModel::tek4010)
         {
             output.append(writeThroughMode);
             usedWriteThrough = true;
@@ -100,7 +107,7 @@ public:
 
     void endVectors(Gint colorIndex, std::string &output) override
     {
-        if (colorIndex == 0)
+        if (colorIndex == 0 && model != TekStorageModel::tek4010)
         {
             output.append(storageMode);
         }
@@ -117,7 +124,28 @@ public:
     }
 
 private:
-    bool enhanced;
+    Gint height() const
+    {
+        return model == TekStorageModel::tek4010 ? gks::tek4010Height : gks::tek4014Height;
+    }
+
+    void beginGraph(const Gpoint &point, std::string &output) const
+    {
+        // The first address after GS moves the beam with the beam dark.
+        output.push_back(graphMode);
+        appendAddress(point, height(), output);
+    }
+
+    void appendGraph(const std::vector<Gpoint> &points, std::string &output) const
+    {
+        beginGraph(points.front(), output);
+        for (std::size_t i = 1; i < points.size(); ++i)
+        {
+            appendAddress(points[i], height(), output);
+        }
+    }
+
+    TekStorageModel model;
     bool usedWriteThrough = false;
 };
 } // namespace
@@ -134,6 +162,12 @@ Gtxfac gks::tek4014TextFacilities()
     return terminalTextFacilities();
 }
 
+std::unique_ptr<gks::Workstation> gks::openTek4010(const Gconn *connection)
+{
+    return openCharacterTerminal(openTerminalByteStream(connection),
+        std::make_unique<TekStorageProtocol>(TekStorageModel::tek4010));
+}
+
 std::unique_ptr<gks::Workstation> gks::openTek4014(const Gconn *connection)
 {
     return openTek4014WithSink(openTerminalByteStream(connection));
@@ -142,11 +176,11 @@ std::unique_ptr<gks::Workstation> gks::openTek4014(const Gconn *connection)
 std::unique_ptr<gks::Workstation> gks::openTek4014Enhanced(const Gconn *connection)
 {
     return openCharacterTerminal(openTerminalByteStream(connection),
-        std::make_unique<Tek4014Protocol>(true));
+        std::make_unique<TekStorageProtocol>(TekStorageModel::enhanced4014));
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
     std::unique_ptr<TerminalByteSink> sink)
 {
-    return openCharacterTerminal(std::move(sink), std::make_unique<Tek4014Protocol>(false));
+    return openCharacterTerminal(std::move(sink), std::make_unique<TekStorageProtocol>(TekStorageModel::tek4014));
 }

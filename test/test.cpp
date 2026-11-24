@@ -94,7 +94,7 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
 
     ASSERT_EQ(GERROR_NONE, status);
     std::vector<Gwstype> expected{GWSTYPE_TEK4105, GWSTYPE_TEK4014,
-        GWSTYPE_TEK4205, GWSTYPE_TEK4014_ENHANCED};
+        GWSTYPE_TEK4205, GWSTYPE_TEK4014_ENHANCED, GWSTYPE_TEK4010};
 #ifdef GKS_HAVE_X11
     expected.push_back(GWSTYPE_X11);
 #endif
