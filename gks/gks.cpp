@@ -365,6 +365,8 @@ WorkstationType win32WorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_WIN32, gks::win32Width,
         gks::win32Height, gks::openWin32);
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.lineFacilities.widths = gks::win32MaxLineWidth;
+    type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::win32MaxLineWidth);
     type.description.textFacilities = gks::win32TextFacilities();
     describeFill(type, gks::win32FillFacilities());
     return type;

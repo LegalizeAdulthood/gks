@@ -6,6 +6,7 @@ namespace gks
 {
 inline constexpr Gint win32Width = 640;
 inline constexpr Gint win32Height = 480;
+inline constexpr Gint win32MaxLineWidth = 1024;
 
 FillFacilities win32FillFacilities();
 Gtxfac win32TextFacilities();

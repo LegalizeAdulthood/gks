@@ -183,10 +183,16 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        Gint lineType, Gint colorIndex, [[maybe_unused]] Gfloat widthScale,
-        [[maybe_unused]] const Glimit *clip) override
+        Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
     {
         const int penStyle = gdiPenStyle(lineType);
+        const DWORD pixels = static_cast<DWORD>(std::lround(
+            std::clamp(widthScale, 1.0f, static_cast<Gfloat>(gks::win32MaxLineWidth))));
+        if (pixels > 1)
+        {
+            drawWidePolyline(points, transform, clip, lineType, penStyle, colorIndex, pixels);
+            return;
+        }
         if (penStyle != PS_SOLID && drawWithStyledPen(points, transform, penStyle, colorIndex))
         {
             return;
@@ -487,6 +493,43 @@ private:
                     std::fill_n(pixels + offset, cell->width(), color);
                 }
             }
+        }
+    }
+
+    void drawWidePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        const Glimit *clip, Gint lineType, int penStyle, Gint colorIndex, DWORD pixels)
+    {
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(
+            transform, clip, gks::workstationScale(transform), width, height);
+        if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+        {
+            return;
+        }
+
+        const int saved = SaveDC(backing);
+        if (!saved)
+        {
+            return;
+        }
+
+        const LOGBRUSH brush{BS_SOLID, colorIndex == 0 ? RGB(0, 0, 0) : RGB(255, 255, 255), 0};
+        constexpr DWORD shape = PS_GEOMETRIC | PS_ENDCAP_FLAT | PS_JOIN_ROUND;
+        HPEN pen = ExtCreatePen(shape | static_cast<DWORD>(penStyle), pixels, &brush, 0, nullptr);
+        Gint softwareStyle = GLN_SOLID;
+        if (!pen && penStyle != PS_SOLID)
+        {
+            pen = ExtCreatePen(shape | PS_SOLID, pixels, &brush, 0, nullptr);
+            softwareStyle = lineType;
+        }
+
+        if (pen && applyClip(bounds) && SetBkMode(backing, TRANSPARENT) && SelectObject(backing, pen))
+        {
+            drawMappedPolyline(points, transform, softwareStyle);
+        }
+        RestoreDC(backing, saved);
+        if (pen)
+        {
+            DeleteObject(pen);
         }
     }
 

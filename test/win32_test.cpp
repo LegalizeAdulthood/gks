@@ -268,6 +268,82 @@ TEST_F(TestWin32Line, replaysRetainedDashStyleAfterRemapping)
     EXPECT_EQ(expected, linePixels(32));
 }
 
+TEST_F(TestWin32Line, drawsASevenPixelSolidLine)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(7));
+    ASSERT_EQ(GERROR_NONE, drawLine());
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(RGB(255, 255, 255), pixelAt(left + 8, lineY - 19));
+    EXPECT_EQ(RGB(0, 0, 0), pixelAt(left + 8, lineY - 20));
+}
+
+TEST_F(TestWin32Line, drawsAStyledWideLine)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(5));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, drawLine());
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    std::string pixels;
+    for (int x = left; x < left + 32; ++x)
+    {
+        pixels += pixelAt(x, lineY - 17) == RGB(255, 255, 255) ? '#' : '.';
+    }
+    EXPECT_NE(std::string::npos, pixels.find('#'));
+    EXPECT_NE(std::string::npos, pixels.find('.'));
+}
+
+TEST_F(TestWin32Line, clipsWideInkToTheNormalizationViewport)
+{
+    Glimit clip{0, 1, 0.5f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(7));
+    ASSERT_EQ(GERROR_NONE, drawLine());
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(RGB(255, 255, 255), pixelAt(left + 8, lineY - 17));
+    EXPECT_EQ(RGB(0, 0, 0), pixelAt(left + 8, lineY - 15));
+}
+
+TEST_F(TestWin32Line, replaysTheRetainedLineWidth)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(7));
+    ASSERT_EQ(GERROR_NONE, drawLine());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(1));
+    Glimit viewport{32, 64, 0, 32};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(RGB(255, 255, 255), pixelAt(40, lineY - 18));
+    EXPECT_EQ(RGB(0, 0, 0), pixelAt(24, lineY - 18));
+}
+
+TEST_F(TestWin32, reportsRealizableWidthLimits)
+{
+    Gint count = 0;
+    Glnfac facilities{};
+
+    const Gint status = ginqlinefacil(GWSTYPE_WIN32, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1024, facilities.widths);
+    EXPECT_FLOAT_EQ(1, facilities.nom_width);
+    EXPECT_FLOAT_EQ(1, facilities.min_width);
+    EXPECT_FLOAT_EQ(1024, facilities.max_width);
+}
+
 TEST_F(TestWin32, reportsFourStandardLineTypes)
 {
     Gint types[4]{};
