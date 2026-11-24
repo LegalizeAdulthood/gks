@@ -466,24 +466,36 @@ TEST_F(TestTek4105, drawsWithExplicitColorIndexAndFullAddresses)
         readOutput());
 }
 
-class TestTek4105Line : public TestTek4105
+class TekColorLineCapture : public TestTerminalCapture
 {
 protected:
+    explicit TekColorLineCapture(Gwstype type)
+        : TestTerminalCapture(type), setup(type == GWSTYPE_TEK4205 ? tek4205Setup : tek4105Setup),
+          colorIndex(type == GWSTYPE_TEK4205 ? 15 : 1) {}
+
     void SetUp() override
     {
-        ASSERT_NO_FATAL_FAILURE(TestTek4105::SetUp());
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
         Glimit viewport{0, 16, 0, 16};
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetlinecolorind(colorIndex));
+    }
+
+    const char *lineColorCommand() const
+    {
+        return colorIndex == 15 ? "\x1bML?" : "\x1bML1";
     }
 
     Gpoint points[2]{{0, 0}, {1, 0}};
+    const TerminalBytes &setup;
+    const Gint colorIndex;
 };
 
-constexpr char tek4105LineAtUnitColor[] =
-    "\x1bML1\x1bLF\x20\x60\x60\x20\x40\x1bLG\x20\x60\x60\x20\x44";
+constexpr char tekColorLineMove[] = "\x1bLF\x20\x60\x60\x20\x40";
+constexpr char tekColorLineDraw[] = "\x1bLG\x20\x60\x60\x20\x44";
 
-struct Tek4105LineStyle
+struct TekColorLineStyle
 {
     const char *name;
     Gint type;
@@ -491,77 +503,103 @@ struct Tek4105LineStyle
     const char *restore;
 };
 
-void PrintTo(const Tek4105LineStyle &style, std::ostream *output)
+void PrintTo(const TekColorLineStyle &style, std::ostream *output)
 {
     *output << style.name;
 }
 
-class TestTek4105LineStyle : public TestTek4105Line,
-    public testing::WithParamInterface<Tek4105LineStyle>
+using TekColorLineStyleCase = std::tuple<Gwstype, TekColorLineStyle>;
+
+const char *tekColorTestName(Gwstype type)
 {
+    return type == GWSTYPE_TEK4205 ? "Tek4205" : "Tek4105";
+}
+
+class TestTekColorLineStyle : public TekColorLineCapture,
+    public testing::WithParamInterface<TekColorLineStyleCase>
+{
+public:
+    TestTekColorLineStyle() : TekColorLineCapture(std::get<0>(GetParam())) {}
 };
 
-TEST_P(TestTek4105LineStyle, usesNativeStyleAndRestoresSolid)
+TEST_P(TestTekColorLineStyle, usesNativeStyleAndRestoresSolid)
 {
-    const Tek4105LineStyle &style = GetParam();
+    const TekColorLineStyle &style = std::get<1>(GetParam());
     ASSERT_EQ(GERROR_NONE, gsetlinetype(style.type));
 
     ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes + style.select + tek4105LineAtUnitColor
-        + style.restore}), readOutput());
+    EXPECT_EQ((TerminalBytes{setup.bytes + style.select + lineColorCommand() + tekColorLineMove
+        + tekColorLineDraw + style.restore}), readOutput());
 }
 
-INSTANTIATE_TEST_SUITE_P(Standard, TestTek4105LineStyle, testing::Values(
-    Tek4105LineStyle{"Solid", GLN_SOLID, "", ""},
-    Tek4105LineStyle{"Dashed", GLN_DASHED, "\x1bMV3", "\x1bMV0"},
-    Tek4105LineStyle{"Dotted", GLN_DOTTED, "\x1bMV1", "\x1bMV0"},
-    Tek4105LineStyle{"DashDot", GLN_DASHDOT, "\x1bMV2", "\x1bMV0"}),
-    [](const testing::TestParamInfo<Tek4105LineStyle> &info) { return info.param.name; });
+INSTANTIATE_TEST_SUITE_P(Standard, TestTekColorLineStyle, testing::Combine(
+    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205),
+    testing::Values(TekColorLineStyle{"Solid", GLN_SOLID, "", ""},
+        TekColorLineStyle{"Dashed", GLN_DASHED, "\x1bMV3", "\x1bMV0"},
+        TekColorLineStyle{"Dotted", GLN_DOTTED, "\x1bMV1", "\x1bMV0"},
+        TekColorLineStyle{"DashDot", GLN_DASHDOT, "\x1bMV2", "\x1bMV0"})),
+    [](const testing::TestParamInfo<TekColorLineStyleCase> &info)
+    {
+        return std::string{tekColorTestName(std::get<0>(info.param))}
+            + std::get<1>(info.param).name;
+    });
 
-TEST_F(TestTek4105Line, replaysRetainedDashStyleAfterRemapping)
+class TestTekColorLine : public TekColorLineCapture, public testing::WithParamInterface<Gwstype>
+{
+public:
+    TestTekColorLine() : TekColorLineCapture(GetParam()) {}
+};
+
+TEST_P(TestTekColorLine, replaysRetainedDashStyleAfterRemapping)
 {
     ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
     ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
     const std::size_t offset = readOutput().bytes.size();
     ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_SOLID));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(0));
     Glimit viewport{0, 8, 0, 8};
     ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
 
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1b\x0c\x1bMV3\x1bML1\x1bLF\x20\x60\x60\x20\x40"
-        "\x1bLG\x20\x60\x60\x20\x42\x1bMV0"}),
+    EXPECT_EQ((TerminalBytes{std::string{"\x1b\x0c\x1bMV3"} + lineColorCommand() + tekColorLineMove
+        + "\x1bLG\x20\x60\x60\x20\x42\x1bMV0"}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
-TEST_F(TestTek4105Line, usesSolidForUnsupportedLineType)
+TEST_P(TestTekColorLine, usesSolidForUnsupportedLineType)
 {
     ASSERT_EQ(GERROR_NONE, gsetlinetype(127));
 
     ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    EXPECT_EQ((TerminalBytes{tek4105Setup.bytes + tek4105LineAtUnitColor}), readOutput());
+    EXPECT_EQ((TerminalBytes{setup.bytes + lineColorCommand() + tekColorLineMove + tekColorLineDraw}),
+        readOutput());
 }
 
-TEST_F(TestTek4105, reportsFourStandardLineTypes)
+TEST_P(TestTekColorLine, reportsFourStandardLineTypes)
 {
     Gint types[4]{};
     Gint count = 0;
     Glnfac facilities{};
     facilities.types = {numOf(types), types};
 
-    const Gint status = ginqlinefacil(GWSTYPE_TEK4105, numOf(types), &count, &facilities);
+    const Gint status = ginqlinefacil(GetParam(), numOf(types), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
     ASSERT_EQ(4, count);
     EXPECT_EQ((std::vector<Gint>{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT}),
         (std::vector<Gint>{std::begin(types), std::end(types)}));
 }
+
+INSTANTIATE_TEST_SUITE_P(Terminals, TestTekColorLine,
+    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205),
+    [](const testing::TestParamInfo<Gwstype> &info) { return tekColorTestName(info.param); });
 
 TEST_F(TestTek4105, programsPaletteUsingTektronixHls)
 {
