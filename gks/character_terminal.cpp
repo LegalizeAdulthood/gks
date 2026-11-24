@@ -67,15 +67,15 @@ bool containsContour(const std::vector<Gpoint> &points, const Glimit &window, co
         });
 }
 
-void forEachFillVector(const gks::FillArea &area, const Gtran &transform, Gint color,
-    const gks::PolylineVisitor &draw)
+void forEachFillVector(const gks::FillArea &area, const Gtran &transform, Gflinter interior,
+    Gint color, const gks::PolylineVisitor &draw)
 {
     const Glimit *clip = area.clip ? &*area.clip : nullptr;
-    if (area.colorIndex == color && area.interior == GSOLID)
+    if (area.colorIndex == color && interior == GSOLID)
     {
         gks::forEachFillSpan(area.points, transform, clip, draw);
     }
-    else if (area.colorIndex == color && area.interior == GHATCH)
+    else if (area.colorIndex == color && interior == GHATCH)
     {
         gks::forEachGliHatchSpan(area.points, transform.w, clip, area.styleIndex, draw);
     }
@@ -179,7 +179,8 @@ public:
             protocol->polyline(devicePoints, GLN_SOLID, color, pending);
         };
         const Glimit *clip = area.clip ? &*area.clip : nullptr;
-        forEachFillVector(area, transform, color, [&](const std::vector<Gpoint> &points)
+        const Gflinter interior = protocol->realizeFillInterior(area.interior);
+        forEachFillVector(area, transform, interior, color, [&](const std::vector<Gpoint> &points)
         {
             drawClippedVectors(points, clip, transform, encode);
         });

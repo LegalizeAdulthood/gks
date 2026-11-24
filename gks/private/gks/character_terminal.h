@@ -44,6 +44,7 @@ public:
     {
         return false;
     }
+    virtual Gflinter realizeFillInterior(Gflinter interior) const { return interior; }
     virtual Gint realizeFillColor(Gint colorIndex) const { return colorIndex; }
     virtual bool supportsVectorFill() const { return false; }
     virtual bool supportsStrokeText() const { return false; }

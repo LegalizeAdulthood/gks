@@ -378,7 +378,7 @@ WorkstationType tekStorageWorkstationType(Gwstype id, Gint width, Gint height,
     const Gint lineTypeCount = id == GWSTYPE_TEK4014_ENHANCED ? numOf(lineTypes)
         : numOf(lineTypes) - 1;
     type.description.lineFacilities.types = {lineTypeCount, lineTypes};
-    type.description.textFacilities = gks::tek4014TextFacilities();
+    type.description.textFacilities = gks::terminalTextFacilities();
     describeFill(type, gks::tek4014FillFacilities());
     return type;
 }
@@ -398,7 +398,7 @@ WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
     WorkstationType type = polylineWorkstation(id, width, height,
         std::move(open), {colorCount, GCOLOR, colorCount}, palette.data());
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
-    type.description.textFacilities = gks::terminalTextFacilities(true);
+    type.description.textFacilities = gks::terminalTextFacilities();
     describeFill(type, tekColorFillFacilities());
     return type;
 }
@@ -409,7 +409,7 @@ WorkstationType hp2648aWorkstationType()
         gks::hp2648aHeight, gks::openHp2648a);
     static constexpr Gflinter interiors[]{GHOLLOW};
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
-    type.description.textFacilities = gks::terminalTextFacilities(true);
+    type.description.textFacilities = gks::terminalTextFacilities();
     describeFill(type, {numOf(interiors), interiors, {0, nullptr}, 1});
     return type;
 }

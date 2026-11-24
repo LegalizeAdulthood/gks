@@ -1,6 +1,5 @@
 #include <gks/character_terminal.h>
 #include <gks/polyline.h>
-#include <gks/stroke_text.h>
 #include <gks/tek4014.h>
 
 #include <algorithm>
@@ -206,11 +205,6 @@ gks::FillFacilities gks::tek4014FillFacilities()
     static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GHATCH};
     static Gint hatches[]{-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12};
     return {3, interiors, {12, hatches}, 5};
-}
-
-Gtxfac gks::tek4014TextFacilities()
-{
-    return terminalTextFacilities();
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4010(const Gconn *connection)

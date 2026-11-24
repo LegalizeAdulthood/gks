@@ -101,6 +101,11 @@ public:
 
     bool supportsVectorFill() const override { return true; }
 
+    Gflinter realizeFillInterior([[maybe_unused]] Gflinter interior) const override
+    {
+        return GHOLLOW;
+    }
+
     void clear(std::string &output) override
     {
         output.append("\x1b*dA");

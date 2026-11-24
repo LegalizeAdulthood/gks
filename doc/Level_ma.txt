@@ -2,9 +2,9 @@ Level ma
 ========
 
 This checklist follows ANSI X3.124-1985, section 5 and Annex A.
-[X] tracks an implemented entry point, even when conformance work
-remains. [-] tracks incomplete realization. The separate Level ma
-output audit covers the minimum capabilities in Section 4.10.
+[X] tracks an implemented Level ma entry point. The separate Level ma
+output audit covers the minimum capabilities in section 4.10. The
+four drawing primitives are checked here for Level ma only.
 
 Line-width scale is initially 1.0. Its inquiry belongs to Level ma;
 the setter and attribute realization are tracked under Level 0a.
@@ -89,7 +89,7 @@ from a recognized native backend omitted from the build.
 [X] Set Workstation Viewport
 [X] Set Workstation Window
 
-[-] Fill Area
-[-] Polyline
-[-] Polymarker
-[-] Text
+[X] Fill Area
+[X] Polyline
+[X] Polymarker
+[X] Text

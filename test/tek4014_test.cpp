@@ -81,6 +81,84 @@ private:
     Gwstype type;
 };
 
+class TestLevelMaOutputFacilities : public TestGKSOpen,
+    public testing::WithParamInterface<Gwstype>
+{
+};
+
+TEST_P(TestLevelMaOutputFacilities, reportsAStringPrecisionFont)
+{
+    Gtxfp fonts[64]{};
+    Gtxfac facilities{};
+    facilities.fp_list = fonts;
+    Gint count = 0;
+
+    const Gint status = ginqtextfacil(GetParam(), numOf(fonts), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_LE(count, numOf(fonts));
+    EXPECT_TRUE(std::any_of(fonts, fonts + count,
+        [](const Gtxfp &font) { return font.prec == GP_STRING; }));
+}
+
+TEST_P(TestLevelMaOutputFacilities, reportsAllFiveStandardMarkers)
+{
+    Gint types[5]{};
+    Gmkfac facilities{};
+    facilities.types = {numOf(types), types};
+    Gint count = 0;
+
+    const Gint status = ginqmarkerfacil(GetParam(), numOf(types), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(5, count);
+    EXPECT_EQ((std::vector<Gint>{GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS}),
+        (std::vector<Gint>{std::begin(types), std::end(types)}));
+}
+
+TEST_P(TestLevelMaOutputFacilities, reportsAllFourStandardLineTypes)
+{
+    Gint types[4]{};
+    Glnfac facilities{};
+    facilities.types = {numOf(types), types};
+    Gint count = 0;
+
+    const Gint status = ginqlinefacil(GetParam(), numOf(types), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_GE(count, 4);
+    EXPECT_EQ((std::vector<Gint>{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT}),
+        (std::vector<Gint>{std::begin(types), std::end(types)}));
+}
+
+TEST_P(TestLevelMaOutputFacilities, reportsHollowFill)
+{
+    Gflinter interiors[4]{};
+    Gint hatches[1]{};
+    Gflfac facilities{0, interiors, hatches, 0};
+    Gint count = 0;
+
+    const Gint status = ginqfillfacil(GetParam(), 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_GT(facilities.n_interiors, 0);
+    EXPECT_EQ(GHOLLOW, interiors[0]);
+}
+
+constexpr Gwstype levelMaWorkstations[]{
+    GWSTYPE_TEK4010, GWSTYPE_TEK4014, GWSTYPE_TEK4014_ENHANCED,
+    GWSTYPE_TEK4105, GWSTYPE_TEK4205, GWSTYPE_HP2648A,
+#ifdef GKS_HAVE_WIN32
+    GWSTYPE_WIN32,
+#endif
+#ifdef GKS_HAVE_X11
+    GWSTYPE_X11,
+#endif
+};
+
+INSTANTIATE_TEST_SUITE_P(Workstations, TestLevelMaOutputFacilities,
+    testing::ValuesIn(levelMaWorkstations));
+
 class TestTek4014 : public TestTerminalCapture
 {
 public:
@@ -704,7 +782,7 @@ protected:
 
 TEST_P(TestTek4014Text, reportsTheStrokeAndFilledOutlineFonts)
 {
-    Gtxfp fonts[10]{};
+    Gtxfp fonts[11]{};
     Gint count = 0;
     Gtxfac facilities{};
     facilities.fp_list = fonts;
@@ -712,12 +790,12 @@ TEST_P(TestTek4014Text, reportsTheStrokeAndFilledOutlineFonts)
     const Gint status = ginqtextfacil(GetParam(), numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(10, count);
+    ASSERT_EQ(11, count);
     ASSERT_EQ(count, facilities.fps);
     EXPECT_EQ(1, fonts[0].font);
     EXPECT_EQ(GP_STROKE, fonts[0].prec);
-    EXPECT_EQ(-51, fonts[count - 1].font);
-    EXPECT_EQ(GP_STROKE, fonts[count - 1].prec);
+    EXPECT_EQ(-51, fonts[9].font);
+    EXPECT_EQ(GP_STROKE, fonts[9].prec);
 }
 
 TEST_P(TestTek4014Text, drawsTheGlyphAsSolidStorageVectors)
@@ -2015,6 +2093,28 @@ TEST_F(TestHp2648a, reportsNativeStringAndStrokeFonts)
     EXPECT_EQ(1, fonts[count - 1].font);
     EXPECT_EQ(GP_STRING, fonts[count - 1].prec);
 }
+
+class TestHp2648aUnsupportedFill : public TestHp2648a,
+    public testing::WithParamInterface<Gflinter>
+{
+};
+
+TEST_P(TestHp2648aUnsupportedFill, usesHollowForUnsupportedInterior)
+{
+    ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GetParam()));
+    Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m2a1B\x1b*pfa25,25 75,25 75,75 25,25Z"}),
+        readOutput());
+}
+
+INSTANTIATE_TEST_SUITE_P(Interiors, TestHp2648aUnsupportedFill,
+    testing::Values(GSOLID, GPATTERN, GHATCH));
 
 struct HpLinePattern
 {
