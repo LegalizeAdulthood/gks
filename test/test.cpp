@@ -61,6 +61,13 @@ public:
     std::size_t next = 0;
     Gint begins = 0;
     Gint ends = 0;
+    bool continuousInput = false;
+
+    GError changeMode([[maybe_unused]] GFunction function, [[maybe_unused]] Gint device,
+        [[maybe_unused]] Gimode mode, [[maybe_unused]] Gesw echo) override
+    {
+        return continuousInput ? GERROR_NONE : GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE;
+    }
 
     bool begin([[maybe_unused]] const gks::InputPrompt &prompt) override
     {
@@ -3175,6 +3182,44 @@ TEST_F(TestPolylineDispatch, setsStringRequestEchoOff)
 
     ASSERT_EQ(GERROR_NONE, ginqstringst(wsId, 1, initial, sizeof(initial), &state));
     EXPECT_EQ(GNOECHO, state.echo);
+}
+
+TEST_F(TestPolylineDispatch, changesToSampleMode)
+{
+    workstation->script.continuousInput = true;
+    Gloc initial{};
+    Gdefloc state{};
+
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+
+    ASSERT_EQ(GERROR_NONE, ginqlocst(wsId, 1, &initial, &state));
+    EXPECT_EQ(GSAMPLE, state.mode);
+}
+
+TEST_F(TestPolylineDispatch, keepsModeAfterBackendRejectsTransition)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    workstation->script.continuousInput = false;
+    Gloc initial{};
+    Gdefloc state{};
+
+    EXPECT_EQ(GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE, gsetlocmode(wsId, 1, GEVENT, GECHO));
+
+    ASSERT_EQ(GERROR_NONE, ginqlocst(wsId, 1, &initial, &state));
+    EXPECT_EQ(GSAMPLE, state.mode);
+}
+
+TEST_F(TestPolylineDispatch, rejectsInitializationInEventMode)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GECHO));
+    Gloc initial{};
+    Gdefloc setup{1, {0, 100, 0, 100}, {0.5f, 0.5f}};
+
+    const Gint result = ginitloc(wsId, 1, &initial, &setup);
+
+    EXPECT_EQ(GERROR_INPUT_DEVICE_NOT_REQUEST_MODE, result);
 }
 
 TEST_F(TestPolylineDispatch, rejectsEventModeUntilSupported)

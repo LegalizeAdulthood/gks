@@ -75,6 +75,12 @@ public:
     virtual ~RequestInput() = default;
     virtual bool begin(const InputPrompt &prompt) = 0;
     virtual InputEvent read() = 0;
+    virtual GError changeMode([[maybe_unused]] GFunction function,
+        [[maybe_unused]] Gint device, [[maybe_unused]] Gimode mode,
+        [[maybe_unused]] Gesw echo)
+    {
+        return GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE;
+    }
     virtual void echoText([[maybe_unused]] std::string_view text,
         [[maybe_unused]] std::size_t cursor) {}
     virtual void end() = 0;

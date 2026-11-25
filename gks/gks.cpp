@@ -3273,11 +3273,18 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
     {
         return reportError(GERROR_INVALID_ENUM, function, g_errFile);
     }
-    if (mode != GREQUEST)
+    InputControl &control = state->input.controls[inputClassIndex(count)];
+    if (mode != GREQUEST || control.mode != GREQUEST)
     {
-        return reportError(GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE, function, g_errFile);
+        gks::RequestInput *input = state->backend->requestInput();
+        const GError error = input ? input->changeMode(function, device, mode, echo)
+            : GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE;
+        if (error)
+        {
+            return reportError(error, function, g_errFile);
+        }
     }
-    state->input.controls[inputClassIndex(count)] = {mode, echo};
+    control = {mode, echo};
     return GERROR_NONE;
 }
 
@@ -3355,6 +3362,10 @@ static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
     if (!setup)
     {
         return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    if (state->input.controls[inputClassIndex(count)].mode != GREQUEST)
+    {
+        return reportError(GERROR_INPUT_DEVICE_NOT_REQUEST_MODE, function, g_errFile);
     }
     if (setup->promptEchoType != 1)
     {
