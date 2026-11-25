@@ -4,16 +4,108 @@
 #include <gks/raster_cell.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 
 namespace
 {
+constexpr std::string_view readCursor = "\x1b*s4^\x11";
+
+bool readDecimal(std::string_view &report, int &value)
+{
+    const std::size_t comma = report.find(',');
+    std::string_view field = report.substr(0, comma);
+    if (!field.empty() && field.front() == '+')
+    {
+        field.remove_prefix(1);
+    }
+    if (field.empty())
+    {
+        return false;
+    }
+    const char *end = field.data() + field.size();
+    const std::from_chars_result parsed = std::from_chars(field.data(), end, value);
+    report.remove_prefix(comma == std::string_view::npos ? report.size() : comma + 1);
+    return parsed.ec == std::errc{} && parsed.ptr == end;
+}
+
 class Hp2648aProtocol : public gks::TerminalProtocol
 {
 public:
     void open(std::string &output) override
     {
         output.append("\x1b*dC");
+    }
+
+    bool supportsRequests() const override { return true; }
+
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        graphicsInput = gks::usesGraphicsCursor(prompt.function);
+        stroke = prompt.function == GFN_REQUEST_STROKE;
+        trigger = false;
+        if (graphicsInput)
+        {
+            output.append("\x1b*dK");
+            output.append(readCursor);
+        }
+    }
+
+    std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
+    {
+        using gks::InputEvent;
+        using gks::InputEventKind;
+        if (!graphicsInput)
+        {
+            return gks::decodeTerminalKey(bytes);
+        }
+        if (trigger)
+        {
+            trigger = false;
+            return InputEvent{InputEventKind::Trigger, {}};
+        }
+        bytes.erase(0, bytes.find_first_not_of("\x04\n\r"));
+        if (!bytes.empty() && (bytes.front() == '\x03' || bytes.front() == '\x1b'))
+        {
+            return gks::decodeTerminalKey(bytes);
+        }
+        const std::size_t end = bytes.find_first_of("\r\n\x04");
+        if (end == std::string::npos)
+        {
+            return std::nullopt;
+        }
+        std::string_view report(bytes.data(), end);
+        int x = 0;
+        int y = 0;
+        int key = 0;
+        if (!readDecimal(report, x) || !readDecimal(report, y) ||
+            !readDecimal(report, key) || !report.empty() ||
+            x < 0 || x >= gks::hp2648aWidth || y < 0 || y >= gks::hp2648aHeight ||
+            key < 0 || key > 127)
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+        bytes.erase(0, end + 1);
+        if (key == 3 || key == 27)
+        {
+            return InputEvent{InputEventKind::Break, {}};
+        }
+        trigger = !stroke || key == '\r' || key == '.';
+        if (!trigger)
+        {
+            output.append(readCursor);
+        }
+        return InputEvent{InputEventKind::Position,
+            {static_cast<Gfloat>(x), static_cast<Gfloat>(y)}};
+    }
+
+    void endInput(std::string &output) override
+    {
+        if (graphicsInput)
+        {
+            // This also cancels a pending read and leaves graphics memory intact.
+            output.append("\x1b*dL");
+        }
     }
 
     void resynchronize(std::string &output) override
@@ -233,6 +325,10 @@ private:
         }
     }
 
+    bool graphicsInput = false;
+    bool stroke = false;
+    bool trigger = false;
+
     static void appendPosition(const Gpoint &point, std::string &output)
     {
         output.append(std::to_string(std::lround(point.x)));
@@ -244,6 +340,11 @@ private:
 
 std::unique_ptr<gks::Workstation> gks::openHp2648a(const Gconn *connection)
 {
-    return openCharacterTerminal(openTerminalByteStream(connection),
-        std::make_unique<Hp2648aProtocol>());
+    return openHp2648aWithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2648aWithSink(
+    std::unique_ptr<TerminalByteSink> sink)
+{
+    return openCharacterTerminal(std::move(sink), std::make_unique<Hp2648aProtocol>());
 }

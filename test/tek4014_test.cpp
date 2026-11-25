@@ -3,6 +3,7 @@
 
 #include <gks/character_terminal.h>
 #include <gks/gks.h>
+#include <gks/hp2648a.h>
 #include <gks/request_input.h>
 #include <gks/tek4014.h>
 #include <gks/tek4105.h>
@@ -185,6 +186,26 @@ protected:
     }
 };
 
+TEST_F(TestTerminalRequests, decodesAFragmentedHpCursorReport)
+{
+    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+    RequestByteStream *terminal = sink.get();
+    std::unique_ptr<gks::Workstation> workstation = gks::openHp2648aWithSink(std::move(sink));
+    terminal->output.clear();
+    terminal->reads = {"+00080,+", "00040,065\r"};
+
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_NE(nullptr, input);
+    ASSERT_TRUE(input->begin({GECHO, {0, 719, 0, 359}}));
+    const gks::InputEvent report = input->read();
+    input->end();
+
+    ASSERT_EQ(gks::InputEventKind::Position, report.kind);
+    EXPECT_FLOAT_EQ(80, report.position.x);
+    EXPECT_FLOAT_EQ(40, report.position.y);
+    EXPECT_EQ("\x1b*dK\x1b*s4^\x11\x1b*dL", terminal->output);
+}
+
 TEST_F(TestTerminalRequests, mapsThe4205GinReportToFullCoordinates)
 {
     std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
@@ -348,6 +369,155 @@ TEST_F(TestTerminalRequests, restoresTheModeAfterKeyboardBreak)
     EXPECT_EQ(GNONE, result.status);
     EXPECT_EQ("<>", stream->output);
 }
+
+class TestNativeTerminalRequests : public TestGKSOpen,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    static constexpr Gint wsId = 17;
+    RequestByteStream *terminal = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+            terminal = sink.get();
+            switch (GetParam())
+            {
+            case GWSTYPE_HP2648A: return gks::openHp2648aWithSink(std::move(sink));
+            case GWSTYPE_TEK4105: return gks::openTek4105WithSink(std::move(sink));
+            case GWSTYPE_TEK4205: return gks::openTek4205WithSink(std::move(sink));
+            default: return gks::openTek4014WithSink(std::move(sink), GetParam());
+            }
+        });
+        const Gint status = gopenws(wsId, nullptr, GetParam());
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        Glimit viewport{0, 96, 0, 96};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        TestGKSOpen::TearDown();
+    }
+
+    bool storageTube() const
+    {
+        return GetParam() == GWSTYPE_TEK4010 || GetParam() == GWSTYPE_TEK4014 ||
+            GetParam() == GWSTYPE_TEK4014_ENHANCED;
+    }
+
+    std::string cursorReport(char key)
+    {
+        if (GetParam() == GWSTYPE_HP2648A)
+        {
+            return "+00048,+00048,0" + std::to_string(static_cast<int>(key)) + "\r";
+        }
+        const bool baseline = GetParam() == GWSTYPE_TEK4010 || GetParam() == GWSTYPE_TEK4014;
+        return key + std::string(baseline ? "!0!0" : " , ,");
+    }
+};
+
+TEST_P(TestNativeTerminalRequests, locatesTheGraphicsCursor)
+{
+    terminal->reads = {cursorReport('a')};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.y);
+}
+
+TEST_P(TestNativeTerminalRequests, collectsAStroke)
+{
+    terminal->reads = {cursorReport('a'), cursorReport('.')};
+    Gpoint points[3]{};
+    Gqstroke result{};
+
+    ASSERT_EQ(GERROR_NONE, greqstroke(wsId, 1, points, 3, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_EQ(2u, result.count);
+}
+
+TEST_P(TestNativeTerminalRequests, entersAValuator)
+{
+    terminal->reads = {storageTube() ? cursorReport('a') : "0.25\r"};
+    Gqval result{};
+
+    ASSERT_EQ(GERROR_NONE, greqval(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    Gdefval setup{};
+    ASSERT_EQ(GERROR_NONE, ginqvalst(wsId, 1, &setup));
+    const Gfloat fraction = (48.0f - setup.echoArea.xmin) /
+        (setup.echoArea.xmax - setup.echoArea.xmin);
+    EXPECT_FLOAT_EQ(storageTube() ? (1.0f - fraction) * setup.low + fraction * setup.high
+        : 0.25f, result.value);
+}
+
+TEST_P(TestNativeTerminalRequests, entersAChoice)
+{
+    terminal->reads = {"3\r"};
+    Gchoice result{};
+
+    ASSERT_EQ(GERROR_NONE, greqchoice(wsId, 1, &result));
+
+    ASSERT_EQ(GC_OK, result.status);
+    EXPECT_EQ(3, result.choice);
+}
+
+TEST_P(TestNativeTerminalRequests, entersAString)
+{
+    terminal->reads = {"a", "b\r"};
+    char result[3]{};
+    Gistat outcome = GNONE;
+
+    ASSERT_EQ(GERROR_NONE, greqstring(wsId, 1, result, sizeof(result), &outcome));
+
+    ASSERT_EQ(GOK, outcome);
+    EXPECT_STREQ("ab", result);
+}
+
+TEST_P(TestNativeTerminalRequests, picksTheSegmentUnderTheCursor)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetdet(1, GDETECTABLE));
+    terminal->reads = {cursorReport('a')};
+    Gqpick result{};
+
+    ASSERT_EQ(GERROR_NONE, greqpick(wsId, 1, &result));
+
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(1, result.pick.segment);
+}
+
+TEST_P(TestNativeTerminalRequests, cancelsACursorRequest)
+{
+    terminal->reads = {"\x1b"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_EQ(GNONE, result.status);
+}
+
+INSTANTIATE_TEST_SUITE_P(Profiles, TestNativeTerminalRequests,
+    testing::Values(GWSTYPE_TEK4010, GWSTYPE_TEK4014, GWSTYPE_TEK4014_ENHANCED,
+        GWSTYPE_TEK4105, GWSTYPE_TEK4205, GWSTYPE_HP2648A));
 
 struct TerminalBytes
 {

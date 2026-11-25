@@ -469,7 +469,7 @@ public:
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
-        const bool graphics = gks::TekGin::usesCursor(prompt.function);
+        const bool graphics = gks::usesGraphicsCursor(prompt.function);
         dialogActive = !graphics;
         dialogEcho = dialogActive && prompt.echo == GECHO;
         dialogLabel = {};

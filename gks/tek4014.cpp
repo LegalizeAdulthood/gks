@@ -45,7 +45,7 @@ public:
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
-        if (!gks::TekGin::usesCursor(prompt.function) && prompt.function != GFN_REQUEST_VALUATOR)
+        if (!gks::usesGraphicsCursor(prompt.function) && prompt.function != GFN_REQUEST_VALUATOR)
         {
             output.push_back(alphaMode);
         }
@@ -298,8 +298,7 @@ gks::FillFacilities gks::tek4014FillFacilities()
 
 std::unique_ptr<gks::Workstation> gks::openTek4010(const Gconn *connection)
 {
-    return openCharacterTerminal(openTerminalByteStream(connection),
-        std::make_unique<TekStorageProtocol>(TekStorageModel::tek4010));
+    return openTek4014WithSink(openTerminalByteStream(connection), GWSTYPE_TEK4010);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4014(const Gconn *connection)
@@ -309,12 +308,20 @@ std::unique_ptr<gks::Workstation> gks::openTek4014(const Gconn *connection)
 
 std::unique_ptr<gks::Workstation> gks::openTek4014Enhanced(const Gconn *connection)
 {
-    return openCharacterTerminal(openTerminalByteStream(connection),
-        std::make_unique<TekStorageProtocol>(TekStorageModel::enhanced4014));
+    return openTek4014WithSink(openTerminalByteStream(connection), GWSTYPE_TEK4014_ENHANCED);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
-    std::unique_ptr<TerminalByteSink> sink)
+    std::unique_ptr<TerminalByteSink> sink, Gwstype type)
 {
-    return openCharacterTerminal(std::move(sink), std::make_unique<TekStorageProtocol>(TekStorageModel::tek4014));
+    TekStorageModel model = TekStorageModel::tek4014;
+    if (type == GWSTYPE_TEK4010)
+    {
+        model = TekStorageModel::tek4010;
+    }
+    else if (type == GWSTYPE_TEK4014_ENHANCED)
+    {
+        model = TekStorageModel::enhanced4014;
+    }
+    return openCharacterTerminal(std::move(sink), std::make_unique<TekStorageProtocol>(model));
 }

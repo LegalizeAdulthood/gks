@@ -26,6 +26,12 @@ struct InputEvent
     Gchar key{};
 };
 
+inline bool usesGraphicsCursor(GFunction function)
+{
+    return function == GFN_REQUEST_LOCATOR || function == GFN_REQUEST_STROKE ||
+        function == GFN_REQUEST_PICK;
+}
+
 // Device coordinates use the same upward axis as workstation output.
 Gloc mapInputPosition(Gint wsId, const Gpoint &position);
 std::optional<Gpick> pickInputGeometry(Gint wsId, const Gpoint &position);

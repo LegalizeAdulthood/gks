@@ -10,7 +10,7 @@ public:
     void begin(GFunction function, const Gpoint &scale, std::string &output,
         bool cursorValuator = true)
     {
-        active = usesCursor(function) || (cursorValuator && function == GFN_REQUEST_VALUATOR);
+        active = usesGraphicsCursor(function) || (cursorValuator && function == GFN_REQUEST_VALUATOR);
         stroke = function == GFN_REQUEST_STROKE;
         trigger = false;
         separatorExpected = false;
@@ -60,7 +60,8 @@ public:
         const Gpoint position{
             static_cast<Gfloat>(address(bytes[1], bytes[2])) * coordinateScale.x,
             static_cast<Gfloat>(address(bytes[3], bytes[4])) * coordinateScale.y};
-        trigger = !stroke || bytes.front() == '\r';
+        // A printable terminator is unambiguous even with a CR report suffix.
+        trigger = !stroke || bytes.front() == '.';
         bytes.erase(0, 5);
         if (!trigger)
         {
@@ -68,12 +69,6 @@ public:
             output.append("\x1b\x1a");
         }
         return InputEvent{InputEventKind::Position, position};
-    }
-
-    static bool usesCursor(GFunction function)
-    {
-        return function == GFN_REQUEST_LOCATOR || function == GFN_REQUEST_STROKE ||
-            function == GFN_REQUEST_PICK;
     }
 
 private:
