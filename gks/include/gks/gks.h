@@ -752,6 +752,16 @@ typedef struct Gloc
     Gpoint position;
 } Gloc;
 
+typedef enum Gistat { GOK, GNONE } Gistat;
+
+typedef struct Gqloc
+{
+    Gistat status;
+    Gloc loc;
+} Gqloc;
+
+Gint greqloc(Gint wsId, Gint device, Gqloc *value);
+
 typedef struct Gpick
 {
     Gint segment;

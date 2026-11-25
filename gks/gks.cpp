@@ -5048,6 +5048,73 @@ Gloc gks::mapInputPosition(Gint wsId, const Gpoint &position)
     return {0, ndc};
 }
 
+template<typename Setup, typename Reset, typename Accept>
+static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
+    Gistat &status, const Reset &reset, const Accept &accept)
+{
+    if (setup.mode != GREQUEST)
+    {
+        return reportError(GERROR_INPUT_DEVICE_NOT_REQUEST_MODE, function, g_errFile);
+    }
+    gks::RequestInput *input = findWorkstation(wsId)->backend->requestInput();
+    if (!input)
+    {
+        return reportError(GERROR_WS_NOT_INPUT_OUTIN, function, g_errFile);
+    }
+    const gks::InputInteraction interaction(wsId, function);
+    if (interaction.status() != GERROR_NONE)
+    {
+        return interaction.status();
+    }
+    const gks::RequestResult result = gks::runInputRequest(
+        *input, {setup.echo, setup.echoArea}, reset, accept);
+    if (result == gks::RequestResult::Failed)
+    {
+        return reportError(GERROR_IO_ERROR_WHILE_READING_WS, function, g_errFile);
+    }
+    status = result == gks::RequestResult::Completed ? GOK : GNONE;
+    return GERROR_NONE;
+}
+
+Gint greqloc(Gint wsId, Gint device, Gqloc *value)
+{
+    constexpr GFunction function = GFN_REQUEST_LOCATOR;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    Gloc initial{};
+    Gdefloc setup{};
+    if (const Gint error = ginqlocst(wsId, device, &initial, &setup))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (!value)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+
+    Gloc measure{};
+    Gistat status = GNONE;
+    const Gint error = runDeviceRequest(wsId, setup, function, status,
+        [&] { measure = initial; }, [&](const gks::InputEvent &event) {
+            if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
+            {
+                measure = gks::mapInputPosition(wsId, event.position);
+            }
+            return event.kind == gks::InputEventKind::Trigger;
+        });
+    if (error == GERROR_NONE)
+    {
+        value->status = status;
+        if (status == GOK)
+        {
+            value->loc = measure;
+        }
+    }
+    return error;
+}
+
 static GError checkTransformationArguments(const Gpoint *fixed, const Gpoint *shift,
     const Gpoint *scale, Gcsw coordinates, const Gfloat result[2][3])
 {

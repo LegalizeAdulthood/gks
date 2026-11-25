@@ -2810,6 +2810,12 @@ public:
     }
 
     bool interactiveInput = true;
+    ScriptedRequest script;
+
+    gks::RequestInput *requestInput() override
+    {
+        return &script;
+    }
 
     bool supportsPixelReadback() const override
     {
@@ -2960,6 +2966,34 @@ TEST_F(TestPolylineDispatch, mapsAnInputPointOutsideTheRaisedViewportThroughIden
     EXPECT_EQ(0, input.transform);
     EXPECT_FLOAT_EQ(0.1f, input.position.x);
     EXPECT_FLOAT_EQ(0.2f, input.position.y);
+}
+
+TEST_F(TestPolylineDispatch, requestsTheTriggeredLocatorMeasure)
+{
+    Glimit device{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &device));
+    workstation->script.events = {{gks::InputEventKind::Position, {75, 25}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_EQ(0, result.loc.transform);
+    EXPECT_FLOAT_EQ(0.75f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.25f, result.loc.position.y);
+}
+
+TEST_F(TestPolylineDispatch, reportsLocatorBreakWithoutAMeasure)
+{
+    workstation->script.events = {{gks::InputEventKind::Break, {}}};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GNONE, result.status);
 }
 
 TEST_F(TestPolylineDispatch, ownsTheInitialString)
