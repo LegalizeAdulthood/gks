@@ -3967,6 +3967,33 @@ void realizePictureEntry(RetainedPrimitive &primitive, const PictureEntry &entry
     }, primitive);
 }
 
+PrimitiveTransform composeTransform(const Gfloat outer[2][3],
+    const std::optional<PrimitiveTransform> &inner)
+{
+    PrimitiveTransform result{};
+    for (int row = 0; row < 2; ++row)
+    {
+        if (!inner)
+        {
+            std::copy_n(outer[row], 3, result.matrix[row]);
+            continue;
+        }
+        for (int column = 0; column < 3; ++column)
+        {
+            result.matrix[row][column] = outer[row][0] * inner->matrix[0][column]
+                + outer[row][1] * inner->matrix[1][column];
+        }
+        result.matrix[row][2] += outer[row][2];
+    }
+    return result;
+}
+
+PrimitiveTransform picturePlacement(const PictureEntry &entry)
+{
+    return entry.segment ? composeTransform(entry.segment->attributes.segtran, entry.placement)
+        : *entry.placement;
+}
+
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform)
 {
     if (isMetafileOutput(state))
@@ -3985,9 +4012,10 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
     }
     RetainedPrimitive primitive = entry.primitive;
     realizePictureEntry(primitive, entry, state);
-    const Gfloat (*matrix)[3] = entry.segment
-        ? entry.segment->attributes.segtran : entry.placement->matrix;
-    std::visit([&](auto &value) { drawTransformed(state, value, matrix, transform); }, primitive);
+    const PrimitiveTransform placement = picturePlacement(entry);
+    std::visit([&](auto &value) {
+        drawTransformed(state, value, placement.matrix, transform);
+    }, primitive);
 }
 
 void includePoint(Glimit &limits, const Gpoint &point)
@@ -4000,11 +4028,12 @@ void includePoint(Glimit &limits, const Gpoint &point)
 
 std::optional<Glimit> pictureEntryBounds(const PictureEntry &entry, const GWSState &state)
 {
+    const PrimitiveTransform placement = picturePlacement(entry);
     return std::visit([&](const auto &primitive) -> std::optional<Glimit> {
         const Gfloat inf = std::numeric_limits<Gfloat>::infinity();
         Glimit box{inf, -inf, inf, -inf};
         const auto include = [&](const Gpoint &point) {
-            includePoint(box, applySegmentPoint(point, entry.segment->attributes.segtran));
+            includePoint(box, applySegmentPoint(point, placement.matrix));
         };
         using Primitive = std::decay_t<decltype(primitive)>;
         if constexpr (std::is_same_v<Primitive, RetainedPolymarker>)
@@ -4286,9 +4315,7 @@ Gint gcopysegws(Gint wsId, Gint name)
         for (PictureEntry &entry : entries)
         {
             entry.segment.reset();
-            entry.placement.emplace();
-            std::copy_n(source.attributes.segtran[0], 3, entry.placement->matrix[0]);
-            std::copy_n(source.attributes.segtran[1], 3, entry.placement->matrix[1]);
+            entry.placement = composeTransform(source.attributes.segtran, entry.placement);
             realizePictureEntry(entry.primitive, entry, *destination);
             entry.binding.reset();
         }
@@ -4304,6 +4331,84 @@ Gint gcopysegws(Gint wsId, Gint name)
         drawSubmittedEntry(*destination);
     }
     return presentWorkstationOutput(*destination, function);
+}
+
+Gint ginsertseg(Gint name, const Gfloat matrix[2][3])
+{
+    constexpr GFunction function = GFN_INSERT_SEGMENT;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (g_opState != GWSAC && g_opState != GSGOP)
+    {
+        return reportError(GERROR_NOT_STATE_WSAC_SGOP, function, g_errFile);
+    }
+    const GWSState *wiss = findWiss();
+    if (!wiss)
+    {
+        return reportError(GERROR_WISS_NOT_OPEN, function, g_errFile);
+    }
+    if (g_openSegment && g_openSegment->attributes.seg == name)
+    {
+        return reportError(GERROR_SEGMENT_IS_OPEN, function, g_errFile);
+    }
+    if (const GError error = checkWissSegment(*wiss, name))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (!matrix)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+
+    const Segment &source = *g_segments.at(name);
+    const Glimit clip = g_gksState.clipping == GCLIP ? currentNormalization().v
+        : identityNormalization.v;
+    std::array<std::vector<PictureEntry>, MAX_WORKSTATIONS> staged;
+    try
+    {
+        std::vector<PictureEntry> entries = copyWissEntries(*wiss, source);
+        for (PictureEntry &entry : entries)
+        {
+            entry.placement = composeTransform(source.attributes.segtran, entry.placement);
+            entry.placement = composeTransform(matrix, entry.placement);
+            entry.segment = g_openSegment;
+            std::visit([&](auto &value) { value.clip = clip; }, entry.primitive);
+        }
+        for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
+        {
+            GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
+            if (isWiss(state) && !g_openSegment)
+            {
+                continue;
+            }
+            staged[i] = entries;
+            if (!g_openSegment)
+            {
+                for (PictureEntry &entry : staged[i])
+                {
+                    realizePictureEntry(entry.primitive, entry, state);
+                    entry.binding.reset();
+                }
+            }
+            state.primitives.reserve(state.primitives.size() + staged[i].size());
+        }
+    }
+    catch (const std::bad_alloc &)
+    {
+        return reportError(GERROR_GKS_STORAGE_OVERFLOW, function, g_errFile);
+    }
+    for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
+    {
+        GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
+        for (PictureEntry &entry : staged[i])
+        {
+            state.primitives.push_back(std::move(entry));
+            drawSubmittedEntry(state);
+        }
+    }
+    return presentImmediateOutput(function);
 }
 
 static GError checkTransformationArguments(const Gpoint *fixed, const Gpoint *shift,

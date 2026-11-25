@@ -4009,6 +4009,46 @@ TEST_F(TestWissTransfer, copiedOutputSurvivesDeletingTheSource)
     EXPECT_EQ(1u, first->lines.size());
 }
 
+TEST_F(TestWissTransfer, insertsWithTheSourceTransformAppliedFirst)
+{
+    ASSERT_NO_FATAL_FAILURE(storeLine());
+    ASSERT_NO_FATAL_FAILURE(activateBoth());
+    const Gfloat sourceMatrix[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
+    const Gfloat insertMatrix[2][3]{{0.5f, 0, 0}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(source, sourceMatrix));
+
+    const Gint result = ginsertseg(source, insertMatrix);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, first->lines.size());
+    EXPECT_FLOAT_EQ(0.1875f, first->lines.front().points.front().x);
+}
+
+TEST_F(TestWissTransfer, insertsIntoTheOpenSegment)
+{
+    ASSERT_NO_FATAL_FAILURE(storeLine());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(10));
+    const Gfloat identity[2][3]{{1, 0, 0}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, ginsertseg(source, identity));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gdelseg(source));
+
+    const Gint result = gassocsegws(firstId, 10);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(1u, first->lines.size());
+}
+
+TEST_F(TestWissTransfer, rejectsInsertingTheOpenSegmentIntoItself)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(source));
+    const Gfloat identity[2][3]{{1, 0, 0}, {0, 1, 0}};
+
+    const Gint result = ginsertseg(source, identity);
+
+    EXPECT_EQ(GERROR_SEGMENT_IS_OPEN, result);
+}
+
 class TestMetafile : public TestGKSOpen
 {
 protected:

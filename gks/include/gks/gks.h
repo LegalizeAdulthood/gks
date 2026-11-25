@@ -503,6 +503,7 @@ Gint ginqsegnamesws(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *cou
 Gint gcloseseg(void);
 Gint gassocsegws(Gint wsId, Gint name);
 Gint gcopysegws(Gint wsId, Gint name);
+Gint ginsertseg(Gint name, const Gfloat matrix[2][3]);
 typedef enum Gmodtype { GIRG, GIMM } Gmodtype;
 
 typedef struct Gmodseg
