@@ -67,6 +67,29 @@ public:
         return report;
     }
 
+    template<typename Match>
+    void erase(const Match &matches)
+    {
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < size; ++i)
+        {
+            const std::size_t source = (first + i) % capacity;
+            if (!matches(*records[source]))
+            {
+                const std::size_t target = (first + kept++) % capacity;
+                if (source != target)
+                {
+                    records[target] = std::move(records[source]);
+                }
+            }
+        }
+        for (std::size_t i = kept; i < size; ++i)
+        {
+            records[(first + i) % capacity].reset();
+        }
+        size = kept;
+    }
+
 private:
     std::array<std::optional<InputReport>, capacity> records{};
     std::size_t first = 0;

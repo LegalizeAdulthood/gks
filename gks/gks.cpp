@@ -5317,6 +5317,30 @@ Gint gawaitevent(Gfloat timeout, Gevent *event)
     return GERROR_NONE;
 }
 
+Gint gflushevents(Gint wsId, Giclass inputClass, Gint device)
+{
+    constexpr GFunction function = GFN_FLUSH_DEVICE_EVENTS;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (inputClass < GLOCATOR || inputClass > GISTRING)
+    {
+        return reportError(GERROR_INVALID_ENUM, function, g_errFile);
+    }
+    const GWSState *state = findWorkstation(wsId);
+    if (const GError error = checkInputDevice(state, wsId, device,
+            inputCounts[inputClass - GLOCATOR]))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    g_gksState.inputQueue.erase([&](const gks::InputReport &report) {
+        return report.wsId == wsId && report.device == device
+            && reportInputClass(report.function) == inputClass;
+    });
+    return GERROR_NONE;
+}
+
 Gint ginqmoreevents(Gsimultev *events)
 {
     if (g_opState == GGKCL || g_opState == GGKOP)

@@ -3353,6 +3353,23 @@ TEST_F(TestPolylineDispatch, excludesEventsFromTheNextTriggerGroup)
     EXPECT_EQ(GNOMORE, more);
 }
 
+TEST_F(TestPolylineDispatch, flushesOnlyReportsFromTheSelectedDevice)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GEVENT, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Trigger, {}}};
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+
+    const Gint status = gflushevents(wsId, GCHOICE, 1);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+    EXPECT_EQ(GISTRING, event.inputClass);
+}
+
 TEST_F(TestPolylineDispatch, awaitsAnAvailableLocatorTrigger)
 {
     workstation->script.continuousInput = true;

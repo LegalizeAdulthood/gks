@@ -828,6 +828,7 @@ typedef struct Gevent
 } Gevent;
 
 Gint gawaitevent(Gfloat timeout, Gevent *event);
+Gint gflushevents(Gint wsId, Giclass inputClass, Gint device);
 Gint ggetloc(Gloc *value);
 Gint ggetval(Gfloat *value);
 Gint ggetchoice(Gchoice *value);

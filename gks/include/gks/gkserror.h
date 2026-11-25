@@ -318,6 +318,7 @@ typedef enum GFunction
     GFN_GET_PICK,
     GFN_GET_STROKE,
     GFN_GET_STRING,
+    GFN_FLUSH_DEVICE_EVENTS,
 } GFunction;
 
 // Non-standard
