@@ -4156,6 +4156,164 @@ TEST_F(TestWissTransfer, rejectsInsertingTheOpenSegmentIntoItself)
     EXPECT_EQ(GERROR_SEGMENT_IS_OPEN, result);
 }
 
+struct TransferErrorCase
+{
+    const char *name;
+    Gint (*transfer)(Gint wsId, Gint segment);
+    GFunction function;
+    Gint wsId;
+    Gint segment;
+    GError error;
+};
+
+void PrintTo(const TransferErrorCase &testCase, std::ostream *output)
+{
+    *output << testCase.name;
+}
+
+class TestWissTransferError : public TestWissTransfer,
+    public WithParamInterface<TransferErrorCase>
+{
+public:
+    static constexpr TransferErrorCase cases[]{
+        {"AssociateInvalidId", gassocsegws, GFN_ASSOCIATE_SEGMENT_WITH_WORKSTATION,
+            -1, 0, GERROR_INVALID_WSID},
+        {"AssociateClosedDestination", gassocsegws, GFN_ASSOCIATE_SEGMENT_WITH_WORKSTATION,
+            43, 0, GERROR_WS_NOT_OPEN},
+        {"AssociateInvalidName", gassocsegws, GFN_ASSOCIATE_SEGMENT_WITH_WORKSTATION,
+            firstId, 0, GERROR_INVALID_SEGMENT_NAME},
+        {"AssociateMissingSegment", gassocsegws, GFN_ASSOCIATE_SEGMENT_WITH_WORKSTATION,
+            firstId, source, GERROR_SEGMENT_NOT_EXIST_ON_WISS},
+        {"CopyInvalidId", gcopysegws, GFN_COPY_SEGMENT_TO_WORKSTATION,
+            -1, 0, GERROR_INVALID_WSID},
+        {"CopyClosedDestination", gcopysegws, GFN_COPY_SEGMENT_TO_WORKSTATION,
+            43, 0, GERROR_WS_NOT_OPEN},
+        {"CopyToWiss", gcopysegws, GFN_COPY_SEGMENT_TO_WORKSTATION,
+            wissId, 0, GERROR_WS_IS_WISS},
+        {"CopyMissingSegment", gcopysegws, GFN_COPY_SEGMENT_TO_WORKSTATION,
+            firstId, source, GERROR_SEGMENT_NOT_EXIST_ON_WISS},
+    };
+};
+
+TEST_P(TestWissTransferError, reportsTheFirstApplicableError)
+{
+    const TransferErrorCase &testCase = GetParam();
+
+    const Gint result = testCase.transfer(testCase.wsId, testCase.segment);
+
+    EXPECT_TRUE(expectError(result, testCase.error, testCase.function));
+}
+
+INSTANTIATE_TEST_SUITE_P(Transfer, TestWissTransferError, ValuesIn(TestWissTransferError::cases),
+    [](const TestParamInfo<TransferErrorCase> &info) { return info.param.name; });
+
+TEST_F(TestWissTransfer, associatesUsingEachDestinationsLineBundle)
+{
+    Gasfs flags{};
+    ASSERT_EQ(GERROR_NONE, ginqasf(&flags));
+    flags.ln_type = GBUNDLED;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&flags));
+    ASSERT_EQ(GERROR_NONE, gsetlineind(2));
+    const Glnbundl dashed{GLN_DASHED, 1, 1};
+    const Glnbundl dotted{GLN_DOTTED, 1, 1};
+    ASSERT_EQ(GERROR_NONE, gsetlinerep(firstId, 2, &dashed));
+    ASSERT_EQ(GERROR_NONE, gsetlinerep(secondId, 2, &dotted));
+    ASSERT_NO_FATAL_FAILURE(storeLine());
+
+    const Gint firstResult = gassocsegws(firstId, source);
+    const Gint secondResult = gassocsegws(secondId, source);
+
+    ASSERT_EQ(GERROR_NONE, firstResult);
+    ASSERT_EQ(GERROR_NONE, secondResult);
+    ASSERT_EQ(1u, first->lines.size());
+    ASSERT_EQ(1u, second->lines.size());
+    EXPECT_EQ(GLN_DASHED, first->lines.front().type);
+    EXPECT_EQ(GLN_DOTTED, second->lines.front().type);
+}
+
+TEST_F(TestWissTransfer, replacesTheSourceClipWhenInserting)
+{
+    Glimit oldClip{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &oldClip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_NO_FATAL_FAILURE(storeLine());
+    ASSERT_EQ(GERROR_NONE, gselntran(0));
+    ASSERT_NO_FATAL_FAILURE(activateBoth());
+    const Gfloat shift[2][3]{{1, 0, 0.375f}, {0, 1, 0}};
+
+    const Gint result = ginsertseg(source, shift);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, first->lines.size());
+    EXPECT_FLOAT_EQ(0.75f, first->lines.front().points.front().x);
+    EXPECT_FLOAT_EQ(1.0f, first->lines.front().points.back().x);
+}
+
+TEST_F(TestWissTransfer, composesASegmentShearBeforeInsertionScale)
+{
+    ASSERT_NO_FATAL_FAILURE(storeLine());
+    const Gfloat shear[2][3]{{1, 0, 0}, {0.5f, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(source, shear));
+    ASSERT_NO_FATAL_FAILURE(activateBoth());
+    const Gfloat scale[2][3]{{1, 0, 0}, {0, 2, 0}};
+
+    const Gint result = ginsertseg(source, scale);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, first->lines.size());
+    EXPECT_FLOAT_EQ(0.375f, first->lines.front().points.front().x);
+    EXPECT_FLOAT_EQ(0.5f, first->lines.front().points.front().y);
+}
+
+TEST_F(TestWissTransfer, transformsRetainedTextVectorsWithoutTranslation)
+{
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.125f));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(source));
+    Gpoint anchor{0.25f, 0.25f};
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "Text"));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_NO_FATAL_FAILURE(activateBoth());
+    const Gfloat matrix[2][3]{{1, 0, 0.125f}, {0.5f, 2, 0}};
+
+    const Gint result = ginsertseg(source, matrix);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, first->texts.size());
+    const gks::Text &text = first->texts.front();
+    EXPECT_FLOAT_EQ(0.5f, text.anchor.x);
+    EXPECT_FLOAT_EQ(0.5f, text.anchor.y);
+    EXPECT_FLOAT_EQ(0.0625f, text.up.x);
+    EXPECT_FLOAT_EQ(0.25f, text.up.y);
+}
+
+TEST_F(TestWissTransfer, redrawsCopiedCellWithItsAffineGeometry)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(source));
+    Grect rectangle{{0.25f, 0.5f}, {0.5f, 0.25f}};
+    Gidim dimensions{1, 1};
+    Gint color = 3;
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, &color));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const Gfloat shear[2][3]{{1, 0, 0}, {0.5f, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(source, shear));
+    ASSERT_EQ(GERROR_NONE, gcopysegws(firstId, source));
+    first->fills.clear();
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(firstId, &viewport));
+
+    const Gint result = gupdatews(firstId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, first->fills.size());
+    const gks::FillArea &cell = first->fills.front();
+    ASSERT_EQ(4u, cell.points.size());
+    EXPECT_FLOAT_EQ(0.5f, cell.points[0].x);
+    EXPECT_FLOAT_EQ(0.75f, cell.points[1].x);
+    EXPECT_FLOAT_EQ(0.625f, cell.points[2].x);
+    EXPECT_FLOAT_EQ(0.375f, cell.points[3].x);
+    EXPECT_EQ(3, cell.colorIndex);
+}
+
 class TestMetafile : public TestGKSOpen
 {
 protected:
@@ -4507,6 +4665,7 @@ class TestWissMetafile : public TestMetafile
 protected:
     static constexpr Gint wissId = 29;
     static constexpr Gint segment = 17;
+    static constexpr Gint displayId = 36;
     const Gfloat shift[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
 
     void SetUp() override
@@ -4538,9 +4697,46 @@ protected:
             }
             EXPECT_EQ(GERROR_NONE, gclosews(wissId));
         }
+        if (ginqwsst(displayId, &state) == GERROR_NONE)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(displayId));
+        }
         TestMetafile::TearDown();
     }
+
+    void openInput()
+    {
+        ASSERT_EQ(GERROR_NONE, gopenws(inputId, path.c_str(), GWSTYPE_GKSM_INPUT));
+        inputOpen = true;
+    }
 };
+
+TEST_F(TestWissMetafile, opensWissAlongsideDisplayAndBothMetafileCategories)
+{
+    ASSERT_NO_FATAL_FAILURE(openInput());
+    ASSERT_EQ(GERROR_NONE, openStubWorkstation(displayId, "display", GWSTYPE_TEK4105));
+    Gint ids[4]{};
+    Gintlist list{0, ids};
+    Gint count = 0;
+
+    const Gint result = ginqopenws(numOf(ids), 0, &list, &count);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(4, count);
+    ASSERT_EQ(numOf(ids), list.number);
+    std::sort(std::begin(ids), std::end(ids));
+    EXPECT_EQ((std::vector<Gint>{wissId, wsId, inputId, displayId}),
+        std::vector<Gint>(std::begin(ids), std::end(ids)));
+}
+
+TEST_F(TestWissMetafile, rejectsMetafileInputBeforeCheckingTheSegmentName)
+{
+    ASSERT_NO_FATAL_FAILURE(openInput());
+
+    const Gint result = gassocsegws(inputId, 0);
+
+    EXPECT_TRUE(expectError(result, GERROR_WS_IS_MI, GFN_ASSOCIATE_SEGMENT_WITH_WORKSTATION));
+}
 
 TEST_F(TestWissMetafile, replaysCopiedOutputWithItsPlacement)
 {

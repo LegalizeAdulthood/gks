@@ -3967,24 +3967,32 @@ void realizePictureEntry(RetainedPrimitive &primitive, const PictureEntry &entry
     }, primitive);
 }
 
+PrimitiveTransform composeTransform(const Gfloat outer[2][3], const Gfloat inner[2][3])
+{
+    PrimitiveTransform result{};
+    // The first two stored pairs are the transformed x and y basis vectors.
+    for (int basis = 0; basis < 2; ++basis)
+    {
+        const Gpoint vector = applySegmentVector({inner[basis][0], inner[basis][1]}, outer);
+        result.matrix[basis][0] = vector.x;
+        result.matrix[basis][1] = vector.y;
+    }
+    const Gpoint offset = applySegmentPoint({inner[0][2], inner[1][2]}, outer);
+    result.matrix[0][2] = offset.x;
+    result.matrix[1][2] = offset.y;
+    return result;
+}
+
 PrimitiveTransform composeTransform(const Gfloat outer[2][3],
     const std::optional<PrimitiveTransform> &inner)
 {
-    PrimitiveTransform result{};
-    for (int row = 0; row < 2; ++row)
+    if (inner)
     {
-        if (!inner)
-        {
-            std::copy_n(outer[row], 3, result.matrix[row]);
-            continue;
-        }
-        for (int column = 0; column < 3; ++column)
-        {
-            result.matrix[row][column] = outer[row][0] * inner->matrix[0][column]
-                + outer[row][1] * inner->matrix[1][column];
-        }
-        result.matrix[row][2] += outer[row][2];
+        return composeTransform(outer, inner->matrix);
     }
+    PrimitiveTransform result{};
+    std::copy_n(outer[0], 3, result.matrix[0]);
+    std::copy_n(outer[1], 3, result.matrix[1]);
     return result;
 }
 
@@ -4508,19 +4516,9 @@ Gint gaccumtran(const Gfloat matrix[2][3], const Gpoint *fixed, const Gpoint *sh
     }
     Gfloat next[2][3]{};
     evaluateTransformation(*fixed, *shift, angle, *scale, coordinates, next);
-    Gfloat composed[2][3]{};
-    for (int axis = 0; axis < 2; ++axis)
-    {
-        for (int basis = 0; basis < 2; ++basis)
-        {
-            composed[basis][axis] = next[0][axis] * matrix[basis][0]
-                + next[1][axis] * matrix[basis][1];
-        }
-        composed[axis][2] = next[0][axis] * matrix[0][2]
-            + next[1][axis] * matrix[1][2] + next[axis][2];
-    }
-    std::copy_n(composed[0], 3, result[0]);
-    std::copy_n(composed[1], 3, result[1]);
+    const PrimitiveTransform composed = composeTransform(next, matrix);
+    std::copy_n(composed.matrix[0], 3, result[0]);
+    std::copy_n(composed.matrix[1], 3, result[1]);
     return GERROR_NONE;
 }
 

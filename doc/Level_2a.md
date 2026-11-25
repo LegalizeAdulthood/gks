@@ -38,7 +38,7 @@ which to exercise error 35 through the public API.
 | Segment absent from WISS | 124 | 124 | 124 |
 | Inserting the open segment into itself | Wrong operating state | Wrong operating state | 125 |
 
-## Discrepancies and missing coverage
+## Findings at the audited revision
 
 - `ginqwsmaxnum` reports zero associated workstations even though
   associations may span the eight open slots. The specified inquiry
@@ -69,8 +69,18 @@ The source revision is 383bf02.
 Terminal suites exercise captured streams. Physical verification
 remains in the deferred slices, including 20.2 for Level 2a transfers.
 
+## Follow-up verification
+
+Slices 17.10 through 17.12 correct the reported association limit,
+text extent category, GKSM viewport validation, and nonfinite
+insertion handling. Slice 17.13 adds tests for simultaneous WISS,
+display, MI, and MO workstations, transfer error precedence, bundle
+selection, clip replacement, text vectors, and affine cell redraw.
+A shear followed by a scale exposed an off-diagonal composition
+error. Segment transfer now shares the basis-vector math used by
+the transformation utilities.
+
 ## Disposition
 
-GKS continues to report Level ma. Address the software gaps and
-complete inherited and physical checks before raising the reported
-level.
+GKS continues to report Level ma. The inherited requirements and
+physical verification remain open, including slice 20.2.
