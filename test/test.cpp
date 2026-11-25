@@ -3321,6 +3321,38 @@ TEST_F(TestPolylineDispatch, getsTheStringCapturedAtTriggerTime)
     EXPECT_STREQ("a", value);
 }
 
+TEST_F(TestPolylineDispatch, reportsMoreEventsFromTheSameTrigger)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GEVENT, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Trigger, {}}};
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+    Gsimultev more = GNOMORE;
+
+    const Gint status = ginqmoreevents(&more);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GMORE, more);
+}
+
+TEST_F(TestPolylineDispatch, excludesEventsFromTheNextTriggerGroup)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Trigger, {}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+    Gsimultev more = GMORE;
+
+    const Gint status = ginqmoreevents(&more);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GNOMORE, more);
+}
+
 TEST_F(TestPolylineDispatch, awaitsAnAvailableLocatorTrigger)
 {
     workstation->script.continuousInput = true;

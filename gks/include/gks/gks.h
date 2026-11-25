@@ -835,6 +835,9 @@ Gint ggetpick(Gqpick *value);
 Gint ggetstroke(Gpoint *points, size_t capacity, Gqstroke *value);
 Gint ggetstring(Gchar *text, size_t capacity);
 
+typedef enum Gsimultev { GNOMORE, GMORE } Gsimultev;
+Gint ginqmoreevents(Gsimultev *events);
+
 Gint gsetlocmode(Gint wsId, Gint device, Gimode mode, Gesw echo);
 Gint gsetstrokemode(Gint wsId, Gint device, Gimode mode, Gesw echo);
 Gint gsetvalmode(Gint wsId, Gint device, Gimode mode, Gesw echo);

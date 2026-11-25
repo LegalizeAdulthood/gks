@@ -5317,6 +5317,22 @@ Gint gawaitevent(Gfloat timeout, Gevent *event)
     return GERROR_NONE;
 }
 
+Gint ginqmoreevents(Gsimultev *events)
+{
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
+    }
+    if (!events)
+    {
+        return GERROR_C_NULLPTR;
+    }
+    const std::optional<gks::InputReport> &current = g_gksState.currentEvent;
+    const gks::InputReport *next = g_gksState.inputQueue.front();
+    *events = current && next && current->group == next->group ? GMORE : GNOMORE;
+    return GERROR_NONE;
+}
+
 template<typename Value>
 static Gint getCurrentEvent(const Value *&measure, bool hasOutput, GFunction function)
 {

@@ -49,6 +49,11 @@ public:
         ++nextGroup;
     }
 
+    const InputReport *front() const
+    {
+        return size ? &*records[first] : nullptr;
+    }
+
     std::optional<InputReport> pop()
     {
         if (!size)
