@@ -2398,6 +2398,24 @@ Gint updateWorkstation(GWSState &state, bool perform, GFunction function)
     }
     return GERROR_NONE;
 }
+
+Gint presentImmediateOutput(GFunction function)
+{
+    Gint result = GERROR_NONE;
+    for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
+    {
+        GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
+        if (state.deferral.defmode == GASAP)
+        {
+            const Gint error = updateWorkstation(state, false, function);
+            if (result == GERROR_NONE)
+            {
+                result = error;
+            }
+        }
+    }
+    return result;
+}
 } // namespace
 
 Gint gmessage(Gint wsId, const Gchar *text)
@@ -4052,7 +4070,7 @@ Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
             || (g_openSegment && g_openSegment->attributes.hilight == GHIGHLIGHTED);
         drawPictureEntry(state, state.primitives.back(), state.transform.current);
     }
-    return GERROR_NONE;
+    return presentImmediateOutput(GFN_CELL_ARRAY);
 }
 
 Gint gfillarea(Gint numPoints, Gpoint *points)
@@ -4088,7 +4106,7 @@ Gint gfillarea(Gint numPoints, Gpoint *points)
         normalizeVector({0, g_gksState.currentPatternSize.y}, transform),
         normalizePoint(g_gksState.currentPatternRef, transform)
     }, g_gksState.currentFillIndex);
-    return GERROR_NONE;
+    return presentImmediateOutput(GFN_FILL_AREA);
 }
 
 Gint gpolyline(Gint numPoints, Gpoint *points)
@@ -4113,20 +4131,20 @@ Gint gpolyline(Gint numPoints, Gpoint *points)
     if (g_gksState.clipping == GNOCLIP)
     {
         dispatchPolyline(normalized, std::nullopt);
-        return GERROR_NONE;
+        return presentImmediateOutput(GFN_POLYLINE);
     }
 
     if (g_openSegment)
     {
         dispatchPolyline(normalized, transform.v);
-        return GERROR_NONE;
+        return presentImmediateOutput(GFN_POLYLINE);
     }
 
     gks::forEachClippedPolyline(normalized, transform.v, [&](const std::vector<Gpoint> &path)
     {
         dispatchPolyline(path, transform.v);
     });
-    return GERROR_NONE;
+    return presentImmediateOutput(GFN_POLYLINE);
 }
 
 Gint gpolymarker(Gint numPoints, Gpoint *points)
@@ -4153,7 +4171,7 @@ Gint gpolymarker(Gint numPoints, Gpoint *points)
         g_gksState.currentMarkerColorIndex
     };
     dispatchPrimitive(markers, g_gksState.currentMarkerIndex);
-    return GERROR_NONE;
+    return presentImmediateOutput(GFN_POLYMARKER);
 }
 
 namespace
@@ -4340,6 +4358,7 @@ Gint gtext(Gpoint *start, const Gchar *text)
     if (*text)
     {
         dispatchPrimitive(makeText(*start, text, currentNormalization()), g_gksState.currentTextIndex);
+        return presentImmediateOutput(GFN_TEXT);
     }
     return GERROR_NONE;
 }
@@ -4433,7 +4452,7 @@ Gint interpretPrimitive(MetafileItem type, std::string_view payload)
             || (g_openSegment && g_openSegment->attributes.hilight == GHIGHLIGHTED);
         drawPictureEntry(state, state.primitives.back(), state.transform.current);
     }
-    return GERROR_NONE;
+    return presentImmediateOutput(GFN_INTERPRET_METAFILE_ITEM);
 }
 
 Gint interpretWorkstationItem(MetafileItem type, std::istream &data)

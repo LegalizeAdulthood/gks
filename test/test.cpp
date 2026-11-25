@@ -2562,6 +2562,7 @@ public:
     std::vector<GFunction> drawOrder;
     std::vector<std::string> messages;
     std::vector<gks::Text> texts;
+    int updates = 0;
     bool failUpdate = false;
     bool readablePixels = false;
 
@@ -2596,6 +2597,7 @@ public:
 
     bool update() override
     {
+        ++updates;
         return !failUpdate;
     }
 
@@ -2759,6 +2761,26 @@ TEST_F(TestPolylineDispatch, appliesAnAllowedPendingRegeneration)
     ASSERT_EQ(2u, workstation->lines.size());
     EXPECT_EQ(64, workstation->lines.back().transform.v.xmax);
 }
+
+class TestOutputDeferral : public TestPolylineDispatch,
+    public WithParamInterface<Gdefmode>
+{
+};
+
+TEST_P(TestOutputDeferral, schedulesPolylinePresentation)
+{
+    const Gdefmode mode = GetParam();
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, mode, GSUPPRESSED));
+    Gpoint line[]{{0.1f, 0.1f}, {0.9f, 0.9f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(line), line));
+
+    EXPECT_EQ(mode == GASAP ? 1 : 0, workstation->updates);
+}
+
+INSTANTIATE_TEST_SUITE_P(Modes, TestOutputDeferral,
+    Values(GASAP, GBNIG, GBNIL, GASTI));
 
 TEST_F(TestPolylineDispatch, inquiresTheSelectedDeferralMode)
 {

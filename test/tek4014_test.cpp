@@ -1320,6 +1320,7 @@ TEST_F(TestTek4014, updateFlushesBaselineVector)
 {
     Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
     ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
     ASSERT_EQ((TerminalBytes{"\x1f"}), readOutput());
 
@@ -2528,6 +2529,7 @@ TEST_F(TestHp2648a, reportsMonochromeFacilities)
 TEST_F(TestHp2648a, flushesClippedAsciiAbsoluteVectorsOnUpdate)
 {
     ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
     Gpoint points[]{{-0.5f, 0.25f}, {0.5f, 0.25f}, {0.5f, 0.75f}};
     ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
     ASSERT_EQ((TerminalBytes{"\x1b*dC"}), readOutput());
@@ -2897,6 +2899,7 @@ protected:
         });
         ASSERT_EQ(GERROR_NONE, gopenws(wsId, "scripted", GWSTYPE_TEK4014));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
     }
 
     void TearDown() override
