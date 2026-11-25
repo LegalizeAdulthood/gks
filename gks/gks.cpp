@@ -5289,14 +5289,16 @@ Gint gawaitevent(Gfloat timeout, Gevent *event)
     using Clock = std::chrono::steady_clock;
     using Seconds = std::chrono::duration<double>;
     const Clock::time_point start = Clock::now();
-    std::optional<gks::InputReport> report = g_gksState.inputQueue.pop();
+    gks::InputQueue &queue = g_gksState.inputQueue;
+    queue.resumeIfEmpty();
+    std::optional<gks::InputReport> report = queue.pop();
     while (!report)
     {
         if (const Gint error = pollOpenWorkstations(function))
         {
             return error;
         }
-        report = g_gksState.inputQueue.pop();
+        report = queue.pop();
         const Seconds remaining = Seconds(timeout) - (Clock::now() - start);
         if (report || remaining <= Seconds::zero())
         {
@@ -5314,7 +5316,8 @@ Gint gawaitevent(Gfloat timeout, Gevent *event)
         *event = {0, 0, GNCLASS};
     }
     g_gksState.currentEvent = std::move(report);
-    return GERROR_NONE;
+    return queue.takeOverflowError() ? reportError(GERROR_INPUT_QUEUE_OVERFLOW,
+        function, g_errFile) : GERROR_NONE;
 }
 
 Gint gflushevents(Gint wsId, Giclass inputClass, Gint device)
@@ -5338,6 +5341,30 @@ Gint gflushevents(Gint wsId, Giclass inputClass, Gint device)
         return report.wsId == wsId && report.device == device
             && reportInputClass(report.function) == inputClass;
     });
+    return g_gksState.inputQueue.takeOverflowError()
+        ? reportError(GERROR_INPUT_QUEUE_OVERFLOW, function, g_errFile) : GERROR_NONE;
+}
+
+Gint ginqinputoverflow(Gevent *source)
+{
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
+    }
+    if (!source)
+    {
+        return GERROR_C_NULLPTR;
+    }
+    const std::optional<gks::InputSource> &overflow = g_gksState.inputQueue.overflowSource();
+    if (!overflow)
+    {
+        return GERROR_INPUT_QUEUE_NO_OVERFLOW;
+    }
+    if (!wsIsOpen(overflow->wsId))
+    {
+        return GERROR_INPUT_QUEUE_OVERFLOW_CLOSED_WS;
+    }
+    *source = {overflow->wsId, overflow->device, reportInputClass(overflow->function)};
     return GERROR_NONE;
 }
 

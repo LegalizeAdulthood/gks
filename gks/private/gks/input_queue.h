@@ -30,6 +30,13 @@ struct InputReport
     std::uint64_t group = 0;
 };
 
+struct InputSource
+{
+    Gint wsId;
+    Gint device;
+    GFunction function;
+};
+
 class InputQueue
 {
 public:
@@ -37,8 +44,16 @@ public:
 
     void push(std::vector<InputReport> reports)
     {
-        if (reports.empty() || reports.size() > capacity - size)
+        if (reports.empty() || suspended)
         {
+            return;
+        }
+        if (reports.size() > capacity - size)
+        {
+            const InputReport &report = reports.front();
+            overflow = InputSource{report.wsId, report.device, report.function};
+            overflowPending = true;
+            suspended = true;
             return;
         }
         for (InputReport &report : reports)
@@ -47,6 +62,17 @@ public:
             records[(first + size++) % capacity] = std::move(report);
         }
         ++nextGroup;
+    }
+
+    bool takeOverflowError() { return std::exchange(overflowPending, false); }
+    const std::optional<InputSource> &overflowSource() const { return overflow; }
+
+    void resumeIfEmpty()
+    {
+        if (!size)
+        {
+            suspended = false;
+        }
     }
 
     const InputReport *front() const
@@ -95,5 +121,8 @@ private:
     std::size_t first = 0;
     std::size_t size = 0;
     std::uint64_t nextGroup = 1;
+    std::optional<InputSource> overflow;
+    bool overflowPending = false;
+    bool suspended = false;
 };
 }

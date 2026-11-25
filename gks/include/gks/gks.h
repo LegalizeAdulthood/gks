@@ -838,6 +838,7 @@ Gint ggetstring(Gchar *text, size_t capacity);
 
 typedef enum Gsimultev { GNOMORE, GMORE } Gsimultev;
 Gint ginqmoreevents(Gsimultev *events);
+Gint ginqinputoverflow(Gevent *source);
 
 Gint gsetlocmode(Gint wsId, Gint device, Gimode mode, Gesw echo);
 Gint gsetstrokemode(Gint wsId, Gint device, Gimode mode, Gesw echo);

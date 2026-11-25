@@ -3370,6 +3370,54 @@ TEST_F(TestPolylineDispatch, flushesOnlyReportsFromTheSelectedDevice)
     EXPECT_EQ(GISTRING, event.inputClass);
 }
 
+TEST_F(TestPolylineDispatch, reportsOverflowWhileStillReturningTheOldestEvent)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    workstation->script.events.assign(21, {gks::InputEventKind::Trigger, {}});
+    Gevent event{};
+
+    const Gint status = gawaitevent(0.0f, &event);
+
+    EXPECT_EQ(GERROR_INPUT_QUEUE_OVERFLOW, status);
+    EXPECT_EQ(GLOCATOR, event.inputClass);
+}
+
+TEST_F(TestPolylineDispatch, inquiresTheDeviceThatOverflowedTheQueue)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    workstation->script.events.assign(21, {gks::InputEventKind::Trigger, {}});
+    Gevent event{};
+    ASSERT_EQ(GERROR_INPUT_QUEUE_OVERFLOW, gawaitevent(0.0f, &event));
+    Gevent overflow{};
+
+    const Gint status = ginqinputoverflow(&overflow);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(wsId, overflow.wsId);
+    EXPECT_EQ(GLOCATOR, overflow.inputClass);
+}
+
+TEST(TestInputQueue, rejectsAWholeGroupWhenOnlyOneSlotIsFree)
+{
+    gks::InputQueue queue;
+    for (int index = 0; index < 19; ++index)
+    {
+        queue.push({{12, 1, GFN_REQUEST_LOCATOR, Gloc{}}});
+    }
+
+    queue.push({{12, 1, GFN_REQUEST_LOCATOR, Gloc{}},
+        {12, 1, GFN_REQUEST_CHOICE, Gchoice{GC_OK, 3}}});
+    int count = 0;
+    while (queue.pop())
+    {
+        ++count;
+    }
+
+    EXPECT_EQ(19, count);
+}
+
 TEST_F(TestPolylineDispatch, awaitsAnAvailableLocatorTrigger)
 {
     workstation->script.continuousInput = true;
