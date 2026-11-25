@@ -5099,14 +5099,15 @@ Gint interpretWorkstationItem(MetafileItem type, std::istream &data)
         {
             return forActiveWorkstations([&](Gint id) { return gsetwswindow(id, &limits); });
         }
-        for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
+        const Gint validation = forActiveWorkstations([&](Gint id) {
+            const Glimit &bounds = findWorkstation(id)->deviceViewport;
+            return limits.xmin < bounds.xmin || limits.xmax > bounds.xmax
+                || limits.ymin < bounds.ymin || limits.ymax > bounds.ymax
+                ? GERROR_INVALID_ITEM_CONTENT_DATA : GERROR_NONE;
+        });
+        if (validation != GERROR_NONE)
         {
-            const Glimit &bounds = findWorkstation(g_gksState.activeWs[i])->deviceViewport;
-            if (limits.xmin < bounds.xmin || limits.xmax > bounds.xmax
-                || limits.ymin < bounds.ymin || limits.ymax > bounds.ymax)
-            {
-                return invalidMetafileData();
-            }
+            return invalidMetafileData();
         }
         return forActiveWorkstations([&](Gint id) { return gsetwsviewport(id, &limits); });
     }

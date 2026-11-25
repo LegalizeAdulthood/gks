@@ -3985,6 +3985,12 @@ protected:
         activeIds.push_back(wissId);
     }
 
+    static Gint interpretViewport(std::string_view viewport)
+    {
+        const Ggksmit item{72, static_cast<Gint>(viewport.size())};
+        return ginterpret(&item, viewport.data());
+    }
+
     void storeLine()
     {
         ASSERT_EQ(GERROR_NONE, gcreateseg(source));
@@ -3992,6 +3998,40 @@ protected:
         ASSERT_EQ(GERROR_NONE, gcloseseg());
     }
 };
+
+TEST_F(TestWissTransfer, replaysAViewportOnTheActiveDisplays)
+{
+    ASSERT_NO_FATAL_FAILURE(activateBoth());
+
+    const Gint result = interpretViewport("0 100 0 100");
+
+    ASSERT_EQ(GERROR_NONE, result);
+    for (Gint id : {firstId, secondId})
+    {
+        Gwsti state{};
+        ASSERT_EQ(GERROR_NONE, ginqwstran(id, &state));
+        EXPECT_FLOAT_EQ(100.0f, state.current.v.xmax);
+    }
+}
+
+TEST_F(TestWissTransfer, validatesEveryDisplayBeforeApplyingAViewport)
+{
+    constexpr Gint wideId = 43;
+    ASSERT_EQ(GERROR_NONE, open(wideId, "wide", GWSTYPE_TEK4014));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wideId));
+    activeIds.push_back(wideId);
+    ASSERT_EQ(GERROR_NONE, gactivatews(firstId));
+    activeIds.push_back(firstId);
+    Gwsti before{};
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wideId, &before));
+
+    const Gint result = interpretViewport("0 500 0 100");
+
+    ASSERT_EQ(GERROR_INVALID_ITEM_CONTENT_DATA, result);
+    Gwsti after{};
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wideId, &after));
+    EXPECT_FLOAT_EQ(before.request.v.xmax, after.request.v.xmax);
+}
 
 TEST_F(TestWissTransfer, associatesAnInactiveWorkstationOnce)
 {
