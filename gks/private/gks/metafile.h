@@ -47,14 +47,21 @@ struct PrimitiveBinding
     Gint index;
 };
 
+struct PrimitiveTransform
+{
+    Gfloat matrix[2][3];
+};
+
 struct MetafilePrimitive
 {
     RetainedPrimitive value;
     std::optional<PrimitiveBinding> binding;
+    std::optional<PrimitiveTransform> placement;
 };
 
 bool writeMetafilePrimitive(Workstation &workstation, const RetainedPrimitive &primitive,
-    const std::optional<PrimitiveBinding> &binding);
+    const std::optional<PrimitiveBinding> &binding,
+    const std::optional<PrimitiveTransform> &placement);
 std::optional<MetafilePrimitive> decodeMetafilePrimitive(MetafileItem type, std::string_view data);
 std::optional<IndexedPattern> readMetafilePattern(std::istream &input, std::size_t limit);
 bool metafileAtEnd(std::istream &input);

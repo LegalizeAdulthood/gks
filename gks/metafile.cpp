@@ -473,9 +473,21 @@ bool gks::metafileAtEnd(std::istream &input)
 }
 
 bool gks::writeMetafilePrimitive(Workstation &workstation, const RetainedPrimitive &primitive,
-    const std::optional<PrimitiveBinding> &binding)
+    const std::optional<PrimitiveBinding> &binding,
+    const std::optional<PrimitiveTransform> &placement)
 {
     std::ostringstream payload = metafilePayload();
+    if (placement)
+    {
+        payload << "T ";
+        for (const Gfloat (&row)[3] : placement->matrix)
+        {
+            for (Gfloat value : row)
+            {
+                payload << value << ' ';
+            }
+        }
+    }
     if (binding)
     {
         payload << "B " << binding->index << ' ';
@@ -524,6 +536,23 @@ std::optional<gks::MetafilePrimitive> gks::decodeMetafilePrimitive(
 {
     std::istringstream input{std::string(data)};
     input.imbue(std::locale::classic());
+    std::optional<PrimitiveTransform> placement;
+    if (input.peek() == 'T')
+    {
+        input.get();
+        placement.emplace();
+        for (Gfloat (&row)[3] : placement->matrix)
+        {
+            for (Gfloat &value : row)
+            {
+                if (!(input >> value) || !std::isfinite(value))
+                {
+                    return std::nullopt;
+                }
+            }
+        }
+        input >> std::ws;
+    }
     std::optional<PrimitiveBinding> binding;
     if (input.peek() == 'B')
     {
@@ -548,7 +577,7 @@ std::optional<gks::MetafilePrimitive> gks::decodeMetafilePrimitive(
     {
         return std::nullopt;
     }
-    return MetafilePrimitive{std::move(*primitive), binding};
+    return MetafilePrimitive{std::move(*primitive), binding, placement};
 }
 
 std::unique_ptr<gks::Workstation> gks::openMetafileInput(const Gconn *connection)

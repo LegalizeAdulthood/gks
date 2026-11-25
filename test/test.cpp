@@ -4395,6 +4395,90 @@ TEST_F(TestMetafile, redrawsWithTheChangedSegmentPattern)
     EXPECT_EQ((std::vector<Gint>{3}), recording->fills.back().indexedPattern->colors);
 }
 
+class TestWissMetafile : public TestMetafile
+{
+protected:
+    static constexpr Gint wissId = 29;
+    static constexpr Gint segment = 17;
+    const Gfloat shift[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
+
+    void SetUp() override
+    {
+        TestMetafile::SetUp();
+        ASSERT_EQ(GERROR_NONE, gopenws(wissId, nullptr, GWSTYPE_WISS));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wissId));
+        ASSERT_EQ(GERROR_NONE, gcreateseg(segment));
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+        ASSERT_EQ(GERROR_NONE, gdeactivatews(wissId));
+        ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_OUTPUT));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GSGOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gcloseseg());
+        }
+        Gwsstate state{};
+        if (ginqwsst(wissId, &state) == GERROR_NONE)
+        {
+            if (state == GACTIVE)
+            {
+                EXPECT_EQ(GERROR_NONE, gdeactivatews(wissId));
+            }
+            EXPECT_EQ(GERROR_NONE, gclosews(wissId));
+        }
+        TestMetafile::TearDown();
+    }
+};
+
+TEST_F(TestWissMetafile, replaysCopiedOutputWithItsPlacement)
+{
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(segment, shift));
+    ASSERT_EQ(GERROR_NONE, gcopysegws(wsId, segment));
+    ASSERT_EQ(GERROR_NONE, gclosews(wissId));
+    PolylineWorkstation *recording = nullptr;
+    ASSERT_NO_FATAL_FAILURE(reopenForReplay(recording));
+
+    ASSERT_NO_FATAL_FAILURE(replayFile());
+
+    ASSERT_EQ(1u, recording->lines.size());
+    EXPECT_FLOAT_EQ(0.375f, recording->lines.back().points.front().x);
+}
+
+TEST_F(TestWissMetafile, replaysInsertionIntoAnotherSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(segment + 1));
+    ASSERT_EQ(GERROR_NONE, ginsertseg(segment, shift));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gclosews(wissId));
+    PolylineWorkstation *recording = nullptr;
+    ASSERT_NO_FATAL_FAILURE(reopenForReplay(recording));
+
+    ASSERT_NO_FATAL_FAILURE(replayFile());
+
+    ASSERT_EQ(1u, recording->lines.size());
+    EXPECT_FLOAT_EQ(0.375f, recording->lines.back().points.front().x);
+}
+
+TEST_F(TestWissMetafile, replaysLaterChangesToAnAssociatedSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gassocsegws(wsId, segment));
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(segment, shift));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gclosews(wissId));
+    PolylineWorkstation *recording = nullptr;
+    ASSERT_NO_FATAL_FAILURE(reopenForReplay(recording));
+
+    ASSERT_NO_FATAL_FAILURE(replayFile());
+
+    ASSERT_EQ(2u, recording->lines.size());
+    EXPECT_FLOAT_EQ(0.375f, recording->lines.back().points.front().x);
+}
+
 TEST_F(TestMetafile, rejectsMalformedPolylineItems)
 {
     ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_OUTPUT));

@@ -542,10 +542,7 @@ struct Segment;
 
 using gks::PrimitiveBinding;
 
-struct PrimitiveTransform
-{
-    Gfloat matrix[2][3];
-};
+using gks::PrimitiveTransform;
 
 struct PictureEntry
 {
@@ -3998,7 +3995,7 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
 {
     if (isMetafileOutput(state))
     {
-        gks::writeMetafilePrimitive(*state.backend, entry.primitive, entry.binding);
+        gks::writeMetafilePrimitive(*state.backend, entry.primitive, entry.binding, entry.placement);
         return;
     }
     if (!entry.segment && !entry.placement)
@@ -4235,6 +4232,18 @@ GError checkWissSegment(const GWSState &wiss, Gint name)
         ? GERROR_NONE : GERROR_SEGMENT_NOT_EXIST_ON_WISS;
 }
 
+bool beginMetafileAssociation(GWSState &destination, const Gsegattr &attributes)
+{
+    using gks::MetafileItem;
+    const Gfloat (&matrix)[2][3] = attributes.segtran;
+    return recordMetafile(destination, MetafileItem::CreateSegment, attributes.seg)
+        && recordMetafile(destination, MetafileItem::SegmentTransform, attributes.seg,
+            matrix[0][0], matrix[0][1], matrix[0][2], matrix[1][0], matrix[1][1], matrix[1][2])
+        && recordMetafile(destination, MetafileItem::Visibility, attributes.seg, attributes.vis)
+        && recordMetafile(destination, MetafileItem::Highlight, attributes.seg, attributes.hilight)
+        && recordMetafile(destination, MetafileItem::Priority, attributes.seg, attributes.pri);
+}
+
 std::vector<PictureEntry> copyWissEntries(const GWSState &wiss, const Segment &segment)
 {
     std::vector<PictureEntry> entries;
@@ -4271,6 +4280,11 @@ Gint gassocsegws(Gint wsId, Gint name)
     {
         std::vector<PictureEntry> entries = copyWissEntries(*wiss, segment);
         destination->primitives.reserve(destination->primitives.size() + entries.size());
+        segment.workstations.reserve(segment.workstations.size() + 1);
+        if (!beginMetafileAssociation(*destination, segment.attributes))
+        {
+            return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
+        }
         segment.workstations.push_back(wsId);
         for (PictureEntry &entry : entries)
         {
@@ -4281,6 +4295,10 @@ Gint gassocsegws(Gint wsId, Gint name)
     catch (const std::bad_alloc &)
     {
         return reportError(GERROR_SEGMENT_STORAGE_OVERFLOW, function, g_errFile);
+    }
+    if (!recordMetafile(*destination, gks::MetafileItem::CloseSegment))
+    {
+        return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
     }
     return presentWorkstationOutput(*destination, function);
 }
@@ -4913,7 +4931,7 @@ Gint interpretPrimitive(MetafileItem type, std::string_view payload)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
         PictureEntry &entry = copies.emplace_back(
-            PictureEntry{primitive->value, g_openSegment, primitive->binding});
+            PictureEntry{primitive->value, g_openSegment, primitive->binding, primitive->placement});
         if (!entry.binding && !isWiss(state))
         {
             std::visit([&](auto &value) { limitMetafileColors(value, state.colorCount); }, entry.primitive);
