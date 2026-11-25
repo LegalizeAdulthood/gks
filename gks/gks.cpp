@@ -127,6 +127,11 @@ struct GGKSState
     // segments
     // input queue
     // current event report
+    std::array<Gint, MAX_NUM_TRANSFORMS + 1> inputPriority = [] {
+        std::array<Gint, MAX_NUM_TRANSFORMS + 1> numbers{};
+        std::iota(numbers.begin(), numbers.end(), 0);
+        return numbers;
+    }();
 };
 
 static constexpr Gtran identityNormalization{
@@ -1347,6 +1352,38 @@ Gint ginqntrannum(Gint bufSize, Gint start, Gintlist *numbers, Gint *count)
         return !numbers || !count || (bufSize > 0 && !numbers->integers)
             ? GERROR_C_NULLPTR : GERROR_NONE;
     });
+}
+
+Gint gsetviewportinputpri(Gint transform, Gint reference, Gvpri priority)
+{
+    constexpr GFunction function = GFN_SET_VIEWPORT_INPUT_PRIORITY;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (g_opState == GGKCL)
+    {
+        return reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, function, g_errFile);
+    }
+    if (transform < 0 || transform > g_gksDescription.numTrans
+        || reference < 0 || reference > g_gksDescription.numTrans)
+    {
+        return reportError(GERROR_INVALID_TRAN_NUM, function, g_errFile);
+    }
+    if (priority != GHIGHER && priority != GLOWER)
+    {
+        return reportError(GERROR_INVALID_ENUM, function, g_errFile);
+    }
+    if (transform != reference)
+    {
+        std::array<Gint, MAX_NUM_TRANSFORMS + 1> &order = g_gksState.inputPriority;
+        const auto last = std::remove(order.begin(), order.end(), transform);
+        const auto insertion = std::find(order.begin(), last, reference)
+            + (priority == GLOWER ? 1 : 0);
+        std::move_backward(insertion, last, order.end());
+        *insertion = transform;
+    }
+    return GERROR_NONE;
 }
 
 static const Gtran &normalizationTransform(Gint number)
@@ -4990,6 +5027,25 @@ Gint ginsertseg(Gint name, const Gfloat matrix[2][3])
         }
     }
     return presentImmediateOutput(function);
+}
+
+Gloc gks::mapInputPosition(Gint wsId, const Gpoint &position)
+{
+    const Gtran &mapping = findWorkstation(wsId)->transform.current;
+    const Gfloat scale = workstationScale(mapping);
+    const Gpoint ndc{mapping.w.xmin + (position.x - mapping.v.xmin) / scale,
+        mapping.w.ymin + (position.y - mapping.v.ymin) / scale};
+    for (Gint number : g_gksState.inputPriority)
+    {
+        const Gtran &normalization = normalizationTransform(number);
+        const Glimit &viewport = normalization.v;
+        if (ndc.x >= viewport.xmin && ndc.x <= viewport.xmax
+            && ndc.y >= viewport.ymin && ndc.y <= viewport.ymax)
+        {
+            return {number, denormalizePoint(ndc, normalization)};
+        }
+    }
+    return {0, ndc};
 }
 
 static GError checkTransformationArguments(const Gpoint *fixed, const Gpoint *shift,

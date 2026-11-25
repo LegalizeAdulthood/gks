@@ -671,6 +671,10 @@ typedef struct Gnumdev
 
 Gint ginqnumavailinput(Gwstype wsType, Gnumdev *value);
 
+typedef enum Gvpri { GHIGHER, GLOWER } Gvpri;
+
+Gint gsetviewportinputpri(Gint transform, Gint reference, Gvpri priority);
+
 typedef enum Gimode { GREQUEST, GSAMPLE, GEVENT } Gimode;
 typedef enum Gesw { GECHO, GNOECHO } Gesw;
 

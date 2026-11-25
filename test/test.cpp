@@ -2928,6 +2928,40 @@ TEST_P(TestAdditionalNormalization, mapsOutputThroughTheSelectedTransform)
 
 INSTANTIATE_TEST_SUITE_P(Transform, TestAdditionalNormalization, Range(3, 11));
 
+TEST_F(TestPolylineDispatch, mapsTheHighestPriorityContainingViewport)
+{
+    Glimit device{0, 200, 0, 100};
+    Glimit viewport{0.25f, 0.75f, 0.25f, 0.75f};
+    Glimit window{10, 20, 30, 40};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &device));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(2, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetwindow(2, &window));
+    ASSERT_EQ(GERROR_NONE, gsetviewportinputpri(1, 0, GHIGHER));
+    ASSERT_EQ(GERROR_NONE, gsetviewportinputpri(2, 1, GHIGHER));
+
+    const Gloc input = gks::mapInputPosition(wsId, {50, 50});
+
+    EXPECT_EQ(2, input.transform);
+    EXPECT_FLOAT_EQ(15, input.position.x);
+    EXPECT_FLOAT_EQ(35, input.position.y);
+}
+
+TEST_F(TestPolylineDispatch, mapsAnInputPointOutsideTheRaisedViewportThroughIdentity)
+{
+    Glimit device{0, 100, 0, 100};
+    Glimit viewport{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &device));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetviewportinputpri(1, 0, GHIGHER));
+
+    const Gloc input = gks::mapInputPosition(wsId, {10, 20});
+
+    EXPECT_EQ(0, input.transform);
+    EXPECT_FLOAT_EQ(0.1f, input.position.x);
+    EXPECT_FLOAT_EQ(0.2f, input.position.y);
+}
+
 TEST_F(TestPolylineDispatch, ownsTheInitialString)
 {
     char initial[] = "abc";

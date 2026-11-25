@@ -20,6 +20,9 @@ struct InputEvent
     Gpoint position;
 };
 
+// Device coordinates use the same upward axis as workstation output.
+Gloc mapInputPosition(Gint wsId, const Gpoint &position);
+
 class InputInteraction
 {
 public:
