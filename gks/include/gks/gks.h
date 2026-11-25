@@ -762,6 +762,15 @@ typedef struct Gqloc
 
 Gint greqloc(Gint wsId, Gint device, Gqloc *value);
 
+typedef struct Gqstroke
+{
+    Gistat status;
+    Gint transform;
+    size_t count;
+} Gqstroke;
+
+Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstroke *value);
+
 typedef struct Gpick
 {
     Gint segment;

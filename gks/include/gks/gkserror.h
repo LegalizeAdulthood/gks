@@ -298,6 +298,7 @@ typedef enum GFunction
     GFN_SET_STRING_MODE,
     GFN_SET_VIEWPORT_INPUT_PRIORITY,
     GFN_REQUEST_LOCATOR,
+    GFN_REQUEST_STROKE,
 } GFunction;
 
 // Non-standard

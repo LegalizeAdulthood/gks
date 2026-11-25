@@ -2996,6 +2996,44 @@ TEST_F(TestPolylineDispatch, reportsLocatorBreakWithoutAMeasure)
     EXPECT_EQ(GNONE, result.status);
 }
 
+TEST_F(TestPolylineDispatch, selectsOneViewportForTheCompleteStroke)
+{
+    Glimit device{0, 100, 0, 100};
+    Glimit viewport{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &device));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetviewportinputpri(1, 0, GHIGHER));
+    workstation->script.events = {{gks::InputEventKind::Position, {50, 50}},
+        {gks::InputEventKind::Position, {90, 80}}, {gks::InputEventKind::Trigger, {}}};
+    Gpoint points[4]{};
+    Gqstroke result{};
+
+    const Gint status = greqstroke(wsId, 1, points, numOf(points), &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    ASSERT_EQ(2u, result.count);
+    EXPECT_EQ(0, result.transform);
+    EXPECT_FLOAT_EQ(0.5f, points[0].x);
+    EXPECT_FLOAT_EQ(0.9f, points[1].x);
+}
+
+TEST_F(TestPolylineDispatch, capsTheStrokeAtTheDeviceBufferSize)
+{
+    const Gdefstroke setup{1, {0, 100, 0, 100}, 1};
+    ASSERT_EQ(GERROR_NONE, ginitstroke(wsId, 1, 0, nullptr, 0, &setup));
+    workstation->script.events = {{gks::InputEventKind::Position, {10, 10}},
+        {gks::InputEventKind::Position, {20, 20}}, {gks::InputEventKind::Trigger, {}}};
+    Gpoint points[2]{};
+    Gqstroke result{};
+
+    const Gint status = greqstroke(wsId, 1, points, numOf(points), &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_EQ(1u, result.count);
+}
+
 TEST_F(TestPolylineDispatch, ownsTheInitialString)
 {
     char initial[] = "abc";

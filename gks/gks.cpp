@@ -5029,23 +5029,35 @@ Gint ginsertseg(Gint name, const Gfloat matrix[2][3])
     return presentImmediateOutput(function);
 }
 
-Gloc gks::mapInputPosition(Gint wsId, const Gpoint &position)
+static Gpoint deviceToNdc(Gint wsId, const Gpoint &position)
 {
     const Gtran &mapping = findWorkstation(wsId)->transform.current;
-    const Gfloat scale = workstationScale(mapping);
-    const Gpoint ndc{mapping.w.xmin + (position.x - mapping.v.xmin) / scale,
+    const Gfloat scale = gks::workstationScale(mapping);
+    return {mapping.w.xmin + (position.x - mapping.v.xmin) / scale,
         mapping.w.ymin + (position.y - mapping.v.ymin) / scale};
+}
+
+static Gint selectInputTransform(const Gpoint *first, const Gpoint *last)
+{
     for (Gint number : g_gksState.inputPriority)
     {
-        const Gtran &normalization = normalizationTransform(number);
-        const Glimit &viewport = normalization.v;
-        if (ndc.x >= viewport.xmin && ndc.x <= viewport.xmax
-            && ndc.y >= viewport.ymin && ndc.y <= viewport.ymax)
+        const Glimit &viewport = normalizationTransform(number).v;
+        if (std::all_of(first, last, [&](const Gpoint &point) {
+                return point.x >= viewport.xmin && point.x <= viewport.xmax
+                    && point.y >= viewport.ymin && point.y <= viewport.ymax;
+            }))
         {
-            return {number, denormalizePoint(ndc, normalization)};
+            return number;
         }
     }
-    return {0, ndc};
+    return 0;
+}
+
+Gloc gks::mapInputPosition(Gint wsId, const Gpoint &position)
+{
+    const Gpoint ndc = deviceToNdc(wsId, position);
+    const Gint transform = selectInputTransform(&ndc, &ndc + 1);
+    return {transform, denormalizePoint(ndc, normalizationTransform(transform))};
 }
 
 template<typename Setup, typename Reset, typename Accept>
@@ -5113,6 +5125,66 @@ Gint greqloc(Gint wsId, Gint device, Gqloc *value)
         }
     }
     return error;
+}
+
+Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstroke *value)
+{
+    constexpr GFunction function = GFN_REQUEST_STROKE;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    std::array<Gpoint, 64> measure{};
+    Gint initialTransform = 0;
+    size_t count = 0;
+    Gdefstroke setup{};
+    if (const Gint error = ginqstrokest(wsId, device, &initialTransform, measure.data(),
+            measure.size(), &count, &setup))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (!value || (capacity && !points))
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+
+    Gistat status = GNONE;
+    const Gint error = runDeviceRequest(wsId, setup, function, status, [&] {
+        const Gtran &normalization = normalizationTransform(initialTransform);
+        for (size_t i = 0; i < count; ++i)
+        {
+            measure[i] = normalizePoint(measure[i], normalization);
+        }
+    }, [&](const gks::InputEvent &event) {
+        if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position)
+            && count < static_cast<size_t>(setup.maxPoints))
+        {
+            measure[count++] = deviceToNdc(wsId, event.position);
+        }
+        return event.kind == gks::InputEventKind::Trigger;
+    });
+    if (error != GERROR_NONE)
+    {
+        return error;
+    }
+    if (status == GNONE)
+    {
+        value->status = status;
+        return GERROR_NONE;
+    }
+    if (count > capacity)
+    {
+        return reportError(GERROR_INITIAL_STROKE_POINTS_EXCEED_BUFFER, function, g_errFile);
+    }
+    const Gint transform = count ? selectInputTransform(measure.data(), measure.data() + count)
+        : initialTransform;
+    const Gtran &normalization = normalizationTransform(transform);
+    for (size_t i = 0; i < count; ++i)
+    {
+        points[i] = denormalizePoint(measure[i], normalization);
+    }
+    *value = {GOK, transform, count};
+    return GERROR_NONE;
 }
 
 static GError checkTransformationArguments(const Gpoint *fixed, const Gpoint *shift,
