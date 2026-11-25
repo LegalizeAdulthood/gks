@@ -812,6 +812,7 @@ typedef struct Gqpick
 } Gqpick;
 
 Gint greqpick(Gint wsId, Gint device, Gqpick *value);
+Gint gsamplepick(Gint wsId, Gint device, Gqpick *value);
 
 Gint gsetlocmode(Gint wsId, Gint device, Gimode mode, Gesw echo);
 Gint gsetstrokemode(Gint wsId, Gint device, Gimode mode, Gesw echo);

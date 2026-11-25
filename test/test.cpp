@@ -4412,6 +4412,36 @@ TEST_F(TestPickGeometry, hitsAnAffineCellInsideTheTransformedOutline)
     EXPECT_EQ(1, hit->segment);
 }
 
+TEST_F(TestPickGeometry, samplesPickWithoutATrigger)
+{
+    ASSERT_NO_FATAL_FAILURE(addLine(1, 0.75f, GDETECTABLE));
+    first->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(firstId, 1, GSAMPLE, GNOECHO));
+    first->script.events = {{gks::InputEventKind::Position, {50, 50}}};
+    Gqpick result{};
+
+    const Gint status = gsamplepick(firstId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(11, result.pick.identifier);
+}
+
+TEST_F(TestPickGeometry, missesTheUninkedCenterOfACircleMarker)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_CIRCLE));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(4.0f));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetdet(1, GDETECTABLE));
+
+    const std::optional<Gpick> hit = gks::pickInputGeometry(firstId, {50, 50});
+
+    EXPECT_FALSE(hit);
+}
+
 TEST_F(TestPickGeometry, requestsTheTriggeredPick)
 {
     ASSERT_NO_FATAL_FAILURE(addLine(1, 0.75f, GDETECTABLE));

@@ -611,6 +611,7 @@ struct LogicalInput
     std::optional<InputDevice<Gdefchoice, Gint>> choice;
     std::optional<Gint> currentChoice;
     std::optional<InputDevice<Gdefpick, Gpick>> pick;
+    std::optional<Gpoint> currentPickPosition;
     std::optional<InputDevice<Gdefstroke, InitialStroke>> stroke;
     std::optional<InitialStroke> currentStroke;
     std::optional<InputDevice<Gdefstring, std::string>> string;
@@ -3312,6 +3313,10 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
         {
             state->input.currentChoice.reset();
         }
+        if (count == &Gnumdev::pick)
+        {
+            state->input.currentPickPosition.reset();
+        }
     }
     control = {mode, echo};
     return GERROR_NONE;
@@ -5705,10 +5710,36 @@ bool hitsPrimitive(RetainedPolymarker &markers, const Gfloat matrix[2][3],
     const Gfloat nominalRadius = markers.type == GMK_DOT ? 0.5f : gks::nominalMarkerRadius;
     const Gfloat radius = std::clamp(nominalRadius * markers.size, 1.0f, gks::maxMarkerRadius)
         / measure.scale;
-    return std::any_of(markers.centers.begin(), markers.centers.end(), [&](const Gpoint &center) {
-        return inPickBounds(center, clip)
-            && nearPickEdge(measure.point, center, center, measure.aperture + radius);
-    });
+    for (const Gpoint &center : markers.centers)
+    {
+        if (!inPickBounds(center, clip))
+        {
+            continue;
+        }
+        if (markers.type == GMK_DOT)
+        {
+            if (nearPickEdge(measure.point, center, center, measure.aperture + radius))
+            {
+                return true;
+            }
+            continue;
+        }
+        bool hit = false;
+        gks::forEachMarkerStroke(center, markers.type, radius, [&](const std::vector<Gpoint> &path) {
+            gks::forEachClippedPolyline(path, clip, [&](const std::vector<Gpoint> &clipped) {
+                for (size_t index = 1; index < clipped.size() && !hit; ++index)
+                {
+                    hit = nearPickEdge(measure.point, clipped[index - 1], clipped[index],
+                        measure.aperture);
+                }
+            });
+        });
+        if (hit)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool hitsPrimitive(gks::FillArea &area, const Gfloat matrix[2][3],
@@ -5804,6 +5835,31 @@ static void updatePickMeasure(std::optional<Gpick> &measure, Gint wsId,
     }
 }
 
+static std::optional<Gpick> currentPickMeasure(const GWSState &state)
+{
+    if (state.input.currentPickPosition)
+    {
+        return gks::pickInputGeometry(state.id, *state.input.currentPickPosition);
+    }
+    if (state.input.pick && validInitialPick(state.id, state.input.pick->initial))
+    {
+        return state.input.pick->initial;
+    }
+    return std::nullopt;
+}
+
+Gint gsamplepick(Gint wsId, Gint device, Gqpick *value)
+{
+    if (const Gint error = sampleDevice(wsId, device, &Gnumdev::pick,
+            GFN_SAMPLE_PICK, value != nullptr))
+    {
+        return error;
+    }
+    const std::optional<Gpick> pick = currentPickMeasure(*findWorkstation(wsId));
+    *value = {pick ? GP_OK : GP_NOPICK, pick.value_or(Gpick{})};
+    return GERROR_NONE;
+}
+
 Gint greqpick(Gint wsId, Gint device, Gqpick *value)
 {
     constexpr GFunction function = GFN_REQUEST_PICK;
@@ -5883,6 +5939,11 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         }
         const Gint limit = input.choice ? input.choice->setup.maxChoices : 9;
         updateChoiceMeasure(*input.currentChoice, limit, event);
+    }
+    if (input.controls[inputClassIndex(&Gnumdev::pick)].mode != GREQUEST
+        && event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
+    {
+        input.currentPickPosition = event.position;
     }
 }
 

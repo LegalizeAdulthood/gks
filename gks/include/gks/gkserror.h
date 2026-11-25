@@ -309,6 +309,7 @@ typedef enum GFunction
     GFN_SAMPLE_STROKE,
     GFN_SAMPLE_VALUATOR,
     GFN_SAMPLE_CHOICE,
+    GFN_SAMPLE_PICK,
 } GFunction;
 
 // Non-standard
