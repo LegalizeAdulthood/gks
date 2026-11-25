@@ -64,7 +64,6 @@ static Gopst g_opState = GGKCL;
 enum
 {
     MAX_WORKSTATIONS = 8,
-    MAX_SEGMENT_ASSOC = 0,
     MAX_NUM_TRANSFORMS = 10,
     MAX_NUM_COLORS = 64
 };
@@ -79,7 +78,7 @@ struct GGKSDescription
 static GGKSDescription g_gksDescription =
 {
     GLMA,
-    { MAX_WORKSTATIONS, MAX_WORKSTATIONS, MAX_SEGMENT_ASSOC },
+    { MAX_WORKSTATIONS, MAX_WORKSTATIONS, MAX_WORKSTATIONS },
     MAX_NUM_TRANSFORMS
 };
 
@@ -4827,6 +4826,11 @@ Gint ginqtextextent(Gint wsId, Gpoint *pos, const Gchar *text, Gextent *value)
     else if (!state)
     {
         error = GERROR_WS_NOT_OPEN;
+    }
+    else if (const Gwscat category = findWorkstationType(state->type)->category;
+        category != GOUTPUT && category != GOUTIN)
+    {
+        error = GERROR_WS_NOT_OUTPUT_OUTIN;
     }
     else if (!pos || !text || !value)
     {

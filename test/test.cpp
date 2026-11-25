@@ -210,6 +210,16 @@ TEST_F(TestWiss, rejectsLineRepresentationInquiry)
     EXPECT_EQ(GERROR_WS_IS_WISS, status);
 }
 
+TEST_F(TestWiss, rejectsTextExtentOnWiss)
+{
+    Gpoint position{};
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wissId, &position, "Text", &extent);
+
+    EXPECT_EQ(GERROR_WS_NOT_OUTPUT_OUTIN, status);
+}
+
 TEST_F(TestWiss, retainsSegmentAfterDeactivation)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wissId));
@@ -305,7 +315,7 @@ TEST_F(TestGKSOpen, maximumWorkstationNumbers)
     ASSERT_EQ(GERROR_NONE, status);
     ASSERT_EQ(8, value.open);
     ASSERT_EQ(8, value.active);
-    ASSERT_EQ(0, value.assoc);
+    ASSERT_EQ(8, value.assoc);
 }
 
 TEST_F(TestGKSOpen, initialClippingIndicator)
