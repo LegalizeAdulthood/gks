@@ -3,15 +3,18 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 
+#include <string_view>
+
 namespace gks
 {
-enum class InputEventKind { Position, Key, Trigger, Break, Closed, Failed };
+enum class InputEventKind { Position, Key, CursorLeft, CursorRight, Trigger, Break, Closed, Failed };
 enum class RequestResult { Completed, Break, Closed, Failed };
 
 struct InputPrompt
 {
     Gesw echo;
     Glimit area;
+    std::string_view initialText{};
 };
 
 struct InputEvent
@@ -46,6 +49,8 @@ public:
     virtual ~RequestInput() = default;
     virtual bool begin(const InputPrompt &prompt) = 0;
     virtual InputEvent read() = 0;
+    virtual void echoText([[maybe_unused]] std::string_view text,
+        [[maybe_unused]] std::size_t cursor) {}
     virtual void end() = 0;
 };
 

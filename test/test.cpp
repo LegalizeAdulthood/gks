@@ -3099,6 +3099,37 @@ INSTANTIATE_TEST_SUITE_P(Choice, TestChoiceWithoutSelection,
         return info.param == gks::InputEventKind::Break ? "Break" : "NoChoice";
     });
 
+TEST_F(TestPolylineDispatch, editsStringAtTheInitialCursor)
+{
+    const Gdefstring setup{1, {0, 100, 0, 100}, 72, 2};
+    ASSERT_EQ(GERROR_NONE, ginitstring(wsId, 1, "ac", &setup));
+    workstation->script.events = {{gks::InputEventKind::Key, {}, 'b'},
+        {gks::InputEventKind::Trigger, {}}};
+    Gchar output[8]{};
+    Gistat status = GNONE;
+
+    const Gint result = greqstring(wsId, 1, output, sizeof(output), &status);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(GOK, status);
+    EXPECT_STREQ("abc", output);
+}
+
+TEST_F(TestPolylineDispatch, boundsStringEditingByDeviceCapacity)
+{
+    const Gdefstring setup{1, {0, 100, 0, 100}, 2, 3};
+    ASSERT_EQ(GERROR_NONE, ginitstring(wsId, 1, "ab", &setup));
+    workstation->script.events = {{gks::InputEventKind::Key, {}, 'c'},
+        {gks::InputEventKind::Trigger, {}}};
+    Gchar output[8]{};
+    Gistat status = GNONE;
+
+    const Gint result = greqstring(wsId, 1, output, sizeof(output), &status);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_STREQ("ab", output);
+}
+
 TEST_F(TestPolylineDispatch, ownsTheInitialString)
 {
     char initial[] = "abc";

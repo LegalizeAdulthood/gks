@@ -5062,7 +5062,7 @@ Gloc gks::mapInputPosition(Gint wsId, const Gpoint &position)
 
 template<typename Setup, typename Reset, typename Accept>
 static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
-    Gistat &status, const Reset &reset, const Accept &accept)
+    Gistat &status, const Reset &reset, const Accept &accept, std::string_view initialText = {})
 {
     if (setup.mode != GREQUEST)
     {
@@ -5079,7 +5079,7 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
         return interaction.status();
     }
     const gks::RequestResult result = gks::runInputRequest(
-        *input, {setup.echo, setup.echoArea}, reset, accept);
+        *input, {setup.echo, setup.echoArea, initialText}, reset, accept);
     if (result == gks::RequestResult::Failed)
     {
         return reportError(GERROR_IO_ERROR_WHILE_READING_WS, function, g_errFile);
@@ -5265,6 +5265,93 @@ Gint greqchoice(Gint wsId, Gint device, Gchoice *value)
         }
     }
     return error;
+}
+
+static void editInputString(const gks::InputEvent &event,
+    Gchar *text, size_t &length, size_t &cursor, size_t limit)
+{
+    switch (event.kind)
+    {
+    case gks::InputEventKind::CursorLeft:
+        if (cursor)
+        {
+            --cursor;
+        }
+        break;
+    case gks::InputEventKind::CursorRight:
+        if (cursor < length)
+        {
+            ++cursor;
+        }
+        break;
+    case gks::InputEventKind::Key:
+        if (event.key == '\b' && cursor)
+        {
+            std::move(text + cursor, text + length + 1, text + cursor - 1);
+            --cursor;
+            --length;
+        }
+        else if (event.key >= ' ' && event.key <= '~' && length < limit)
+        {
+            std::move_backward(text + cursor, text + length + 1, text + length + 2);
+            text[cursor++] = event.key;
+            ++length;
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+Gint greqstring(Gint wsId, Gint device, Gchar *text, size_t capacity, Gistat *status)
+{
+    constexpr GFunction function = GFN_REQUEST_STRING;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    std::array<Gchar, 73> measure{};
+    Gdefstring setup{};
+    if (const Gint error = ginqstringst(wsId, device, measure.data(), measure.size(), &setup))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (!text || !status)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    size_t length = std::char_traits<Gchar>::length(measure.data());
+    size_t cursor = static_cast<size_t>(setup.cursor - 1);
+    Gistat outcome = GNONE;
+    gks::RequestInput *input = findWorkstation(wsId)->backend->requestInput();
+    const Gint error = runDeviceRequest(wsId, setup, function, outcome, [] {},
+        [&](const gks::InputEvent &event) {
+            if (event.kind == gks::InputEventKind::Trigger)
+            {
+                return true;
+            }
+            editInputString(event, measure.data(), length, cursor,
+                static_cast<size_t>(setup.maxCharacters));
+            if (setup.echo == GECHO)
+            {
+                input->echoText({measure.data(), length}, cursor);
+            }
+            return false;
+        }, {measure.data(), length});
+    if (error != GERROR_NONE)
+    {
+        return error;
+    }
+    if (outcome == GOK)
+    {
+        if (capacity <= length)
+        {
+            return reportError(GERROR_STRING_EXCEEDS_BUFFER, function, g_errFile);
+        }
+        std::copy_n(measure.data(), length + 1, text);
+    }
+    *status = outcome;
+    return GERROR_NONE;
 }
 
 static GError checkTransformationArguments(const Gpoint *fixed, const Gpoint *shift,
