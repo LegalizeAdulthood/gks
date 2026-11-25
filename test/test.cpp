@@ -3208,6 +3208,33 @@ TEST_F(TestPolylineDispatch, setsStringRequestEchoOff)
     EXPECT_EQ(GNOECHO, state.echo);
 }
 
+TEST_F(TestPolylineDispatch, samplesAChoiceWithoutATrigger)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(wsId, 1, GSAMPLE, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Key, {}, '3'}};
+    Gchoice value{};
+
+    const Gint status = gsamplechoice(wsId, 1, &value);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GC_OK, value.status);
+    EXPECT_EQ(3, value.choice);
+}
+
+TEST_F(TestPolylineDispatch, samplesNoChoiceAfterAnInvalidKey)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(wsId, 1, GSAMPLE, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Key, {}, 'x'}};
+    Gchoice value{};
+
+    const Gint status = gsamplechoice(wsId, 1, &value);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GC_NOCHOICE, value.status);
+}
+
 TEST_F(TestPolylineDispatch, samplesAValuatorWhileTyping)
 {
     workstation->script.continuousInput = true;

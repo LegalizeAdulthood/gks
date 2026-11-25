@@ -609,6 +609,7 @@ struct LogicalInput
     std::optional<InputDevice<Gdefval, Gfloat>> valuator;
     std::optional<ValuatorMeasure> currentValuator;
     std::optional<InputDevice<Gdefchoice, Gint>> choice;
+    std::optional<Gint> currentChoice;
     std::optional<InputDevice<Gdefpick, Gpick>> pick;
     std::optional<InputDevice<Gdefstroke, InitialStroke>> stroke;
     std::optional<InitialStroke> currentStroke;
@@ -3307,6 +3308,10 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
         {
             state->input.currentValuator.reset();
         }
+        if (count == &Gnumdev::choice)
+        {
+            state->input.currentChoice.reset();
+        }
     }
     control = {mode, echo};
     return GERROR_NONE;
@@ -5497,6 +5502,19 @@ static void updateChoiceMeasure(Gint &measure, Gint maxChoices, const gks::Input
     }
 }
 
+Gint gsamplechoice(Gint wsId, Gint device, Gchoice *value)
+{
+    if (const Gint error = sampleDevice(wsId, device, &Gnumdev::choice,
+            GFN_SAMPLE_CHOICE, value != nullptr))
+    {
+        return error;
+    }
+    const LogicalInput &input = findWorkstation(wsId)->input;
+    const Gint choice = input.currentChoice.value_or(input.choice ? input.choice->initial : 0);
+    *value = {choice ? GC_OK : GC_NOCHOICE, choice};
+    return GERROR_NONE;
+}
+
 Gint greqchoice(Gint wsId, Gint device, Gchoice *value)
 {
     constexpr GFunction function = GFN_REQUEST_CHOICE;
@@ -5856,6 +5874,15 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         ValuatorMeasure &measure = *input.currentValuator;
         updateValuatorMeasure(measure.value, measure.digits, setup,
             *state.backend->requestInput(), event, valuatorMode);
+    }
+    if (input.controls[inputClassIndex(&Gnumdev::choice)].mode != GREQUEST)
+    {
+        if (!input.currentChoice)
+        {
+            input.currentChoice = input.choice ? input.choice->initial : 0;
+        }
+        const Gint limit = input.choice ? input.choice->setup.maxChoices : 9;
+        updateChoiceMeasure(*input.currentChoice, limit, event);
     }
 }
 
