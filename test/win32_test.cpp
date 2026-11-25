@@ -69,6 +69,41 @@ protected:
     }
 };
 
+TEST_F(TestWin32, samplesLocatorFromNativeMotion)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    ASSERT_TRUE(PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(100, 100)));
+    Gloc result{};
+
+    const Gint status = gsampleloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(0.5f, result.position.x);
+}
+
+TEST_F(TestWin32, groupsNativeEventsForAllSixLogicalClasses)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetstrokemode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_TRUE(PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(100, 100)));
+    std::vector<Giclass> classes;
+
+    for (int i = 0; i < 6; ++i)
+    {
+        Gevent event{};
+        ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+        classes.push_back(event.inputClass);
+    }
+
+    std::sort(classes.begin(), classes.end());
+    const std::vector<Giclass> expected{GLOCATOR, GISTROKE, GVALUATOR, GCHOICE, GPICK, GISTRING};
+    EXPECT_EQ(expected, classes);
+}
+
 TEST_F(TestWin32, requestsLocatorFromANativeButtonMessage)
 {
     ASSERT_TRUE(PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(100, 100)));

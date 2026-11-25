@@ -522,6 +522,31 @@ public:
     bool supportsInteractiveInput() const override { return window != nullptr; }
     gks::RequestInput *requestInput() override { return this; }
 
+    GError changeMode(GFunction function, [[maybe_unused]] Gint device,
+        Gimode mode, Gesw echo) override
+    {
+        if (!window)
+        {
+            return GERROR_IO_ERROR_WHILE_READING_WS;
+        }
+        continuousModes.set(function, mode, echo);
+        if (!continuousModes.echoed() && !requestingInput)
+        {
+            restoreInputTitle();
+        }
+        return GERROR_NONE;
+    }
+
+    void stopContinuousInput() override
+    {
+        continuousModes = {};
+        if (!requestingInput)
+        {
+            restoreInputTitle();
+            pendingTrigger = false;
+        }
+    }
+
     bool begin(const gks::InputPrompt &prompt) override
     {
         if (!window)
@@ -542,7 +567,10 @@ public:
         return true;
     }
 
-    gks::InputEvent read() override
+    gks::InputEvent read() override { return nextInput(true); }
+    gks::InputEvent poll() override { return nextInput(false); }
+
+    gks::InputEvent nextInput(bool blocking)
     {
         using gks::InputEventKind;
         if (pendingTrigger)
@@ -553,12 +581,24 @@ public:
         while (window && !interrupted)
         {
             MSG message{};
-            const BOOL received = GetMessageW(&message, nullptr, 0, 0);
-            if (received == -1)
+            if (blocking)
             {
-                return {InputEventKind::Failed, {}};
+                const BOOL received = GetMessageW(&message, window, 0, 0);
+                if (received == -1)
+                {
+                    return {InputEventKind::Failed, {}};
+                }
+                if (!received)
+                {
+                    PostQuitMessage(static_cast<int>(message.wParam));
+                    return {InputEventKind::Closed, {}};
+                }
             }
-            if (!received)
+            else if (!PeekMessageW(&message, window, 0, 0, PM_REMOVE))
+            {
+                return {InputEventKind::Idle, {}};
+            }
+            else if (message.message == WM_QUIT)
             {
                 PostQuitMessage(static_cast<int>(message.wParam));
                 return {InputEventKind::Closed, {}};
@@ -635,10 +675,7 @@ public:
         {
             ReleaseCapture();
         }
-        if (window && savedTitle)
-        {
-            SetWindowTextW(window, savedTitle->c_str());
-        }
+        restoreInputTitle();
         if (requestCursor)
         {
             SetCursor(previousCursor);
@@ -658,7 +695,8 @@ public:
             dirty = false;
         }
         MSG message{};
-        while (window && !requestingInput && PeekMessageW(&message, window, 0, 0, PM_REMOVE))
+        while (window && !requestingInput && !continuousModes.active()
+            && PeekMessageW(&message, window, 0, 0, PM_REMOVE))
         {
             DispatchMessageW(&message);
         }
@@ -917,11 +955,12 @@ private:
                 owner->interrupted = true;
                 PostMessageW(handle, WM_NULL, 0, 0);
             }
-            if (message == WM_SETCURSOR && owner->requestCursor && LOWORD(lParam) == HTCLIENT)
-            {
-                SetCursor(owner->requestCursor);
-                return TRUE;
-            }
+        }
+        if (owner && message == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT
+            && (owner->requestCursor || owner->continuousModes.echoed()))
+        {
+            SetCursor(owner->requestCursor ? owner->requestCursor : LoadCursor(nullptr, IDC_CROSS));
+            return TRUE;
         }
         if (owner && message == WM_PAINT)
         {
@@ -950,6 +989,16 @@ private:
     std::optional<std::wstring> savedTitle;
     HCURSOR requestCursor = nullptr;
     HCURSOR previousCursor = nullptr;
+    void restoreInputTitle()
+    {
+        if (window && savedTitle)
+        {
+            SetWindowTextW(window, savedTitle->c_str());
+        }
+        savedTitle.reset();
+    }
+
+    gks::ContinuousInputModes continuousModes;
     bool requestingInput = false;
     bool interrupted = false;
     bool pendingTrigger = false;
