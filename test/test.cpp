@@ -1,6 +1,7 @@
 #include <workstation_test_support.h>
 
 #include <gks/workstation.h>
+#include <gks/request_input.h>
 
 #include <vector>
 
@@ -31,6 +32,77 @@ void PrintTo(const Gidim &dimensions, std::ostream *output)
 {
     *output << dimensions.x_dim << " x " << dimensions.y_dim;
 }
+
+class ScriptedRequest : public gks::RequestInput
+{
+public:
+    std::vector<gks::InputEvent> events;
+    std::size_t next = 0;
+    Gint begins = 0;
+    Gint ends = 0;
+
+    bool begin([[maybe_unused]] const gks::InputPrompt &prompt) override
+    {
+        ++begins;
+        return true;
+    }
+
+    gks::InputEvent read() override
+    {
+        return events.at(next++);
+    }
+
+    void end() override
+    {
+        ++ends;
+    }
+};
+
+TEST(TestRequestInteraction, startsFromAResetMeasure)
+{
+    ScriptedRequest backend;
+    backend.events = {{gks::InputEventKind::Trigger, {}}};
+    const gks::InputPrompt prompt{GECHO, {0, 1, 0, 1}};
+    Gint measure = 10;
+
+    const gks::RequestResult result = gks::runInputRequest(backend, prompt,
+        [&] { measure = 1; }, [](const gks::InputEvent &event) {
+            return event.kind == gks::InputEventKind::Trigger;
+        });
+
+    ASSERT_EQ(gks::RequestResult::Completed, result);
+    EXPECT_EQ(1, measure);
+}
+
+class TestRequestEnd : public TestWithParam<gks::InputEventKind>
+{
+};
+
+TEST_P(TestRequestEnd, restoresTemporaryState)
+{
+    ScriptedRequest backend;
+    backend.events = {{GetParam(), {}}};
+    const gks::InputPrompt prompt{GECHO, {0, 1, 0, 1}};
+
+    gks::runInputRequest(backend, prompt, [] {}, [](const gks::InputEvent &event) {
+        return event.kind == gks::InputEventKind::Trigger;
+    });
+
+    EXPECT_EQ(1, backend.ends);
+}
+
+INSTANTIATE_TEST_SUITE_P(Termination, TestRequestEnd, Values(gks::InputEventKind::Trigger,
+    gks::InputEventKind::Break, gks::InputEventKind::Closed, gks::InputEventKind::Failed),
+    [](const TestParamInfo<gks::InputEventKind> &info) -> std::string {
+        switch (info.param)
+        {
+        case gks::InputEventKind::Trigger: return "Trigger";
+        case gks::InputEventKind::Break: return "Break";
+        case gks::InputEventKind::Closed: return "Closed";
+        case gks::InputEventKind::Failed: return "Failed";
+        default: return "Unexpected";
+        }
+    });
 
 TEST(TestGKS, initiallyClosed)
 {
