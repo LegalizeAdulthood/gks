@@ -557,6 +557,203 @@ INSTANTIATE_TEST_SUITE_P(Profiles, TestNativeTerminalRequests,
     testing::Values(GWSTYPE_TEK4010, GWSTYPE_TEK4014, GWSTYPE_TEK4014_ENHANCED,
         GWSTYPE_TEK4105, GWSTYPE_TEK4205, GWSTYPE_HP2648A));
 
+class TestNativeTerminalContinuousInput : public TestNativeTerminalRequests
+{
+protected:
+    Gevent awaitReport()
+    {
+        Gevent event{};
+        EXPECT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+        return event;
+    }
+};
+
+TEST_P(TestNativeTerminalContinuousInput, samplesTheCursorWithoutBlocking)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    terminal->reads = {cursorReport('a')};
+    Gloc measure{};
+
+    const Gint status = gsampleloc(wsId, 1, &measure);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.5f, measure.position.x);
+}
+
+TEST_P(TestNativeTerminalContinuousInput, samplesTheCurrentStroke)
+{
+    ASSERT_EQ(GERROR_NONE, gsetstrokemode(wsId, 1, GSAMPLE, GNOECHO));
+    terminal->reads = {cursorReport('a')};
+    Gpoint point{};
+    Gqstroke measure{};
+
+    const Gint status = gsamplestroke(wsId, 1, &point, 1, &measure);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1u, measure.count);
+}
+
+TEST_P(TestNativeTerminalContinuousInput, samplesTheCurrentValuator)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 1, GSAMPLE, GNOECHO));
+    terminal->reads = {storageTube() ? cursorReport('a') : "0.25"};
+    Gfloat measure{};
+
+    const Gint status = gsampleval(wsId, 1, &measure);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_GT(measure, 0.0f);
+}
+
+TEST_P(TestNativeTerminalContinuousInput, samplesTheCurrentChoice)
+{
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(wsId, 1, GSAMPLE, GNOECHO));
+    terminal->reads = {"3"};
+    Gchoice measure{};
+
+    const Gint status = gsamplechoice(wsId, 1, &measure);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(3, measure.choice);
+}
+
+TEST_P(TestNativeTerminalContinuousInput, samplesTheCurrentPick)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint line[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(line), line));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetdet(1, GDETECTABLE));
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(wsId, 1, GSAMPLE, GNOECHO));
+    terminal->reads = {cursorReport('a')};
+    Gqpick measure{};
+
+    const Gint status = gsamplepick(wsId, 1, &measure);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GP_OK, measure.status);
+}
+
+TEST_P(TestNativeTerminalContinuousInput, samplesTheCurrentString)
+{
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GSAMPLE, GNOECHO));
+    terminal->reads = {"a", "b"};
+    char measure[3]{};
+
+    const Gint status = gsamplestring(wsId, 1, measure, sizeof(measure));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_STREQ("ab", measure);
+}
+
+TEST_P(TestNativeTerminalContinuousInput, deliversLocatorEvents)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    terminal->reads = {cursorReport('a')};
+
+    const Gevent event = awaitReport();
+
+    EXPECT_EQ(GLOCATOR, event.inputClass);
+}
+
+TEST_P(TestNativeTerminalContinuousInput, deliversStrokeEvents)
+{
+    ASSERT_EQ(GERROR_NONE, gsetstrokemode(wsId, 1, GEVENT, GNOECHO));
+    terminal->reads = {cursorReport('a'), cursorReport('.')};
+
+    const Gevent event = awaitReport();
+
+    EXPECT_EQ(GISTROKE, event.inputClass);
+}
+
+TEST_P(TestNativeTerminalContinuousInput, deliversValuatorEvents)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 1, GEVENT, GNOECHO));
+    terminal->reads = {storageTube() ? cursorReport('a') : "0.25\r"};
+
+    const Gevent event = awaitReport();
+
+    EXPECT_EQ(GVALUATOR, event.inputClass);
+}
+
+TEST_P(TestNativeTerminalContinuousInput, deliversChoiceEvents)
+{
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(wsId, 1, GEVENT, GNOECHO));
+    terminal->reads = {"3\r"};
+
+    const Gevent event = awaitReport();
+
+    EXPECT_EQ(GCHOICE, event.inputClass);
+}
+
+TEST_P(TestNativeTerminalContinuousInput, deliversPickEvents)
+{
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(wsId, 1, GEVENT, GNOECHO));
+    terminal->reads = {cursorReport('a')};
+
+    const Gevent event = awaitReport();
+
+    EXPECT_EQ(GPICK, event.inputClass);
+}
+
+TEST_P(TestNativeTerminalContinuousInput, deliversStringEvents)
+{
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GEVENT, GNOECHO));
+    terminal->reads = {"ab\r"};
+
+    const Gevent event = awaitReport();
+
+    EXPECT_EQ(GISTRING, event.inputClass);
+}
+
+TEST_P(TestNativeTerminalContinuousInput, rearmsAfterDeliveringACursorReport)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    terminal->reads = {cursorReport('a')};
+    ASSERT_EQ(GLOCATOR, awaitReport().inputClass);
+    terminal->reads = {cursorReport('b')};
+
+    const Gevent event = awaitReport();
+
+    EXPECT_EQ(GLOCATOR, event.inputClass);
+}
+
+INSTANTIATE_TEST_SUITE_P(Storage, TestNativeTerminalContinuousInput,
+    testing::Values(GWSTYPE_TEK4010, GWSTYPE_TEK4014, GWSTYPE_TEK4014_ENHANCED));
+
+class TestColorTerminalContinuousInput : public TestNativeTerminalRequests {};
+
+TEST_P(TestColorTerminalContinuousInput, restoresTheDialogAfterLeavingSampleMode)
+{
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GSAMPLE, GECHO));
+    terminal->output.clear();
+    terminal->reads = {"x"};
+    char measure[2]{};
+    ASSERT_EQ(GERROR_NONE, gsamplestring(wsId, 1, measure, sizeof(measure)));
+
+    const Gint status = gsetstringmode(wsId, 1, GREQUEST, GNOECHO);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ("\x1bKA1\x1f\x1bLV1\rString: \rString: x\x1bLV0\x1bKA0\x1f",
+        terminal->output);
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4105, TestNativeTerminalContinuousInput,
+    testing::Values(GWSTYPE_TEK4105));
+
+INSTANTIATE_TEST_SUITE_P(Tek4105, TestColorTerminalContinuousInput,
+    testing::Values(GWSTYPE_TEK4105));
+
+INSTANTIATE_TEST_SUITE_P(Tek4205, TestNativeTerminalContinuousInput,
+    testing::Values(GWSTYPE_TEK4205));
+
+INSTANTIATE_TEST_SUITE_P(Tek4205, TestColorTerminalContinuousInput,
+    testing::Values(GWSTYPE_TEK4205));
+
+INSTANTIATE_TEST_SUITE_P(Hp2648a, TestNativeTerminalContinuousInput,
+    testing::Values(GWSTYPE_HP2648A));
+
 struct TerminalBytes
 {
     std::string bytes;
