@@ -53,6 +53,7 @@ public:
             const InputReport &report = reports.front();
             overflow = InputSource{report.wsId, report.device, report.function};
             overflowPending = true;
+            overflowWorkstationClosed = false;
             suspended = true;
             return;
         }
@@ -66,6 +67,16 @@ public:
 
     bool takeOverflowError() { return std::exchange(overflowPending, false); }
     const std::optional<InputSource> &overflowSource() const { return overflow; }
+    bool overflowSourceClosed() const { return overflowWorkstationClosed; }
+
+    void closeWorkstation(Gint wsId)
+    {
+        erase([&](const InputReport &report) { return report.wsId == wsId; });
+        if (overflow && overflow->wsId == wsId)
+        {
+            overflowWorkstationClosed = true;
+        }
+    }
 
     void resumeIfEmpty()
     {
@@ -123,6 +134,7 @@ private:
     std::uint64_t nextGroup = 1;
     std::optional<InputSource> overflow;
     bool overflowPending = false;
+    bool overflowWorkstationClosed = false;
     bool suspended = false;
 };
 }

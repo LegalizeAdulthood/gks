@@ -3418,6 +3418,38 @@ TEST(TestInputQueue, rejectsAWholeGroupWhenOnlyOneSlotIsFree)
     EXPECT_EQ(19, count);
 }
 
+TEST_F(TestPolylineDispatch, clearsQueuedReportsWhenAWorkstationIdIsReused)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Trigger, {}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, "recording", GWSTYPE_TEK4105));
+    const Gint status = gawaitevent(0.0f, &event);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GNCLASS, event.inputClass);
+}
+
+TEST_F(TestPolylineDispatch, resetsContinuousModeWhenTheConnectionFails)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Closed, {}}};
+    Gloc measure{};
+
+    const Gint status = gsampleloc(wsId, 1, &measure);
+
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
+    Gdefloc setup{};
+    ASSERT_EQ(GERROR_NONE, ginqlocst(wsId, 1, &measure, &setup));
+    EXPECT_EQ(GREQUEST, setup.mode);
+}
+
 TEST_F(TestPolylineDispatch, awaitsAnAvailableLocatorTrigger)
 {
     workstation->script.continuousInput = true;

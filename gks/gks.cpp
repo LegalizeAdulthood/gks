@@ -1079,6 +1079,10 @@ Gint gemergencyclosegks(void)
         {
             continue;
         }
+        if (gks::RequestInput *input = state.backend->requestInput())
+        {
+            input->stopContinuousInput();
+        }
         if (!state.backend->close())
         {
             result = GERROR_IO_ERROR_WHILE_WRITING_WS;
@@ -2258,7 +2262,13 @@ Gint gclosews(Gint wsId)
     }
 
     GWSState &state = *findWorkstation(wsId);
+    if (gks::RequestInput *input = state.backend->requestInput())
+    {
+        input->stopContinuousInput();
+    }
     const bool closed = state.backend->close();
+    g_gksState.inputQueue.closeWorkstation(wsId);
+    const bool overflow = g_gksState.inputQueue.takeOverflowError();
     removeWorkstationSegments(wsId);
     state.backend.reset();
     state = {};
@@ -2267,12 +2277,16 @@ Gint gclosews(Gint wsId)
     {
         g_opState = GGKOP;
     }
+    if (overflow)
+    {
+        reportError(GERROR_INPUT_QUEUE_OVERFLOW, GFN_CLOSE_WORKSTATION, g_errFile);
+    }
     if (!closed)
     {
         reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_CLOSE_WORKSTATION, g_errFile);
         return GERROR_IO_ERROR_WHILE_WRITING_WS;
     }
-    return GERROR_NONE;
+    return overflow ? GERROR_INPUT_QUEUE_OVERFLOW : GERROR_NONE;
 }
 
 ////////////////////////////////////////////////////////////////
@@ -5214,6 +5228,8 @@ static Gint pollContinuousInput(GWSState &state, GFunction function)
             return GERROR_NONE;
         case gks::InputEventKind::Closed:
         case gks::InputEventKind::Failed:
+            input->stopContinuousInput();
+            state.input.controls = {};
             return reportError(GERROR_IO_ERROR_WHILE_READING_WS, function, g_errFile);
         default:
             try
@@ -5360,7 +5376,7 @@ Gint ginqinputoverflow(Gevent *source)
     {
         return GERROR_INPUT_QUEUE_NO_OVERFLOW;
     }
-    if (!wsIsOpen(overflow->wsId))
+    if (g_gksState.inputQueue.overflowSourceClosed() || !wsIsOpen(overflow->wsId))
     {
         return GERROR_INPUT_QUEUE_OVERFLOW_CLOSED_WS;
     }

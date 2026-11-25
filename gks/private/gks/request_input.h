@@ -76,6 +76,7 @@ public:
     virtual bool begin(const InputPrompt &prompt) = 0;
     virtual InputEvent read() = 0;
     virtual InputEvent poll() { return {InputEventKind::Idle, {}}; }
+    virtual void stopContinuousInput() {}
     virtual GError changeMode([[maybe_unused]] GFunction function,
         [[maybe_unused]] Gint device, [[maybe_unused]] Gimode mode,
         [[maybe_unused]] Gesw echo)
