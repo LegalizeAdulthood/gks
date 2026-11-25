@@ -369,13 +369,14 @@ struct WorkstationType
     Gwsclass classification = GRASTER;
     Gint predefinedPatterns = 0;
     void (*predefinedPattern)(Gint index, Gint buffSize, Gptbundl &value) = nullptr;
+    Gnumdev inputDevices{};
 };
 
 static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
     gks::WorkstationFactory open, Gcofac colors = {2, GMONOCHROME, 2},
     const Gcobundl *defaultColors = g_defaultMonochromeColors)
 {
-    return {
+    WorkstationType type{
         id,
         {
             {GDC_OTHER, {width - 1.0f, height - 1.0f}, {width, height}},
@@ -391,6 +392,9 @@ static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
         {0.0f, width - 1.0f, 0.0f, height - 1.0f},
         defaultColors
     };
+    type.category = GOUTIN;
+    type.inputDevices = {1, 1, 1, 1, 1, 1};
+    return type;
 }
 
 void describeFill(WorkstationType &type, const gks::FillFacilities &fill)
@@ -490,6 +494,7 @@ WorkstationType metafileWorkstationType(Gwstype wsType, Gwscat category, gks::Wo
         {gks::tek4205ColorCount, GCOLOR, gks::tek4205ColorCount}, gks::tek4205Colors.data());
     type.realizeColor = [](const Gcobundl &color) { return color; };
     type.category = category;
+    type.inputDevices = {};
     type.classification = GOTHER;
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
@@ -504,6 +509,7 @@ WorkstationType wissWorkstationType()
             return std::make_unique<gks::Workstation>();
         });
     type.category = GWISS;
+    type.inputDevices = {};
     type.classification = GOTHER;
     static constexpr Gflinter styles[]{GHOLLOW};
     describeFill(type, {1, styles, {0, nullptr}, 1});
@@ -2993,6 +2999,22 @@ Gint ginqwscategory(Gwstype wsType, Gwscat *value)
             return !type ? missingWorkstationTypeError(wsType)
                 : (value ? GERROR_NONE : GERROR_C_NULLPTR);
         });
+}
+
+Gint ginqnumavailinput(Gwstype wsType, Gnumdev *value)
+{
+    const WorkstationType *type = findWorkstationType(wsType);
+    return inquireGKSValue([&] { *value = type->inputDevices; }, [&] {
+        if (!type)
+        {
+            return missingWorkstationTypeError(wsType);
+        }
+        if (type->category != GINPUT && type->category != GOUTIN)
+        {
+            return GERROR_WS_NOT_INPUT_OUTIN;
+        }
+        return value ? GERROR_NONE : GERROR_C_NULLPTR;
+    });
 }
 
 Gint ginqwsclass(Gwstype wsType, Gwsclass *value)

@@ -369,6 +369,27 @@ TEST_F(TestWorkstationDescTable, reportsTheTek4105RasterClassification)
     EXPECT_EQ(GRASTER, classification);
 }
 
+TEST_F(TestWorkstationDescTable, reportsAllSixLogicalInputClasses)
+{
+    Gnumdev count{};
+
+    const Gint status = ginqnumavailinput(wsType, &count);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::vector<Gint>{1, 1, 1, 1, 1, 1}),
+        (std::vector<Gint>{count.locator, count.stroke, count.valuator,
+            count.choice, count.pick, count.string}));
+}
+
+TEST_F(TestWiss, rejectsLogicalInputCountInquiry)
+{
+    Gnumdev count{};
+
+    const Gint status = ginqnumavailinput(GWSTYPE_WISS, &count);
+
+    EXPECT_EQ(GERROR_WS_NOT_INPUT_OUTIN, status);
+}
+
 TEST_F(TestWorkstationDescTable, reportsTheCurrentOutputCategory)
 {
     Gwscat category{};
@@ -376,7 +397,7 @@ TEST_F(TestWorkstationDescTable, reportsTheCurrentOutputCategory)
     const Gint result = ginqwscategory(wsType, &category);
 
     ASSERT_EQ(GERROR_NONE, result);
-    EXPECT_EQ(GOUTPUT, category);
+    EXPECT_EQ(GOUTIN, category);
 }
 
 TEST_F(TestWorkstationDescTable, enumeratesNormalizationNumbersIncludingZero)

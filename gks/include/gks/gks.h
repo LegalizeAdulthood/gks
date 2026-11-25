@@ -659,6 +659,17 @@ Gint ginqpixel(Gint wsId, const Gpoint *point, Gint *color);
 Gint ginqtextextent(Gint wsId, Gpoint *pos, const Gchar *text, Gextent *value);
 Gint ginqwsconntype(Gint wsId, Gint buffSize, Gint *ctSize, Gwsct *ct);
 Gint ginqwscategory(Gwstype wsType, Gwscat *value);
+typedef struct Gnumdev
+{
+    Gint locator;
+    Gint stroke;
+    Gint valuator;
+    Gint choice;
+    Gint pick;
+    Gint string;
+} Gnumdev;
+
+Gint ginqnumavailinput(Gwstype wsType, Gnumdev *value);
 Gint ginqwsclass(Gwstype wsType, Gwsclass *value);
 Gint ginqwsst(Gint wsId, Gwsstate *value);
 Gint ginqdefdeferst(Gwstype wsType, Gdefer *value);
