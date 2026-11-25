@@ -47,6 +47,83 @@ void writePoints(std::ostringstream &payload, const std::vector<Gpoint> &points)
         writePoint(payload, point);
     }
 }
+
+MetafileItem writePrimitive(std::ostringstream &payload, const gks::RetainedPolyline &line)
+{
+    payload << line.lineType << ' ' << line.widthScale << ' ' << line.colorIndex << ' ';
+    writeClip(payload, line.clip);
+    writePoints(payload, line.points);
+    return MetafileItem::Polyline;
+}
+
+MetafileItem writePrimitive(std::ostringstream &payload, const gks::RetainedPolymarker &markers)
+{
+    payload << markers.type << ' ' << markers.size << ' ' << markers.colorIndex << ' ';
+    writeClip(payload, markers.clip);
+    writePoints(payload, markers.centers);
+    return MetafileItem::Polymarker;
+}
+
+MetafileItem writePrimitive(std::ostringstream &payload, const gks::Text &text)
+{
+    writePoint(payload, text.anchor);
+    writePoint(payload, text.base);
+    writePoint(payload, text.up);
+    payload << text.font.font << ' ' << text.font.prec << ' ' << text.colorIndex
+        << ' ' << text.expansion << ' ' << text.spacing << ' ' << text.path
+        << ' ' << text.alignment.hor << ' ' << text.alignment.ver << ' ';
+    writeClip(payload, text.clip);
+    payload << std::quoted(text.string);
+    return MetafileItem::Text;
+}
+
+MetafileItem writePrimitive(std::ostringstream &payload, const gks::FillArea &area)
+{
+    payload << area.interior << ' ' << area.styleIndex << ' ' << area.colorIndex << ' ';
+    writePoint(payload, area.patternWidth);
+    writePoint(payload, area.patternHeight);
+    writePoint(payload, area.patternReference);
+    writeClip(payload, area.clip);
+    writePoints(payload, area.points);
+    if (area.indexedPattern)
+    {
+        const gks::IndexedPattern &pattern = *area.indexedPattern;
+        payload << pattern.dimensions.x_dim << ' ' << pattern.dimensions.y_dim << ' ';
+        for (Gint color : pattern.colors)
+        {
+            payload << color << ' ';
+        }
+    }
+    else
+    {
+        payload << "0 0";
+    }
+    return MetafileItem::Fill;
+}
+
+MetafileItem writePrimitive(std::ostringstream &payload, const gks::CellArray &array)
+{
+    writePoint(payload, array.rectangle.ul);
+    writePoint(payload, array.rectangle.lr);
+    writeClip(payload, array.clip);
+    payload << array.dimensions.x_dim << ' ' << array.dimensions.y_dim << ' ';
+    for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+    {
+        for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+        {
+            payload << array.colorAt(column, row) << ' ';
+        }
+    }
+    return MetafileItem::CellArray;
+}
+
+constexpr Gasf Gasfs::* aspectFields[]{
+    &Gasfs::ln_type, &Gasfs::ln_width, &Gasfs::ln_color,
+    &Gasfs::mk_type, &Gasfs::mk_size, &Gasfs::mk_color,
+    &Gasfs::tx_fp, &Gasfs::tx_exp, &Gasfs::tx_space, &Gasfs::tx_color,
+    &Gasfs::fl_inter, &Gasfs::fl_style, &Gasfs::fl_color
+};
+
 constexpr char header[] = "GKSM GKS 1\n";
 using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
 
@@ -136,83 +213,6 @@ public:
         return !failed;
     }
 
-    void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        Gint type, Gint color, Gfloat width, const Glimit *clip) override
-    {
-        std::ostringstream payload = gks::metafilePayload();
-        payload << type << ' ' << width << ' ' << color << ' ';
-        writeClip(payload, clip ? std::optional<Glimit>(*clip) : std::nullopt);
-        writePoints(payload, points);
-        write(MetafileItem::Polyline, payload);
-    }
-
-    bool drawMarker(const Gpoint &point, const Gtran &transform, const Glimit *clip,
-        Gint type, Gfloat size, Gint color, Gfloat radius) override
-    {
-        std::ostringstream payload = gks::metafilePayload();
-        payload << type << ' ' << size << ' ' << color << ' ';
-        writeClip(payload, clip ? std::optional<Glimit>(*clip) : std::nullopt);
-        writePoints(payload, {point});
-        write(MetafileItem::Polymarker, payload);
-        return true;
-    }
-
-    void drawText(const gks::Text &text, const Gtran &transform) override
-    {
-        std::ostringstream payload = gks::metafilePayload();
-        writePoint(payload, text.anchor);
-        writePoint(payload, text.base);
-        writePoint(payload, text.up);
-        payload << text.font.font << ' ' << text.font.prec << ' ' << text.colorIndex
-            << ' ' << text.expansion << ' ' << text.spacing << ' ' << text.path
-            << ' ' << text.alignment.hor << ' ' << text.alignment.ver << ' ';
-        writeClip(payload, text.clip);
-        payload << std::quoted(text.string);
-        write(MetafileItem::Text, payload);
-    }
-
-    void fillArea(const gks::FillArea &area, const Gtran &transform) override
-    {
-        std::ostringstream payload = gks::metafilePayload();
-        payload << area.interior << ' ' << area.styleIndex << ' ' << area.colorIndex << ' ';
-        writePoint(payload, area.patternWidth);
-        writePoint(payload, area.patternHeight);
-        writePoint(payload, area.patternReference);
-        writeClip(payload, area.clip);
-        writePoints(payload, area.points);
-        if (area.indexedPattern)
-        {
-            const gks::IndexedPattern &pattern = *area.indexedPattern;
-            payload << pattern.dimensions.x_dim << ' ' << pattern.dimensions.y_dim << ' ';
-            for (Gint color : pattern.colors)
-            {
-                payload << color << ' ';
-            }
-        }
-        else
-        {
-            payload << "0 0";
-        }
-        write(MetafileItem::Fill, payload);
-    }
-
-    void cellArray(const gks::CellArray &array, const Gtran &transform) override
-    {
-        std::ostringstream payload = gks::metafilePayload();
-        writePoint(payload, array.rectangle.ul);
-        writePoint(payload, array.rectangle.lr);
-        writeClip(payload, array.clip);
-        payload << array.dimensions.x_dim << ' ' << array.dimensions.y_dim << ' ';
-        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
-        {
-            for (Guint column = 0; column < array.dimensions.x_dim; ++column)
-            {
-                payload << array.colorAt(column, row) << ' ';
-            }
-        }
-        write(MetafileItem::CellArray, payload);
-    }
-
     void setColor(Gint index, const Gcobundl &color) override
     {
         gks::writeMetafileValues(*this, MetafileItem::Color, index, color.red, color.green, color.blue);
@@ -279,11 +279,6 @@ private:
         }
         current = item;
         return GERROR_NONE;
-    }
-
-    void write(MetafileItem type, const std::ostringstream &payload)
-    {
-        writeMetafileItem(static_cast<Gint>(type), payload.str());
     }
 
     File file;
@@ -477,20 +472,83 @@ bool gks::metafileAtEnd(std::istream &input)
     return input.eof();
 }
 
-std::optional<gks::RetainedPrimitive> gks::decodeMetafilePrimitive(
+bool gks::writeMetafilePrimitive(Workstation &workstation, const RetainedPrimitive &primitive,
+    const std::optional<PrimitiveBinding> &binding)
+{
+    std::ostringstream payload = metafilePayload();
+    if (binding)
+    {
+        payload << "B " << binding->index << ' ';
+        for (Gasf Gasfs::*field : aspectFields)
+        {
+            payload << binding->aspects.*field << ' ';
+        }
+    }
+    const MetafileItem type = std::visit([&](const auto &value) {
+        return writePrimitive(payload, value);
+    }, primitive);
+    return workstation.writeMetafileItem(static_cast<Gint>(type), payload.str());
+}
+
+std::optional<gks::IndexedPattern> gks::readMetafilePattern(std::istream &input, std::size_t limit)
+{
+    IndexedPattern pattern{};
+    if (!(input >> pattern.dimensions.x_dim >> pattern.dimensions.y_dim)
+        || !readColors(input, limit, pattern.dimensions, pattern.colors)
+        || !metafileAtEnd(input))
+    {
+        return std::nullopt;
+    }
+    return pattern;
+}
+
+namespace
+{
+std::optional<gks::RetainedPrimitive> readMetafilePrimitive(
+    MetafileItem type, std::istream &input, std::size_t limit)
+{
+    switch (type)
+    {
+    case MetafileItem::Polyline: return readTypedPrimitive<gks::RetainedPolyline>(input, limit);
+    case MetafileItem::Polymarker: return readTypedPrimitive<gks::RetainedPolymarker>(input, limit);
+    case MetafileItem::Text: return readTypedPrimitive<gks::Text>(input, limit);
+    case MetafileItem::Fill: return readTypedPrimitive<gks::FillArea>(input, limit);
+    case MetafileItem::CellArray: return readTypedPrimitive<gks::CellArray>(input, limit);
+    default: return std::nullopt;
+    }
+}
+} // namespace
+
+std::optional<gks::MetafilePrimitive> gks::decodeMetafilePrimitive(
     MetafileItem type, std::string_view data)
 {
     std::istringstream input{std::string(data)};
     input.imbue(std::locale::classic());
-    switch (type)
+    std::optional<PrimitiveBinding> binding;
+    if (input.peek() == 'B')
     {
-    case MetafileItem::Polyline: return readTypedPrimitive<RetainedPolyline>(input, data.size());
-    case MetafileItem::Polymarker: return readTypedPrimitive<RetainedPolymarker>(input, data.size());
-    case MetafileItem::Text: return readTypedPrimitive<Text>(input, data.size());
-    case MetafileItem::Fill: return readTypedPrimitive<FillArea>(input, data.size());
-    case MetafileItem::CellArray: return readTypedPrimitive<CellArray>(input, data.size());
-    default: return std::nullopt;
+        input.get();
+        binding.emplace();
+        if (type == MetafileItem::CellArray || !(input >> binding->index) || binding->index < 1)
+        {
+            return std::nullopt;
+        }
+        for (Gasf Gasfs::*field : aspectFields)
+        {
+            int flag = 0;
+            if (!(input >> flag) || (flag != GBUNDLED && flag != GINDIVIDUAL))
+            {
+                return std::nullopt;
+            }
+            binding->aspects.*field = static_cast<Gasf>(flag);
+        }
     }
+    std::optional<RetainedPrimitive> primitive = readMetafilePrimitive(type, input, data.size());
+    if (!primitive)
+    {
+        return std::nullopt;
+    }
+    return MetafilePrimitive{std::move(*primitive), binding};
 }
 
 std::unique_ptr<gks::Workstation> gks::openMetafileInput(const Gconn *connection)

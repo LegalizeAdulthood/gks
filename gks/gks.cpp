@@ -525,11 +525,7 @@ using gks::RetainedPrimitive;
 
 struct Segment;
 
-struct PrimitiveBinding
-{
-    Gasfs aspects;
-    Gint index;
-};
+using gks::PrimitiveBinding;
 
 struct PictureEntry
 {
@@ -3072,6 +3068,46 @@ static Gint requestBundleRegeneration(GWSState &state, GFunction function)
         ? updateWorkstation(state, true, function) : GERROR_NONE;
 }
 
+static bool recordBundle(GWSState &state, Gint index, const Glnbundl &bundle)
+{
+    return recordMetafile(state, gks::MetafileItem::LineRepresentation,
+        index, bundle.type, bundle.width, bundle.color);
+}
+
+static bool recordBundle(GWSState &state, Gint index, const Gmkbundl &bundle)
+{
+    return recordMetafile(state, gks::MetafileItem::MarkerRepresentation,
+        index, bundle.type, bundle.size, bundle.color);
+}
+
+static bool recordBundle(GWSState &state, Gint index, const Gtxbundl &bundle)
+{
+    return recordMetafile(state, gks::MetafileItem::TextRepresentation,
+        index, bundle.fp.font, bundle.fp.prec, bundle.expansion, bundle.spacing, bundle.color);
+}
+
+static bool recordBundle(GWSState &state, Gint index, const Gflbundl &bundle)
+{
+    return recordMetafile(state, gks::MetafileItem::FillRepresentation,
+        index, bundle.interior, bundle.style, bundle.color);
+}
+
+static bool recordPattern(GWSState &state, Gint index, const gks::IndexedPattern &pattern)
+{
+    if (!isMetafileOutput(state))
+    {
+        return true;
+    }
+    std::ostringstream payload = gks::metafilePayload();
+    payload << index << ' ' << pattern.dimensions.x_dim << ' ' << pattern.dimensions.y_dim << ' ';
+    for (Gint color : pattern.colors)
+    {
+        payload << color << ' ';
+    }
+    return state.backend->writeMetafileItem(
+        static_cast<Gint>(gks::MetafileItem::PatternRepresentation), payload.str());
+}
+
 template<typename Bundle, typename Validate>
 Gint setBundle(Gint wsId, Gint index, const Bundle *value,
     BundleTable<Bundle> GWSState::*member, GError invalidIndex, GFunction function,
@@ -3105,7 +3141,16 @@ Gint setBundle(Gint wsId, Gint index, const Bundle *value,
             return value->color < 0 || value->color >= state.colorCount
                 ? GERROR_INVALID_COLOR_INDEX : GERROR_NONE;
         });
-    return status == GERROR_NONE ? requestBundleRegeneration(*findWorkstation(wsId), function) : status;
+    if (status != GERROR_NONE)
+    {
+        return status;
+    }
+    GWSState &state = *findWorkstation(wsId);
+    if (!recordBundle(state, index, *value))
+    {
+        return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
+    }
+    return requestBundleRegeneration(state, function);
 }
 
 template<typename Bundle, typename Realize>
@@ -3368,8 +3413,13 @@ Gint gsetpatrep(Gint wsId, Gint index, size_t capacity, const Gptbundl *value)
     }
     try
     {
-        state.patterns[index] = std::make_shared<gks::IndexedPattern>(
+        std::shared_ptr<gks::IndexedPattern> pattern = std::make_shared<gks::IndexedPattern>(
             gks::IndexedPattern{value->dimensions, std::vector<Gint>(begin, end)});
+        if (!recordPattern(state, index, *pattern))
+        {
+            return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
+        }
+        state.patterns[index] = std::move(pattern);
     }
     catch (const std::bad_alloc &)
     {
@@ -3800,13 +3850,17 @@ void drawTransformed(GWSState &state, gks::CellArray &array,
 
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform)
 {
+    if (isMetafileOutput(state))
+    {
+        gks::writeMetafilePrimitive(*state.backend, entry.primitive, entry.binding);
+        return;
+    }
     if (!entry.segment)
     {
         drawRetainedPrimitive(*state.backend, entry.primitive, transform);
         return;
     }
-    const bool metafile = isMetafileOutput(state);
-    if (!metafile && entry.segment->attributes.vis == GINVISIBLE)
+    if (entry.segment->attributes.vis == GINVISIBLE)
     {
         return;
     }
@@ -3816,14 +3870,7 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
         {
             realizePrimitive(value, state, *entry.binding);
         }
-        if (metafile)
-        {
-            drawPrimitive(*state.backend, value, transform);
-        }
-        else
-        {
-            drawTransformed(state, value, entry.segment->attributes.segtran, transform);
-        }
+        drawTransformed(state, value, entry.segment->attributes.segtran, transform);
     }, primitive);
 }
 
@@ -4479,8 +4526,8 @@ void limitMetafileColors(gks::FillArea &area, Gint colorCount)
 
 Gint interpretPrimitive(MetafileItem type, std::string_view payload)
 {
-    const std::optional<RetainedPrimitive> primitive = gks::decodeMetafilePrimitive(type, payload);
-    if (!primitive)
+    const std::optional<gks::MetafilePrimitive> primitive = gks::decodeMetafilePrimitive(type, payload);
+    if (!primitive || (primitive->binding && !g_openSegment))
     {
         return invalidMetafileData();
     }
@@ -4495,8 +4542,12 @@ Gint interpretPrimitive(MetafileItem type, std::string_view payload)
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
-        PictureEntry &entry = copies.emplace_back(PictureEntry{*primitive, g_openSegment, {}});
-        std::visit([&](auto &value) { limitMetafileColors(value, state.colorCount); }, entry.primitive);
+        PictureEntry &entry = copies.emplace_back(
+            PictureEntry{primitive->value, g_openSegment, primitive->binding});
+        if (!entry.binding)
+        {
+            std::visit([&](auto &value) { limitMetafileColors(value, state.colorCount); }, entry.primitive);
+        }
         state.primitives.reserve(state.primitives.size() + 1);
     }
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
@@ -4506,6 +4557,97 @@ Gint interpretPrimitive(MetafileItem type, std::string_view payload)
         drawSubmittedEntry(state);
     }
     return presentImmediateOutput(GFN_INTERPRET_METAFILE_ITEM);
+}
+
+template<typename Bundle>
+Gint applyMetafileBundle(Gint index, const Bundle &bundle,
+    Gint (*setRepresentation)(Gint wsId, Gint bundleIndex, const Bundle *value))
+{
+    if (index < 1 || index > maxBundleIndex || bundle.color < 0)
+    {
+        return invalidMetafileData();
+    }
+    return forActiveWorkstations([&](Gint id) {
+        Bundle realized = bundle;
+        realized.color = realizeColorIndex(bundle.color, findWorkstation(id)->colorCount);
+        return setRepresentation(id, index, &realized);
+    });
+}
+
+Gint interpretBundleItem(MetafileItem type, std::istream &data, std::size_t length)
+{
+    Gint index = 0;
+    if (!(data >> index))
+    {
+        return invalidMetafileData();
+    }
+    switch (type)
+    {
+    case MetafileItem::LineRepresentation:
+    {
+        Glnbundl bundle{};
+        return metafileFields(data, bundle.type, bundle.width, bundle.color)
+            && bundle.type != 0 && std::isfinite(bundle.width) && bundle.width >= 0
+            ? applyMetafileBundle(index, bundle, gsetlinerep) : invalidMetafileData();
+    }
+    case MetafileItem::MarkerRepresentation:
+    {
+        Gmkbundl bundle{};
+        return metafileFields(data, bundle.type, bundle.size, bundle.color)
+            && bundle.type != 0 && std::isfinite(bundle.size) && bundle.size >= 0
+            ? applyMetafileBundle(index, bundle, gsetmarkerrep) : invalidMetafileData();
+    }
+    case MetafileItem::TextRepresentation:
+    {
+        Gtxbundl bundle{};
+        Gint precision = 0;
+        if (!metafileFields(data, bundle.fp.font, precision, bundle.expansion,
+                bundle.spacing, bundle.color)
+            || precision < GP_STRING || precision > GP_STROKE || bundle.fp.font == 0
+            || !std::isfinite(bundle.expansion) || bundle.expansion <= 0
+            || !std::isfinite(bundle.spacing))
+        {
+            return invalidMetafileData();
+        }
+        bundle.fp.prec = static_cast<Gtxprec>(precision);
+        return applyMetafileBundle(index, bundle, gsettextrep);
+    }
+    case MetafileItem::FillRepresentation:
+    {
+        Gflbundl bundle{};
+        Gint interior = 0;
+        if (!metafileFields(data, interior, bundle.style, bundle.color)
+            || interior < GHOLLOW || interior > GHATCH)
+        {
+            return invalidMetafileData();
+        }
+        bundle.interior = static_cast<Gflinter>(interior);
+        return applyMetafileBundle(index, bundle, gsetfillrep);
+    }
+    case MetafileItem::PatternRepresentation:
+    {
+        const std::optional<gks::IndexedPattern> pattern = gks::readMetafilePattern(data, length);
+        if (!pattern || index < 1 || index > maxPatternIndex)
+        {
+            return invalidMetafileData();
+        }
+        return forActiveWorkstations([&](Gint id) {
+            GWSState &state = *findWorkstation(id);
+            if (!supportsFillInterior(*findWorkstationType(state.type), GPATTERN))
+            {
+                return GERROR_NONE;
+            }
+            std::vector<Gint> mapped = pattern->colors;
+            for (Gint &color : mapped)
+            {
+                color = realizeColorIndex(color, state.colorCount);
+            }
+            const Gptbundl bundle{pattern->dimensions, mapped.data()};
+            return static_cast<GError>(gsetpatrep(id, index, mapped.size(), &bundle));
+        });
+    }
+    default: return invalidMetafileData();
+    }
 }
 
 Gint interpretWorkstationItem(MetafileItem type, std::istream &data)
@@ -4668,6 +4810,10 @@ Gint ginterpret(const Ggksmit *item, const Gchar *data)
         }
         std::istringstream input{std::string(payload)};
         input.imbue(std::locale::classic());
+        if (type >= MetafileItem::LineRepresentation && type <= MetafileItem::PatternRepresentation)
+        {
+            return interpretBundleItem(type, input, payload.size());
+        }
         return type >= MetafileItem::CreateSegment ? interpretSegmentItem(type, input)
             : interpretWorkstationItem(type, input);
     }

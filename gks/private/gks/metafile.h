@@ -8,12 +8,14 @@
 namespace gks
 {
 // Record IDs follow the GKSM item kinds. This file version stores
-// self-contained normalized primitives in length-prefixed payloads.
+// normalized primitives in length-prefixed payloads. Segment primitives
+// may carry their original aspect flags and bundle index.
 enum class MetafileItem : Gint
 {
     End = 0, Clear = 1, Redraw = 2, Update = 3, Deferral = 4, Message = 5,
     Polyline = 11, Polymarker = 12, Text = 13, Fill = 14, CellArray = 15,
-    Color = 56, Window = 71, Viewport = 72, CreateSegment = 81,
+    LineRepresentation = 51, MarkerRepresentation = 52, TextRepresentation = 53,
+    FillRepresentation = 54, PatternRepresentation = 55, Color = 56, Window = 71, Viewport = 72, CreateSegment = 81,
     CloseSegment = 82, RenameSegment = 83, DeleteSegment = 84,
     SegmentTransform = 91, Visibility = 92, Highlight = 93, Priority = 94
 };
@@ -39,7 +41,22 @@ struct RetainedPolymarker
 using RetainedPrimitive =
     std::variant<RetainedPolyline, RetainedPolymarker, gks::Text, gks::FillArea, gks::CellArray>;
 
-std::optional<RetainedPrimitive> decodeMetafilePrimitive(MetafileItem type, std::string_view data);
+struct PrimitiveBinding
+{
+    Gasfs aspects;
+    Gint index;
+};
+
+struct MetafilePrimitive
+{
+    RetainedPrimitive value;
+    std::optional<PrimitiveBinding> binding;
+};
+
+bool writeMetafilePrimitive(Workstation &workstation, const RetainedPrimitive &primitive,
+    const std::optional<PrimitiveBinding> &binding);
+std::optional<MetafilePrimitive> decodeMetafilePrimitive(MetafileItem type, std::string_view data);
+std::optional<IndexedPattern> readMetafilePattern(std::istream &input, std::size_t limit);
 bool metafileAtEnd(std::istream &input);
 std::ostringstream metafilePayload();
 

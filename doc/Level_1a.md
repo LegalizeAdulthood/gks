@@ -39,7 +39,7 @@ The terminal backends currently inherit the no-op MESSAGE hook. The
 deferred verification must record where a physical terminal can
 display messages and verify regeneration and erase pacing.
 
-## Software discrepancies
+## Software discrepancies at the audited revision
 
 - Primitive submission and GKSM interpretation draw without consulting
   the selected deferral mode. In particular, they do not request a
@@ -66,7 +66,11 @@ Source revision 8c375c3.
 
 ## Disposition
 
-The implementation continues to report GLMA. Follow-up software slices
-address the discrepancies above. The Level 1a claim also depends on
-closing outstanding inherited requirements and recording any required
-physical terminal evidence.
+Slices 16.21 through 16.24 address the four software discrepancies.
+The input-time boundaries for BNIG and BNIL are scheduled with
+request-mode input. Metafile replay resolves bundle bindings against
+the destination workstation and uses its representation validation.
+
+The implementation continues to report GLMA. The Level 1a claim
+depends on closing outstanding inherited requirements and recording
+the required physical terminal evidence.

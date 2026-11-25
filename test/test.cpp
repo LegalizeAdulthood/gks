@@ -3827,6 +3827,30 @@ protected:
     std::string path;
     bool inputOpen = false;
 
+    void replayFile()
+    {
+        Ggksmit item{};
+        ASSERT_EQ(GERROR_NONE, ggetgksm(inputId, &item));
+        while (item.type != 0)
+        {
+            std::vector<Gchar> payload(item.length);
+            ASSERT_EQ(GERROR_NONE, greadgksm(inputId, item.length, payload.data()));
+            ASSERT_EQ(GERROR_NONE, ginterpret(&item, payload.data()));
+            ASSERT_EQ(GERROR_NONE, ggetgksm(inputId, &item));
+        }
+    }
+
+    void reopenForReplay(PolylineWorkstation *&recording)
+    {
+        ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+        ASSERT_EQ(GERROR_NONE, gopenws(inputId, path.c_str(), GWSTYPE_GKSM_INPUT));
+        inputOpen = true;
+        recording = openRecording();
+        ASSERT_NE(nullptr, recording);
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
     PolylineWorkstation *openRecording()
     {
         PolylineWorkstation *recording = nullptr;
@@ -4071,24 +4095,10 @@ TEST_F(TestMetafile, replaysATransformedSegmentCellArrayFromTheFile)
     ASSERT_EQ(GERROR_NONE, gcloseseg());
     const Gfloat matrix[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
     ASSERT_EQ(GERROR_NONE, gsetsegtran(17, matrix));
-    ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
-    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+    PolylineWorkstation *recording = nullptr;
+    ASSERT_NO_FATAL_FAILURE(reopenForReplay(recording));
 
-    ASSERT_EQ(GERROR_NONE, gopenws(inputId, path.c_str(), GWSTYPE_GKSM_INPUT));
-    inputOpen = true;
-    const PolylineWorkstation *recording = openRecording();
-    ASSERT_NE(nullptr, recording);
-    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
-
-    Ggksmit item{};
-    ASSERT_EQ(GERROR_NONE, ggetgksm(inputId, &item));
-    while (item.type != 0)
-    {
-        std::vector<Gchar> payload(item.length);
-        ASSERT_EQ(GERROR_NONE, greadgksm(inputId, item.length, payload.data()));
-        ASSERT_EQ(GERROR_NONE, ginterpret(&item, payload.data()));
-        ASSERT_EQ(GERROR_NONE, ggetgksm(inputId, &item));
-    }
+    ASSERT_NO_FATAL_FAILURE(replayFile());
     const Gint result = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, result);
@@ -4097,6 +4107,62 @@ TEST_F(TestMetafile, replaysATransformedSegmentCellArrayFromTheFile)
     EXPECT_FLOAT_EQ(0.375f, array.rectangle.ul.x);
     EXPECT_FLOAT_EQ(0.625f, array.rectangle.lr.x);
     EXPECT_EQ((std::vector<Gint>{2, 3}), array.colors);
+}
+
+TEST_F(TestMetafile, redrawsWithTheChangedSegmentBundle)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_OUTPUT));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gasfs aspects{};
+    ASSERT_EQ(GERROR_NONE, ginqasf(&aspects));
+    aspects.ln_type = GBUNDLED;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+    ASSERT_EQ(GERROR_NONE, gsetlineind(2));
+    const Glnbundl initial{GLN_SOLID, 1.0f, 1};
+    ASSERT_EQ(GERROR_NONE, gsetlinerep(wsId, 2, &initial));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(17));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const Glnbundl changed{GLN_DASHED, 1.0f, 1};
+    ASSERT_EQ(GERROR_NONE, gsetlinerep(wsId, 2, &changed));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    PolylineWorkstation *recording = nullptr;
+    ASSERT_NO_FATAL_FAILURE(reopenForReplay(recording));
+
+    ASSERT_NO_FATAL_FAILURE(replayFile());
+
+    ASSERT_EQ(2u, recording->lines.size());
+    EXPECT_EQ(GLN_SOLID, recording->lines.front().type);
+    EXPECT_EQ(GLN_DASHED, recording->lines.back().type);
+}
+
+TEST_F(TestMetafile, redrawsWithTheChangedSegmentPattern)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_OUTPUT));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gint color = 2;
+    const Gptbundl pattern{{1, 1}, &color};
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 1, 1, &pattern));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(1));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(17));
+    Gpoint points[]{{0, 0}, {1, 0}, {0, 1}};
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    color = 3;
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 1, 1, &pattern));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    PolylineWorkstation *recording = nullptr;
+    ASSERT_NO_FATAL_FAILURE(reopenForReplay(recording));
+
+    ASSERT_NO_FATAL_FAILURE(replayFile());
+
+    ASSERT_EQ(2u, recording->fills.size());
+    ASSERT_TRUE(recording->fills.front().indexedPattern);
+    ASSERT_TRUE(recording->fills.back().indexedPattern);
+    EXPECT_EQ((std::vector<Gint>{2}), recording->fills.front().indexedPattern->colors);
+    EXPECT_EQ((std::vector<Gint>{3}), recording->fills.back().indexedPattern->colors);
 }
 
 TEST_F(TestMetafile, rejectsMalformedPolylineItems)
