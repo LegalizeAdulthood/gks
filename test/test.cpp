@@ -3932,6 +3932,54 @@ TEST_F(TestSegments, redrawsSegmentsWithTheHighestPriorityLast)
     EXPECT_EQ(2, first->lines[3].colorIndex);
 }
 
+class TestWissTransfer : public TestSegments
+{
+protected:
+    static constexpr Gint wissId = 29;
+    static constexpr Gint source = 9;
+    Gpoint points[2]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+
+    void SetUp() override
+    {
+        TestSegments::SetUp();
+        ASSERT_EQ(GERROR_NONE, open(wissId, nullptr, GWSTYPE_WISS));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wissId));
+        activeIds.push_back(wissId);
+    }
+
+    void storeLine()
+    {
+        ASSERT_EQ(GERROR_NONE, gcreateseg(source));
+        ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+    }
+};
+
+TEST_F(TestWissTransfer, associatesAnInactiveWorkstationOnce)
+{
+    ASSERT_NO_FATAL_FAILURE(storeLine());
+    ASSERT_EQ(GERROR_NONE, gassocsegws(firstId, source));
+
+    const Gint status = gassocsegws(firstId, source);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1u, first->lines.size());
+}
+
+TEST_F(TestWissTransfer, redrawsAnAssociatedSegmentWithANewTransform)
+{
+    ASSERT_NO_FATAL_FAILURE(storeLine());
+    ASSERT_EQ(GERROR_NONE, gassocsegws(firstId, source));
+    const Gfloat matrix[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(source, matrix));
+
+    const Gint status = gredrawsegws(firstId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_FALSE(first->lines.empty());
+    EXPECT_FLOAT_EQ(0.375f, first->lines.back().points.front().x);
+}
+
 class TestMetafile : public TestGKSOpen
 {
 protected:

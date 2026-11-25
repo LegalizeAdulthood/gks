@@ -22,6 +22,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <locale>
 #include <map>
@@ -2439,21 +2440,27 @@ Gint updateWorkstation(GWSState &state, bool perform, GFunction function)
     return GERROR_NONE;
 }
 
+Gint presentWorkstationOutput(GWSState &state, GFunction function)
+{
+    if (isWiss(state) || state.deferral.defmode != GASAP)
+    {
+        return GERROR_NONE;
+    }
+    const bool regenerate = state.deferral.irgmode == GALLOWED
+        && workstationNeedsRegeneration(state);
+    return updateWorkstation(state, regenerate, function);
+}
+
 Gint presentImmediateOutput(GFunction function)
 {
     Gint result = GERROR_NONE;
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
-        if (!isWiss(state) && state.deferral.defmode == GASAP)
+        const Gint error = presentWorkstationOutput(state, function);
+        if (result == GERROR_NONE)
         {
-            const bool regenerate = state.deferral.irgmode == GALLOWED
-                && workstationNeedsRegeneration(state);
-            const Gint error = updateWorkstation(state, regenerate, function);
-            if (result == GERROR_NONE)
-            {
-                result = error;
-            }
+            result = error;
         }
     }
     return result;
@@ -4103,6 +4110,103 @@ void dispatchPolyline(const std::vector<Gpoint> &points, std::optional<Glimit> c
 }
 
 } // namespace
+
+namespace
+{
+const GWSState *findWiss()
+{
+    const GWSState *end = std::cend(g_wsState);
+    const GWSState *found = std::find_if(std::cbegin(g_wsState), end,
+        [](const GWSState &state) { return state.backend && isWiss(state); });
+    return found == end ? nullptr : found;
+}
+
+GError checkTransferDestination(Gint wsId, const GWSState *destination, const GWSState *wiss)
+{
+    if (g_opState != GWSOP && g_opState != GWSAC)
+    {
+        return GERROR_NOT_STATE_WSOP_WSAC;
+    }
+    if (wsId < 0)
+    {
+        return GERROR_INVALID_WSID;
+    }
+    if (!destination)
+    {
+        return GERROR_WS_NOT_OPEN;
+    }
+    if (!wiss)
+    {
+        return GERROR_WISS_NOT_OPEN;
+    }
+    switch (findWorkstationType(destination->type)->category)
+    {
+    case GMI: return GERROR_WS_IS_MI;
+    case GINPUT: return GERROR_WS_IS_INPUT;
+    default: return GERROR_NONE;
+    }
+}
+
+GError checkWissSegment(const GWSState &wiss, Gint name)
+{
+    if (name < 1)
+    {
+        return GERROR_INVALID_SEGMENT_NAME;
+    }
+    const std::map<Gint, std::shared_ptr<Segment>>::const_iterator found = g_segments.find(name);
+    return found != g_segments.end() && segmentOnWorkstation(*found->second, wiss.id)
+        ? GERROR_NONE : GERROR_SEGMENT_NOT_EXIST_ON_WISS;
+}
+
+std::vector<PictureEntry> copyWissEntries(const GWSState &wiss, const Segment &segment)
+{
+    std::vector<PictureEntry> entries;
+    std::copy_if(wiss.primitives.begin(), wiss.primitives.end(), std::back_inserter(entries),
+        [&](const PictureEntry &entry) { return entry.segment.get() == &segment; });
+    return entries;
+}
+} // namespace
+
+Gint gassocsegws(Gint wsId, Gint name)
+{
+    constexpr GFunction function = GFN_ASSOCIATE_SEGMENT_WITH_WORKSTATION;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    GWSState *destination = findWorkstation(wsId);
+    const GWSState *wiss = findWiss();
+    if (const GError error = checkTransferDestination(wsId, destination, wiss))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (const GError error = checkWissSegment(*wiss, name))
+    {
+        return reportError(error, function, g_errFile);
+    }
+
+    Segment &segment = *g_segments.at(name);
+    if (segmentOnWorkstation(segment, wsId))
+    {
+        return GERROR_NONE;
+    }
+    try
+    {
+        std::vector<PictureEntry> entries = copyWissEntries(*wiss, segment);
+        destination->primitives.reserve(destination->primitives.size() + entries.size());
+        segment.workstations.push_back(wsId);
+        for (PictureEntry &entry : entries)
+        {
+            destination->primitives.push_back(std::move(entry));
+            drawSubmittedEntry(*destination);
+        }
+    }
+    catch (const std::bad_alloc &)
+    {
+        return reportError(GERROR_SEGMENT_STORAGE_OVERFLOW, function, g_errFile);
+    }
+    return presentWorkstationOutput(*destination, function);
+}
 
 static GError checkTransformationArguments(const Gpoint *fixed, const Gpoint *shift,
     const Gpoint *scale, Gcsw coordinates, const Gfloat result[2][3])
