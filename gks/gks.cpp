@@ -542,11 +542,17 @@ struct Segment;
 
 using gks::PrimitiveBinding;
 
+struct PrimitiveTransform
+{
+    Gfloat matrix[2][3];
+};
+
 struct PictureEntry
 {
     RetainedPrimitive primitive;
     std::shared_ptr<Segment> segment;
     std::optional<PrimitiveBinding> binding;
+    std::optional<PrimitiveTransform> placement;
 };
 
 struct GWSState
@@ -3916,6 +3922,51 @@ void drawTransformed(GWSState &state, gks::CellArray &array,
     }
 }
 
+template<typename Primitive>
+void limitMetafileColors(Primitive &primitive, Gint colorCount)
+{
+    primitive.colorIndex = realizeColorIndex(primitive.colorIndex, colorCount);
+}
+
+void limitMetafileColors(gks::CellArray &array, Gint colorCount)
+{
+    for (Gint &color : array.colors)
+    {
+        color = realizeColorIndex(color, colorCount);
+    }
+}
+
+void limitMetafileColors(gks::FillArea &area, Gint colorCount)
+{
+    area.colorIndex = realizeColorIndex(area.colorIndex, colorCount);
+    if (!area.indexedPattern || std::none_of(area.indexedPattern->colors.begin(),
+            area.indexedPattern->colors.end(), [colorCount](Gint index) { return index >= colorCount; }))
+    {
+        return;
+    }
+    std::shared_ptr<gks::IndexedPattern> pattern =
+        std::make_shared<gks::IndexedPattern>(*area.indexedPattern);
+    for (Gint &index : pattern->colors)
+    {
+        index = realizeColorIndex(index, colorCount);
+    }
+    area.indexedPattern = std::move(pattern);
+}
+
+void realizePictureEntry(RetainedPrimitive &primitive, const PictureEntry &entry, const GWSState &state)
+{
+    std::visit([&](auto &value) {
+        if (entry.binding)
+        {
+            realizePrimitive(value, state, *entry.binding);
+        }
+        else
+        {
+            limitMetafileColors(value, state.colorCount);
+        }
+    }, primitive);
+}
+
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform)
 {
     if (isMetafileOutput(state))
@@ -3923,23 +3974,20 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
         gks::writeMetafilePrimitive(*state.backend, entry.primitive, entry.binding);
         return;
     }
-    if (!entry.segment)
+    if (!entry.segment && !entry.placement)
     {
         drawRetainedPrimitive(*state.backend, entry.primitive, transform);
         return;
     }
-    if (entry.segment->attributes.vis == GINVISIBLE)
+    if (entry.segment && entry.segment->attributes.vis == GINVISIBLE)
     {
         return;
     }
     RetainedPrimitive primitive = entry.primitive;
-    std::visit([&](auto &value) {
-        if (entry.binding)
-        {
-            realizePrimitive(value, state, *entry.binding);
-        }
-        drawTransformed(state, value, entry.segment->attributes.segtran, transform);
-    }, primitive);
+    realizePictureEntry(primitive, entry, state);
+    const Gfloat (*matrix)[3] = entry.segment
+        ? entry.segment->attributes.segtran : entry.placement->matrix;
+    std::visit([&](auto &value) { drawTransformed(state, value, matrix, transform); }, primitive);
 }
 
 void includePoint(Glimit &limits, const Gpoint &point)
@@ -4204,6 +4252,56 @@ Gint gassocsegws(Gint wsId, Gint name)
     catch (const std::bad_alloc &)
     {
         return reportError(GERROR_SEGMENT_STORAGE_OVERFLOW, function, g_errFile);
+    }
+    return presentWorkstationOutput(*destination, function);
+}
+
+Gint gcopysegws(Gint wsId, Gint name)
+{
+    constexpr GFunction function = GFN_COPY_SEGMENT_TO_WORKSTATION;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    GWSState *destination = findWorkstation(wsId);
+    const GWSState *wiss = findWiss();
+    if (const GError error = checkTransferDestination(wsId, destination, wiss))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (isWiss(*destination))
+    {
+        return reportError(GERROR_WS_IS_WISS, function, g_errFile);
+    }
+    if (const GError error = checkWissSegment(*wiss, name))
+    {
+        return reportError(error, function, g_errFile);
+    }
+
+    const Segment &source = *g_segments.at(name);
+    std::vector<PictureEntry> entries;
+    try
+    {
+        entries = copyWissEntries(*wiss, source);
+        for (PictureEntry &entry : entries)
+        {
+            entry.segment.reset();
+            entry.placement.emplace();
+            std::copy_n(source.attributes.segtran[0], 3, entry.placement->matrix[0]);
+            std::copy_n(source.attributes.segtran[1], 3, entry.placement->matrix[1]);
+            realizePictureEntry(entry.primitive, entry, *destination);
+            entry.binding.reset();
+        }
+        destination->primitives.reserve(destination->primitives.size() + entries.size());
+    }
+    catch (const std::bad_alloc &)
+    {
+        return reportError(GERROR_GKS_STORAGE_OVERFLOW, function, g_errFile);
+    }
+    for (PictureEntry &entry : entries)
+    {
+        destination->primitives.push_back(std::move(entry));
+        drawSubmittedEntry(*destination);
     }
     return presentWorkstationOutput(*destination, function);
 }
@@ -4689,37 +4787,6 @@ Gint forActiveWorkstations(const Operation &apply)
         }
     }
     return GERROR_NONE;
-}
-
-template<typename Primitive>
-void limitMetafileColors(Primitive &primitive, Gint colorCount)
-{
-    primitive.colorIndex = realizeColorIndex(primitive.colorIndex, colorCount);
-}
-
-void limitMetafileColors(gks::CellArray &array, Gint colorCount)
-{
-    for (Gint &color : array.colors)
-    {
-        color = realizeColorIndex(color, colorCount);
-    }
-}
-
-void limitMetafileColors(gks::FillArea &area, Gint colorCount)
-{
-    area.colorIndex = realizeColorIndex(area.colorIndex, colorCount);
-    if (!area.indexedPattern || std::none_of(area.indexedPattern->colors.begin(),
-            area.indexedPattern->colors.end(), [colorCount](Gint index) { return index >= colorCount; }))
-    {
-        return;
-    }
-    std::shared_ptr<gks::IndexedPattern> pattern =
-        std::make_shared<gks::IndexedPattern>(*area.indexedPattern);
-    for (Gint &index : pattern->colors)
-    {
-        index = realizeColorIndex(index, colorCount);
-    }
-    area.indexedPattern = std::move(pattern);
 }
 
 Gint interpretPrimitive(MetafileItem type, std::string_view payload)

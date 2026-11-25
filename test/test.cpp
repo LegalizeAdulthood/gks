@@ -3980,6 +3980,35 @@ TEST_F(TestWissTransfer, redrawsAnAssociatedSegmentWithANewTransform)
     EXPECT_FLOAT_EQ(0.375f, first->lines.back().points.front().x);
 }
 
+TEST_F(TestWissTransfer, copiesTransformedGeometryToTheSelectedWorkstation)
+{
+    ASSERT_NO_FATAL_FAILURE(storeLine());
+    const Gfloat matrix[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(source, matrix));
+
+    const Gint result = gcopysegws(firstId, source);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, first->lines.size());
+    EXPECT_FLOAT_EQ(0.375f, first->lines.front().points.front().x);
+    EXPECT_TRUE(second->lines.empty());
+}
+
+TEST_F(TestWissTransfer, copiedOutputSurvivesDeletingTheSource)
+{
+    ASSERT_NO_FATAL_FAILURE(storeLine());
+    ASSERT_EQ(GERROR_NONE, gcopysegws(firstId, source));
+    ASSERT_EQ(GERROR_NONE, gdelseg(source));
+    first->lines.clear();
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(firstId, &viewport));
+
+    const Gint result = gupdatews(firstId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(1u, first->lines.size());
+}
+
 class TestMetafile : public TestGKSOpen
 {
 protected:
