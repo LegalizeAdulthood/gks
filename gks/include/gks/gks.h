@@ -832,6 +832,8 @@ Gint ggetloc(Gloc *value);
 Gint ggetval(Gfloat *value);
 Gint ggetchoice(Gchoice *value);
 Gint ggetpick(Gqpick *value);
+Gint ggetstroke(Gpoint *points, size_t capacity, Gqstroke *value);
+Gint ggetstring(Gchar *text, size_t capacity);
 
 Gint gsetlocmode(Gint wsId, Gint device, Gimode mode, Gesw echo);
 Gint gsetstrokemode(Gint wsId, Gint device, Gimode mode, Gesw echo);

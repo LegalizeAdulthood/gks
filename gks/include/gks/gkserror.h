@@ -316,6 +316,8 @@ typedef enum GFunction
     GFN_GET_VALUATOR,
     GFN_GET_CHOICE,
     GFN_GET_PICK,
+    GFN_GET_STROKE,
+    GFN_GET_STRING,
 } GFunction;
 
 // Non-standard

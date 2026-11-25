@@ -5318,7 +5318,7 @@ Gint gawaitevent(Gfloat timeout, Gevent *event)
 }
 
 template<typename Value>
-static Gint copyCurrentEvent(Value *value, GFunction function)
+static Gint getCurrentEvent(const Value *&measure, bool hasOutput, GFunction function)
 {
     if (g_inErrorHandler)
     {
@@ -5329,14 +5329,21 @@ static Gint copyCurrentEvent(Value *value, GFunction function)
         return reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, function, g_errFile);
     }
     const std::optional<gks::InputReport> &report = g_gksState.currentEvent;
-    const Value *measure = report ? std::get_if<Value>(&report->measure) : nullptr;
+    measure = report ? std::get_if<Value>(&report->measure) : nullptr;
     if (!measure)
     {
         return reportError(GERROR_NO_INPUT_CLASS_IN_REPORT, function, g_errFile);
     }
-    if (!value)
+    return hasOutput ? GERROR_NONE : reportError(GERROR_C_NULLPTR, function, g_errFile);
+}
+
+template<typename Value>
+static Gint copyCurrentEvent(Value *value, GFunction function)
+{
+    const Value *measure = nullptr;
+    if (const Gint error = getCurrentEvent(measure, value != nullptr, function))
     {
-        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+        return error;
     }
     *value = *measure;
     return GERROR_NONE;
@@ -5360,6 +5367,26 @@ Gint ggetchoice(Gchoice *value)
 Gint ggetpick(Gqpick *value)
 {
     return copyCurrentEvent(value, GFN_GET_PICK);
+}
+
+Gint ggetstroke(Gpoint *points, size_t capacity, Gqstroke *value)
+{
+    constexpr GFunction function = GFN_GET_STROKE;
+    const gks::StrokeReport *report = nullptr;
+    if (const Gint error = getCurrentEvent(report, value && (!capacity || points), function))
+    {
+        return error;
+    }
+    if (report->points.size() > capacity)
+    {
+        return reportError(GERROR_INITIAL_STROKE_POINTS_EXCEED_BUFFER, function, g_errFile);
+    }
+    if (!report->points.empty())
+    {
+        std::copy(report->points.begin(), report->points.end(), points);
+    }
+    *value = {GOK, report->transform, report->points.size()};
+    return GERROR_NONE;
 }
 
 static Gint sampleDevice(Gint wsId, Gint device, Gint Gnumdev::*count,
@@ -5760,6 +5787,17 @@ static Gint copyStringMeasure(const std::string &measure, Gchar *text, size_t ca
     }
     std::copy_n(measure.c_str(), measure.size() + 1, text);
     return GERROR_NONE;
+}
+
+Gint ggetstring(Gchar *text, size_t capacity)
+{
+    constexpr GFunction function = GFN_GET_STRING;
+    const std::string *measure = nullptr;
+    if (const Gint error = getCurrentEvent(measure, text != nullptr, function))
+    {
+        return error;
+    }
+    return copyStringMeasure(*measure, text, capacity, function);
 }
 
 Gint gsamplestring(Gint wsId, Gint device, Gchar *text, size_t capacity)

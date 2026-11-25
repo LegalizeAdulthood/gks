@@ -3286,6 +3286,41 @@ TEST_F(TestPolylineDispatch, rejectsGetForANonmatchingClass)
     EXPECT_EQ(GERROR_NO_INPUT_CLASS_IN_REPORT, status);
 }
 
+TEST_F(TestPolylineDispatch, retriesGetStrokeWithALargerBuffer)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetstrokemode(wsId, 1, GEVENT, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Position, {10.0f, 20.0f}},
+        {gks::InputEventKind::Position, {30.0f, 40.0f}}, {gks::InputEventKind::Trigger, {}}};
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+    Gpoint points[2]{};
+    Gqstroke measure{};
+
+    const Gint shortStatus = ggetstroke(points, 1, &measure);
+    const Gint retryStatus = ggetstroke(points, 2, &measure);
+
+    EXPECT_EQ(GERROR_INITIAL_STROKE_POINTS_EXCEED_BUFFER, shortStatus);
+    ASSERT_EQ(GERROR_NONE, retryStatus);
+    EXPECT_EQ(2u, measure.count);
+}
+
+TEST_F(TestPolylineDispatch, getsTheStringCapturedAtTriggerTime)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GEVENT, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Key, {}, 'a'},
+        {gks::InputEventKind::Trigger, {}}, {gks::InputEventKind::Key, {}, 'b'}};
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+    char value[3]{};
+
+    const Gint status = ggetstring(value, sizeof(value));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_STREQ("a", value);
+}
+
 TEST_F(TestPolylineDispatch, awaitsAnAvailableLocatorTrigger)
 {
     workstation->script.continuousInput = true;
