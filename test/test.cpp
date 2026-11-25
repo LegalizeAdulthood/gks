@@ -2732,6 +2732,13 @@ public:
     bool failUpdate = false;
     bool readablePixels = false;
 
+    bool supportsInteractiveInput() const override
+    {
+        return interactiveInput;
+    }
+
+    bool interactiveInput = true;
+
     bool supportsPixelReadback() const override
     {
         return readablePixels;
@@ -2848,6 +2855,31 @@ TEST_P(TestAdditionalNormalization, mapsOutputThroughTheSelectedTransform)
 }
 
 INSTANTIATE_TEST_SUITE_P(Transform, TestAdditionalNormalization, Range(3, 11));
+
+TEST_F(TestPolylineDispatch, ownsTheInitialString)
+{
+    char initial[] = "abc";
+    const Gdefstring setup{1, {0, 100, 0, 100}, 72, 2};
+    ASSERT_EQ(GERROR_NONE, ginitstring(wsId, 1, initial, &setup));
+    initial[0] = 'z';
+    char value[8]{};
+    Gdefstring state{};
+
+    const Gint result = ginqstringst(wsId, 1, value, sizeof(value), &state);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_STREQ("abc", value);
+}
+
+TEST_F(TestPolylineDispatch, rejectsInputOnAnOutputOnlyConnection)
+{
+    workstation->interactiveInput = false;
+    Gdefstring setup{1, {0, 100, 0, 100}, 72, 1};
+
+    const Gint result = ginitstring(wsId, 1, "", &setup);
+
+    EXPECT_EQ(GERROR_WS_NOT_INPUT_OUTIN, result);
+}
 
 TEST_F(TestPolylineDispatch, rejectsPixelInquiriesWithoutReadback)
 {

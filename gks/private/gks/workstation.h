@@ -92,6 +92,7 @@ public:
     }
     virtual void setColor([[maybe_unused]] Gint index,
         [[maybe_unused]] const Gcobundl &color) {}
+    virtual bool supportsInteractiveInput() const { return false; }
     virtual bool supportsPixelReadback() const { return false; }
     // The origin is in upward device coordinates. Rows run down the surface.
     virtual bool readPixels([[maybe_unused]] Gipoint upperLeft,

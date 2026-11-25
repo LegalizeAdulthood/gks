@@ -726,6 +726,34 @@ typedef struct Gdefstring
 } Gdefstring;
 
 Gint ginqdefstring(Gwstype wsType, Gint device, Gdefstring *value);
+
+typedef struct Gloc
+{
+    Gint transform;
+    Gpoint position;
+} Gloc;
+
+typedef struct Gpick
+{
+    Gint segment;
+    Gint identifier;
+} Gpick;
+
+Gint ginitloc(Gint wsId, Gint device, const Gloc *initial, const Gdefloc *setup);
+Gint ginitstroke(Gint wsId, Gint device, Gint transform, const Gpoint *initial,
+    size_t count, const Gdefstroke *setup);
+Gint ginitval(Gint wsId, Gint device, const Gdefval *setup);
+Gint ginitchoice(Gint wsId, Gint device, Gint initial, const Gdefchoice *setup);
+Gint ginitpick(Gint wsId, Gint device, const Gpick *initial, const Gdefpick *setup);
+Gint ginitstring(Gint wsId, Gint device, const Gchar *initial, const Gdefstring *setup);
+
+Gint ginqlocst(Gint wsId, Gint device, Gloc *initial, Gdefloc *setup);
+Gint ginqstrokest(Gint wsId, Gint device, Gint *transform, Gpoint *initial,
+    size_t capacity, size_t *count, Gdefstroke *setup);
+Gint ginqvalst(Gint wsId, Gint device, Gdefval *setup);
+Gint ginqchoicest(Gint wsId, Gint device, Gint *initial, Gdefchoice *setup);
+Gint ginqpickst(Gint wsId, Gint device, Gpick *initial, Gdefpick *setup);
+Gint ginqstringst(Gint wsId, Gint device, Gchar *initial, size_t capacity, Gdefstring *setup);
 Gint ginqwsclass(Gwstype wsType, Gwsclass *value);
 Gint ginqwsst(Gint wsId, Gwsstate *value);
 Gint ginqdefdeferst(Gwstype wsType, Gdefer *value);

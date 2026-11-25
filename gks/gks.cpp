@@ -558,6 +558,29 @@ struct PictureEntry
     std::optional<PrimitiveTransform> placement;
 };
 
+template<typename Setup, typename Measure>
+struct InputDevice
+{
+    Setup setup;
+    Measure initial;
+};
+
+struct InitialStroke
+{
+    Gint transform;
+    std::vector<Gpoint> points;
+};
+
+struct LogicalInput
+{
+    std::optional<InputDevice<Gdefloc, Gloc>> locator;
+    std::optional<InputDevice<Gdefval, Gfloat>> valuator;
+    std::optional<InputDevice<Gdefchoice, Gint>> choice;
+    std::optional<InputDevice<Gdefpick, Gpick>> pick;
+    std::optional<InputDevice<Gdefstroke, InitialStroke>> stroke;
+    std::optional<InputDevice<Gdefstring, std::string>> string;
+};
+
 struct GWSState
 {
     Gint id;
@@ -588,13 +611,7 @@ struct GWSState
     BundleTable<Gflbundl> fillBundles{};
     std::array<std::shared_ptr<const gks::IndexedPattern>, maxPatternIndex + 1> patterns{};
     Gint colorCount = 0;
-    //- category INPUT, OUTIN
-    //-- locator
-    //-- stroke
-    //-- valuator
-    //-- choice
-    //-- pick
-    //-- string
+    LogicalInput input;
 };
 
 static GWSState initialWsState()
@@ -3073,6 +3090,332 @@ Gint ginqdefstring(Gwstype wsType, Gint device, Gdefstring *value)
 {
     return inquireDefaultInput(wsType, device, value, &Gnumdev::string,
         [](const WorkstationType &type) -> Gdefstring { return {1, type.defaultViewport, 72, 1}; });
+}
+
+static GError checkInputDevice(const GWSState *state, Gint wsId, Gint device,
+    Gint Gnumdev::*count)
+{
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return GERROR_NOT_STATE_WSOP_WSAC_SGOP;
+    }
+    if (wsId < 0)
+    {
+        return GERROR_INVALID_WSID;
+    }
+    if (!state)
+    {
+        return GERROR_WS_NOT_OPEN;
+    }
+    const WorkstationType &type = *findWorkstationType(state->type);
+    if ((type.category != GINPUT && type.category != GOUTIN)
+        || !state->backend->supportsInteractiveInput())
+    {
+        return GERROR_WS_NOT_INPUT_OUTIN;
+    }
+    return device < 1 || device > type.inputDevices.*count
+        ? GERROR_INPUT_DEVICE_ID_NOT_PRESENT_ON_WS : GERROR_NONE;
+}
+
+static GError checkInputArea(const Glimit &area, const Glimit &bounds)
+{
+    if (!rectIsValid(&area))
+    {
+        return GERROR_INVALID_RECT;
+    }
+    return area.xmin < bounds.xmin || area.xmax > bounds.xmax
+        || area.ymin < bounds.ymin || area.ymax > bounds.ymax
+        ? GERROR_ECHO_AREA_OUTSIDE_DISPLAY : GERROR_NONE;
+}
+
+static bool validInputTransform(Gint transform)
+{
+    return transform >= 0 && transform <= g_gksDescription.numTrans;
+}
+
+static bool validInputPoint(const Gpoint &point)
+{
+    return std::isfinite(point.x) && std::isfinite(point.y);
+}
+
+template<typename Setup, typename Measure, typename Initial>
+static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
+    Gint Gnumdev::*count, std::optional<InputDevice<Setup, Measure>> LogicalInput::*slot,
+    GFunction function, const Initial &initial)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    GWSState *state = findWorkstation(wsId);
+    if (const GError error = checkInputDevice(state, wsId, device, count))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (!setup)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    if (setup->promptEchoType != 1)
+    {
+        return reportError(GERROR_PROMPT_ECHO_TYPE_NOT_SUPPORTED_ON_WS, function, g_errFile);
+    }
+    if (const GError error = checkInputArea(setup->echoArea, state->deviceViewport))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    try
+    {
+        InputDevice<Setup, Measure> staged{*setup, {}};
+        if (const GError error = initial(staged.initial))
+        {
+            return reportError(error, function, g_errFile);
+        }
+        state->input.*slot = std::move(staged);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return reportError(GERROR_GKS_STORAGE_OVERFLOW, function, g_errFile);
+    }
+    return GERROR_NONE;
+}
+
+template<typename Setup, typename Measure, typename Defaults, typename Copy>
+static Gint inquireInput(Gint wsId, Gint device, Setup *setup, Gint Gnumdev::*count,
+    std::optional<InputDevice<Setup, Measure>> LogicalInput::*slot,
+    const Defaults &defaults, const Copy &copy)
+{
+    const GWSState *state = findWorkstation(wsId);
+    if (const GError error = checkInputDevice(state, wsId, device, count))
+    {
+        return error;
+    }
+    if (!setup)
+    {
+        return GERROR_C_NULLPTR;
+    }
+    const std::optional<InputDevice<Setup, Measure>> &stored = state->input.*slot;
+    if (stored)
+    {
+        if (const GError error = copy(stored->initial))
+        {
+            return error;
+        }
+        *setup = stored->setup;
+        return GERROR_NONE;
+    }
+    const InputDevice<Setup, Measure> deviceDefault = defaults(state->deviceViewport);
+    if (const GError error = copy(deviceDefault.initial))
+    {
+        return error;
+    }
+    *setup = deviceDefault.setup;
+    return GERROR_NONE;
+}
+
+Gint ginitloc(Gint wsId, Gint device, const Gloc *initial, const Gdefloc *setup)
+{
+    return initializeInput(wsId, device, setup, &Gnumdev::locator, &LogicalInput::locator,
+        GFN_INITIALIZE_LOCATOR, [&](Gloc &measure) -> GError {
+            if (!(initial && validInputPoint(initial->position) && validInputTransform(initial->transform)))
+            {
+                return GERROR_INVALID_INITIAL_VALUE;
+            }
+            measure = *initial;
+            return GERROR_NONE;
+        });
+}
+
+Gint ginqlocst(Gint wsId, Gint device, Gloc *initial, Gdefloc *setup)
+{
+    return inquireInput(wsId, device, setup, &Gnumdev::locator, &LogicalInput::locator,
+        [](const Glimit &area) -> InputDevice<Gdefloc, Gloc> { return {{1, area, {0.5f, 0.5f}}, {0, {0.5f, 0.5f}}}; },
+        [&](const Gloc &measure) -> GError {
+            if (!initial)
+            {
+                return GERROR_C_NULLPTR;
+            }
+            *initial = measure;
+            return GERROR_NONE;
+        });
+}
+
+Gint ginitval(Gint wsId, Gint device, const Gdefval *setup)
+{
+    return initializeInput(wsId, device, setup, &Gnumdev::valuator, &LogicalInput::valuator,
+        GFN_INITIALIZE_VALUATOR, [&](Gfloat &measure) -> GError {
+            if (!(std::isfinite(setup->value) && std::isfinite(setup->low)
+        && std::isfinite(setup->high) && setup->low < setup->high
+        && setup->value >= setup->low && setup->value <= setup->high))
+            {
+                return GERROR_INVALID_INPUT_DATA;
+            }
+            measure = setup->value;
+            return GERROR_NONE;
+        });
+}
+
+Gint ginqvalst(Gint wsId, Gint device, Gdefval *setup)
+{
+    return inquireInput(wsId, device, setup, &Gnumdev::valuator, &LogicalInput::valuator,
+        [](const Glimit &area) -> InputDevice<Gdefval, Gfloat> { return {{1, area, 0.0f, 0.0f, 1.0f}, 0.0f}; },
+        []([[maybe_unused]] Gfloat measure) { return GERROR_NONE; });
+}
+
+Gint ginitchoice(Gint wsId, Gint device, Gint initial, const Gdefchoice *setup)
+{
+    return initializeInput(wsId, device, setup, &Gnumdev::choice, &LogicalInput::choice,
+        GFN_INITIALIZE_CHOICE, [&](Gint &measure) -> GError {
+            if (!(setup->maxChoices > 0 && setup->maxChoices <= 9
+        && initial >= 0 && initial <= setup->maxChoices))
+            {
+                return GERROR_INVALID_INITIAL_VALUE;
+            }
+            measure = initial;
+            return GERROR_NONE;
+        });
+}
+
+Gint ginqchoicest(Gint wsId, Gint device, Gint *initial, Gdefchoice *setup)
+{
+    return inquireInput(wsId, device, setup, &Gnumdev::choice, &LogicalInput::choice,
+        [](const Glimit &area) -> InputDevice<Gdefchoice, Gint> { return {{1, area, 9}, 0}; },
+        [&](const Gint &measure) -> GError {
+            if (!initial)
+            {
+                return GERROR_C_NULLPTR;
+            }
+            *initial = measure;
+            return GERROR_NONE;
+        });
+}
+
+Gint ginitpick(Gint wsId, Gint device, const Gpick *initial, const Gdefpick *setup)
+{
+    return initializeInput(wsId, device, setup, &Gnumdev::pick, &LogicalInput::pick,
+        GFN_INITIALIZE_PICK, [&](Gpick &measure) -> GError {
+            if (!(initial && (initial->segment == 0
+        || (g_segments.find(initial->segment) != g_segments.end() && initial->identifier >= 0))))
+            {
+                return GERROR_INVALID_INITIAL_VALUE;
+            }
+            measure = *initial;
+            return GERROR_NONE;
+        });
+}
+
+Gint ginqpickst(Gint wsId, Gint device, Gpick *initial, Gdefpick *setup)
+{
+    return inquireInput(wsId, device, setup, &Gnumdev::pick, &LogicalInput::pick,
+        [](const Glimit &area) -> InputDevice<Gdefpick, Gpick> { return {{1, area}, {0, 0}}; },
+        [&](const Gpick &measure) -> GError {
+            if (!initial)
+            {
+                return GERROR_C_NULLPTR;
+            }
+            *initial = measure;
+            return GERROR_NONE;
+        });
+}
+
+Gint ginitstroke(Gint wsId, Gint device, Gint transform, const Gpoint *initial,
+    size_t count, const Gdefstroke *setup)
+{
+    return initializeInput(wsId, device, setup, &Gnumdev::stroke, &LogicalInput::stroke,
+        GFN_INITIALIZE_STROKE, [&](InitialStroke &measure) -> GError {
+            if (setup->maxPoints < 1 || setup->maxPoints > 64)
+            {
+                return GERROR_INVALID_INPUT_DATA;
+            }
+            if (count > static_cast<size_t>(setup->maxPoints))
+            {
+                return GERROR_INITIAL_STROKE_POINTS_EXCEED_BUFFER;
+            }
+            if (!validInputTransform(transform) || (count && !initial))
+            {
+                return GERROR_INVALID_INITIAL_VALUE;
+            }
+            if (count)
+            {
+                if (!std::all_of(initial, initial + count, validInputPoint))
+                {
+                    return GERROR_INVALID_INITIAL_VALUE;
+                }
+                measure.points.assign(initial, initial + count);
+            }
+            measure.transform = transform;
+            return GERROR_NONE;
+        });
+}
+
+Gint ginqstrokest(Gint wsId, Gint device, Gint *transform, Gpoint *initial,
+    size_t capacity, size_t *count, Gdefstroke *setup)
+{
+    return inquireInput(wsId, device, setup, &Gnumdev::stroke, &LogicalInput::stroke,
+        [](const Glimit &area) -> InputDevice<Gdefstroke, InitialStroke> {
+            return {{1, area, 64}, {0, {}}};
+        }, [&](const InitialStroke &measure) -> GError {
+            if (!transform || !count || (capacity && !initial))
+            {
+                return GERROR_C_NULLPTR;
+            }
+            if (measure.points.size() > capacity)
+            {
+                return GERROR_INITIAL_STROKE_POINTS_EXCEED_BUFFER;
+            }
+            if (!measure.points.empty())
+            {
+                std::copy(measure.points.begin(), measure.points.end(), initial);
+            }
+            *count = measure.points.size();
+            *transform = measure.transform;
+            return GERROR_NONE;
+        });
+}
+
+Gint ginitstring(Gint wsId, Gint device, const Gchar *initial, const Gdefstring *setup)
+{
+    return initializeInput(wsId, device, setup, &Gnumdev::string, &LogicalInput::string,
+        GFN_INITIALIZE_STRING, [&](std::string &measure) -> GError {
+            if (!initial)
+            {
+                return GERROR_C_NULLPTR;
+            }
+            if (setup->maxCharacters < 1 || setup->maxCharacters > 72 || setup->cursor < 1)
+            {
+                return GERROR_INVALID_INPUT_DATA;
+            }
+            const std::string_view text(initial);
+            if (text.size() > static_cast<size_t>(setup->maxCharacters))
+            {
+                return GERROR_STRING_EXCEEDS_BUFFER;
+            }
+            if (static_cast<size_t>(setup->cursor) > text.size() + 1)
+            {
+                return GERROR_INVALID_INPUT_DATA;
+            }
+            measure = text;
+            return GERROR_NONE;
+        });
+}
+
+Gint ginqstringst(Gint wsId, Gint device, Gchar *initial, size_t capacity, Gdefstring *setup)
+{
+    return inquireInput(wsId, device, setup, &Gnumdev::string, &LogicalInput::string,
+        [](const Glimit &area) -> InputDevice<Gdefstring, std::string> {
+            return {{1, area, 72, 1}, {}};
+        }, [&](const std::string &measure) -> GError {
+            if (!initial)
+            {
+                return GERROR_C_NULLPTR;
+            }
+            if (capacity <= measure.size())
+            {
+                return GERROR_STRING_EXCEEDS_BUFFER;
+            }
+            std::copy_n(measure.c_str(), measure.size() + 1, initial);
+            return GERROR_NONE;
+        });
 }
 
 Gint ginqwsclass(Gwstype wsType, Gwsclass *value)
