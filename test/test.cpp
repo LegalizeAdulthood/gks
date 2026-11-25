@@ -3847,6 +3847,7 @@ protected:
         TestGKSOpen::SetUp();
         const testing::TestInfo *test = testing::UnitTest::GetInstance()->current_test_info();
         path = std::string{test->test_suite_name()} + "-" + test->name() + ".gksm";
+        std::replace(path.begin(), path.end(), '/', '-');
     }
 
     void TearDown() override
@@ -3893,6 +3894,81 @@ TEST_F(TestMetafile, rejectsActivationOfAnInputWorkstation)
 
     EXPECT_TRUE(expectError(result, GERROR_WS_IS_MI, GFN_ACTIVATE_WORKSTATION));
 }
+
+struct MetafileOutputOperation
+{
+    const char *name;
+    GFunction function;
+    Gint (*apply)(Gint id);
+};
+
+void PrintTo(const MetafileOutputOperation &operation, std::ostream *output)
+{
+    *output << operation.name;
+}
+
+class TestMetafileInputCategory : public TestMetafile,
+    public WithParamInterface<MetafileOutputOperation>
+{
+protected:
+    void SetUp() override
+    {
+        TestMetafile::SetUp();
+        ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_OUTPUT));
+        ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+        ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), GWSTYPE_GKSM_INPUT));
+    }
+};
+
+TEST_P(TestMetafileInputCategory, rejectsAnOutputOperation)
+{
+    const MetafileOutputOperation &operation = GetParam();
+
+    const Gint result = operation.apply(wsId);
+
+    EXPECT_TRUE(expectError(result, GERROR_WS_IS_MI, operation.function));
+}
+
+const MetafileOutputOperation metafileOutputOperations[]{
+    {"Window", GFN_SET_WORKSTATION_WINDOW, [](Gint id) {
+        Glimit window{0, 1, 0, 1};
+        return gsetwswindow(id, &window);
+    }},
+    {"Viewport", GFN_SET_WORKSTATION_VIEWPORT, [](Gint id) {
+        Glimit viewport{0, 100, 0, 100};
+        return gsetwsviewport(id, &viewport);
+    }},
+    {"Line", GFN_SET_LINE_REPRESENTATION, [](Gint id) {
+        const Glnbundl bundle{GLN_SOLID, 1, 1};
+        return gsetlinerep(id, 1, &bundle);
+    }},
+    {"Marker", GFN_SET_MARKER_REPRESENTATION, [](Gint id) {
+        const Gmkbundl bundle{GMK_DOT, 1, 1};
+        return gsetmarkerrep(id, 1, &bundle);
+    }},
+    {"Text", GFN_SET_TEXT_REPRESENTATION, [](Gint id) {
+        const Gtxbundl bundle{{1, GP_STRING}, 1, 0, 1};
+        return gsettextrep(id, 1, &bundle);
+    }},
+    {"Fill", GFN_SET_FILL_REPRESENTATION, [](Gint id) {
+        const Gflbundl bundle{GHOLLOW, 1, 1};
+        return gsetfillrep(id, 1, &bundle);
+    }},
+    {"Pattern", GFN_SET_PATTERN_REPRESENTATION, [](Gint id) {
+        Gint color = 1;
+        const Gptbundl pattern{{1, 1}, &color};
+        return gsetpatrep(id, 1, 1, &pattern);
+    }},
+    {"Color", GFN_SET_COLOR_REPRESENTATION, [](Gint id) {
+        Gcobundl color{1, 1, 1};
+        return gsetcolorrep(id, 1, &color);
+    }},
+};
+
+INSTANTIATE_TEST_SUITE_P(OutputOperations, TestMetafileInputCategory,
+    ValuesIn(metafileOutputOperations), [](const TestParamInfo<MetafileOutputOperation> &info) {
+        return info.param.name;
+    });
 
 TEST_F(TestMetafile, writesUserItemsWithoutChangingTheirBytes)
 {

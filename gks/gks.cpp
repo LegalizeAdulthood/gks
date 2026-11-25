@@ -2940,6 +2940,26 @@ Gint ginqwsclass(Gwstype wsType, Gwsclass *value)
         });
 }
 
+static GError checkWorkstationMutation(Gint wsId, bool requiresOutput)
+{
+    if (wsId < 0)
+    {
+        return GERROR_INVALID_WSID;
+    }
+    const GWSState *state = findWorkstation(wsId);
+    if (!state)
+    {
+        return GERROR_WS_NOT_OPEN;
+    }
+    switch (findWorkstationType(state->type)->category)
+    {
+    case GMI: return GERROR_WS_IS_MI;
+    case GWISS: return GERROR_WS_IS_WISS;
+    case GINPUT: return requiresOutput ? GERROR_WS_IS_INPUT : GERROR_NONE;
+    default: return GERROR_NONE;
+    }
+}
+
 static GError checkWorkstationInquiry(Gint wsId, const void *value)
 {
     if (wsId < 0)
@@ -3065,9 +3085,13 @@ Gint setBundle(Gint wsId, Gint index, const Bundle *value,
     const Gint status = setWorkstationValue<std::optional<Bundle>>(
         [&]() -> std::optional<Bundle> & { return (findWorkstation(wsId)->*member)[index]; },
         &requested, function, [&] {
-            if (const GError error = checkWorkstationInquiry(wsId, value))
+            if (const GError error = checkWorkstationMutation(wsId, true))
             {
                 return error;
+            }
+            if (!value)
+            {
+                return GERROR_C_NULLPTR;
             }
             if (index < 1 || index > maxBundleIndex)
             {
@@ -3309,6 +3333,14 @@ Gint gsetpatrep(Gint wsId, Gint index, size_t capacity, const Gptbundl *value)
         return GERROR_IN_ERROR_HANDLER;
     }
     constexpr GFunction function = GFN_SET_PATTERN_REPRESENTATION;
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, function, g_errFile);
+    }
+    if (const GError error = checkWorkstationMutation(wsId, true))
+    {
+        return reportError(error, function, g_errFile);
+    }
     if (const GError error = checkPatternWorkstation(wsId, value))
     {
         return reportError(error, function, g_errFile);
@@ -3417,9 +3449,9 @@ Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
         value, GFN_SET_COLOR_REPRESENTATION,
         [wsId, index, value]
         {
-            if (!wsIsOpen(wsId))
+            if (const GError error = checkWorkstationMutation(wsId, true))
             {
-                return GERROR_WS_NOT_OPEN;
+                return error;
             }
             if (index < 0 || index >= findWorkstation(wsId)->colorCount)
             {
@@ -3462,9 +3494,9 @@ Gint gsetwsviewport(Gint wsId, Glimit *value)
         value, GFN_SET_WORKSTATION_VIEWPORT,
         [wsId, value]
         {
-            if (!wsIsOpen(wsId))
+            if (const GError error = checkWorkstationMutation(wsId, false))
             {
-                return GERROR_WS_NOT_OPEN;
+                return error;
             }
             if (!rectIsValid(value))
             {
@@ -3502,9 +3534,9 @@ Gint gsetwswindow(Gint wsId, Glimit *value)
         [=]() -> Glimit & { return findWorkstation(wsId)->transform.request.w; },
         value, GFN_SET_WORKSTATION_WINDOW,
         [wsId, value]{
-            if (!wsIsOpen(wsId))
+            if (const GError error = checkWorkstationMutation(wsId, false))
             {
-                return GERROR_WS_NOT_OPEN;
+                return error;
             }
             if (!rectIsValid(value))
             {
