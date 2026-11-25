@@ -47,7 +47,8 @@ public:
     virtual bool supportsRequests() const { return false; }
     virtual void beginInput([[maybe_unused]] const InputPrompt &prompt,
         [[maybe_unused]] std::string &output) {}
-    virtual std::optional<InputEvent> decodeInput(std::string &bytes)
+    virtual std::optional<InputEvent> decodeInput(std::string &bytes,
+        [[maybe_unused]] std::string &output)
     {
         return decodeTerminalKey(bytes);
     }

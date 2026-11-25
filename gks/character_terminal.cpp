@@ -568,9 +568,9 @@ public:
         using gks::InputEventKind;
         while (!inputFailed)
         {
-            if (const std::optional<gks::InputEvent> event = protocol->decodeInput(received))
+            if (const std::optional<gks::InputEvent> event = protocol->decodeInput(received, pending))
             {
-                return *event;
+                return update() ? *event : gks::InputEvent{InputEventKind::Failed, {}};
             }
             char chunk[64]{};
             const TerminalReadResult result = sink->readSome(chunk, sizeof(chunk));

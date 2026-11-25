@@ -131,7 +131,8 @@ public:
     }
     void endInput(std::string &output) override { output += '>'; }
 
-    std::optional<gks::InputEvent> decodeInput(std::string &bytes) override
+    std::optional<gks::InputEvent> decodeInput(std::string &bytes,
+        [[maybe_unused]] std::string &output) override
     {
         if (!bytes.empty() && bytes.front() == 'P')
         {
@@ -181,6 +182,27 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+TEST_F(TestTerminalRequests, decodesAStorageTubeGinReport)
+{
+    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+    RequestByteStream *terminal = sink.get();
+    std::unique_ptr<gks::Workstation> workstation = gks::openTek4014WithSink(std::move(sink));
+    terminal->reads = {" ", "0 ", "( "};
+
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_NE(nullptr, input);
+    ASSERT_TRUE(input->begin({GECHO, {0, 1023, 0, 1023}}));
+    const gks::InputEvent report = input->read();
+    const gks::InputEvent trigger = input->read();
+    input->end();
+
+    EXPECT_EQ(gks::InputEventKind::Position, report.kind);
+    EXPECT_FLOAT_EQ(512, report.position.x);
+    EXPECT_FLOAT_EQ(256, report.position.y);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+    EXPECT_EQ("\x1f\x1b\x1a\x1f", terminal->output);
+}
 
 TEST_F(TestTerminalRequests, decodesAFragmentedLocatorReport)
 {

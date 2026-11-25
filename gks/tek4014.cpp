@@ -2,6 +2,7 @@
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
 #include <gks/tek4014.h>
+#include <gks/tek_gin.h>
 
 #include <algorithm>
 #include <cmath>
@@ -39,6 +40,25 @@ public:
         output.push_back(alphaMode);
         resetEnhancedVectorMode(output);
     }
+
+    bool supportsRequests() const override { return true; }
+
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        if (!gks::TekGin::usesCursor(prompt.function) && prompt.function != GFN_REQUEST_VALUATOR)
+        {
+            output.push_back(alphaMode);
+        }
+        const Gfloat scale = isEnhanced() ? 4.0f : 1.0f;
+        gin.begin(prompt.function, {scale, scale}, output);
+    }
+
+    std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
+    {
+        return gin.decode(bytes, output);
+    }
+
+    void endInput(std::string &output) override { output.push_back(alphaMode); }
 
     void resynchronize(std::string &output) override
     {
@@ -262,6 +282,7 @@ private:
         }
     }
 
+    gks::TekGin gin;
     TekStorageModel model;
     char vectorMode = 0;
     bool usedWriteThrough = false;
