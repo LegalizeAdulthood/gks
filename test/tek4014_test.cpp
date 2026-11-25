@@ -5,6 +5,7 @@
 #include <gks/gks.h>
 #include <gks/request_input.h>
 #include <gks/tek4014.h>
+#include <gks/tek4105.h>
 
 #include <algorithm>
 #include <deque>
@@ -182,6 +183,36 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+TEST_F(TestTerminalRequests, showsThe4105DialogForTextInput)
+{
+    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+    RequestByteStream *terminal = sink.get();
+    std::unique_ptr<gks::Workstation> workstation = gks::openTek4105WithSink(std::move(sink));
+    terminal->output.clear();
+    terminal->reads = {"5\r"};
+
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_NE(nullptr, input);
+    ASSERT_TRUE(input->begin({GECHO, {}, {}, GFN_REQUEST_CHOICE}));
+    const gks::InputEvent key = input->read();
+    input->end();
+
+    EXPECT_EQ('5', key.key);
+    EXPECT_EQ("\x1bKA1\x1f\x1bLV1\rChoice: \x1bLV0\x1bKA0\x1f", terminal->output);
+}
+
+TEST_F(TestTerminalRequests, requestsValuatorThroughKeyboardBytes)
+{
+    stream->reads = {"0.25\r"};
+    Gqval result{};
+
+    const Gint status = greqval(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.25f, result.value);
+}
 
 TEST_F(TestTerminalRequests, decodesAStorageTubeGinReport)
 {

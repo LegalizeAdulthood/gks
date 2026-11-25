@@ -2,6 +2,7 @@
 #include <gks/polyline.h>
 #include <gks/tek4105.h>
 #include <gks/tek4205.h>
+#include <gks/tek_gin.h>
 
 #include <algorithm>
 #include <cmath>
@@ -270,8 +271,8 @@ Gint tekLineStyle(Gint lineType)
 class TekColorProtocol : public gks::TerminalProtocol
 {
 public:
-    explicit TekColorProtocol(const TekColorProfile &profile)
-        : profile(profile), palette(profile.initialPalette, profile.initialPalette + profile.colorCount)
+    explicit TekColorProtocol(const TekColorProfile &profile, bool interactive = false)
+        : profile(profile), interactive(interactive), palette(profile.initialPalette, profile.initialPalette + profile.colorCount)
     {
     }
 
@@ -464,10 +465,75 @@ public:
         output.append("\x1b\x0c");
     }
 
+    bool supportsRequests() const override { return &profile == &tek4105; }
+
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        const bool graphics = gks::TekGin::usesCursor(prompt.function);
+        dialogActive = !graphics;
+        dialogEcho = dialogActive && prompt.echo == GECHO;
+        dialogLabel = {};
+        echoedLength = 0;
+        gin.begin(prompt.function, {4.0f, 4.0f}, output, false);
+        if (!dialogActive)
+        {
+            return;
+        }
+
+        output.append("\x1bKA1\x1f");
+        if (dialogEcho)
+        {
+            output.append("\x1bLV1");
+            switch (prompt.function)
+            {
+            case GFN_REQUEST_CHOICE: dialogLabel = "Choice: "; break;
+            case GFN_REQUEST_VALUATOR: dialogLabel = "Value: "; break;
+            case GFN_REQUEST_STRING: dialogLabel = "String: "; break;
+            default: break;
+            }
+            echoInput(prompt.initialText, prompt.initialText.size(), output);
+        }
+    }
+
+    std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
+    {
+        return gin.decode(bytes, output);
+    }
+
+    void echoInput(std::string_view text, std::size_t cursor, std::string &output) override
+    {
+        if (!dialogEcho)
+        {
+            return;
+        }
+        output.push_back('\r');
+        output.append(dialogLabel);
+        output.append(text);
+        const std::size_t written = std::max(echoedLength, text.size());
+        output.append(written - text.size(), ' ');
+        output.append(written - std::min(cursor, text.size()), '\b');
+        echoedLength = text.size();
+    }
+
+    void endInput(std::string &output) override
+    {
+        if (dialogActive)
+        {
+            output.append("\x1bLV0\x1bKA0");
+        }
+        output.push_back('\x1f');
+        dialogActive = false;
+        dialogEcho = false;
+    }
+
     void close(std::string &output) override
     {
         output.push_back('\x1f');
         output.append(profile.restore);
+        if (interactive)
+        {
+            output.append("\x1bKA1");
+        }
         output.append("\x1bLV1\x1b%!1");
     }
 
@@ -552,6 +618,10 @@ private:
     void configure(std::string &output, std::string_view initializeSurface) const
     {
         output.append("\x1b%!0\x1bLV0");
+        if (interactive)
+        {
+            output.append("\x1bKA0");
+        }
         output.append(initializeSurface);
         output.append(profile.setup);
         output.append("\x1bRW");
@@ -577,8 +647,14 @@ private:
     }
 
     const TekColorProfile &profile;
+    bool interactive;
     std::vector<Gcobundl> palette;
     bool usedPanel = false;
+    gks::TekGin gin;
+    bool dialogActive = false;
+    bool dialogEcho = false;
+    std::string_view dialogLabel;
+    std::size_t echoedLength = 0;
 };
 std::unique_ptr<gks::Workstation> openTekColor(const Gconn *connection,
     const TekColorProfile &profile)
@@ -611,7 +687,18 @@ Gcobundl gks::realizeTek4205Color(const Gcobundl &color)
 
 std::unique_ptr<gks::Workstation> gks::openTek4105(const Gconn *connection)
 {
-    return openTekColor(connection, tek4105);
+    return openTek4105WithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4105WithSink(
+    std::unique_ptr<TerminalByteSink> sink)
+{
+    if (sink && sink->supportsRead())
+    {
+        // Give the interactive protocol a known dialog state without changing captures.
+        return openCharacterTerminal(std::move(sink), std::make_unique<TekColorProtocol>(tek4105, true));
+    }
+    return openCharacterTerminal(std::move(sink), std::make_unique<TekColorProtocol>(tek4105));
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4205(const Gconn *connection)

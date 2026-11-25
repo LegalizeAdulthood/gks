@@ -7,9 +7,10 @@ namespace gks
 class TekGin
 {
 public:
-    void begin(GFunction function, const Gpoint &scale, std::string &output)
+    void begin(GFunction function, const Gpoint &scale, std::string &output,
+        bool cursorValuator = true)
     {
-        active = function != GFN_REQUEST_STRING && function != GFN_REQUEST_CHOICE;
+        active = usesCursor(function) || (cursorValuator && function == GFN_REQUEST_VALUATOR);
         stroke = function == GFN_REQUEST_STROKE;
         trigger = false;
         separatorExpected = false;

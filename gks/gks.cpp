@@ -31,6 +31,7 @@
 #include <numeric>
 #include <optional>
 #include <variant>
+#include <charconv>
 #include <string>
 #include <utility>
 #include <type_traits>
@@ -5244,10 +5245,38 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
         return reportError(GERROR_C_NULLPTR, function, g_errFile);
     }
     Gfloat measure = 0;
+    std::string digits;
+    gks::RequestInput *input = findWorkstation(wsId)->backend->requestInput();
     Gistat status = GNONE;
     const Gint error = runDeviceRequest(wsId, setup, function, status, [&] {
         measure = setup.value;
     }, [&](const gks::InputEvent &event) {
+        if (event.kind == gks::InputEventKind::Key)
+        {
+            if (event.key == '\b' && !digits.empty())
+            {
+                digits.pop_back();
+            }
+            else if (digits.size() < 32 && (event.key == '-' || event.key == '.' ||
+                    (event.key >= '0' && event.key <= '9')))
+            {
+                digits.push_back(event.key);
+            }
+            input->echoText(digits, digits.size());
+        }
+        if (event.kind == gks::InputEventKind::Trigger && !digits.empty())
+        {
+            Gfloat entered = 0;
+            const char *end = digits.data() + digits.size();
+            const std::from_chars_result parsed = std::from_chars(
+                digits.data(), end, entered, std::chars_format::fixed);
+            if (parsed.ec != std::errc{} || parsed.ptr != end ||
+                entered < setup.low || entered > setup.high)
+            {
+                return false;
+            }
+            measure = entered;
+        }
         if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
         {
             const Gfloat width = setup.echoArea.xmax - setup.echoArea.xmin;
