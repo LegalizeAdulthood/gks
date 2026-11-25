@@ -3777,6 +3777,25 @@ TEST_F(TestSegments, marksTheVisibleSegmentWithAHighlightOutline)
     EXPECT_EQ(5u, first->lines.back().points.size());
 }
 
+TEST_F(TestSegments, regeneratesAnOverlapWithTheHighestPriorityLast)
+{
+    activateBoth();
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+    ASSERT_EQ(GERROR_NONE, gsetsegpri(9, 0.75f));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(firstId, GASAP, GALLOWED));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(10));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(3));
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+
+    ASSERT_FALSE(first->lines.empty());
+    EXPECT_EQ(2, first->lines.back().colorIndex);
+}
+
 TEST_F(TestSegments, redrawsSegmentsWithTheHighestPriorityLast)
 {
     activateBoth();

@@ -2407,7 +2407,9 @@ Gint presentImmediateOutput(GFunction function)
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
         if (state.deferral.defmode == GASAP)
         {
-            const Gint error = updateWorkstation(state, false, function);
+            const bool regenerate = state.deferral.irgmode == GALLOWED
+                && workstationNeedsRegeneration(state);
+            const Gint error = updateWorkstation(state, regenerate, function);
             if (result == GERROR_NONE)
             {
                 result = error;
@@ -3894,6 +3896,30 @@ void drawSegmentHighlights(GWSState &state, const Gtran &transform)
     }
 }
 
+void drawSubmittedEntry(GWSState &state)
+{
+    const PictureEntry &entry = state.primitives.back();
+    if (entry.segment && entry.segment->attributes.vis == GVISIBLE && !isMetafileOutput(state))
+    {
+        const Gsegattr &attributes = entry.segment->attributes;
+        // Replaying is conservative because strokes and glyphs can extend
+        // beyond their nominal geometry in workstation coordinates.
+        const bool higherPriorityVisible = std::any_of(state.primitives.begin(),
+            std::prev(state.primitives.end()), [&](const PictureEntry &previous) {
+                return previous.segment && previous.segment->attributes.vis == GVISIBLE
+                    && previous.segment->attributes.pri > attributes.pri;
+            });
+        state.redrawNeeded = state.redrawNeeded || higherPriorityVisible
+            || attributes.hilight == GHIGHLIGHTED;
+        if (state.redrawNeeded && state.deferral.defmode == GASAP
+            && state.deferral.irgmode == GALLOWED)
+        {
+            return;
+        }
+    }
+    drawPictureEntry(state, entry, state.transform.current);
+}
+
 template <typename Primitive>
 void dispatchPrimitive(const Primitive &primitive, Gint bundleIndex)
 {
@@ -3904,7 +3930,6 @@ void dispatchPrimitive(const Primitive &primitive, Gint bundleIndex)
         if (g_openSegment)
         {
             state.primitives.push_back({primitive, g_openSegment, binding});
-            state.redrawNeeded = state.redrawNeeded || g_openSegment->attributes.hilight == GHIGHLIGHTED;
         }
         else
         {
@@ -3912,7 +3937,7 @@ void dispatchPrimitive(const Primitive &primitive, Gint bundleIndex)
             realizePrimitive(realized, state, binding);
             state.primitives.push_back({std::move(realized), {}, {}});
         }
-        drawPictureEntry(state, state.primitives.back(), state.transform.current);
+        drawSubmittedEntry(state);
     }
 }
 
@@ -4066,9 +4091,7 @@ Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
     for (Gint i = 0; i < retained; ++i)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
-        state.redrawNeeded = state.redrawNeeded
-            || (g_openSegment && g_openSegment->attributes.hilight == GHIGHLIGHTED);
-        drawPictureEntry(state, state.primitives.back(), state.transform.current);
+        drawSubmittedEntry(state);
     }
     return presentImmediateOutput(GFN_CELL_ARRAY);
 }
@@ -4448,9 +4471,7 @@ Gint interpretPrimitive(MetafileItem type, std::string_view payload)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
         state.primitives.push_back(std::move(copies[i]));
-        state.redrawNeeded = state.redrawNeeded
-            || (g_openSegment && g_openSegment->attributes.hilight == GHIGHLIGHTED);
-        drawPictureEntry(state, state.primitives.back(), state.transform.current);
+        drawSubmittedEntry(state);
     }
     return presentImmediateOutput(GFN_INTERPRET_METAFILE_ITEM);
 }
