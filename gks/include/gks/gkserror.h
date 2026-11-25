@@ -300,6 +300,7 @@ typedef enum GFunction
     GFN_REQUEST_LOCATOR,
     GFN_REQUEST_STROKE,
     GFN_REQUEST_VALUATOR,
+    GFN_REQUEST_CHOICE,
 } GFunction;
 
 // Non-standard

@@ -3063,6 +3063,42 @@ TEST_F(TestPolylineDispatch, adjustsTheValuatorWithinItsRange)
     EXPECT_FLOAT_EQ(7.5f, result.value);
 }
 
+TEST_F(TestPolylineDispatch, requestsTheSelectedChoice)
+{
+    workstation->script.events = {{gks::InputEventKind::Key, {}, '3'},
+        {gks::InputEventKind::Trigger, {}}};
+    Gchoice result{};
+
+    const Gint status = greqchoice(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GC_OK, result.status);
+    EXPECT_EQ(3, result.choice);
+}
+
+class TestChoiceWithoutSelection : public TestPolylineDispatch,
+    public WithParamInterface<gks::InputEventKind>
+{
+};
+
+TEST_P(TestChoiceWithoutSelection, distinguishesNoChoiceFromBreak)
+{
+    workstation->script.events = {{GetParam(), {}}};
+    Gchoice result{};
+
+    const Gint status = greqchoice(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GetParam() == gks::InputEventKind::Break ? GC_NONE : GC_NOCHOICE,
+        result.status);
+}
+
+INSTANTIATE_TEST_SUITE_P(Choice, TestChoiceWithoutSelection,
+    Values(gks::InputEventKind::Trigger, gks::InputEventKind::Break),
+    [](const TestParamInfo<gks::InputEventKind> &info) {
+        return info.param == gks::InputEventKind::Break ? "Break" : "NoChoice";
+    });
+
 TEST_F(TestPolylineDispatch, ownsTheInitialString)
 {
     char initial[] = "abc";

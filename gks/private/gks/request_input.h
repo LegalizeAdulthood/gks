@@ -5,7 +5,7 @@
 
 namespace gks
 {
-enum class InputEventKind { Position, Trigger, Break, Closed, Failed };
+enum class InputEventKind { Position, Key, Trigger, Break, Closed, Failed };
 enum class RequestResult { Completed, Break, Closed, Failed };
 
 struct InputPrompt
@@ -18,6 +18,7 @@ struct InputEvent
 {
     InputEventKind kind;
     Gpoint position;
+    Gchar key{};
 };
 
 // Device coordinates use the same upward axis as workstation output.

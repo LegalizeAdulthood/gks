@@ -5228,6 +5228,45 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
     return error;
 }
 
+Gint greqchoice(Gint wsId, Gint device, Gchoice *value)
+{
+    constexpr GFunction function = GFN_REQUEST_CHOICE;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    Gdefchoice setup{};
+    Gint initial = 0;
+    if (const Gint error = ginqchoicest(wsId, device, &initial, &setup))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (!value)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    Gint measure = 0;
+    Gistat status = GNONE;
+    const Gint error = runDeviceRequest(wsId, setup, function, status,
+        [&] { measure = initial; }, [&](const gks::InputEvent &event) {
+            if (event.kind == gks::InputEventKind::Key)
+            {
+                const Gint choice = event.key - '0';
+                measure = choice >= 1 && choice <= setup.maxChoices ? choice : 0;
+            }
+            return event.kind == gks::InputEventKind::Trigger;
+        });
+    if (error == GERROR_NONE)
+    {
+        value->status = status == GNONE ? GC_NONE : (measure ? GC_OK : GC_NOCHOICE);
+        if (value->status == GC_OK)
+        {
+            value->choice = measure;
+        }
+    }
+    return error;
+}
+
 static GError checkTransformationArguments(const Gpoint *fixed, const Gpoint *shift,
     const Gpoint *scale, Gcsw coordinates, const Gfloat result[2][3])
 {

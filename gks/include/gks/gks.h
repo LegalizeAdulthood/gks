@@ -779,6 +779,16 @@ typedef struct Gqval
 
 Gint greqval(Gint wsId, Gint device, Gqval *value);
 
+typedef enum Gcstat { GC_OK, GC_NOCHOICE, GC_NONE } Gcstat;
+
+typedef struct Gchoice
+{
+    Gcstat status;
+    Gint choice;
+} Gchoice;
+
+Gint greqchoice(Gint wsId, Gint device, Gchoice *value);
+
 typedef struct Gpick
 {
     Gint segment;
