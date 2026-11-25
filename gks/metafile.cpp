@@ -474,9 +474,13 @@ bool gks::metafileAtEnd(std::istream &input)
 
 bool gks::writeMetafilePrimitive(Workstation &workstation, const RetainedPrimitive &primitive,
     const std::optional<PrimitiveBinding> &binding,
-    const std::optional<PrimitiveTransform> &placement)
+    const std::optional<PrimitiveTransform> &placement, Gint pickIdentifier)
 {
     std::ostringstream payload = metafilePayload();
+    if (pickIdentifier != 0)
+    {
+        payload << "I " << pickIdentifier << ' ';
+    }
     if (placement)
     {
         payload << "T ";
@@ -536,6 +540,16 @@ std::optional<gks::MetafilePrimitive> gks::decodeMetafilePrimitive(
 {
     std::istringstream input{std::string(data)};
     input.imbue(std::locale::classic());
+    Gint pickIdentifier = 0;
+    if (input.peek() == 'I')
+    {
+        input.get();
+        if (!(input >> pickIdentifier) || pickIdentifier < 0)
+        {
+            return std::nullopt;
+        }
+        input >> std::ws;
+    }
     std::optional<PrimitiveTransform> placement;
     if (input.peek() == 'T')
     {
@@ -577,7 +591,7 @@ std::optional<gks::MetafilePrimitive> gks::decodeMetafilePrimitive(
     {
         return std::nullopt;
     }
-    return MetafilePrimitive{std::move(*primitive), binding, placement};
+    return MetafilePrimitive{std::move(*primitive), binding, placement, pickIdentifier};
 }
 
 std::unique_ptr<gks::Workstation> gks::openMetafileInput(const Gconn *connection)

@@ -17,7 +17,7 @@ enum class MetafileItem : Gint
     LineRepresentation = 51, MarkerRepresentation = 52, TextRepresentation = 53,
     FillRepresentation = 54, PatternRepresentation = 55, Color = 56, Window = 71, Viewport = 72, CreateSegment = 81,
     CloseSegment = 82, RenameSegment = 83, DeleteSegment = 84,
-    SegmentTransform = 91, Visibility = 92, Highlight = 93, Priority = 94
+    SegmentTransform = 91, Visibility = 92, Highlight = 93, Priority = 94, Detectability = 95
 };
 
 struct RetainedPolyline
@@ -57,11 +57,12 @@ struct MetafilePrimitive
     RetainedPrimitive value;
     std::optional<PrimitiveBinding> binding;
     std::optional<PrimitiveTransform> placement;
+    Gint pickIdentifier = 0;
 };
 
 bool writeMetafilePrimitive(Workstation &workstation, const RetainedPrimitive &primitive,
     const std::optional<PrimitiveBinding> &binding,
-    const std::optional<PrimitiveTransform> &placement);
+    const std::optional<PrimitiveTransform> &placement, Gint pickIdentifier);
 std::optional<MetafilePrimitive> decodeMetafilePrimitive(MetafileItem type, std::string_view data);
 std::optional<IndexedPattern> readMetafilePattern(std::istream &input, std::size_t limit);
 bool metafileAtEnd(std::istream &input);

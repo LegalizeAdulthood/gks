@@ -302,6 +302,8 @@ typedef enum GFunction
     GFN_REQUEST_VALUATOR,
     GFN_REQUEST_CHOICE,
     GFN_REQUEST_STRING,
+    GFN_SET_DETECTABILITY,
+    GFN_SET_PICK_IDENTIFIER,
 } GFunction;
 
 // Non-standard

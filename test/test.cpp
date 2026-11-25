@@ -2,6 +2,7 @@
 
 #include <gks/workstation.h>
 #include <gks/request_input.h>
+#include <gks/metafile.h>
 
 #include <vector>
 
@@ -4158,6 +4159,20 @@ class TestSegments : public TestMultipleWorkstations
     }
 };
 
+TEST_F(TestSegments, inquiresSegmentDetectability)
+{
+    ASSERT_NO_FATAL_FAILURE(activateBoth());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetdet(9, GDETECTABLE));
+    Gsegattr attributes{};
+
+    const Gint status = ginqsegattr(9, &attributes);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GDETECTABLE, attributes.det);
+}
+
 TEST_F(TestSegments, opensANamedSegment)
 {
     activateBoth();
@@ -5158,6 +5173,36 @@ TEST_F(TestWissMetafile, rejectsMetafileInputBeforeCheckingTheSegmentName)
     const Gint result = gassocsegws(inputId, 0);
 
     EXPECT_TRUE(expectError(result, GERROR_WS_IS_MI, GFN_ASSOCIATE_SEGMENT_WITH_WORKSTATION));
+}
+
+TEST_F(TestWissMetafile, preservesPickIdentifierWhileAssociatingAndDecoding)
+{
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wissId));
+    ASSERT_EQ(GERROR_NONE, gsetpickid(37));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(segment + 1));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wissId));
+    ASSERT_EQ(GERROR_NONE, gassocsegws(wsId, segment + 1));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+    ASSERT_NO_FATAL_FAILURE(openInput());
+    Ggksmit item{};
+    std::vector<Gchar> record;
+
+    do
+    {
+        ASSERT_EQ(GERROR_NONE, ggetgksm(inputId, &item));
+        record.resize(item.length);
+        ASSERT_EQ(GERROR_NONE, greadgksm(inputId, item.length, record.data()));
+    } while (item.type != 11 && item.type != 0);
+
+    ASSERT_EQ(11, item.type);
+    const std::optional<gks::MetafilePrimitive> primitive =
+        gks::decodeMetafilePrimitive(gks::MetafileItem::Polyline, {record.data(), record.size()});
+    ASSERT_TRUE(primitive);
+    EXPECT_EQ(37, primitive->pickIdentifier);
 }
 
 TEST_F(TestWissMetafile, replaysCopiedOutputWithItsPlacement)

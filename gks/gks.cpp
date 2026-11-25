@@ -127,6 +127,7 @@ struct GGKSState
     // segments
     // input queue
     // current event report
+    Gint pickIdentifier = 0;
     std::array<Gint, MAX_NUM_TRANSFORMS + 1> inputPriority = [] {
         std::array<Gint, MAX_NUM_TRANSFORMS + 1> numbers{};
         std::iota(numbers.begin(), numbers.end(), 0);
@@ -562,6 +563,7 @@ struct PictureEntry
     std::shared_ptr<Segment> segment;
     std::optional<PrimitiveBinding> binding;
     std::optional<PrimitiveTransform> placement;
+    Gint pickIdentifier = 0;
 };
 
 template<typename Setup, typename Measure>
@@ -2844,6 +2846,42 @@ Gint setSegmentAttribute(Gint name, Attribute value, Attribute Gsegattr::*member
     return regenerateAssociatedWorkstations(*segment, function);
 }
 
+Gint gsetdet(Gint name, Gsegdet detectability)
+{
+    constexpr GFunction function = GFN_SET_DETECTABILITY;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (const GError error = checkSegmentInquiry(name))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (detectability != GDETECTABLE && detectability != GUNDETECTABLE)
+    {
+        return reportError(GERROR_INVALID_ENUM, function, g_errFile);
+    }
+    Segment &segment = *g_segments.at(name);
+    segment.attributes.det = detectability;
+    recordSegment(segment, gks::MetafileItem::Detectability, name, detectability);
+    return GERROR_NONE;
+}
+
+Gint gsetpickid(Gint identifier)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    return setGksValue(g_gksState.pickIdentifier, identifier, GFN_SET_PICK_IDENTIFIER,
+        [identifier] { return identifier < 0 ? GERROR_INVALID_PICK_ID : GERROR_NONE; });
+}
+
+Gint ginqcurpickid(Gint *identifier)
+{
+    return inquireGKSValue(identifier, g_gksState.pickIdentifier);
+}
+
 Gint gsetvis(Gint name, Gsegvis visibility)
 {
     return setSegmentAttribute(name, visibility, &Gsegattr::vis,
@@ -4585,7 +4623,8 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
 {
     if (isMetafileOutput(state))
     {
-        gks::writeMetafilePrimitive(*state.backend, entry.primitive, entry.binding, entry.placement);
+        gks::writeMetafilePrimitive(*state.backend, entry.primitive, entry.binding, entry.placement,
+            entry.pickIdentifier);
         return;
     }
     if (!entry.segment && !entry.placement)
@@ -4750,7 +4789,7 @@ void dispatchPrimitive(const Primitive &primitive, Gint bundleIndex)
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
         if (g_openSegment)
         {
-            state.primitives.push_back({primitive, g_openSegment, binding});
+            state.primitives.push_back({primitive, g_openSegment, binding, {}, g_gksState.pickIdentifier});
         }
         else if (!isWiss(state))
         {
@@ -4831,7 +4870,8 @@ bool beginMetafileAssociation(GWSState &destination, const Gsegattr &attributes)
             matrix[0][0], matrix[0][1], matrix[0][2], matrix[1][0], matrix[1][1], matrix[1][2])
         && recordMetafile(destination, MetafileItem::Visibility, attributes.seg, attributes.vis)
         && recordMetafile(destination, MetafileItem::Highlight, attributes.seg, attributes.hilight)
-        && recordMetafile(destination, MetafileItem::Priority, attributes.seg, attributes.pri);
+        && recordMetafile(destination, MetafileItem::Priority, attributes.seg, attributes.pri)
+        && recordMetafile(destination, MetafileItem::Detectability, attributes.seg, attributes.det);
 }
 
 std::vector<PictureEntry> copyWissEntries(const GWSState &wiss, const Segment &segment)
@@ -5476,7 +5516,8 @@ Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
                     color = realizeColorIndex(color, state.colorCount);
                 }
             }
-            state.primitives.push_back({std::move(realized), g_openSegment, {}});
+            state.primitives.push_back({std::move(realized), g_openSegment, {}, {},
+                g_openSegment ? g_gksState.pickIdentifier : 0});
         }
     }
     catch (const std::bad_alloc &)
@@ -5851,7 +5892,8 @@ Gint interpretPrimitive(MetafileItem type, std::string_view payload)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
         PictureEntry &entry = copies.emplace_back(
-            PictureEntry{primitive->value, g_openSegment, primitive->binding, primitive->placement});
+            PictureEntry{primitive->value, g_openSegment, primitive->binding, primitive->placement,
+                primitive->pickIdentifier});
         if (!entry.binding && !isWiss(state))
         {
             std::visit([&](auto &value) { limitMetafileColors(value, state.colorCount); }, entry.primitive);
@@ -6051,6 +6093,9 @@ Gint interpretSegmentItem(MetafileItem type, std::istream &data)
                 matrix[1][0], matrix[1][1], matrix[1][2])
             ? gsetsegtran(name, matrix) : invalidMetafileData();
     }
+    case MetafileItem::Detectability:
+        return metafileFields(data, name, value) && (value == GDETECTABLE || value == GUNDETECTABLE)
+            ? gsetdet(name, static_cast<Gsegdet>(value)) : invalidMetafileData();
     case MetafileItem::Visibility:
         return metafileFields(data, name, value) && (value == GVISIBLE || value == GINVISIBLE)
             ? gsetvis(name, static_cast<Gsegvis>(value)) : invalidMetafileData();
