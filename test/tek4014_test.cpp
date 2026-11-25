@@ -6,6 +6,7 @@
 #include <gks/request_input.h>
 #include <gks/tek4014.h>
 #include <gks/tek4105.h>
+#include <gks/tek4205.h>
 
 #include <algorithm>
 #include <deque>
@@ -183,6 +184,26 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+TEST_F(TestTerminalRequests, mapsThe4205GinReportToFullCoordinates)
+{
+    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+    RequestByteStream *terminal = sink.get();
+    std::unique_ptr<gks::Workstation> workstation = gks::openTek4205WithSink(std::move(sink));
+    terminal->output.clear();
+    terminal->reads = {"  *", "! "};
+
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_NE(nullptr, input);
+    ASSERT_TRUE(input->begin({GECHO, {0, 479, 0, 359}}));
+    const gks::InputEvent report = input->read();
+    input->end();
+
+    ASSERT_EQ(gks::InputEventKind::Position, report.kind);
+    EXPECT_FLOAT_EQ(40, report.position.x);
+    EXPECT_FLOAT_EQ(128, report.position.y);
+    EXPECT_EQ("\x1b\x1a\x1f", terminal->output);
+}
 
 TEST_F(TestTerminalRequests, showsThe4105DialogForTextInput)
 {

@@ -6,6 +6,8 @@
 
 namespace gks
 {
+class TerminalByteSink;
+
 inline constexpr Gint tek4205Width = 480;
 inline constexpr Gint tek4205Height = 360;
 inline constexpr Gint tek4205ColorCount = 16;
@@ -18,4 +20,5 @@ inline constexpr std::array<Gcobundl, tek4205ColorCount> tek4205Colors{{
 
 Gcobundl realizeTek4205Color(const Gcobundl &color);
 std::unique_ptr<Workstation> openTek4205(const Gconn *connection);
+std::unique_ptr<Workstation> openTek4205WithSink(std::unique_ptr<TerminalByteSink> sink);
 }

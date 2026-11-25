@@ -465,7 +465,7 @@ public:
         output.append("\x1b\x0c");
     }
 
-    bool supportsRequests() const override { return &profile == &tek4105; }
+    bool supportsRequests() const override { return interactive; }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
@@ -656,11 +656,12 @@ private:
     std::string_view dialogLabel;
     std::size_t echoedLength = 0;
 };
-std::unique_ptr<gks::Workstation> openTekColor(const Gconn *connection,
-    const TekColorProfile &profile)
+std::unique_ptr<gks::Workstation> openTekColor(
+    std::unique_ptr<gks::TerminalByteSink> sink, const TekColorProfile &profile)
 {
-    return gks::openCharacterTerminal(gks::openTerminalByteStream(connection),
-        std::make_unique<TekColorProtocol>(profile));
+    const bool interactive = sink && sink->supportsRead();
+    return gks::openCharacterTerminal(std::move(sink),
+        std::make_unique<TekColorProtocol>(profile, interactive));
 }
 } // namespace
 
@@ -693,15 +694,16 @@ std::unique_ptr<gks::Workstation> gks::openTek4105(const Gconn *connection)
 std::unique_ptr<gks::Workstation> gks::openTek4105WithSink(
     std::unique_ptr<TerminalByteSink> sink)
 {
-    if (sink && sink->supportsRead())
-    {
-        // Give the interactive protocol a known dialog state without changing captures.
-        return openCharacterTerminal(std::move(sink), std::make_unique<TekColorProtocol>(tek4105, true));
-    }
-    return openCharacterTerminal(std::move(sink), std::make_unique<TekColorProtocol>(tek4105));
+    return openTekColor(std::move(sink), tek4105);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4205(const Gconn *connection)
 {
-    return openTekColor(connection, tek4205);
+    return openTek4205WithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4205WithSink(
+    std::unique_ptr<TerminalByteSink> sink)
+{
+    return openTekColor(std::move(sink), tek4205);
 }
