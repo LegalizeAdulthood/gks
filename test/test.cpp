@@ -4117,6 +4117,35 @@ TEST_F(TestWissTransfer, insertsIntoTheOpenSegment)
     EXPECT_EQ(1u, first->lines.size());
 }
 
+TEST_F(TestWissTransfer, rejectsANonfiniteInsertionMatrix)
+{
+    ASSERT_NO_FATAL_FAILURE(storeLine());
+    const Gfloat matrix[2][3]{{1, 0, std::numeric_limits<Gfloat>::infinity()}, {0, 1, 0}};
+
+    const Gint result = ginsertseg(source, matrix);
+
+    EXPECT_TRUE(expectError(result, GERROR_MATH_ERROR, GFN_INSERT_SEGMENT));
+}
+
+TEST_F(TestWissTransfer, rejectsAnOverflowingEntryBeforePublishingAnyOutput)
+{
+    ASSERT_NO_FATAL_FAILURE(storeLine());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(10));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    const Gfloat large = std::numeric_limits<Gfloat>::max() / 4.0f;
+    const Gfloat nested[2][3]{{large, 0, 0}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, ginsertseg(source, nested));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_NO_FATAL_FAILURE(activateBoth());
+    const Gfloat scale[2][3]{{8, 0, 0}, {0, 1, 0}};
+
+    const Gint result = ginsertseg(10, scale);
+
+    EXPECT_TRUE(expectError(result, GERROR_MATH_ERROR, GFN_INSERT_SEGMENT));
+    EXPECT_TRUE(first->lines.empty());
+    EXPECT_TRUE(second->lines.empty());
+}
+
 TEST_F(TestWissTransfer, rejectsInsertingTheOpenSegmentIntoItself)
 {
     ASSERT_EQ(GERROR_NONE, gcreateseg(source));

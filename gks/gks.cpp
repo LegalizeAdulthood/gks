@@ -2746,6 +2746,13 @@ Gint gsethighlight(Gint name, Gseghi highlighting)
         highlighting == GNORMAL || highlighting == GHIGHLIGHTED, GFN_SET_SEGMENT_HIGHLIGHTING);
 }
 
+static bool isFiniteTransform(const Gfloat matrix[2][3])
+{
+    const auto finite = [](Gfloat value) { return std::isfinite(value); };
+    return std::all_of(matrix[0], matrix[0] + 3, finite)
+        && std::all_of(matrix[1], matrix[1] + 3, finite);
+}
+
 Gint gsetsegtran(Gint name, const Gfloat matrix[2][3])
 {
     constexpr GFunction function = GFN_SET_SEGMENT_TRANSFORMATION;
@@ -2761,13 +2768,9 @@ Gint gsetsegtran(Gint name, const Gfloat matrix[2][3])
     {
         return reportError(GERROR_C_NULLPTR, function, g_errFile);
     }
-    for (int row = 0; row < 2; ++row)
+    if (!isFiniteTransform(matrix))
     {
-        if (!std::all_of(matrix[row], matrix[row] + 3,
-                [](Gfloat value) { return std::isfinite(value); }))
-        {
-            return reportError(GERROR_MATH_ERROR, function, g_errFile);
-        }
+        return reportError(GERROR_MATH_ERROR, function, g_errFile);
     }
     const std::shared_ptr<Segment> segment = g_segments.at(name);
     std::copy_n(matrix[0], 3, segment->attributes.segtran[0]);
@@ -4380,6 +4383,11 @@ Gint ginsertseg(Gint name, const Gfloat matrix[2][3])
         return reportError(GERROR_C_NULLPTR, function, g_errFile);
     }
 
+    if (!isFiniteTransform(matrix))
+    {
+        return reportError(GERROR_MATH_ERROR, function, g_errFile);
+    }
+
     const Segment &source = *g_segments.at(name);
     const Glimit clip = g_gksState.clipping == GCLIP ? currentNormalization().v
         : identityNormalization.v;
@@ -4392,6 +4400,11 @@ Gint ginsertseg(Gint name, const Gfloat matrix[2][3])
             entry.placement = composeTransform(source.attributes.segtran, entry.placement);
             entry.placement = composeTransform(matrix, entry.placement);
             entry.segment = g_openSegment;
+            const PrimitiveTransform effective = picturePlacement(entry);
+            if (!isFiniteTransform(effective.matrix))
+            {
+                return reportError(GERROR_MATH_ERROR, function, g_errFile);
+            }
             std::visit([&](auto &value) { value.clip = clip; }, entry.primitive);
         }
         for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
