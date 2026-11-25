@@ -80,11 +80,35 @@ public:
         return events.at(next++);
     }
 
+    gks::InputEvent poll() override
+    {
+        return next == events.size() ? gks::InputEvent{gks::InputEventKind::Idle, {}} : read();
+    }
+
     void end() override
     {
         ++ends;
     }
 };
+
+TEST(TestInputPolling, stopsAtIdleWithoutReading)
+{
+    ScriptedRequest backend;
+
+    const gks::InputEvent event = backend.poll();
+
+    EXPECT_EQ(gks::InputEventKind::Idle, event.kind);
+}
+
+TEST(TestInputPolling, deliversScriptedInput)
+{
+    ScriptedRequest backend;
+    backend.events = {{gks::InputEventKind::Key, {}, 'x'}};
+
+    const gks::InputEvent event = backend.poll();
+
+    EXPECT_EQ('x', event.key);
+}
 
 TEST(TestRequestInteraction, startsFromAResetMeasure)
 {
