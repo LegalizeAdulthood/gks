@@ -30,6 +30,11 @@ public:
     // Report the accepted prefix. A short write can succeed and allow a retry.
     virtual TerminalWriteResult writeSome(std::string_view bytes) = 0;
     virtual bool supportsRead() const { return false; }
+    virtual TerminalReadResult pollSome([[maybe_unused]] char *bytes,
+        [[maybe_unused]] std::size_t capacity)
+    {
+        return {TerminalReadStatus::Timeout, 0};
+    }
     virtual TerminalReadResult readSome([[maybe_unused]] char *bytes,
         [[maybe_unused]] std::size_t capacity)
     {
@@ -45,6 +50,7 @@ public:
     virtual ~TerminalProtocol() = default;
     virtual void open(std::string &output) = 0;
     virtual bool supportsRequests() const { return false; }
+    virtual bool supportsContinuousInput() const { return false; }
     virtual void beginInput([[maybe_unused]] const InputPrompt &prompt,
         [[maybe_unused]] std::string &output) {}
     virtual std::optional<InputEvent> decodeInput(std::string &bytes,

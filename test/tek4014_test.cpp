@@ -99,6 +99,12 @@ public:
         return {bytes.size(), false};
     }
 
+    gks::TerminalReadResult pollSome(char *bytes, std::size_t capacity) override
+    {
+        return reads.empty() ? gks::TerminalReadResult{gks::TerminalReadStatus::Timeout, 0}
+            : readSome(bytes, capacity);
+    }
+
     gks::TerminalReadResult readSome(char *bytes, std::size_t capacity) override
     {
         if (reads.empty())
@@ -128,6 +134,7 @@ public:
     void clear([[maybe_unused]] std::string &output) override {}
     void close([[maybe_unused]] std::string &output) override {}
     bool supportsRequests() const override { return true; }
+    bool supportsContinuousInput() const override { return true; }
     void beginInput([[maybe_unused]] const gks::InputPrompt &prompt, std::string &output) override
     {
         output += '<';
@@ -185,6 +192,37 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+TEST_F(TestTerminalRequests, pollsAFragmentedReportAcrossIdleReads)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    stream->reads = {"P", "2"};
+    Gloc result{};
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &result));
+    stream->reads = {"2"};
+
+    const Gint status = gsampleloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.5f, result.position.x);
+}
+
+TEST_F(TestTerminalRequests, routesKeyboardBytesToTheirSubscribedDevice)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    stream->reads = {"P"};
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+    ASSERT_EQ(GNCLASS, event.inputClass);
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GSAMPLE, GNOECHO));
+    stream->reads = {"X"};
+    char result[3]{};
+
+    const Gint status = gsamplestring(wsId, 1, result, sizeof(result));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_STREQ("X", result);
+}
 
 TEST_F(TestTerminalRequests, decodesAFragmentedHpCursorReport)
 {

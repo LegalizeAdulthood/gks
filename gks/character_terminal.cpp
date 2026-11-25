@@ -93,6 +93,17 @@ public:
 
     TerminalReadResult readSome(char *bytes, std::size_t capacity) override
     {
+        return timedRead(bytes, capacity, inputPollMilliseconds);
+    }
+
+    TerminalReadResult pollSome(char *bytes, std::size_t capacity) override
+    {
+        return timedRead(bytes, capacity, 0);
+    }
+
+private:
+    TerminalReadResult timedRead(char *bytes, std::size_t capacity, int timeout)
+    {
         OVERLAPPED operation{};
         operation.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         const std::unique_ptr<void, decltype(&CloseHandle)> event(operation.hEvent, CloseHandle);
@@ -111,7 +122,7 @@ public:
         {
             return readError(error);
         }
-        const DWORD wait = WaitForSingleObject(event.get(), inputPollMilliseconds);
+        const DWORD wait = WaitForSingleObject(event.get(), static_cast<DWORD>(timeout));
         if (wait != WAIT_OBJECT_0)
         {
             CancelIoEx(handle, &operation);
@@ -172,8 +183,19 @@ public:
 
     TerminalReadResult readSome(char *bytes, std::size_t capacity) override
     {
+        return timedRead(bytes, capacity, inputPollMilliseconds);
+    }
+
+    TerminalReadResult pollSome(char *bytes, std::size_t capacity) override
+    {
+        return timedRead(bytes, capacity, 0);
+    }
+
+private:
+    TerminalReadResult timedRead(char *bytes, std::size_t capacity, int timeout)
+    {
         pollfd source{descriptor, POLLIN, 0};
-        const int ready = ::poll(&source, 1, inputPollMilliseconds);
+        const int ready = ::poll(&source, 1, timeout);
         if (ready == 0 || (ready < 0 && errno == EINTR))
         {
             return {TerminalReadStatus::Timeout, 0};
@@ -553,7 +575,48 @@ public:
         return supportsInteractiveInput() ? this : nullptr;
     }
 
+    GError changeMode(GFunction function, [[maybe_unused]] Gint device,
+        Gimode mode, Gesw echo) override
+    {
+        if (!supportsInteractiveInput() || !protocol->supportsContinuousInput())
+        {
+            return GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE;
+        }
+        const std::size_t index = static_cast<std::size_t>(function - GFN_SET_LOCATOR_MODE);
+        if (activeDevice == index && !finishContinuousSession())
+        {
+            return GERROR_IO_ERROR_WHILE_WRITING_WS;
+        }
+        subscriptions[index] = mode == GREQUEST ? std::nullopt
+            : std::optional<Subscription>{
+                Subscription{mode, {echo, {}, {}, gks::inputRequests[index]}}};
+        return GERROR_NONE;
+    }
+
+    void selectPollDevice(std::optional<GFunction> request) override
+    {
+        const auto found = std::find(gks::inputRequests.begin(), gks::inputRequests.end(), request);
+        preferredDevice = found == gks::inputRequests.end() ? std::nullopt
+            : std::optional<std::size_t>(found - gks::inputRequests.begin());
+    }
+
+    void stopContinuousInput() override
+    {
+        finishContinuousSession();
+        subscriptions = {};
+        preferredDevice.reset();
+    }
+
     bool begin(const gks::InputPrompt &prompt) override
+    {
+        if (!finishContinuousSession())
+        {
+            return false;
+        }
+        return startInput(prompt);
+    }
+
+    bool startInput(const gks::InputPrompt &prompt)
     {
         received.clear();
         inputFailed = false;
@@ -563,7 +626,39 @@ public:
         return update();
     }
 
-    gks::InputEvent read() override
+    gks::InputEvent read() override { return nextInput(true); }
+
+    gks::InputEvent poll() override
+    {
+        using gks::InputEventKind;
+        if (activeDevice && shouldSwitchDevice() && !finishContinuousSession())
+        {
+            return {InputEventKind::Failed, {}};
+        }
+        if (!activeDevice)
+        {
+            const std::optional<std::size_t> selected = nextSubscription();
+            if (!selected)
+            {
+                return {InputEventKind::Idle, {}};
+            }
+            activeDevice = selected;
+            if (!startInput(subscriptions[*selected]->prompt))
+            {
+                return {InputEventKind::Failed, {}};
+            }
+        }
+        gks::InputEvent event = nextInput(false);
+        event.target = gks::inputRequests[*activeDevice];
+        if ((event.kind == InputEventKind::Break || event.kind == InputEventKind::Trigger)
+            && !finishContinuousSession())
+        {
+            return {InputEventKind::Failed, {}};
+        }
+        return event;
+    }
+
+    gks::InputEvent nextInput(bool blocking)
     {
         using gks::InputEventKind;
         while (!inputFailed)
@@ -573,10 +668,15 @@ public:
                 return update() ? *event : gks::InputEvent{InputEventKind::Failed, {}};
             }
             char chunk[64]{};
-            const TerminalReadResult result = sink->readSome(chunk, sizeof(chunk));
+            const TerminalReadResult result = blocking ? sink->readSome(chunk, sizeof(chunk))
+                : sink->pollSome(chunk, sizeof(chunk));
             switch (result.status)
             {
             case TerminalReadStatus::Timeout:
+                if (!blocking)
+                {
+                    return {InputEventKind::Idle, {}};
+                }
                 break;
             case TerminalReadStatus::Closed:
                 return {InputEventKind::Closed, {}};
@@ -600,16 +700,7 @@ public:
         inputFailed = !update();
     }
 
-    void end() override
-    {
-        if (inputActive)
-        {
-            protocol->endInput(pending);
-            update();
-            inputActive = false;
-        }
-        received.clear();
-    }
+    void end() override { finishInput(); }
 
     bool close() override
     {
@@ -619,6 +710,69 @@ public:
     }
 
 private:
+    struct Subscription
+    {
+        Gimode mode;
+        gks::InputPrompt prompt;
+    };
+
+    bool hasEventSubscription() const
+    {
+        return std::any_of(subscriptions.begin(), subscriptions.end(),
+            [](const std::optional<Subscription> &subscription) {
+                return subscription && subscription->mode == GEVENT;
+            });
+    }
+
+    bool shouldSwitchDevice() const
+    {
+        if (preferredDevice)
+        {
+            return activeDevice != preferredDevice;
+        }
+        return subscriptions[*activeDevice]->mode == GSAMPLE && hasEventSubscription();
+    }
+
+    std::optional<std::size_t> nextSubscription() const
+    {
+        if (preferredDevice && subscriptions[*preferredDevice])
+        {
+            return preferredDevice;
+        }
+        const bool preferEvents = hasEventSubscription();
+        for (std::size_t i = 0; i < subscriptions.size(); ++i)
+        {
+            const std::size_t index = (nextDevice + i) % subscriptions.size();
+            if (subscriptions[index] && (!preferEvents || subscriptions[index]->mode == GEVENT))
+            {
+                return index;
+            }
+        }
+        return std::nullopt;
+    }
+
+    bool finishContinuousSession()
+    {
+        if (!activeDevice)
+        {
+            return true;
+        }
+        nextDevice = (*activeDevice + 1) % subscriptions.size();
+        activeDevice.reset();
+        return finishInput();
+    }
+
+    bool finishInput()
+    {
+        received.clear();
+        if (!std::exchange(inputActive, false))
+        {
+            return true;
+        }
+        protocol->endInput(pending);
+        return update();
+    }
+
     void prepareOutput()
     {
         if (needsRecovery)
@@ -634,6 +788,10 @@ private:
     bool hasDrawing = false;
     bool needsRecovery = false;
     std::string received;
+    std::array<std::optional<Subscription>, gks::inputRequests.size()> subscriptions{};
+    std::optional<std::size_t> activeDevice;
+    std::optional<std::size_t> preferredDevice;
+    std::size_t nextDevice = 0;
     bool inputActive = false;
     bool inputFailed = false;
 };

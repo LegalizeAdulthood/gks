@@ -3313,7 +3313,7 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
             return reportError(error, function, g_errFile);
         }
     }
-    if (mode != control.mode)
+    if (mode != GREQUEST || mode != control.mode)
     {
         if (count == &Gnumdev::locator)
         {
@@ -5218,6 +5218,8 @@ static Gint pollContinuousInput(GWSState &state, GFunction function)
     {
         return interaction.status();
     }
+    input->selectPollDevice(function >= GFN_SAMPLE_LOCATOR && function <= GFN_SAMPLE_STRING
+        ? std::optional<GFunction>{gks::inputRequests[function - GFN_SAMPLE_LOCATOR]} : std::nullopt);
     constexpr int pollBudget = 64;
     for (int i = 0; i < pollBudget; ++i)
     {
@@ -6206,12 +6208,21 @@ Gint greqpick(Gint wsId, Gint device, Gqpick *value)
     return error;
 }
 
-static void queueTriggerReports(GWSState &state, bool valuatorReady)
+static bool receivesInput(const LogicalInput &input, Gint Gnumdev::*count,
+    const gks::InputEvent &event)
+{
+    const std::size_t index = inputClassIndex(count);
+    return input.controls[index].mode != GREQUEST
+        && (!event.target || event.target == gks::inputRequests[index]);
+}
+
+static void queueTriggerReports(GWSState &state, const gks::InputEvent &event, bool valuatorReady)
 {
     LogicalInput &input = state.input;
     std::vector<gks::InputReport> reports;
     const auto enabled = [&](Gint Gnumdev::*count) {
-        return input.controls[inputClassIndex(count)].mode == GEVENT;
+        return receivesInput(input, count, event)
+            && input.controls[inputClassIndex(count)].mode == GEVENT;
     };
     if (enabled(&Gnumdev::locator))
     {
@@ -6252,7 +6263,7 @@ static void queueTriggerReports(GWSState &state, bool valuatorReady)
 static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
 {
     LogicalInput &input = state.input;
-    if (input.controls[inputClassIndex(&Gnumdev::locator)].mode != GREQUEST)
+    if (receivesInput(input, &Gnumdev::locator, event))
     {
         if (!input.currentLocator)
         {
@@ -6263,14 +6274,14 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         }
         updateLocatorMeasure(*input.currentLocator, state.id, event);
     }
-    if (input.controls[inputClassIndex(&Gnumdev::stroke)].mode != GREQUEST)
+    if (receivesInput(input, &Gnumdev::stroke, event))
     {
         const size_t limit = input.stroke ? static_cast<size_t>(input.stroke->setup.maxPoints) : 64;
         updateStrokeMeasure(currentStrokeMeasure(input).points, limit, state.id, event);
     }
     bool valuatorReady = false;
     const Gimode valuatorMode = input.controls[inputClassIndex(&Gnumdev::valuator)].mode;
-    if (valuatorMode != GREQUEST)
+    if (receivesInput(input, &Gnumdev::valuator, event))
     {
         Gdefval setup{};
         ginqvalst(state.id, 1, &setup);
@@ -6282,7 +6293,7 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         valuatorReady = updateValuatorMeasure(measure.value, measure.digits, setup,
             *state.backend->requestInput(), event, valuatorMode);
     }
-    if (input.controls[inputClassIndex(&Gnumdev::choice)].mode != GREQUEST)
+    if (receivesInput(input, &Gnumdev::choice, event))
     {
         if (!input.currentChoice)
         {
@@ -6291,13 +6302,14 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         const Gint limit = input.choice ? input.choice->setup.maxChoices : 9;
         updateChoiceMeasure(*input.currentChoice, limit, event);
     }
-    if (input.controls[inputClassIndex(&Gnumdev::pick)].mode != GREQUEST
+    if (receivesInput(input, &Gnumdev::pick, event)
         && event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
     {
         input.currentPickPosition = event.position;
     }
     const InputControl &stringControl = input.controls[inputClassIndex(&Gnumdev::string)];
-    if (stringControl.mode != GREQUEST && event.kind != gks::InputEventKind::Trigger)
+    if (receivesInput(input, &Gnumdev::string, event)
+        && event.kind != gks::InputEventKind::Trigger)
     {
         gks::StringMeasure &measure = currentStringMeasure(input);
         measure.update(event);
@@ -6308,7 +6320,7 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
     }
     if (event.kind == gks::InputEventKind::Trigger)
     {
-        queueTriggerReports(state, valuatorReady);
+        queueTriggerReports(state, event, valuatorReady);
     }
 }
 

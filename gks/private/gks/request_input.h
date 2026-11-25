@@ -27,6 +27,7 @@ struct InputEvent
     InputEventKind kind;
     Gpoint position;
     Gchar key{};
+    std::optional<GFunction> target;
 };
 
 class StringMeasure
@@ -71,6 +72,11 @@ private:
     Gint result = GERROR_NONE;
 };
 
+inline constexpr std::array<GFunction, 6> inputRequests{
+    GFN_REQUEST_LOCATOR, GFN_REQUEST_STROKE, GFN_REQUEST_VALUATOR,
+    GFN_REQUEST_CHOICE, GFN_REQUEST_PICK, GFN_REQUEST_STRING
+};
+
 class ContinuousInputModes
 {
 public:
@@ -103,6 +109,7 @@ public:
     virtual InputEvent read() = 0;
     virtual InputEvent poll() { return {InputEventKind::Idle, {}}; }
     virtual void stopContinuousInput() {}
+    virtual void selectPollDevice([[maybe_unused]] std::optional<GFunction> request) {}
     virtual GError changeMode([[maybe_unused]] GFunction function,
         [[maybe_unused]] Gint device, [[maybe_unused]] Gimode mode,
         [[maybe_unused]] Gesw echo)
