@@ -16,6 +16,7 @@ struct InputPrompt
     Gesw echo;
     Glimit area;
     std::string_view initialText{};
+    GFunction function = GFN_REQUEST_LOCATOR;
 };
 
 struct InputEvent

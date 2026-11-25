@@ -3,6 +3,7 @@
 
 #include <gks/character_terminal.h>
 #include <gks/gks.h>
+#include <gks/request_input.h>
 #include <gks/tek4014.h>
 
 #include <algorithm>
@@ -80,6 +81,199 @@ TEST_F(TestTerminalTransport, reportsAClosedPeer)
     EXPECT_EQ(gks::TerminalReadStatus::Closed, result.status);
 }
 #endif
+
+class RequestByteStream : public gks::TerminalByteSink
+{
+public:
+    std::deque<std::string> reads;
+    std::string output;
+
+    bool supportsRead() const override { return true; }
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        output.append(bytes);
+        return {bytes.size(), false};
+    }
+
+    gks::TerminalReadResult readSome(char *bytes, std::size_t capacity) override
+    {
+        if (reads.empty())
+        {
+            return {gks::TerminalReadStatus::Closed, 0};
+        }
+        std::string &chunk = reads.front();
+        const std::size_t count = std::min(capacity, chunk.size());
+        std::copy_n(chunk.data(), count, bytes);
+        chunk.erase(0, count);
+        if (chunk.empty())
+        {
+            reads.pop_front();
+        }
+        return {gks::TerminalReadStatus::Data, count};
+    }
+};
+
+class RequestTerminalProtocol : public gks::TerminalProtocol
+{
+public:
+    void open([[maybe_unused]] std::string &output) override {}
+    void resynchronize([[maybe_unused]] std::string &output) override {}
+    void polyline([[maybe_unused]] const std::vector<Gpoint> &points,
+        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint color,
+        [[maybe_unused]] std::string &output) override {}
+    void clear([[maybe_unused]] std::string &output) override {}
+    void close([[maybe_unused]] std::string &output) override {}
+    bool supportsRequests() const override { return true; }
+    void beginInput([[maybe_unused]] const gks::InputPrompt &prompt, std::string &output) override
+    {
+        output += '<';
+    }
+    void endInput(std::string &output) override { output += '>'; }
+
+    std::optional<gks::InputEvent> decodeInput(std::string &bytes) override
+    {
+        if (!bytes.empty() && bytes.front() == 'P')
+        {
+            if (bytes.size() < 3)
+            {
+                return std::nullopt;
+            }
+            const Gpoint position{static_cast<Gfloat>(bytes[1]), static_cast<Gfloat>(bytes[2])};
+            bytes.erase(0, 3);
+            return gks::InputEvent{gks::InputEventKind::Position, position};
+        }
+        return gks::decodeTerminalKey(bytes);
+    }
+};
+
+class TestTerminalRequests : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 17;
+    RequestByteStream *stream = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+            stream = sink.get();
+            return gks::openCharacterTerminal(std::move(sink), std::make_unique<RequestTerminalProtocol>());
+        });
+        const Gint status = gopenws(wsId, nullptr, GWSTYPE_TEK4105);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+};
+
+TEST_F(TestTerminalRequests, decodesAFragmentedLocatorReport)
+{
+    stream->reads = {"P", std::string(1, 50), std::string(1, 25) + "\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.25f, result.loc.position.y);
+}
+
+TEST_F(TestTerminalRequests, accumulatesStrokeReports)
+{
+    stream->reads = {"P22P33\r"};
+    Gpoint output[2]{};
+    Gqstroke stroke{};
+
+    const Gint status = greqstroke(wsId, 1, output, 2, &stroke);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, stroke.status);
+    EXPECT_EQ(2u, stroke.count);
+}
+
+TEST_F(TestTerminalRequests, requestsValuatorThroughCursorReports)
+{
+    stream->reads = {"P22\r"};
+    Gqval result{};
+
+    const Gint status = greqval(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_GT(result.value, 0);
+}
+
+TEST_F(TestTerminalRequests, requestsChoiceThroughKeyboardBytes)
+{
+    stream->reads = {"3\r"};
+    Gchoice result{};
+
+    const Gint status = greqchoice(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GC_OK, result.status);
+    EXPECT_EQ(3, result.choice);
+}
+
+TEST_F(TestTerminalRequests, requestsStringAcrossReadBoundaries)
+{
+    stream->reads = {"ab", "c\r"};
+    Gchar output[4]{};
+    Gistat outcome = GNONE;
+
+    const Gint status = greqstring(wsId, 1, output, sizeof(output), &outcome);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, outcome);
+    EXPECT_STREQ("abc", output);
+}
+
+TEST_F(TestTerminalRequests, requestsPickThroughCursorReports)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetdet(1, GDETECTABLE));
+    stream->reads = {"P22\r"};
+    Gqpick result{};
+
+    const Gint status = greqpick(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(1, result.pick.segment);
+}
+
+TEST_F(TestTerminalRequests, restoresTheModeAfterKeyboardBreak)
+{
+    stream->reads = {"\x1b"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GNONE, result.status);
+    EXPECT_EQ("<>", stream->output);
+}
 
 struct TerminalBytes
 {

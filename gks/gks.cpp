@@ -5119,7 +5119,7 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
         return interaction.status();
     }
     const gks::RequestResult result = gks::runInputRequest(
-        *input, {setup.echo, setup.echoArea, initialText}, reset, accept);
+        *input, {setup.echo, setup.echoArea, initialText, function}, reset, accept);
     if (result == gks::RequestResult::Failed)
     {
         return reportError(GERROR_IO_ERROR_WHILE_READING_WS, function, g_errFile);

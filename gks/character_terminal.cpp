@@ -270,7 +270,7 @@ void drawClippedVectors(const std::vector<Gpoint> &points, const Glimit *clip,
     }
 }
 
-class CharacterTerminal : public gks::Workstation
+class CharacterTerminal : public gks::Workstation, public gks::RequestInput
 {
 public:
     CharacterTerminal(std::unique_ptr<gks::TerminalByteSink> sink,
@@ -543,6 +543,74 @@ public:
         return written;
     }
 
+    bool supportsInteractiveInput() const override
+    {
+        return sink->supportsRead() && protocol->supportsRequests();
+    }
+
+    gks::RequestInput *requestInput() override
+    {
+        return supportsInteractiveInput() ? this : nullptr;
+    }
+
+    bool begin(const gks::InputPrompt &prompt) override
+    {
+        received.clear();
+        inputFailed = false;
+        inputActive = true;
+        prepareOutput();
+        protocol->beginInput(prompt, pending);
+        return update();
+    }
+
+    gks::InputEvent read() override
+    {
+        using gks::InputEventKind;
+        while (!inputFailed)
+        {
+            if (const std::optional<gks::InputEvent> event = protocol->decodeInput(received))
+            {
+                return *event;
+            }
+            char chunk[64]{};
+            const TerminalReadResult result = sink->readSome(chunk, sizeof(chunk));
+            switch (result.status)
+            {
+            case TerminalReadStatus::Timeout:
+                break;
+            case TerminalReadStatus::Closed:
+                return {InputEventKind::Closed, {}};
+            case TerminalReadStatus::Failed:
+                return {InputEventKind::Failed, {}};
+            case TerminalReadStatus::Data:
+                if (!result.count || result.count > sizeof(chunk) || received.size() > 4096)
+                {
+                    return {InputEventKind::Failed, {}};
+                }
+                received.append(chunk, result.count);
+                break;
+            }
+        }
+        return {InputEventKind::Failed, {}};
+    }
+
+    void echoText(std::string_view text, std::size_t cursor) override
+    {
+        protocol->echoInput(text, cursor, pending);
+        inputFailed = !update();
+    }
+
+    void end() override
+    {
+        if (inputActive)
+        {
+            protocol->endInput(pending);
+            update();
+            inputActive = false;
+        }
+        received.clear();
+    }
+
     bool close() override
     {
         prepareOutput();
@@ -565,8 +633,34 @@ private:
     std::string pending;
     bool hasDrawing = false;
     bool needsRecovery = false;
+    std::string received;
+    bool inputActive = false;
+    bool inputFailed = false;
 };
 } // namespace
+
+std::optional<gks::InputEvent> gks::decodeTerminalKey(std::string &bytes)
+{
+    if (bytes.empty())
+    {
+        return std::nullopt;
+    }
+    const char key = bytes.front();
+    bytes.erase(0, 1);
+    switch (key)
+    {
+    case '\x03':
+    case '\x1b':
+        return InputEvent{InputEventKind::Break, {}};
+    case '\r':
+    case '\n':
+        return InputEvent{InputEventKind::Trigger, {}};
+    case '\x7f':
+        return InputEvent{InputEventKind::Key, {}, '\b'};
+    default:
+        return InputEvent{InputEventKind::Key, {}, key};
+    }
+}
 
 std::unique_ptr<gks::TerminalByteSink> gks::openTerminalByteStream(const Gconn *connection)
 {

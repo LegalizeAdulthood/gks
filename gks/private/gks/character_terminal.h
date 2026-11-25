@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/workstation.h>
+#include <gks/request_input.h>
 
 #include <cstddef>
 #include <string>
@@ -36,11 +37,23 @@ public:
     }
 };
 
+std::optional<InputEvent> decodeTerminalKey(std::string &bytes);
+
 class TerminalProtocol
 {
 public:
     virtual ~TerminalProtocol() = default;
     virtual void open(std::string &output) = 0;
+    virtual bool supportsRequests() const { return false; }
+    virtual void beginInput([[maybe_unused]] const InputPrompt &prompt,
+        [[maybe_unused]] std::string &output) {}
+    virtual std::optional<InputEvent> decodeInput(std::string &bytes)
+    {
+        return decodeTerminalKey(bytes);
+    }
+    virtual void echoInput([[maybe_unused]] std::string_view text,
+        [[maybe_unused]] std::size_t cursor, [[maybe_unused]] std::string &output) {}
+    virtual void endInput([[maybe_unused]] std::string &output) {}
     // Reset encoder state and append commands to restore the terminal state.
     virtual void resynchronize(std::string &output) = 0;
     virtual void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
