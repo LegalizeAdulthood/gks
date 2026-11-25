@@ -88,7 +88,7 @@ TEST_F(TestGKSOpen, gksLevel)
 
 TEST_F(TestGKSOpen, availableWorkstationTypes)
 {
-    const Gint numWsTypes{10};
+    const Gint numWsTypes{11};
     Gint start{};
     int wsTypeValues[numWsTypes];
     for (int &wsTypeValue : wsTypeValues)
@@ -103,7 +103,7 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
     ASSERT_EQ(GERROR_NONE, status);
     std::vector<Gwstype> expected{GWSTYPE_TEK4105, GWSTYPE_TEK4014,
         GWSTYPE_TEK4205, GWSTYPE_TEK4014_ENHANCED, GWSTYPE_TEK4010, GWSTYPE_HP2648A,
-        GWSTYPE_GKSM_INPUT, GWSTYPE_GKSM_OUTPUT};
+        GWSTYPE_GKSM_INPUT, GWSTYPE_GKSM_OUTPUT, GWSTYPE_WISS};
 #ifdef GKS_HAVE_X11
     expected.push_back(GWSTYPE_X11);
 #endif
@@ -114,6 +114,75 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
     ASSERT_EQ(numAvailTypes, wsTypes.number);
     EXPECT_EQ(expected, std::vector<Gwstype>(wsTypes.integers,
         wsTypes.integers + wsTypes.number));
+}
+
+class TestWiss : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wissId = 29;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        ASSERT_EQ(GERROR_NONE, gopenws(wissId, nullptr, GWSTYPE_WISS));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GSGOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gcloseseg());
+        }
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wissId));
+        }
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wissId));
+        }
+        TestGKSOpen::TearDown();
+    }
+};
+
+TEST_F(TestWiss, reportsItsCategory)
+{
+    Gwscat category{};
+
+    const Gint status = ginqwscategory(GWSTYPE_WISS, &category);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GWISS, category);
+}
+
+TEST_F(TestWiss, rejectsASecondOpen)
+{
+    const Gint status = gopenws(wissId + 1, nullptr, GWSTYPE_WISS);
+
+    EXPECT_TRUE(expectError(status, GERROR_WISS_ALREADY_OPEN, GFN_OPEN_WORKSTATION));
+}
+
+TEST_F(TestWiss, listsWissWhenActive)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wissId));
+    Gint id = -1;
+    Gintlist ids{0, &id};
+    Gint count = 0;
+
+    const Gint status = ginqactivews(1, 0, &ids, &count);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(1, count);
+    EXPECT_EQ(wissId, id);
+}
+
+TEST_F(TestWiss, reopensAfterClose)
+{
+    ASSERT_EQ(GERROR_NONE, gclosews(wissId));
+
+    const Gint status = gopenws(wissId, nullptr, GWSTYPE_WISS);
+
+    EXPECT_EQ(GERROR_NONE, status);
 }
 
 TEST_F(TestGKSOpen, numberOfNormalizationTransforms)

@@ -29,6 +29,7 @@ typedef Gint Gwstype;
 #define GWSTYPE_HP2648A 8
 #define GWSTYPE_GKSM_INPUT 9
 #define GWSTYPE_GKSM_OUTPUT 10
+#define GWSTYPE_WISS 11
 
 // Predefined line types
 #define GLN_SOLID 1

@@ -496,6 +496,19 @@ WorkstationType metafileWorkstationType(Gwstype wsType, Gwscat category, gks::Wo
     return type;
 }
 
+WorkstationType wissWorkstationType()
+{
+    WorkstationType type = polylineWorkstation(GWSTYPE_WISS, 2, 2,
+        []([[maybe_unused]] const Gconn *connection) {
+            return std::make_unique<gks::Workstation>();
+        });
+    type.category = GWISS;
+    type.classification = GOTHER;
+    static constexpr Gflinter styles[]{GHOLLOW};
+    describeFill(type, {1, styles, {0, nullptr}, 1});
+    return type;
+}
+
 static const WorkstationType g_workstationTypes[] =
 {
     tekColorWorkstationType(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
@@ -511,6 +524,7 @@ static const WorkstationType g_workstationTypes[] =
     hp2648aWorkstationType(),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
+    wissWorkstationType(),
 #ifdef GKS_HAVE_X11
     x11WorkstationType(),
 #endif
@@ -2030,6 +2044,13 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
         return GERROR_WS_IS_OPEN;
     }
 
+    if (wsType == GWSTYPE_WISS
+        && std::any_of(std::begin(g_wsState), std::end(g_wsState),
+            [](const GWSState &ws) { return ws.backend && ws.type == GWSTYPE_WISS; }))
+    {
+        return reportError(GERROR_WISS_ALREADY_OPEN, GFN_OPEN_WORKSTATION, g_errFile);
+    }
+
     if (g_gksState.numOpenWs == g_gksDescription.wsmax.open)
     {
         reportError(GERROR_MAX_OPEN_WS_EXCEEDED, GFN_OPEN_WORKSTATION, g_errFile);
@@ -2069,7 +2090,7 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     state.deviceViewport = type->defaultViewport;
     state.transform.request.v = type->defaultViewport;
     state.transform.current.v = type->defaultViewport;
-    const gks::WorkstationFactory &open = g_testWorkstationFactory
+    const gks::WorkstationFactory &open = g_testWorkstationFactory && type->category != GWISS
         ? g_testWorkstationFactory : type->open;
     state.backend = open(state.hasConnection ? state.connection.c_str() : nullptr);
     if (!state.backend)
