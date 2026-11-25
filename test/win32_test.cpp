@@ -69,6 +69,87 @@ protected:
     }
 };
 
+TEST_F(TestWin32, requestsLocatorFromANativeButtonMessage)
+{
+    ASSERT_TRUE(PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(100, 100)));
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GOK, result.status);
+}
+
+TEST_F(TestWin32, requestsStrokeFromANativeButtonMessage)
+{
+    ASSERT_TRUE(PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(100, 100)));
+    Gpoint points[2]{};
+    Gqstroke result{};
+
+    const Gint status = greqstroke(wsId, 1, points, numOf(points), &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1u, result.count);
+}
+
+TEST_F(TestWin32, requestsValuatorFromANativeButtonMessage)
+{
+    ASSERT_TRUE(PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(100, 100)));
+    Gqval result{};
+
+    const Gint status = greqval(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GOK, result.status);
+    EXPECT_GT(result.value, 0);
+}
+
+TEST_F(TestWin32, requestsChoiceFromNativeKeyMessages)
+{
+    ASSERT_TRUE(PostMessageW(window, WM_CHAR, '3', 0));
+    ASSERT_TRUE(PostMessageW(window, WM_KEYDOWN, VK_RETURN, 0));
+    Gchoice result{};
+
+    const Gint status = greqchoice(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GC_OK, result.status);
+    EXPECT_EQ(3, result.choice);
+}
+
+TEST_F(TestWin32, requestsStringFromNativeKeyMessages)
+{
+    ASSERT_TRUE(PostMessageW(window, WM_CHAR, 'a', 0));
+    ASSERT_TRUE(PostMessageW(window, WM_KEYDOWN, VK_RETURN, 0));
+    Gchar text[3]{};
+    Gistat result = GNONE;
+
+    const Gint status = greqstring(wsId, 1, text, sizeof(text), &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result);
+    EXPECT_STREQ("a", text);
+}
+
+TEST_F(TestWin32, requestsPickFromANativeButtonMessage)
+{
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetdet(1, GDETECTABLE));
+    ASSERT_TRUE(PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(50, lineY)));
+    Gqpick result{};
+
+    const Gint status = greqpick(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(1, result.pick.segment);
+}
+
 TEST_F(TestWin32, inquiresTheBackingBitmapWhenTheWindowIsHidden)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));

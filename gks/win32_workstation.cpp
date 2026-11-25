@@ -1,5 +1,6 @@
 #include <gks/marker.h>
 #include <gks/polyline.h>
+#include <gks/request_input.h>
 #include <gks/raster_cell.h>
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
@@ -8,11 +9,15 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <gks/win32_text.h>
+#include <windowsx.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
+#include <string>
+#include <utility>
 
 namespace
 {
@@ -194,7 +199,7 @@ bool withTopDownDib(HDC reference, int width, int height, const Visitor &visit)
     return success;
 }
 
-class Win32Workstation : public gks::Workstation
+class Win32Workstation : public gks::Workstation, public gks::RequestInput
 {
 public:
     ~Win32Workstation() override
@@ -514,6 +519,137 @@ public:
         return window && SetWindowTextA(window, text) != FALSE;
     }
 
+    bool supportsInteractiveInput() const override { return window != nullptr; }
+    gks::RequestInput *requestInput() override { return this; }
+
+    bool begin(const gks::InputPrompt &prompt) override
+    {
+        if (!window)
+        {
+            return false;
+        }
+        requestingInput = true;
+        SetCapture(window);
+        if (prompt.echo == GECHO)
+        {
+            requestCursor = LoadCursor(nullptr, IDC_CROSS);
+            previousCursor = SetCursor(requestCursor);
+            if (!prompt.initialText.empty())
+            {
+                echoText(prompt.initialText, prompt.initialText.size());
+            }
+        }
+        return true;
+    }
+
+    gks::InputEvent read() override
+    {
+        using gks::InputEventKind;
+        if (pendingTrigger)
+        {
+            pendingTrigger = false;
+            return {InputEventKind::Trigger, {}};
+        }
+        while (window && !interrupted)
+        {
+            MSG message{};
+            const BOOL received = GetMessageW(&message, nullptr, 0, 0);
+            if (received == -1)
+            {
+                return {InputEventKind::Failed, {}};
+            }
+            if (!received)
+            {
+                PostQuitMessage(static_cast<int>(message.wParam));
+                return {InputEventKind::Closed, {}};
+            }
+            if (interrupted || !window)
+            {
+                break;
+            }
+            if (message.hwnd == window)
+            {
+                switch (message.message)
+                {
+                case WM_LBUTTONDOWN:
+                case WM_MOUSEMOVE:
+                {
+                    pendingTrigger = message.message == WM_LBUTTONDOWN;
+                    RECT client{};
+                    GetClientRect(window, &client);
+                    return {InputEventKind::Position,
+                        {static_cast<Gfloat>(GET_X_LPARAM(message.lParam)),
+                            static_cast<Gfloat>(client.bottom - 1 - GET_Y_LPARAM(message.lParam))}};
+                }
+                case WM_RBUTTONDOWN: return {InputEventKind::Break, {}};
+                case WM_KEYDOWN:
+                    switch (message.wParam)
+                    {
+                    case VK_RETURN: return {InputEventKind::Trigger, {}};
+                    case VK_ESCAPE: return {InputEventKind::Break, {}};
+                    case VK_LEFT: return {InputEventKind::CursorLeft, {}};
+                    case VK_RIGHT: return {InputEventKind::CursorRight, {}};
+                    }
+                    break;
+                case WM_CHAR:
+                    if (message.wParam == '\r')
+                    {
+                        return {InputEventKind::Trigger, {}};
+                    }
+                    if (message.wParam <= 127)
+                    {
+                        return {InputEventKind::Key, {}, static_cast<Gchar>(message.wParam)};
+                    }
+                    break;
+                }
+            }
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        return {window ? InputEventKind::Break : InputEventKind::Closed, {}};
+    }
+
+    void echoText(std::string_view text, std::size_t cursor) override
+    {
+        if (!window)
+        {
+            return;
+        }
+        if (!savedTitle)
+        {
+            const int length = GetWindowTextLengthW(window);
+            std::wstring original(static_cast<std::size_t>(length) + 1, L'\0');
+            const int copied = GetWindowTextW(window, original.data(), length + 1);
+            original.resize(static_cast<std::size_t>(copied));
+            savedTitle = std::move(original);
+        }
+        std::string title(text);
+        title.insert(cursor, 1, '|');
+        SetWindowTextA(window, title.c_str());
+    }
+
+    void end() override
+    {
+        requestingInput = false;
+        if (window && GetCapture() == window)
+        {
+            ReleaseCapture();
+        }
+        if (window && savedTitle)
+        {
+            SetWindowTextW(window, savedTitle->c_str());
+        }
+        if (requestCursor)
+        {
+            SetCursor(previousCursor);
+        }
+        savedTitle.reset();
+        requestCursor = nullptr;
+        previousCursor = nullptr;
+        interrupted = false;
+        pendingTrigger = false;
+    }
+
     bool update() override
     {
         if (window && dirty)
@@ -522,7 +658,7 @@ public:
             dirty = false;
         }
         MSG message{};
-        while (window && PeekMessageW(&message, window, 0, 0, PM_REMOVE))
+        while (window && !requestingInput && PeekMessageW(&message, window, 0, 0, PM_REMOVE))
         {
             DispatchMessageW(&message);
         }
@@ -774,6 +910,19 @@ private:
 
         Win32Workstation *owner =
             reinterpret_cast<Win32Workstation *>(GetWindowLongPtrW(handle, GWLP_USERDATA));
+        if (owner && owner->requestingInput)
+        {
+            if (message == WM_KILLFOCUS || message == WM_CAPTURECHANGED)
+            {
+                owner->interrupted = true;
+                PostMessageW(handle, WM_NULL, 0, 0);
+            }
+            if (message == WM_SETCURSOR && owner->requestCursor && LOWORD(lParam) == HTCLIENT)
+            {
+                SetCursor(owner->requestCursor);
+                return TRUE;
+            }
+        }
         if (owner && message == WM_PAINT)
         {
             owner->paint(handle);
@@ -798,6 +947,12 @@ private:
         EndPaint(handle, &paintState);
     }
 
+    std::optional<std::wstring> savedTitle;
+    HCURSOR requestCursor = nullptr;
+    HCURSOR previousCursor = nullptr;
+    bool requestingInput = false;
+    bool interrupted = false;
+    bool pendingTrigger = false;
     HWND window = nullptr;
     HDC backing = nullptr;
     HBITMAP bitmap = nullptr;
