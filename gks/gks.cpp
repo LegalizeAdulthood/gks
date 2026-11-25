@@ -1,6 +1,7 @@
 #include <gks/hp2648a.h>
 #include <gks/marker.h>
 #include <gks/metafile.h>
+#include <gks/request_input.h>
 #include <gks/stroke_text.h>
 #include <gks/workstation.h>
 #include <gks/tek4014.h>
@@ -2482,15 +2483,29 @@ Gint updateWorkstation(GWSState &state, bool perform, GFunction function)
     return GERROR_NONE;
 }
 
-Gint presentWorkstationOutput(GWSState &state, GFunction function)
+Gint inputInteractionWs = -1;
+
+bool presentBeforeInteraction(const GWSState &state, Gint wsId)
 {
-    if (isWiss(state) || state.deferral.defmode != GASAP)
-    {
-        return GERROR_NONE;
-    }
+    return wsId >= 0 && (state.deferral.defmode == GBNIG
+        || (state.deferral.defmode == GBNIL && state.id == wsId));
+}
+
+Gint presentPendingOutput(GWSState &state, GFunction function)
+{
     const bool regenerate = state.deferral.irgmode == GALLOWED
         && workstationNeedsRegeneration(state);
     return updateWorkstation(state, regenerate, function);
+}
+
+Gint presentWorkstationOutput(GWSState &state, GFunction function)
+{
+    if (isWiss(state) || (state.deferral.defmode != GASAP
+        && !presentBeforeInteraction(state, inputInteractionWs)))
+    {
+        return GERROR_NONE;
+    }
+    return presentPendingOutput(state, function);
 }
 
 Gint presentImmediateOutput(GFunction function)
@@ -2508,6 +2523,32 @@ Gint presentImmediateOutput(GFunction function)
     return result;
 }
 } // namespace
+
+gks::InputInteraction::InputInteraction(Gint wsId, GFunction function)
+    : previous(inputInteractionWs)
+{
+    for (Gint i = 0; i < g_gksState.numOpenWs; ++i)
+    {
+        GWSState &state = *findWorkstation(g_gksState.openWs[i]);
+        if (presentBeforeInteraction(state, wsId))
+        {
+            result = presentPendingOutput(state, function);
+            if (result != GERROR_NONE)
+            {
+                return;
+            }
+        }
+    }
+    inputInteractionWs = wsId;
+}
+
+gks::InputInteraction::~InputInteraction()
+{
+    if (result == GERROR_NONE)
+    {
+        inputInteractionWs = previous;
+    }
+}
 
 Gint gmessage(Gint wsId, const Gchar *text)
 {

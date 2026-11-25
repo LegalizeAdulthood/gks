@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/gks.h>
+#include <gks/gkserror.h>
 
 namespace gks
 {
@@ -17,6 +18,22 @@ struct InputEvent
 {
     InputEventKind kind;
     Gpoint position;
+};
+
+class InputInteraction
+{
+public:
+    InputInteraction(Gint wsId, GFunction function);
+    ~InputInteraction();
+
+    InputInteraction(const InputInteraction &) = delete;
+    InputInteraction &operator=(const InputInteraction &) = delete;
+
+    Gint status() const { return result; }
+
+private:
+    Gint previous;
+    Gint result = GERROR_NONE;
 };
 
 class RequestInput

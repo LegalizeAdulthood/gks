@@ -3629,6 +3629,63 @@ protected:
     }
 };
 
+TEST_F(TestMultipleWorkstations, presentsBnigOutputBeforeAnInteractionOnAnotherWorkstation)
+{
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(firstId, GBNIG, GSUPPRESSED));
+
+    const gks::InputInteraction interaction(secondId, GFN_UPDATE_WORKSTATION);
+
+    ASSERT_EQ(GERROR_NONE, interaction.status());
+    EXPECT_EQ(1, first->updates);
+}
+
+TEST_F(TestMultipleWorkstations, presentsBnilOutputForTheLocalInteraction)
+{
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(firstId, GBNIL, GSUPPRESSED));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(secondId, GBNIL, GSUPPRESSED));
+
+    const gks::InputInteraction interaction(secondId, GFN_UPDATE_WORKSTATION);
+
+    ASSERT_EQ(GERROR_NONE, interaction.status());
+    EXPECT_EQ(0, first->updates);
+    EXPECT_EQ(1, second->updates);
+}
+
+TEST_F(TestMultipleWorkstations, leavesAstiOutputDeferredAtAnInteractionBoundary)
+{
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(firstId, GASTI, GSUPPRESSED));
+
+    const gks::InputInteraction interaction(firstId, GFN_UPDATE_WORKSTATION);
+
+    ASSERT_EQ(GERROR_NONE, interaction.status());
+    EXPECT_EQ(0, first->updates);
+}
+
+TEST_F(TestMultipleWorkstations, presentsBnigOutputDuringAnInteraction)
+{
+    ASSERT_NO_FATAL_FAILURE(activateBoth());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(firstId, GBNIG, GSUPPRESSED));
+    const gks::InputInteraction interaction(secondId, GFN_UPDATE_WORKSTATION);
+    ASSERT_EQ(GERROR_NONE, interaction.status());
+    first->updates = 0;
+    Gpoint line[]{{0, 0}, {1, 1}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(line), line));
+
+    EXPECT_EQ(1, first->updates);
+}
+
+TEST_F(TestMultipleWorkstations, reportsPresentationFailureBeforeStartingAnInteraction)
+{
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(firstId, GBNIG, GSUPPRESSED));
+    first->failUpdate = true;
+
+    const gks::InputInteraction interaction(secondId, GFN_UPDATE_WORKSTATION);
+
+    EXPECT_TRUE(expectError(interaction.status(), GERROR_IO_ERROR_WHILE_WRITING_WS,
+        GFN_UPDATE_WORKSTATION));
+}
+
 TEST_F(TestMultipleWorkstations, dispatchesWithEachWorkstationMapping)
 {
     Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
