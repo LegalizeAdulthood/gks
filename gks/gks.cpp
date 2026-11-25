@@ -5317,6 +5317,51 @@ Gint gawaitevent(Gfloat timeout, Gevent *event)
     return GERROR_NONE;
 }
 
+template<typename Value>
+static Gint copyCurrentEvent(Value *value, GFunction function)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, function, g_errFile);
+    }
+    const std::optional<gks::InputReport> &report = g_gksState.currentEvent;
+    const Value *measure = report ? std::get_if<Value>(&report->measure) : nullptr;
+    if (!measure)
+    {
+        return reportError(GERROR_NO_INPUT_CLASS_IN_REPORT, function, g_errFile);
+    }
+    if (!value)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    *value = *measure;
+    return GERROR_NONE;
+}
+
+Gint ggetloc(Gloc *value)
+{
+    return copyCurrentEvent(value, GFN_GET_LOCATOR);
+}
+
+Gint ggetval(Gfloat *value)
+{
+    return copyCurrentEvent(value, GFN_GET_VALUATOR);
+}
+
+Gint ggetchoice(Gchoice *value)
+{
+    return copyCurrentEvent(value, GFN_GET_CHOICE);
+}
+
+Gint ggetpick(Gqpick *value)
+{
+    return copyCurrentEvent(value, GFN_GET_PICK);
+}
+
 static Gint sampleDevice(Gint wsId, Gint device, Gint Gnumdev::*count,
     GFunction function, bool hasOutput)
 {

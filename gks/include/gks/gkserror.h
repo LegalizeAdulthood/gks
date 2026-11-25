@@ -312,6 +312,10 @@ typedef enum GFunction
     GFN_SAMPLE_PICK,
     GFN_SAMPLE_STRING,
     GFN_AWAIT_EVENT,
+    GFN_GET_LOCATOR,
+    GFN_GET_VALUATOR,
+    GFN_GET_CHOICE,
+    GFN_GET_PICK,
 } GFunction;
 
 // Non-standard

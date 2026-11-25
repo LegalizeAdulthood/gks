@@ -3252,6 +3252,40 @@ TEST_F(TestPolylineDispatch, setsStringRequestEchoOff)
     EXPECT_EQ(GNOECHO, state.echo);
 }
 
+TEST_F(TestPolylineDispatch, getsTheCurrentLocatorWithoutConsumingIt)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Position, {90.0f, 180.0f}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+    Gloc first{};
+    Gloc second{};
+
+    const Gint firstStatus = ggetloc(&first);
+    const Gint secondStatus = ggetloc(&second);
+
+    ASSERT_EQ(GERROR_NONE, firstStatus);
+    ASSERT_EQ(GERROR_NONE, secondStatus);
+    EXPECT_NEAR(0.25f, first.position.x, 0.01f);
+    EXPECT_FLOAT_EQ(first.position.x, second.position.x);
+}
+
+TEST_F(TestPolylineDispatch, rejectsGetForANonmatchingClass)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Trigger, {}}};
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+    Gfloat value{};
+
+    const Gint status = ggetval(&value);
+
+    EXPECT_EQ(GERROR_NO_INPUT_CLASS_IN_REPORT, status);
+}
+
 TEST_F(TestPolylineDispatch, awaitsAnAvailableLocatorTrigger)
 {
     workstation->script.continuousInput = true;

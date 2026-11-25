@@ -828,6 +828,10 @@ typedef struct Gevent
 } Gevent;
 
 Gint gawaitevent(Gfloat timeout, Gevent *event);
+Gint ggetloc(Gloc *value);
+Gint ggetval(Gfloat *value);
+Gint ggetchoice(Gchoice *value);
+Gint ggetpick(Gqpick *value);
 
 Gint gsetlocmode(Gint wsId, Gint device, Gimode mode, Gesw echo);
 Gint gsetstrokemode(Gint wsId, Gint device, Gimode mode, Gesw echo);
