@@ -5187,6 +5187,47 @@ Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstrok
     return GERROR_NONE;
 }
 
+Gint greqval(Gint wsId, Gint device, Gqval *value)
+{
+    constexpr GFunction function = GFN_REQUEST_VALUATOR;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    Gdefval setup{};
+    if (const Gint error = ginqvalst(wsId, device, &setup))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (!value)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    Gfloat measure = 0;
+    Gistat status = GNONE;
+    const Gint error = runDeviceRequest(wsId, setup, function, status, [&] {
+        measure = setup.value;
+    }, [&](const gks::InputEvent &event) {
+        if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
+        {
+            const Gfloat width = setup.echoArea.xmax - setup.echoArea.xmin;
+            const Gfloat fraction = std::clamp((event.position.x - setup.echoArea.xmin) / width,
+                0.0f, 1.0f);
+            measure = static_cast<Gfloat>((1.0 - fraction) * setup.low + fraction * setup.high);
+        }
+        return event.kind == gks::InputEventKind::Trigger;
+    });
+    if (error == GERROR_NONE)
+    {
+        value->status = status;
+        if (status == GOK)
+        {
+            value->value = measure;
+        }
+    }
+    return error;
+}
+
 static GError checkTransformationArguments(const Gpoint *fixed, const Gpoint *shift,
     const Gpoint *scale, Gcsw coordinates, const Gfloat result[2][3])
 {

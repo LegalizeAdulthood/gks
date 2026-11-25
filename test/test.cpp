@@ -3034,6 +3034,35 @@ TEST_F(TestPolylineDispatch, capsTheStrokeAtTheDeviceBufferSize)
     EXPECT_EQ(1u, result.count);
 }
 
+TEST_F(TestPolylineDispatch, requestsTheInitialValuatorValue)
+{
+    const Gdefval setup{1, {0, 100, 0, 100}, 2, 0, 10};
+    ASSERT_EQ(GERROR_NONE, ginitval(wsId, 1, &setup));
+    workstation->script.events = {{gks::InputEventKind::Trigger, {}}};
+    Gqval result{};
+
+    const Gint status = greqval(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(2, result.value);
+}
+
+TEST_F(TestPolylineDispatch, adjustsTheValuatorWithinItsRange)
+{
+    const Gdefval setup{1, {0, 100, 0, 100}, 2, 0, 10};
+    ASSERT_EQ(GERROR_NONE, ginitval(wsId, 1, &setup));
+    workstation->script.events = {{gks::InputEventKind::Position, {75, 50}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gqval result{};
+
+    const Gint status = greqval(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(7.5f, result.value);
+}
+
 TEST_F(TestPolylineDispatch, ownsTheInitialString)
 {
     char initial[] = "abc";
