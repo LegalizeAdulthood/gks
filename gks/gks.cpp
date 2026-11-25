@@ -3017,6 +3017,64 @@ Gint ginqnumavailinput(Gwstype wsType, Gnumdev *value)
     });
 }
 
+template<typename Data, typename Defaults>
+static Gint inquireDefaultInput(Gwstype wsType, Gint device, Data *value,
+    Gint Gnumdev::*count, const Defaults &defaults)
+{
+    const WorkstationType *type = findWorkstationType(wsType);
+    return inquireGKSValue([&] { *value = defaults(*type); }, [&] {
+        if (!type)
+        {
+            return missingWorkstationTypeError(wsType);
+        }
+        if (type->category != GINPUT && type->category != GOUTIN)
+        {
+            return GERROR_WS_NOT_INPUT_OUTIN;
+        }
+        if (device < 1 || device > type->inputDevices.*count)
+        {
+            return GERROR_INPUT_DEVICE_ID_NOT_PRESENT_ON_WS;
+        }
+        return value ? GERROR_NONE : GERROR_C_NULLPTR;
+    });
+}
+
+Gint ginqdefloc(Gwstype wsType, Gint device, Gdefloc *value)
+{
+    return inquireDefaultInput(wsType, device, value, &Gnumdev::locator,
+        [](const WorkstationType &type) -> Gdefloc { return {1, type.defaultViewport, {0.5f, 0.5f}}; });
+}
+
+Gint ginqdefstroke(Gwstype wsType, Gint device, Gdefstroke *value)
+{
+    return inquireDefaultInput(wsType, device, value, &Gnumdev::stroke,
+        [](const WorkstationType &type) -> Gdefstroke { return {1, type.defaultViewport, 64}; });
+}
+
+Gint ginqdefval(Gwstype wsType, Gint device, Gdefval *value)
+{
+    return inquireDefaultInput(wsType, device, value, &Gnumdev::valuator,
+        [](const WorkstationType &type) -> Gdefval { return {1, type.defaultViewport, 0.0f, 0.0f, 1.0f}; });
+}
+
+Gint ginqdefchoice(Gwstype wsType, Gint device, Gdefchoice *value)
+{
+    return inquireDefaultInput(wsType, device, value, &Gnumdev::choice,
+        [](const WorkstationType &type) -> Gdefchoice { return {1, type.defaultViewport, 9}; });
+}
+
+Gint ginqdefpick(Gwstype wsType, Gint device, Gdefpick *value)
+{
+    return inquireDefaultInput(wsType, device, value, &Gnumdev::pick,
+        [](const WorkstationType &type) -> Gdefpick { return {1, type.defaultViewport}; });
+}
+
+Gint ginqdefstring(Gwstype wsType, Gint device, Gdefstring *value)
+{
+    return inquireDefaultInput(wsType, device, value, &Gnumdev::string,
+        [](const WorkstationType &type) -> Gdefstring { return {1, type.defaultViewport, 72, 1}; });
+}
+
 Gint ginqwsclass(Gwstype wsType, Gwsclass *value)
 {
     const WorkstationType *type = findWorkstationType(wsType);

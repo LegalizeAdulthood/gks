@@ -670,6 +670,62 @@ typedef struct Gnumdev
 } Gnumdev;
 
 Gint ginqnumavailinput(Gwstype wsType, Gnumdev *value);
+
+typedef struct Gdefloc
+{
+    Gint promptEchoType;
+    Glimit echoArea;
+    Gpoint position;
+} Gdefloc;
+
+Gint ginqdefloc(Gwstype wsType, Gint device, Gdefloc *value);
+
+typedef struct Gdefstroke
+{
+    Gint promptEchoType;
+    Glimit echoArea;
+    Gint maxPoints;
+} Gdefstroke;
+
+Gint ginqdefstroke(Gwstype wsType, Gint device, Gdefstroke *value);
+
+typedef struct Gdefval
+{
+    Gint promptEchoType;
+    Glimit echoArea;
+    Gfloat value;
+    Gfloat low;
+    Gfloat high;
+} Gdefval;
+
+Gint ginqdefval(Gwstype wsType, Gint device, Gdefval *value);
+
+typedef struct Gdefchoice
+{
+    Gint promptEchoType;
+    Glimit echoArea;
+    Gint maxChoices;
+} Gdefchoice;
+
+Gint ginqdefchoice(Gwstype wsType, Gint device, Gdefchoice *value);
+
+typedef struct Gdefpick
+{
+    Gint promptEchoType;
+    Glimit echoArea;
+} Gdefpick;
+
+Gint ginqdefpick(Gwstype wsType, Gint device, Gdefpick *value);
+
+typedef struct Gdefstring
+{
+    Gint promptEchoType;
+    Glimit echoArea;
+    Gint maxCharacters;
+    Gint cursor;
+} Gdefstring;
+
+Gint ginqdefstring(Gwstype wsType, Gint device, Gdefstring *value);
 Gint ginqwsclass(Gwstype wsType, Gwsclass *value);
 Gint ginqwsst(Gint wsId, Gwsstate *value);
 Gint ginqdefdeferst(Gwstype wsType, Gdefer *value);

@@ -381,6 +381,26 @@ TEST_F(TestWorkstationDescTable, reportsAllSixLogicalInputClasses)
             count.choice, count.pick, count.string}));
 }
 
+TEST_F(TestWorkstationDescTable, reportsDefaultStrokeBufferCapacity)
+{
+    Gdefstroke data{};
+
+    const Gint status = ginqdefstroke(wsType, 1, &data);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_GE(data.maxPoints, 64);
+}
+
+TEST_F(TestWorkstationDescTable, reportsDefaultStringBufferCapacity)
+{
+    Gdefstring data{};
+
+    const Gint status = ginqdefstring(wsType, 1, &data);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_GE(data.maxCharacters, 72);
+}
+
 TEST_F(TestWiss, rejectsLogicalInputCountInquiry)
 {
     Gnumdev count{};
