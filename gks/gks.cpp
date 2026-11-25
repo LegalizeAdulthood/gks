@@ -871,7 +871,12 @@ bool wsIsOpen(Gint wsId)
     return findWorkstation(wsId) != nullptr;
 }
 
-static bool isMetafileOutput(const GWSState &state)
+static bool isWiss(const GWSState &state)
+{
+    return state.type == GWSTYPE_WISS;
+}
+
+bool isMetafileOutput(const GWSState &state)
 {
     return findWorkstationType(state.type)->category == GMO;
 }
@@ -3998,6 +4003,16 @@ void drawSegmentHighlights(GWSState &state, const Gtran &transform)
 
 void drawSubmittedEntry(GWSState &state)
 {
+    if (isWiss(state))
+    {
+        std::visit([](auto &primitive) {
+            if (!primitive.clip)
+            {
+                primitive.clip = Glimit{0, 1, 0, 1};
+            }
+        }, state.primitives.back().primitive);
+        return;
+    }
     const PictureEntry &entry = state.primitives.back();
     if (entry.segment && entry.segment->attributes.vis == GVISIBLE && !isMetafileOutput(state))
     {
@@ -4031,11 +4046,15 @@ void dispatchPrimitive(const Primitive &primitive, Gint bundleIndex)
         {
             state.primitives.push_back({primitive, g_openSegment, binding});
         }
-        else
+        else if (!isWiss(state))
         {
             Primitive realized = primitive;
             realizePrimitive(realized, state, binding);
             state.primitives.push_back({std::move(realized), {}, {}});
+        }
+        else
+        {
+            continue;
         }
         drawSubmittedEntry(state);
     }
@@ -4170,10 +4189,17 @@ Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
         for (; retained < g_gksState.numActiveWs; ++retained)
         {
             GWSState &state = *findWorkstation(g_gksState.activeWs[retained]);
-            gks::CellArray realized = array;
-            for (Gint &color : realized.colors)
+            if (isWiss(state) && !g_openSegment)
             {
-                color = realizeColorIndex(color, state.colorCount);
+                continue;
+            }
+            gks::CellArray realized = array;
+            if (!isWiss(state))
+            {
+                for (Gint &color : realized.colors)
+                {
+                    color = realizeColorIndex(color, state.colorCount);
+                }
             }
             state.primitives.push_back({std::move(realized), g_openSegment, {}});
         }
@@ -4182,7 +4208,11 @@ Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
     {
         for (Gint i = 0; i < retained; ++i)
         {
-            findWorkstation(g_gksState.activeWs[i])->primitives.pop_back();
+            GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
+            if (!isWiss(state) || g_openSegment)
+            {
+                state.primitives.pop_back();
+            }
         }
         reportError(GERROR_GKS_STORAGE_OVERFLOW, GFN_CELL_ARRAY, g_errFile);
         return GERROR_GKS_STORAGE_OVERFLOW;
@@ -4191,7 +4221,10 @@ Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
     for (Gint i = 0; i < retained; ++i)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
-        drawSubmittedEntry(state);
+        if (!isWiss(state) || g_openSegment)
+        {
+            drawSubmittedEntry(state);
+        }
     }
     return presentImmediateOutput(GFN_CELL_ARRAY);
 }
@@ -4565,7 +4598,7 @@ Gint interpretPrimitive(MetafileItem type, std::string_view payload)
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
         PictureEntry &entry = copies.emplace_back(
             PictureEntry{primitive->value, g_openSegment, primitive->binding});
-        if (!entry.binding)
+        if (!entry.binding && !isWiss(state))
         {
             std::visit([&](auto &value) { limitMetafileColors(value, state.colorCount); }, entry.primitive);
         }
@@ -4574,8 +4607,11 @@ Gint interpretPrimitive(MetafileItem type, std::string_view payload)
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
-        state.primitives.push_back(std::move(copies[i]));
-        drawSubmittedEntry(state);
+        if (!isWiss(state) || g_openSegment)
+        {
+            state.primitives.push_back(std::move(copies[i]));
+            drawSubmittedEntry(state);
+        }
     }
     return presentImmediateOutput(GFN_INTERPRET_METAFILE_ITEM);
 }

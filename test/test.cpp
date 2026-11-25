@@ -185,6 +185,37 @@ TEST_F(TestWiss, reopensAfterClose)
     EXPECT_EQ(GERROR_NONE, status);
 }
 
+TEST_F(TestWiss, ignoresPrimitivesOutsideSegments)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wissId));
+    Gpoint line[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(line), line));
+    Gwsdus state{};
+
+    ASSERT_EQ(GERROR_NONE, ginqwsdeferupdatest(wissId, &state));
+
+    EXPECT_EQ(GEMPTY, state.dspsurf);
+}
+
+TEST_F(TestWiss, retainsSegmentAfterDeactivation)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wissId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(42));
+    Gpoint line[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(line), line));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wissId));
+    Gint id = -1;
+    Gintlist ids{0, &id};
+    Gint count = 0;
+
+    const Gint result = ginqsegnamesws(wissId, 1, 0, &ids, &count);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1, count);
+    EXPECT_EQ(42, id);
+}
+
 TEST_F(TestGKSOpen, numberOfNormalizationTransforms)
 {
     Gint numTransforms{-1};
