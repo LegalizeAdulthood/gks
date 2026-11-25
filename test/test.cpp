@@ -185,16 +185,29 @@ TEST_F(TestWiss, reopensAfterClose)
     EXPECT_EQ(GERROR_NONE, status);
 }
 
-TEST_F(TestWiss, ignoresPrimitivesOutsideSegments)
+TEST_F(TestWiss, rejectsDisplayUpdate)
 {
-    ASSERT_EQ(GERROR_NONE, gactivatews(wissId));
-    Gpoint line[]{{0, 0}, {1, 1}};
-    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(line), line));
+    const Gint status = gupdatews(wissId, GPERFORM);
+
+    EXPECT_TRUE(expectError(status, GERROR_WS_IS_WISS, GFN_UPDATE_WORKSTATION));
+}
+
+TEST_F(TestWiss, rejectsDisplayStateInquiry)
+{
     Gwsdus state{};
 
-    ASSERT_EQ(GERROR_NONE, ginqwsdeferupdatest(wissId, &state));
+    const Gint status = ginqwsdeferupdatest(wissId, &state);
 
-    EXPECT_EQ(GEMPTY, state.dspsurf);
+    EXPECT_EQ(GERROR_WS_IS_WISS, status);
+}
+
+TEST_F(TestWiss, rejectsLineRepresentationInquiry)
+{
+    Glnbundl bundle{};
+
+    const Gint status = ginqlinerep(wissId, 1, GSET, &bundle);
+
+    EXPECT_EQ(GERROR_WS_IS_WISS, status);
 }
 
 TEST_F(TestWiss, retainsSegmentAfterDeactivation)

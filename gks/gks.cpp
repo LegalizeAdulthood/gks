@@ -837,7 +837,13 @@ Gint inquireWorkstationType(Gwstype wsType, const Body &body)
 {
     const WorkstationType *type = findWorkstationType(wsType);
     return inquireGKSValue([&] { body(type->description); },
-        [type, wsType] { return type ? GERROR_NONE : missingWorkstationTypeError(wsType); });
+        [type, wsType] {
+            if (!type)
+            {
+                return missingWorkstationTypeError(wsType);
+            }
+            return type->category == GWISS ? GERROR_WS_IS_WISS : GERROR_NONE;
+        });
 }
 
 template <typename Count, typename Body>
@@ -849,6 +855,10 @@ Gint inquirePredefined(Gwstype wsType, Gint index, Gint first,
         if (!type)
         {
             return missingWorkstationTypeError(wsType);
+        }
+        if (type->category == GWISS)
+        {
+            return GERROR_WS_IS_WISS;
         }
         if (index < first)
         {
@@ -1575,7 +1585,11 @@ Gint ginqpatfacil(Gwstype wsType, Gint *predefined)
     const WorkstationType *type = findWorkstationType(wsType);
     return inquireGKSValue([&] { *predefined = type->predefinedPatterns; },
         [&] {
-            return type ? GERROR_NONE : missingWorkstationTypeError(wsType);
+            if (!type)
+            {
+                return missingWorkstationTypeError(wsType);
+            }
+            return type->category == GWISS ? GERROR_WS_IS_WISS : GERROR_NONE;
         });
 }
 
@@ -1587,6 +1601,10 @@ Gint ginqpredpatrep(Gwstype wsType, Gint index, Gint buffSize, Gptbundl *value)
             if (!type)
             {
                 return missingWorkstationTypeError(wsType);
+            }
+            if (type->category == GWISS)
+            {
+                return GERROR_WS_IS_WISS;
             }
             if (index < 1)
             {
@@ -2356,7 +2374,7 @@ void drawSegmentHighlights(GWSState &state, const Gtran &transform);
 
 bool regenerateWorkstation(GWSState &state)
 {
-    if (isMetafileOutput(state))
+    if (isMetafileOutput(state) || isWiss(state))
     {
         return true;
     }
@@ -2427,7 +2445,7 @@ Gint presentImmediateOutput(GFunction function)
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
-        if (state.deferral.defmode == GASAP)
+        if (!isWiss(state) && state.deferral.defmode == GASAP)
         {
             const bool regenerate = state.deferral.irgmode == GALLOWED
                 && workstationNeedsRegeneration(state);
@@ -2500,6 +2518,10 @@ Gint gupdatews(Gint wsId, Gregen flag)
     if (findWorkstationType(state->type)->category == GMI)
     {
         return reportError(GERROR_WS_IS_MI, GFN_UPDATE_WORKSTATION, g_errFile);
+    }
+    if (isWiss(*state))
+    {
+        return reportError(GERROR_WS_IS_WISS, GFN_UPDATE_WORKSTATION, g_errFile);
     }
     if (!recordMetafile(*state, gks::MetafileItem::Update, flag))
     {
@@ -2877,6 +2899,10 @@ Gint ginqcolorindices(Gint wsId, Gint sizeIndices, Gint start, Gintlist *indices
         return GERROR_WS_NOT_OPEN;
     }
 
+    if (isWiss(*findWorkstation(wsId)))
+    {
+        return GERROR_WS_IS_WISS;
+    }
     *numIndices = findWorkstation(wsId)->colorCount;
     const Gint first = std::clamp(start, 0, *numIndices);
     indices->number = std::clamp(sizeIndices, 0, *numIndices - first);
@@ -2911,6 +2937,10 @@ Gint ginqcolorrepvalue(Gint wsId, Gint index, Ginqtype type, Gcobundl *value)
         if (!state)
         {
             return GERROR_WS_NOT_OPEN;
+        }
+        if (isWiss(*state))
+        {
+            return GERROR_WS_IS_WISS;
         }
         if (index < 0 || index >= state->colorCount)
         {
@@ -2982,15 +3012,20 @@ static GError checkWorkstationMutation(Gint wsId, bool requiresOutput)
     }
 }
 
-static GError checkWorkstationInquiry(Gint wsId, const void *value)
+static GError checkWorkstationInquiry(Gint wsId, const void *value, bool allowWiss = false)
 {
     if (wsId < 0)
     {
         return GERROR_INVALID_WSID;
     }
-    if (!wsIsOpen(wsId))
+    const GWSState *state = findWorkstation(wsId);
+    if (!state)
     {
         return GERROR_WS_NOT_OPEN;
+    }
+    if (!allowWiss && isWiss(*state))
+    {
+        return GERROR_WS_IS_WISS;
     }
     return value ? GERROR_NONE : GERROR_C_NULLPTR;
 }
@@ -2999,7 +3034,7 @@ Gint ginqwsst(Gint wsId, Gwsstate *value)
 {
     const Gwsstate state = wsIsActive(wsId) ? GACTIVE : GINACTIVE;
     return getWorkstationValue<Gwsstate>(value, [&]() -> const Gwsstate & { return state; },
-        [&] { return checkWorkstationInquiry(wsId, value); });
+        [&] { return checkWorkstationInquiry(wsId, value, true); });
 }
 
 Gint ginqdefdeferst(Gwstype wsType, Gdefer *value)
@@ -3077,7 +3112,7 @@ Gint ginqwstran(Gint wsId, Gwsti *value)
 {
     return getWorkstationValue<Gwsti>(value,
         [=]() -> const Gwsti & { return findWorkstation(wsId)->transform; },
-        [wsId] { return wsIsOpen(wsId) ? GERROR_NONE : GERROR_WS_NOT_OPEN; });
+        [&] { return checkWorkstationInquiry(wsId, value); });
 }
 
 ////////////////////////////////////////////////////////////////
@@ -4539,7 +4574,12 @@ Gint forActiveWorkstations(const Operation &apply)
 {
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
     {
-        if (const Gint error = apply(g_gksState.activeWs[i]))
+        const Gint id = g_gksState.activeWs[i];
+        if (isWiss(*findWorkstation(id)))
+        {
+            continue;
+        }
+        if (const Gint error = apply(id))
         {
             return error;
         }
