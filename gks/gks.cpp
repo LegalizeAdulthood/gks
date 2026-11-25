@@ -571,8 +571,24 @@ struct InitialStroke
     std::vector<Gpoint> points;
 };
 
+struct InputControl
+{
+    Gimode mode = GREQUEST;
+    Gesw echo = GECHO;
+};
+
+constexpr Gint Gnumdev::*inputCounts[]{
+    &Gnumdev::locator,
+    &Gnumdev::stroke,
+    &Gnumdev::valuator,
+    &Gnumdev::choice,
+    &Gnumdev::pick,
+    &Gnumdev::string
+};
+
 struct LogicalInput
 {
+    std::array<InputControl, std::size(inputCounts)> controls{};
     std::optional<InputDevice<Gdefloc, Gloc>> locator;
     std::optional<InputDevice<Gdefval, Gfloat>> valuator;
     std::optional<InputDevice<Gdefchoice, Gint>> choice;
@@ -3117,6 +3133,73 @@ static GError checkInputDevice(const GWSState *state, Gint wsId, Gint device,
         ? GERROR_INPUT_DEVICE_ID_NOT_PRESENT_ON_WS : GERROR_NONE;
 }
 
+static std::size_t inputClassIndex(Gint Gnumdev::*count)
+{
+    return static_cast<std::size_t>(std::find(std::begin(inputCounts), std::end(inputCounts), count)
+        - std::begin(inputCounts));
+}
+
+static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
+    Gint Gnumdev::*count, GFunction function)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    GWSState *state = findWorkstation(wsId);
+    if (const GError error = checkInputDevice(state, wsId, device, count))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if ((mode != GREQUEST && mode != GSAMPLE && mode != GEVENT)
+        || (echo != GECHO && echo != GNOECHO))
+    {
+        return reportError(GERROR_INVALID_ENUM, function, g_errFile);
+    }
+    if (mode != GREQUEST)
+    {
+        return reportError(GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE, function, g_errFile);
+    }
+    state->input.controls[inputClassIndex(count)] = {mode, echo};
+    return GERROR_NONE;
+}
+
+Gint gsetlocmode(Gint wsId, Gint device, Gimode mode, Gesw echo)
+{
+    return setInputMode(wsId, device, mode, echo, &Gnumdev::locator,
+        GFN_SET_LOCATOR_MODE);
+}
+
+Gint gsetstrokemode(Gint wsId, Gint device, Gimode mode, Gesw echo)
+{
+    return setInputMode(wsId, device, mode, echo, &Gnumdev::stroke,
+        GFN_SET_STROKE_MODE);
+}
+
+Gint gsetvalmode(Gint wsId, Gint device, Gimode mode, Gesw echo)
+{
+    return setInputMode(wsId, device, mode, echo, &Gnumdev::valuator,
+        GFN_SET_VALUATOR_MODE);
+}
+
+Gint gsetchoicemode(Gint wsId, Gint device, Gimode mode, Gesw echo)
+{
+    return setInputMode(wsId, device, mode, echo, &Gnumdev::choice,
+        GFN_SET_CHOICE_MODE);
+}
+
+Gint gsetpickmode(Gint wsId, Gint device, Gimode mode, Gesw echo)
+{
+    return setInputMode(wsId, device, mode, echo, &Gnumdev::pick,
+        GFN_SET_PICK_MODE);
+}
+
+Gint gsetstringmode(Gint wsId, Gint device, Gimode mode, Gesw echo)
+{
+    return setInputMode(wsId, device, mode, echo, &Gnumdev::string,
+        GFN_SET_STRING_MODE);
+}
+
 static GError checkInputArea(const Glimit &area, const Glimit &bounds)
 {
     if (!rectIsValid(&area))
@@ -3195,21 +3278,16 @@ static Gint inquireInput(Gint wsId, Gint device, Setup *setup, Gint Gnumdev::*co
         return GERROR_C_NULLPTR;
     }
     const std::optional<InputDevice<Setup, Measure>> &stored = state->input.*slot;
-    if (stored)
-    {
-        if (const GError error = copy(stored->initial))
-        {
-            return error;
-        }
-        *setup = stored->setup;
-        return GERROR_NONE;
-    }
     const InputDevice<Setup, Measure> deviceDefault = defaults(state->deviceViewport);
-    if (const GError error = copy(deviceDefault.initial))
+    const InputDevice<Setup, Measure> &input = stored ? *stored : deviceDefault;
+    if (const GError error = copy(input.initial))
     {
         return error;
     }
-    *setup = deviceDefault.setup;
+    *setup = input.setup;
+    const InputControl &control = state->input.controls[inputClassIndex(count)];
+    setup->mode = control.mode;
+    setup->echo = control.echo;
     return GERROR_NONE;
 }
 

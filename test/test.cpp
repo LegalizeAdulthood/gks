@@ -2871,6 +2871,24 @@ TEST_F(TestPolylineDispatch, ownsTheInitialString)
     EXPECT_STREQ("abc", value);
 }
 
+TEST_F(TestPolylineDispatch, setsStringRequestEchoOff)
+{
+    char initial[1]{};
+    Gdefstring state{};
+
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GREQUEST, GNOECHO));
+
+    ASSERT_EQ(GERROR_NONE, ginqstringst(wsId, 1, initial, sizeof(initial), &state));
+    EXPECT_EQ(GNOECHO, state.echo);
+}
+
+TEST_F(TestPolylineDispatch, rejectsEventModeUntilSupported)
+{
+    const Gint result = gsetlocmode(wsId, 1, GEVENT, GECHO);
+
+    EXPECT_EQ(GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE, result);
+}
+
 TEST_F(TestPolylineDispatch, rejectsInputOnAnOutputOnlyConnection)
 {
     workstation->interactiveInput = false;

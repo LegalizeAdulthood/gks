@@ -671,11 +671,16 @@ typedef struct Gnumdev
 
 Gint ginqnumavailinput(Gwstype wsType, Gnumdev *value);
 
+typedef enum Gimode { GREQUEST, GSAMPLE, GEVENT } Gimode;
+typedef enum Gesw { GECHO, GNOECHO } Gesw;
+
 typedef struct Gdefloc
 {
     Gint promptEchoType;
     Glimit echoArea;
     Gpoint position;
+    Gimode mode;
+    Gesw echo;
 } Gdefloc;
 
 Gint ginqdefloc(Gwstype wsType, Gint device, Gdefloc *value);
@@ -685,6 +690,8 @@ typedef struct Gdefstroke
     Gint promptEchoType;
     Glimit echoArea;
     Gint maxPoints;
+    Gimode mode;
+    Gesw echo;
 } Gdefstroke;
 
 Gint ginqdefstroke(Gwstype wsType, Gint device, Gdefstroke *value);
@@ -696,6 +703,8 @@ typedef struct Gdefval
     Gfloat value;
     Gfloat low;
     Gfloat high;
+    Gimode mode;
+    Gesw echo;
 } Gdefval;
 
 Gint ginqdefval(Gwstype wsType, Gint device, Gdefval *value);
@@ -705,6 +714,8 @@ typedef struct Gdefchoice
     Gint promptEchoType;
     Glimit echoArea;
     Gint maxChoices;
+    Gimode mode;
+    Gesw echo;
 } Gdefchoice;
 
 Gint ginqdefchoice(Gwstype wsType, Gint device, Gdefchoice *value);
@@ -713,6 +724,8 @@ typedef struct Gdefpick
 {
     Gint promptEchoType;
     Glimit echoArea;
+    Gimode mode;
+    Gesw echo;
 } Gdefpick;
 
 Gint ginqdefpick(Gwstype wsType, Gint device, Gdefpick *value);
@@ -723,6 +736,8 @@ typedef struct Gdefstring
     Glimit echoArea;
     Gint maxCharacters;
     Gint cursor;
+    Gimode mode;
+    Gesw echo;
 } Gdefstring;
 
 Gint ginqdefstring(Gwstype wsType, Gint device, Gdefstring *value);
@@ -738,6 +753,13 @@ typedef struct Gpick
     Gint segment;
     Gint identifier;
 } Gpick;
+
+Gint gsetlocmode(Gint wsId, Gint device, Gimode mode, Gesw echo);
+Gint gsetstrokemode(Gint wsId, Gint device, Gimode mode, Gesw echo);
+Gint gsetvalmode(Gint wsId, Gint device, Gimode mode, Gesw echo);
+Gint gsetchoicemode(Gint wsId, Gint device, Gimode mode, Gesw echo);
+Gint gsetpickmode(Gint wsId, Gint device, Gimode mode, Gesw echo);
+Gint gsetstringmode(Gint wsId, Gint device, Gimode mode, Gesw echo);
 
 Gint ginitloc(Gint wsId, Gint device, const Gloc *initial, const Gdefloc *setup);
 Gint ginitstroke(Gint wsId, Gint device, Gint transform, const Gpoint *initial,
