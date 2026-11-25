@@ -5280,6 +5280,11 @@ static Gint pollOpenWorkstations(GFunction function)
                 return error;
             }
         }
+        else if (gks::RequestInput *input = state.backend->requestInput())
+        {
+            // Service window events even when no logical device is enabled.
+            input->poll();
+        }
     }
     return GERROR_NONE;
 }

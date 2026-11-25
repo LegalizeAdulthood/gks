@@ -69,6 +69,17 @@ protected:
     }
 };
 
+TEST_F(TestWin32, servicesCloseWhileAwaitingWithoutAnActiveInputDevice)
+{
+    ASSERT_TRUE(PostMessageW(window, WM_CLOSE, 0, 0));
+    Gevent event{};
+
+    const Gint status = gawaitevent(0.01f, &event);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FALSE(IsWindow(window));
+}
+
 TEST_F(TestWin32, samplesLocatorFromNativeMotion)
 {
     ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
