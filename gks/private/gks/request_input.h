@@ -3,6 +3,8 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 
+#include <algorithm>
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -67,6 +69,30 @@ public:
 private:
     Gint previous;
     Gint result = GERROR_NONE;
+};
+
+class ContinuousInputModes
+{
+public:
+    void set(GFunction function, Gimode mode, Gesw echo)
+    {
+        modes[function - GFN_SET_LOCATOR_MODE] =
+            mode == GREQUEST ? std::nullopt : std::optional<Gesw>{echo};
+    }
+
+    bool active() const
+    {
+        return std::any_of(modes.begin(), modes.end(),
+            [](const std::optional<Gesw> &mode) { return mode.has_value(); });
+    }
+
+    bool echoed() const
+    {
+        return std::find(modes.begin(), modes.end(), GECHO) != modes.end();
+    }
+
+private:
+    std::array<std::optional<Gesw>, GFN_SET_STRING_MODE - GFN_SET_LOCATOR_MODE + 1> modes{};
 };
 
 class RequestInput

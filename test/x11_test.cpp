@@ -185,6 +185,48 @@ protected:
     }
 };
 
+TEST_F(TestX11, samplesLocatorFromNativeMotion)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    XEvent event{};
+    event.xmotion.type = MotionNotify;
+    event.xmotion.display = observer.get();
+    event.xmotion.window = window;
+    event.xmotion.x = 100;
+    event.xmotion.y = 100;
+    ASSERT_NE(0, XSendEvent(observer.get(), window, False, NoEventMask, &event));
+    XSync(observer.get(), False);
+    Gloc result{};
+
+    const Gint status = gsampleloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(0.5f, result.position.x);
+}
+
+TEST_F(TestX11, groupsNativeEventsForAllSixLogicalClasses)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetstrokemode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_NO_FATAL_FAILURE(sendButton(100, 100));
+    std::vector<Giclass> classes;
+
+    for (int i = 0; i < 6; ++i)
+    {
+        Gevent event{};
+        ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+        classes.push_back(event.inputClass);
+    }
+
+    std::sort(classes.begin(), classes.end());
+    const std::vector<Giclass> expected{GLOCATOR, GISTROKE, GVALUATOR, GCHOICE, GPICK, GISTRING};
+    EXPECT_EQ(expected, classes);
+}
+
 TEST_F(TestX11, requestsLocatorFromANativeButtonEvent)
 {
     ASSERT_NO_FATAL_FAILURE(sendButton(100, 100));

@@ -510,31 +510,45 @@ public:
     bool supportsInteractiveInput() const override { return window != None; }
     gks::RequestInput *requestInput() override { return this; }
 
+    GError changeMode(GFunction function, [[maybe_unused]] Gint device,
+        Gimode mode, Gesw echo) override
+    {
+        const gks::ContinuousInputModes previous = continuousModes;
+        continuousModes.set(function, mode, echo);
+        if (!syncInputSubscription())
+        {
+            continuousModes = previous;
+            return GERROR_IO_ERROR_WHILE_READING_WS;
+        }
+        return GERROR_NONE;
+    }
+
+    void stopContinuousInput() override
+    {
+        continuousModes = {};
+        syncInputSubscription();
+    }
+
     bool begin(const gks::InputPrompt &prompt) override
     {
         pollEvents();
-        XWindowAttributes attributes{};
-        if (window == None || !XGetWindowAttributes(display.get(), window, &attributes))
+        requestingInput = true;
+        requestEcho = prompt.echo == GECHO;
+        if (!syncInputSubscription())
         {
             return false;
         }
-        requestEventMask = attributes.your_event_mask;
-        XSelectInput(display.get(), window, *requestEventMask
-            | ButtonPressMask | PointerMotionMask | KeyPressMask | FocusChangeMask);
-        if (prompt.echo == GECHO)
+        if (requestEcho && !prompt.initialText.empty())
         {
-            inputCursor = XCreateFontCursor(display.get(), XC_crosshair);
-            XDefineCursor(display.get(), window, inputCursor);
-            if (!prompt.initialText.empty())
-            {
-                echoText(prompt.initialText, prompt.initialText.size());
-            }
+            echoText(prompt.initialText, prompt.initialText.size());
         }
-        XFlush(display.get());
         return true;
     }
 
-    gks::InputEvent read() override
+    gks::InputEvent read() override { return nextInput(true); }
+    gks::InputEvent poll() override { return nextInput(false); }
+
+    gks::InputEvent nextInput(bool blocking)
     {
         using gks::InputEventKind;
         if (pendingTrigger)
@@ -544,6 +558,10 @@ public:
         }
         while (window != None)
         {
+            if (!blocking && XPending(display.get()) == 0)
+            {
+                return {InputEventKind::Idle, {}};
+            }
             XEvent event{};
             XNextEvent(display.get(), &event);
             switch (event.type)
@@ -617,27 +635,11 @@ public:
 
     void end() override
     {
-        if (window != None && requestEventMask)
-        {
-            XSelectInput(display.get(), window, *requestEventMask);
-            if (inputCursor != None)
-            {
-                XUndefineCursor(display.get(), window);
-            }
-            if (savedTitle)
-            {
-                XStoreName(display.get(), window, savedTitle->c_str());
-            }
-        }
-        if (inputCursor != None)
-        {
-            XFreeCursor(display.get(), inputCursor);
-            inputCursor = None;
-        }
-        XFlush(display.get());
-        requestEventMask.reset();
-        savedTitle.reset();
+        requestingInput = false;
+        requestEcho = false;
+        restoreInputTitle();
         pendingTrigger = false;
+        syncInputSubscription();
     }
 
     bool update() override
@@ -937,6 +939,64 @@ private:
         }
     }
 
+    void restoreInputTitle()
+    {
+        if (window != None && savedTitle)
+        {
+            XStoreName(display.get(), window, savedTitle->c_str());
+        }
+        savedTitle.reset();
+    }
+
+    bool syncInputSubscription()
+    {
+        const bool active = requestingInput || continuousModes.active();
+        const bool echo = requestEcho || continuousModes.echoed();
+        if (window != None)
+        {
+            if (active && !requestEventMask)
+            {
+                XWindowAttributes attributes{};
+                if (!XGetWindowAttributes(display.get(), window, &attributes))
+                {
+                    return false;
+                }
+                requestEventMask = attributes.your_event_mask;
+                XSelectInput(display.get(), window, *requestEventMask
+                    | ButtonPressMask | PointerMotionMask | KeyPressMask | FocusChangeMask);
+            }
+            else if (!active && requestEventMask)
+            {
+                XSelectInput(display.get(), window, *requestEventMask);
+                requestEventMask.reset();
+                pendingTrigger = false;
+            }
+            if (echo && inputCursor == None)
+            {
+                inputCursor = XCreateFontCursor(display.get(), XC_crosshair);
+                XDefineCursor(display.get(), window, inputCursor);
+            }
+        }
+        if ((!echo || window == None) && inputCursor != None)
+        {
+            if (window != None)
+            {
+                XUndefineCursor(display.get(), window);
+            }
+            XFreeCursor(display.get(), inputCursor);
+            inputCursor = None;
+        }
+        if (!echo)
+        {
+            restoreInputTitle();
+        }
+        XFlush(display.get());
+        return window != None;
+    }
+
+    gks::ContinuousInputModes continuousModes;
+    bool requestingInput = false;
+    bool requestEcho = false;
     std::optional<long> requestEventMask;
     std::optional<std::string> savedTitle;
     Cursor inputCursor = None;
