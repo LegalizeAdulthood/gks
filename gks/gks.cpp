@@ -580,6 +580,12 @@ struct InitialStroke
     std::vector<Gpoint> points;
 };
 
+struct ValuatorMeasure
+{
+    Gfloat value;
+    std::string digits;
+};
+
 struct InputControl
 {
     Gimode mode = GREQUEST;
@@ -601,6 +607,7 @@ struct LogicalInput
     std::optional<InputDevice<Gdefloc, Gloc>> locator;
     std::optional<Gloc> currentLocator;
     std::optional<InputDevice<Gdefval, Gfloat>> valuator;
+    std::optional<ValuatorMeasure> currentValuator;
     std::optional<InputDevice<Gdefchoice, Gint>> choice;
     std::optional<InputDevice<Gdefpick, Gpick>> pick;
     std::optional<InputDevice<Gdefstroke, InitialStroke>> stroke;
@@ -3296,6 +3303,10 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
         {
             state->input.currentStroke.reset();
         }
+        if (count == &Gnumdev::valuator)
+        {
+            state->input.currentValuator.reset();
+        }
     }
     control = {mode, echo};
     return GERROR_NONE;
@@ -5377,7 +5388,8 @@ Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstrok
 }
 
 static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
-    const Gdefval &setup, gks::RequestInput &input, const gks::InputEvent &event)
+    const Gdefval &setup, gks::RequestInput &input, const gks::InputEvent &event,
+    Gimode mode)
 {
     if (event.kind == gks::InputEventKind::Key)
     {
@@ -5390,9 +5402,13 @@ static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
         {
             digits.push_back(event.key);
         }
-        input.echoText(digits, digits.size());
+        if (setup.echo == GECHO)
+        {
+            input.echoText(digits, digits.size());
+        }
     }
-    if (event.kind == gks::InputEventKind::Trigger && !digits.empty())
+    if (!digits.empty() && (event.kind == gks::InputEventKind::Trigger
+            || (mode == GSAMPLE && event.kind == gks::InputEventKind::Key)))
     {
         Gfloat entered = 0;
         const char *end = digits.data() + digits.size();
@@ -5413,6 +5429,28 @@ static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
         measure = static_cast<Gfloat>((1.0 - fraction) * setup.low + fraction * setup.high);
     }
     return event.kind == gks::InputEventKind::Trigger;
+}
+
+Gint gsampleval(Gint wsId, Gint device, Gfloat *value)
+{
+    if (const Gint error = sampleDevice(wsId, device, &Gnumdev::valuator,
+            GFN_SAMPLE_VALUATOR, value != nullptr))
+    {
+        return error;
+    }
+    const std::optional<ValuatorMeasure> &current = findWorkstation(wsId)->input.currentValuator;
+    if (current)
+    {
+        *value = current->value;
+        return GERROR_NONE;
+    }
+    Gdefval setup{};
+    const Gint error = ginqvalst(wsId, device, &setup);
+    if (!error)
+    {
+        *value = setup.value;
+    }
+    return error;
 }
 
 Gint greqval(Gint wsId, Gint device, Gqval *value)
@@ -5437,7 +5475,7 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
     Gistat status = GNONE;
     const Gint error = runDeviceRequest(wsId, setup, function, status,
         [&] { measure = setup.value; }, [&](const gks::InputEvent &event) {
-            return updateValuatorMeasure(measure, digits, setup, *input, event);
+            return updateValuatorMeasure(measure, digits, setup, *input, event, GREQUEST);
         });
     if (error == GERROR_NONE)
     {
@@ -5805,6 +5843,19 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
     {
         const size_t limit = input.stroke ? static_cast<size_t>(input.stroke->setup.maxPoints) : 64;
         updateStrokeMeasure(currentStrokeMeasure(input).points, limit, state.id, event);
+    }
+    const Gimode valuatorMode = input.controls[inputClassIndex(&Gnumdev::valuator)].mode;
+    if (valuatorMode != GREQUEST)
+    {
+        Gdefval setup{};
+        ginqvalst(state.id, 1, &setup);
+        if (!input.currentValuator)
+        {
+            input.currentValuator = ValuatorMeasure{setup.value, {}};
+        }
+        ValuatorMeasure &measure = *input.currentValuator;
+        updateValuatorMeasure(measure.value, measure.digits, setup,
+            *state.backend->requestInput(), event, valuatorMode);
     }
 }
 

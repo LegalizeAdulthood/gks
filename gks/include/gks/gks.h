@@ -783,6 +783,7 @@ typedef struct Gqval
 } Gqval;
 
 Gint greqval(Gint wsId, Gint device, Gqval *value);
+Gint gsampleval(Gint wsId, Gint device, Gfloat *value);
 
 typedef enum Gcstat { GC_OK, GC_NOCHOICE, GC_NONE } Gcstat;
 

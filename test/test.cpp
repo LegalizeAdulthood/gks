@@ -3208,6 +3208,20 @@ TEST_F(TestPolylineDispatch, setsStringRequestEchoOff)
     EXPECT_EQ(GNOECHO, state.echo);
 }
 
+TEST_F(TestPolylineDispatch, samplesAValuatorWhileTyping)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 1, GSAMPLE, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Key, {}, '.'},
+        {gks::InputEventKind::Key, {}, '5'}};
+    Gfloat value = -1.0f;
+
+    const Gint status = gsampleval(wsId, 1, &value);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.5f, value);
+}
+
 TEST_F(TestPolylineDispatch, samplesAStrokeWithoutATrigger)
 {
     workstation->script.continuousInput = true;
