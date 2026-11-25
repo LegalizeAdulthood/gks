@@ -815,6 +815,20 @@ typedef struct Gqpick
 Gint greqpick(Gint wsId, Gint device, Gqpick *value);
 Gint gsamplepick(Gint wsId, Gint device, Gqpick *value);
 
+typedef enum Giclass
+{
+    GNCLASS, GLOCATOR, GISTROKE, GVALUATOR, GCHOICE, GPICK, GISTRING
+} Giclass;
+
+typedef struct Gevent
+{
+    Gint wsId;
+    Gint device;
+    Giclass inputClass;
+} Gevent;
+
+Gint gawaitevent(Gfloat timeout, Gevent *event);
+
 Gint gsetlocmode(Gint wsId, Gint device, Gimode mode, Gesw echo);
 Gint gsetstrokemode(Gint wsId, Gint device, Gimode mode, Gesw echo);
 Gint gsetvalmode(Gint wsId, Gint device, Gimode mode, Gesw echo);

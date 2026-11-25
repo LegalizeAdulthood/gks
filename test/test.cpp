@@ -3252,6 +3252,41 @@ TEST_F(TestPolylineDispatch, setsStringRequestEchoOff)
     EXPECT_EQ(GNOECHO, state.echo);
 }
 
+TEST_F(TestPolylineDispatch, awaitsAnAvailableLocatorTrigger)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Position, {90.0f, 180.0f}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gevent event{};
+
+    const Gint status = gawaitevent(0.0f, &event);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GLOCATOR, event.inputClass);
+    EXPECT_EQ(wsId, event.wsId);
+    EXPECT_EQ(1, event.device);
+}
+
+TEST_F(TestPolylineDispatch, returnsNoEventAtTimeout)
+{
+    Gevent event{wsId, 1, GLOCATOR};
+
+    const Gint status = gawaitevent(0.001f, &event);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GNCLASS, event.inputClass);
+}
+
+TEST_F(TestPolylineDispatch, rejectsANegativeEventTimeout)
+{
+    Gevent event{};
+
+    const Gint status = gawaitevent(-1.0f, &event);
+
+    EXPECT_EQ(GERROR_INVALID_TIMEOUT, status);
+}
+
 TEST_F(TestPolylineDispatch, samplesEditedStringWithoutATrigger)
 {
     workstation->script.continuousInput = true;

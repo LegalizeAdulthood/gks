@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <chrono>
 #include <functional>
 #include <iterator>
 #include <limits>
@@ -36,6 +37,7 @@
 #include <string>
 #include <utility>
 #include <type_traits>
+#include <thread>
 
 template <typename T, size_t N>
 Gint numOf(T (&ary)[N])
@@ -128,6 +130,7 @@ struct GGKSState
     Gasfs asfs;
     // segments
     gks::InputQueue inputQueue;
+    std::optional<gks::InputReport> currentEvent;
     Gint pickIdentifier = 0;
     std::array<Gint, MAX_NUM_TRANSFORMS + 1> inputPriority = [] {
         std::array<Gint, MAX_NUM_TRANSFORMS + 1> numbers{};
@@ -5224,6 +5227,93 @@ static Gint pollContinuousInput(GWSState &state, GFunction function)
             break;
         }
     }
+    return GERROR_NONE;
+}
+
+static Giclass reportInputClass(GFunction function)
+{
+    switch (function)
+    {
+    case GFN_REQUEST_LOCATOR: return GLOCATOR;
+    case GFN_REQUEST_STROKE: return GISTROKE;
+    case GFN_REQUEST_VALUATOR: return GVALUATOR;
+    case GFN_REQUEST_CHOICE: return GCHOICE;
+    case GFN_REQUEST_PICK: return GPICK;
+    case GFN_REQUEST_STRING: return GISTRING;
+    default: return GNCLASS;
+    }
+}
+
+static bool hasContinuousInput(const GWSState &state)
+{
+    return std::any_of(state.input.controls.begin(), state.input.controls.end(),
+        [](const InputControl &control) { return control.mode != GREQUEST; });
+}
+
+static Gint pollOpenWorkstations(GFunction function)
+{
+    for (Gint index = 0; index < g_gksState.numOpenWs; ++index)
+    {
+        GWSState &state = *findWorkstation(g_gksState.openWs[index]);
+        if (hasContinuousInput(state))
+        {
+            if (const Gint error = pollContinuousInput(state, function))
+            {
+                return error;
+            }
+        }
+    }
+    return GERROR_NONE;
+}
+
+Gint gawaitevent(Gfloat timeout, Gevent *event)
+{
+    constexpr GFunction function = GFN_AWAIT_EVENT;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (g_opState == GGKCL || g_opState == GGKOP)
+    {
+        return reportError(GERROR_NOT_STATE_WSOP_WSAC_SGOP, function, g_errFile);
+    }
+    if (!std::isfinite(timeout) || timeout < 0)
+    {
+        return reportError(GERROR_INVALID_TIMEOUT, function, g_errFile);
+    }
+    if (!event)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+
+    using Clock = std::chrono::steady_clock;
+    using Seconds = std::chrono::duration<double>;
+    const Clock::time_point start = Clock::now();
+    std::optional<gks::InputReport> report = g_gksState.inputQueue.pop();
+    while (!report)
+    {
+        if (const Gint error = pollOpenWorkstations(function))
+        {
+            return error;
+        }
+        report = g_gksState.inputQueue.pop();
+        const Seconds remaining = Seconds(timeout) - (Clock::now() - start);
+        if (report || remaining <= Seconds::zero())
+        {
+            break;
+        }
+        std::this_thread::sleep_for(std::min(remaining, Seconds(0.001)));
+    }
+
+    if (report)
+    {
+        *event = {report->wsId, report->device, reportInputClass(report->function)};
+    }
+    else
+    {
+        *event = {0, 0, GNCLASS};
+    }
+    g_gksState.currentEvent = std::move(report);
     return GERROR_NONE;
 }
 
