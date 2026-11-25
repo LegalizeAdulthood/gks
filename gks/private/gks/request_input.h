@@ -3,6 +3,7 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 
+#include <optional>
 #include <string_view>
 
 namespace gks
@@ -26,6 +27,7 @@ struct InputEvent
 
 // Device coordinates use the same upward axis as workstation output.
 Gloc mapInputPosition(Gint wsId, const Gpoint &position);
+std::optional<Gpick> pickInputGeometry(Gint wsId, const Gpoint &position);
 
 class InputInteraction
 {

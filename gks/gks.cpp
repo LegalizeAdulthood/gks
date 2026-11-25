@@ -5394,6 +5394,160 @@ Gint greqstring(Gint wsId, Gint device, Gchar *text, size_t capacity, Gistat *st
     return GERROR_NONE;
 }
 
+namespace
+{
+bool inPickBounds(const Gpoint &point, const Glimit &bounds)
+{
+    return point.x >= bounds.xmin && point.x <= bounds.xmax
+        && point.y >= bounds.ymin && point.y <= bounds.ymax;
+}
+
+bool nearPickEdge(const Gpoint &point, const Gpoint &first, const Gpoint &last, Gfloat aperture)
+{
+    const Gfloat dx = last.x - first.x;
+    const Gfloat dy = last.y - first.y;
+    const Gfloat lengthSquared = dx * dx + dy * dy;
+    const Gfloat ratio = lengthSquared > 0.0f
+        ? std::clamp(((point.x - first.x) * dx + (point.y - first.y) * dy) / lengthSquared, 0.0f, 1.0f)
+        : 0.0f;
+    return std::hypot(point.x - first.x - ratio * dx, point.y - first.y - ratio * dy) <= aperture;
+}
+
+bool pickPolygon(const std::vector<Gpoint> &points, const Gpoint &point,
+    Gfloat aperture, bool interior)
+{
+    if (points.empty())
+    {
+        return false;
+    }
+    bool inside = false;
+    Gpoint previous = points.back();
+    for (const Gpoint &next : points)
+    {
+        if (nearPickEdge(point, previous, next, aperture))
+        {
+            return true;
+        }
+        if ((previous.y > point.y) != (next.y > point.y)
+            && point.x < previous.x + (next.x - previous.x) * (point.y - previous.y) / (next.y - previous.y))
+        {
+            inside = !inside;
+        }
+        previous = next;
+    }
+    return interior && inside;
+}
+
+struct PickMeasure
+{
+    const GWSState &workstation;
+    Gpoint point;
+    Gfloat scale;
+    Gfloat aperture;
+};
+
+bool hitsPrimitive(RetainedPolyline &line, const Gfloat matrix[2][3],
+    const PickMeasure &measure, const Glimit &clip)
+{
+    transformSegmentPoints(line.points, matrix);
+    bool hit = false;
+    gks::forEachClippedPolyline(line.points, clip, [&](const std::vector<Gpoint> &path) {
+        for (size_t index = 1; index < path.size() && !hit; ++index)
+        {
+            hit = nearPickEdge(measure.point, path[index - 1], path[index],
+                measure.aperture + line.widthScale / (2 * measure.scale));
+        }
+    });
+    return hit;
+}
+
+bool hitsPrimitive(RetainedPolymarker &markers, const Gfloat matrix[2][3],
+    const PickMeasure &measure, const Glimit &clip)
+{
+    transformSegmentPoints(markers.centers, matrix);
+    const Gfloat nominalRadius = markers.type == GMK_DOT ? 0.5f : gks::nominalMarkerRadius;
+    const Gfloat radius = std::clamp(nominalRadius * markers.size, 1.0f, gks::maxMarkerRadius)
+        / measure.scale;
+    return std::any_of(markers.centers.begin(), markers.centers.end(), [&](const Gpoint &center) {
+        return inPickBounds(center, clip)
+            && nearPickEdge(measure.point, center, center, measure.aperture + radius);
+    });
+}
+
+bool hitsPrimitive(gks::FillArea &area, const Gfloat matrix[2][3],
+    const PickMeasure &measure, [[maybe_unused]] const Glimit &clip)
+{
+    transformSegmentPoints(area.points, matrix);
+    return pickPolygon(area.points, measure.point, measure.aperture, area.interior != GHOLLOW);
+}
+
+bool hitsPrimitive(gks::Text &text, const Gfloat matrix[2][3],
+    const PickMeasure &measure, [[maybe_unused]] const Glimit &clip)
+{
+    text.anchor = applySegmentPoint(text.anchor, matrix);
+    text.base = applySegmentVector(text.base, matrix);
+    text.up = applySegmentVector(text.up, matrix);
+    Gextent extent{};
+    if (!measure.workstation.backend->textExtent(text, measure.workstation.transform.current, extent))
+    {
+        extent = gks::strokeTextExtent(text, gks::usesGliFilledFont(text));
+    }
+    return pickPolygon({extent.corner_1, extent.corner_2, extent.corner_3, extent.corner_4},
+        measure.point, measure.aperture, true);
+}
+
+bool hitsPrimitive(gks::CellArray &array, const Gfloat matrix[2][3],
+    const PickMeasure &measure, [[maybe_unused]] const Glimit &clip)
+{
+    const Grect &rect = array.rectangle;
+    std::vector<Gpoint> points{rect.ul, {rect.lr.x, rect.ul.y}, rect.lr, {rect.ul.x, rect.lr.y}};
+    transformSegmentPoints(points, matrix);
+    return pickPolygon(points, measure.point, measure.aperture, true);
+}
+
+bool hitsPictureEntry(const PictureEntry &entry, const PickMeasure &measure)
+{
+    RetainedPrimitive primitive = entry.primitive;
+    realizePictureEntry(primitive, entry, measure.workstation);
+    const PrimitiveTransform placement = picturePlacement(entry);
+    return std::visit([&](auto &value) {
+        Glimit clip = measure.workstation.transform.current.w;
+        if (value.clip)
+        {
+            clip = {std::max(clip.xmin, value.clip->xmin), std::min(clip.xmax, value.clip->xmax),
+                std::max(clip.ymin, value.clip->ymin), std::min(clip.ymax, value.clip->ymax)};
+        }
+        return inPickBounds(measure.point, clip) && hitsPrimitive(value, placement.matrix, measure, clip);
+    }, primitive);
+}
+}
+
+std::optional<Gpick> gks::pickInputGeometry(Gint wsId, const Gpoint &position)
+{
+    const GWSState &state = *findWorkstation(wsId);
+    const Gfloat scale = workstationScale(state.transform.current);
+    if (!(scale > 0) || !std::isfinite(scale) || !validInputPoint(position))
+    {
+        return std::nullopt;
+    }
+    const PickMeasure measure{state, deviceToNdc(wsId, position), scale, 4.0f / scale};
+    const PictureEntry *top = nullptr;
+    for (const PictureEntry &entry : state.primitives)
+    {
+        if (entry.segment && entry.segment->attributes.vis == GVISIBLE
+            && (!top || entry.segment->attributes.pri >= top->segment->attributes.pri)
+            && hitsPictureEntry(entry, measure))
+        {
+            top = &entry;
+        }
+    }
+    if (!top || top->segment->attributes.det != GDETECTABLE)
+    {
+        return std::nullopt;
+    }
+    return Gpick{top->segment->attributes.seg, top->pickIdentifier};
+}
+
 static GError checkTransformationArguments(const Gpoint *fixed, const Gpoint *shift,
     const Gpoint *scale, Gcsw coordinates, const Gfloat result[2][3])
 {

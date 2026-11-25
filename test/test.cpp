@@ -4173,6 +4173,93 @@ TEST_F(TestSegments, inquiresSegmentDetectability)
     EXPECT_EQ(GDETECTABLE, attributes.det);
 }
 
+class TestPickGeometry : public TestSegments
+{
+protected:
+    void SetUp() override
+    {
+        TestSegments::SetUp();
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(firstId, &viewport));
+        ASSERT_NO_FATAL_FAILURE(activateBoth());
+    }
+
+    void addLine(Gint segment, Gfloat priority, Gsegdet detectability)
+    {
+        ASSERT_EQ(GERROR_NONE, gcreateseg(segment));
+        ASSERT_EQ(GERROR_NONE, gsetpickid(segment + 10));
+        Gpoint line[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(numOf(line), line));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+        ASSERT_EQ(GERROR_NONE, gsetsegpri(segment, priority));
+        ASSERT_EQ(GERROR_NONE, gsetdet(segment, detectability));
+    }
+};
+
+TEST_F(TestPickGeometry, picksTheHighestPriorityVisibleLine)
+{
+    ASSERT_NO_FATAL_FAILURE(addLine(1, 0.75f, GDETECTABLE));
+    ASSERT_NO_FATAL_FAILURE(addLine(2, 0.25f, GDETECTABLE));
+
+    const std::optional<Gpick> hit = gks::pickInputGeometry(firstId, {50, 50});
+
+    ASSERT_TRUE(hit);
+    EXPECT_EQ(1, hit->segment);
+    EXPECT_EQ(11, hit->identifier);
+}
+
+TEST_F(TestPickGeometry, excludesGeometryOutsideTheStoredClip)
+{
+    Glimit viewport{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_NO_FATAL_FAILURE(addLine(1, 0.75f, GDETECTABLE));
+    const Gfloat translation[2][3]{{1, 0, 0.25f}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(1, translation));
+
+    const std::optional<Gpick> hit = gks::pickInputGeometry(firstId, {80, 55});
+
+    EXPECT_FALSE(hit);
+}
+
+TEST_F(TestPickGeometry, hitsAnAffineCellInsideTheTransformedOutline)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Grect rectangle{{0.25f, 0.5f}, {0.5f, 0.25f}};
+    Gidim size{1, 1};
+    Gint color = 1;
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &size, &color));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const Gfloat shear[2][3]{{1, 0, 0}, {0.5f, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(1, shear));
+    ASSERT_EQ(GERROR_NONE, gsetdet(1, GDETECTABLE));
+
+    const std::optional<Gpick> hit = gks::pickInputGeometry(firstId, {60, 40});
+
+    ASSERT_TRUE(hit);
+    EXPECT_EQ(1, hit->segment);
+}
+
+TEST_F(TestPickGeometry, skipsAHiddenSegment)
+{
+    ASSERT_NO_FATAL_FAILURE(addLine(1, 0.75f, GDETECTABLE));
+    ASSERT_EQ(GERROR_NONE, gsetvis(1, GINVISIBLE));
+
+    const std::optional<Gpick> hit = gks::pickInputGeometry(firstId, {50, 50});
+
+    EXPECT_FALSE(hit);
+}
+
+TEST_F(TestPickGeometry, accountsForAnUndetectableOccluder)
+{
+    ASSERT_NO_FATAL_FAILURE(addLine(1, 0.75f, GUNDETECTABLE));
+    ASSERT_NO_FATAL_FAILURE(addLine(2, 0.25f, GDETECTABLE));
+
+    const std::optional<Gpick> hit = gks::pickInputGeometry(firstId, {50, 50});
+
+    EXPECT_FALSE(hit);
+}
+
 TEST_F(TestSegments, opensANamedSegment)
 {
     activateBoth();
