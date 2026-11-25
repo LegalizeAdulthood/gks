@@ -2,6 +2,7 @@
 #include <error.h>
 
 #include <X11/Xlib.h>
+#include <X11/keysym.h>
 #include <X11/Xutil.h>
 
 #include <algorithm>
@@ -125,6 +126,33 @@ protected:
         TestGKSOpen::TearDown();
     }
 
+    void sendButton(int x, int y)
+    {
+        Display *connection = observer.get();
+        XEvent event{};
+        event.xbutton.type = ButtonPress;
+        event.xbutton.display = connection;
+        event.xbutton.window = window;
+        event.xbutton.button = Button1;
+        event.xbutton.x = x;
+        event.xbutton.y = y;
+        ASSERT_NE(0, XSendEvent(connection, window, False, NoEventMask, &event));
+        XSync(connection, False);
+    }
+
+    void sendKey(KeySym symbol)
+    {
+        Display *connection = observer.get();
+        XEvent event{};
+        event.xkey.type = KeyPress;
+        event.xkey.display = connection;
+        event.xkey.window = window;
+        event.xkey.keycode = XKeysymToKeycode(connection, symbol);
+        ASSERT_NE(0, event.xkey.keycode);
+        ASSERT_NE(0, XSendEvent(connection, window, False, NoEventMask, &event));
+        XSync(connection, False);
+    }
+
     Gint plotLine()
     {
         Gpoint points[]{{0.0f, 0.0f}, {1.0f, 0.0f}};
@@ -156,6 +184,87 @@ protected:
         return BlackPixel(display, DefaultScreen(display));
     }
 };
+
+TEST_F(TestX11, requestsLocatorFromANativeButtonEvent)
+{
+    ASSERT_NO_FATAL_FAILURE(sendButton(100, 100));
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GOK, result.status);
+}
+
+TEST_F(TestX11, requestsStrokeFromANativeButtonEvent)
+{
+    ASSERT_NO_FATAL_FAILURE(sendButton(100, 100));
+    Gpoint points[2]{};
+    Gqstroke result{};
+
+    const Gint status = greqstroke(wsId, 1, points, numOf(points), &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1u, result.count);
+}
+
+TEST_F(TestX11, requestsValuatorFromANativeButtonEvent)
+{
+    ASSERT_NO_FATAL_FAILURE(sendButton(100, 100));
+    Gqval result{};
+
+    const Gint status = greqval(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GOK, result.status);
+    EXPECT_GT(result.value, 0);
+}
+
+TEST_F(TestX11, requestsChoiceFromNativeKeyEvents)
+{
+    ASSERT_NO_FATAL_FAILURE(sendKey(XK_3));
+    ASSERT_NO_FATAL_FAILURE(sendKey(XK_Return));
+    Gchoice result{};
+
+    const Gint status = greqchoice(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GC_OK, result.status);
+    EXPECT_EQ(3, result.choice);
+}
+
+TEST_F(TestX11, requestsStringFromNativeKeyEvents)
+{
+    ASSERT_NO_FATAL_FAILURE(sendKey(XK_a));
+    ASSERT_NO_FATAL_FAILURE(sendKey(XK_Return));
+    Gchar text[3]{};
+    Gistat result = GNONE;
+
+    const Gint status = greqstring(wsId, 1, text, sizeof(text), &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result);
+    EXPECT_STREQ("a", text);
+}
+
+TEST_F(TestX11, requestsPickFromANativeButtonEvent)
+{
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetdet(1, GDETECTABLE));
+    ASSERT_NO_FATAL_FAILURE(sendButton(50, lineY));
+    Gqpick result{};
+
+    const Gint status = greqpick(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(1, result.pick.segment);
+}
 
 TEST_F(TestX11, inquiresBackingPixelsBeforePresenting)
 {

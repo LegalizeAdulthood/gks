@@ -1,10 +1,13 @@
 #include <gks/marker.h>
+#include <gks/request_input.h>
 #include <gks/raster_cell.h>
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 #include <gks/x11_workstation.h>
 
 #include <X11/Xlib.h>
+#include <X11/cursorfont.h>
+#include <X11/keysym.h>
 #include <X11/Xutil.h>
 
 #include <algorithm>
@@ -13,6 +16,7 @@
 #include <cstdint>
 #include <optional>
 #include <limits>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -117,7 +121,7 @@ void drawXgksMarker(Display *display, Drawable target, GC gc, Gint type,
     }
 }
 
-class X11Workstation : public gks::Workstation
+class X11Workstation : public gks::Workstation, public gks::RequestInput
 {
 public:
     explicit X11Workstation(DisplayConnection connection)
@@ -503,6 +507,139 @@ public:
         return true;
     }
 
+    bool supportsInteractiveInput() const override { return window != None; }
+    gks::RequestInput *requestInput() override { return this; }
+
+    bool begin(const gks::InputPrompt &prompt) override
+    {
+        pollEvents();
+        XWindowAttributes attributes{};
+        if (window == None || !XGetWindowAttributes(display.get(), window, &attributes))
+        {
+            return false;
+        }
+        requestEventMask = attributes.your_event_mask;
+        XSelectInput(display.get(), window, *requestEventMask
+            | ButtonPressMask | PointerMotionMask | KeyPressMask | FocusChangeMask);
+        if (prompt.echo == GECHO)
+        {
+            inputCursor = XCreateFontCursor(display.get(), XC_crosshair);
+            XDefineCursor(display.get(), window, inputCursor);
+            if (!prompt.initialText.empty())
+            {
+                echoText(prompt.initialText, prompt.initialText.size());
+            }
+        }
+        XFlush(display.get());
+        return true;
+    }
+
+    gks::InputEvent read() override
+    {
+        using gks::InputEventKind;
+        if (pendingTrigger)
+        {
+            pendingTrigger = false;
+            return {InputEventKind::Trigger, {}};
+        }
+        while (window != None)
+        {
+            XEvent event{};
+            XNextEvent(display.get(), &event);
+            switch (event.type)
+            {
+            case ButtonPress:
+                if (event.xbutton.button != Button1)
+                {
+                    return {InputEventKind::Break, {}};
+                }
+                pendingTrigger = true;
+                return {InputEventKind::Position, {static_cast<Gfloat>(event.xbutton.x),
+                    static_cast<Gfloat>(requestedHeight - 1 - event.xbutton.y)}};
+            case MotionNotify:
+                return {InputEventKind::Position, {static_cast<Gfloat>(event.xmotion.x),
+                    static_cast<Gfloat>(requestedHeight - 1 - event.xmotion.y)}};
+            case FocusOut:
+                if (event.xfocus.mode == NotifyNormal)
+                {
+                    return {InputEventKind::Break, {}};
+                }
+                break;
+            case KeyPress:
+            {
+                KeySym key = NoSymbol;
+                char text[8]{};
+                const int length = XLookupString(&event.xkey, text, sizeof(text), &key, nullptr);
+                switch (key)
+                {
+                case XK_Return:
+                case XK_KP_Enter: return {InputEventKind::Trigger, {}};
+                case XK_Escape: return {InputEventKind::Break, {}};
+                case XK_Left: return {InputEventKind::CursorLeft, {}};
+                case XK_Right: return {InputEventKind::CursorRight, {}};
+                default:
+                    if (length == 1)
+                    {
+                        return {InputEventKind::Key, {}, text[0]};
+                    }
+                }
+                break;
+            }
+            default:
+                handleWindowEvent(event);
+                if (event.type == Expose && !update())
+                {
+                    return {InputEventKind::Failed, {}};
+                }
+            }
+        }
+        return {InputEventKind::Closed, {}};
+    }
+
+    void echoText(std::string_view text, std::size_t cursor) override
+    {
+        if (window == None)
+        {
+            return;
+        }
+        if (!savedTitle)
+        {
+            char *name = nullptr;
+            XFetchName(display.get(), window, &name);
+            const std::unique_ptr<char, decltype(&XFree)> ownedName(name, XFree);
+            savedTitle = name ? name : "";
+        }
+        std::string title(text);
+        title.insert(cursor, 1, '|');
+        XStoreName(display.get(), window, title.c_str());
+        XFlush(display.get());
+    }
+
+    void end() override
+    {
+        if (window != None && requestEventMask)
+        {
+            XSelectInput(display.get(), window, *requestEventMask);
+            if (inputCursor != None)
+            {
+                XUndefineCursor(display.get(), window);
+            }
+            if (savedTitle)
+            {
+                XStoreName(display.get(), window, savedTitle->c_str());
+            }
+        }
+        if (inputCursor != None)
+        {
+            XFreeCursor(display.get(), inputCursor);
+            inputCursor = None;
+        }
+        XFlush(display.get());
+        requestEventMask.reset();
+        savedTitle.reset();
+        pendingTrigger = false;
+    }
+
     bool update() override
     {
         pollEvents();
@@ -779,22 +916,31 @@ private:
         while (window != None
             && XCheckWindowEvent(display.get(), window, ExposureMask | StructureNotifyMask, &event))
         {
-            switch (event.type)
-            {
-            case DestroyNotify:
-                window = None;
-                break;
-            case Expose:
-                dirty = true;
-                break;
-            case ConfigureNotify:
-                requestedWidth = event.xconfigure.width;
-                requestedHeight = event.xconfigure.height;
-                break;
-            }
+            handleWindowEvent(event);
         }
     }
 
+    void handleWindowEvent(const XEvent &event)
+    {
+        switch (event.type)
+        {
+        case DestroyNotify:
+            window = None;
+            break;
+        case Expose:
+            dirty = true;
+            break;
+        case ConfigureNotify:
+            requestedWidth = event.xconfigure.width;
+            requestedHeight = event.xconfigure.height;
+            break;
+        }
+    }
+
+    std::optional<long> requestEventMask;
+    std::optional<std::string> savedTitle;
+    Cursor inputCursor = None;
+    bool pendingTrigger = false;
     DisplayConnection display;
     int screen;
     unsigned long background;
