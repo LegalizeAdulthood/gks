@@ -604,6 +604,7 @@ struct LogicalInput
     std::optional<InputDevice<Gdefchoice, Gint>> choice;
     std::optional<InputDevice<Gdefpick, Gpick>> pick;
     std::optional<InputDevice<Gdefstroke, InitialStroke>> stroke;
+    std::optional<InitialStroke> currentStroke;
     std::optional<InputDevice<Gdefstring, std::string>> string;
 };
 
@@ -3285,9 +3286,16 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
             return reportError(error, function, g_errFile);
         }
     }
-    if (mode != control.mode && count == &Gnumdev::locator)
+    if (mode != control.mode)
     {
-        state->input.currentLocator.reset();
+        if (count == &Gnumdev::locator)
+        {
+            state->input.currentLocator.reset();
+        }
+        if (count == &Gnumdev::stroke)
+        {
+            state->input.currentStroke.reset();
+        }
     }
     control = {mode, echo};
     return GERROR_NONE;
@@ -5153,21 +5161,7 @@ static void updateLocatorMeasure(Gloc &measure, Gint wsId, const gks::InputEvent
     }
 }
 
-static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
-{
-    LogicalInput &input = state.input;
-    if (input.controls[inputClassIndex(&Gnumdev::locator)].mode != GREQUEST)
-    {
-        if (!input.currentLocator)
-        {
-            Gdefloc setup{};
-            Gloc initial{};
-            ginqlocst(state.id, 1, &initial, &setup);
-            input.currentLocator = initial;
-        }
-        updateLocatorMeasure(*input.currentLocator, state.id, event);
-    }
-}
+static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event);
 
 static Gint pollContinuousInput(GWSState &state, GFunction function)
 {
@@ -5297,6 +5291,38 @@ static Gint snapshotStroke(const std::vector<Gpoint> &measure, Gint initialTrans
         points[i] = denormalizePoint(measure[i], normalization);
     }
     return transform;
+}
+
+static InitialStroke &currentStrokeMeasure(LogicalInput &input)
+{
+    if (!input.currentStroke)
+    {
+        input.currentStroke = input.stroke ? input.stroke->initial : InitialStroke{0, {}};
+        InitialStroke &measure = *input.currentStroke;
+        const Gtran &normalization = normalizationTransform(measure.transform);
+        for (Gpoint &point : measure.points)
+        {
+            point = normalizePoint(point, normalization);
+        }
+    }
+    return *input.currentStroke;
+}
+
+Gint gsamplestroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstroke *value)
+{
+    constexpr GFunction function = GFN_SAMPLE_STROKE;
+    if (const Gint error = sampleDevice(wsId, device, &Gnumdev::stroke, function,
+            value && (!capacity || points)))
+    {
+        return error;
+    }
+    const InitialStroke &measure = currentStrokeMeasure(findWorkstation(wsId)->input);
+    if (measure.points.size() > capacity)
+    {
+        return reportError(GERROR_INITIAL_STROKE_POINTS_EXCEED_BUFFER, function, g_errFile);
+    }
+    *value = {GOK, snapshotStroke(measure.points, measure.transform, points), measure.points.size()};
+    return GERROR_NONE;
 }
 
 Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstroke *value)
@@ -5759,6 +5785,27 @@ Gint greqpick(Gint wsId, Gint device, Gqpick *value)
         }
     }
     return error;
+}
+
+static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
+{
+    LogicalInput &input = state.input;
+    if (input.controls[inputClassIndex(&Gnumdev::locator)].mode != GREQUEST)
+    {
+        if (!input.currentLocator)
+        {
+            Gdefloc setup{};
+            Gloc initial{};
+            ginqlocst(state.id, 1, &initial, &setup);
+            input.currentLocator = initial;
+        }
+        updateLocatorMeasure(*input.currentLocator, state.id, event);
+    }
+    if (input.controls[inputClassIndex(&Gnumdev::stroke)].mode != GREQUEST)
+    {
+        const size_t limit = input.stroke ? static_cast<size_t>(input.stroke->setup.maxPoints) : 64;
+        updateStrokeMeasure(currentStrokeMeasure(input).points, limit, state.id, event);
+    }
 }
 
 static GError checkTransformationArguments(const Gpoint *fixed, const Gpoint *shift,

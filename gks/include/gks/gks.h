@@ -774,6 +774,7 @@ typedef struct Gqstroke
 } Gqstroke;
 
 Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstroke *value);
+Gint gsamplestroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstroke *value);
 
 typedef struct Gqval
 {

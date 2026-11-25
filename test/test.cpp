@@ -3208,6 +3208,21 @@ TEST_F(TestPolylineDispatch, setsStringRequestEchoOff)
     EXPECT_EQ(GNOECHO, state.echo);
 }
 
+TEST_F(TestPolylineDispatch, samplesAStrokeWithoutATrigger)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetstrokemode(wsId, 1, GSAMPLE, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Position, {90.0f, 180.0f}}};
+    Gpoint point{};
+    Gqstroke result{};
+
+    const Gint status = gsamplestroke(wsId, 1, &point, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(1u, result.count);
+    EXPECT_NEAR(0.25f, point.x, 0.01f);
+}
+
 TEST_F(TestPolylineDispatch, samplesLocatorWithoutATrigger)
 {
     workstation->script.continuousInput = true;
