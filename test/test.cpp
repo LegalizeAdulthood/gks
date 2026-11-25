@@ -3208,6 +3208,33 @@ TEST_F(TestPolylineDispatch, setsStringRequestEchoOff)
     EXPECT_EQ(GNOECHO, state.echo);
 }
 
+TEST_F(TestPolylineDispatch, samplesLocatorWithoutATrigger)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Position, {90.0f, 180.0f}}};
+    Gloc result{};
+
+    const Gint status = gsampleloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NEAR(0.25f, result.position.x, 0.01f);
+    EXPECT_NEAR(0.5f, result.position.y, 0.01f);
+}
+
+TEST_F(TestPolylineDispatch, samplesInitialLocatorWhenIdle)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    Gloc result{};
+
+    const Gint status = gsampleloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.5f, result.position.x);
+    EXPECT_FLOAT_EQ(0.5f, result.position.y);
+}
+
 TEST_F(TestPolylineDispatch, changesToSampleMode)
 {
     workstation->script.continuousInput = true;

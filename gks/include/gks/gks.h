@@ -764,6 +764,7 @@ typedef struct Gqloc
 } Gqloc;
 
 Gint greqloc(Gint wsId, Gint device, Gqloc *value);
+Gint gsampleloc(Gint wsId, Gint device, Gloc *value);
 
 typedef struct Gqstroke
 {

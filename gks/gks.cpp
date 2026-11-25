@@ -599,6 +599,7 @@ struct LogicalInput
 {
     std::array<InputControl, std::size(inputCounts)> controls{};
     std::optional<InputDevice<Gdefloc, Gloc>> locator;
+    std::optional<Gloc> currentLocator;
     std::optional<InputDevice<Gdefval, Gfloat>> valuator;
     std::optional<InputDevice<Gdefchoice, Gint>> choice;
     std::optional<InputDevice<Gdefpick, Gpick>> pick;
@@ -3284,6 +3285,10 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
             return reportError(error, function, g_errFile);
         }
     }
+    if (mode != control.mode && count == &Gnumdev::locator)
+    {
+        state->input.currentLocator.reset();
+    }
     control = {mode, echo};
     return GERROR_NONE;
 }
@@ -5146,6 +5151,93 @@ static void updateLocatorMeasure(Gloc &measure, Gint wsId, const gks::InputEvent
     {
         measure = gks::mapInputPosition(wsId, event.position);
     }
+}
+
+static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
+{
+    LogicalInput &input = state.input;
+    if (input.controls[inputClassIndex(&Gnumdev::locator)].mode != GREQUEST)
+    {
+        if (!input.currentLocator)
+        {
+            Gdefloc setup{};
+            Gloc initial{};
+            ginqlocst(state.id, 1, &initial, &setup);
+            input.currentLocator = initial;
+        }
+        updateLocatorMeasure(*input.currentLocator, state.id, event);
+    }
+}
+
+static Gint pollContinuousInput(GWSState &state, GFunction function)
+{
+    gks::RequestInput *input = state.backend->requestInput();
+    if (!input)
+    {
+        return reportError(GERROR_WS_NOT_INPUT_OUTIN, function, g_errFile);
+    }
+    const gks::InputInteraction interaction(state.id, function);
+    if (interaction.status())
+    {
+        return interaction.status();
+    }
+    constexpr int pollBudget = 64;
+    for (int i = 0; i < pollBudget; ++i)
+    {
+        const gks::InputEvent event = input->poll();
+        switch (event.kind)
+        {
+        case gks::InputEventKind::Idle:
+            return GERROR_NONE;
+        case gks::InputEventKind::Closed:
+        case gks::InputEventKind::Failed:
+            return reportError(GERROR_IO_ERROR_WHILE_READING_WS, function, g_errFile);
+        default:
+            applyContinuousEvent(state, event);
+            break;
+        }
+    }
+    return GERROR_NONE;
+}
+
+static Gint sampleDevice(Gint wsId, Gint device, Gint Gnumdev::*count,
+    GFunction function, bool hasOutput)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    GWSState *state = findWorkstation(wsId);
+    if (const GError error = checkInputDevice(state, wsId, device, count))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (state->input.controls[inputClassIndex(count)].mode != GSAMPLE)
+    {
+        return reportError(GERROR_INPUT_DEVICE_NOT_SAMPLE_MODE, function, g_errFile);
+    }
+    if (!hasOutput)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    return pollContinuousInput(*state, function);
+}
+
+Gint gsampleloc(Gint wsId, Gint device, Gloc *value)
+{
+    if (const Gint error = sampleDevice(wsId, device, &Gnumdev::locator,
+            GFN_SAMPLE_LOCATOR, value != nullptr))
+    {
+        return error;
+    }
+    const std::optional<Gloc> &current = findWorkstation(wsId)->input.currentLocator;
+    if (current)
+    {
+        *value = *current;
+        return GERROR_NONE;
+    }
+    Gdefloc setup{};
+    return ginqlocst(wsId, device, value, &setup);
 }
 
 Gint greqloc(Gint wsId, Gint device, Gqloc *value)
