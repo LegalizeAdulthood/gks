@@ -236,14 +236,14 @@ TEST_F(TestGKSOpen, numberOfNormalizationTransforms)
     const Gint status = ginqmaxntrannum(&numTransforms);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(2, numTransforms);
+    ASSERT_EQ(10, numTransforms);
 }
 
 TEST_F(TestGKSOpen, normalizationTransformZeroIsIdentity)
 {
     Gtran transform{};
 
-    const Gint status = ginqntran(1, &transform);
+    const Gint status = ginqntran(0, &transform);
 
     ASSERT_EQ(GERROR_NONE, status);
     ASSERT_EQ(0.0f, transform.w.xmin);
@@ -371,17 +371,19 @@ TEST_F(TestWorkstationDescTable, reportsTheCurrentOutputCategory)
 
 TEST_F(TestWorkstationDescTable, enumeratesNormalizationNumbersIncludingZero)
 {
-    Gint numbers[3]{};
+    Gint numbers[11]{};
     Gintlist transformations{0, numbers};
     Gint count = 0;
 
-    const Gint result = ginqntrannum(3, 0, &transformations, &count);
+    const Gint result = ginqntrannum(numOf(numbers), 0, &transformations, &count);
 
     ASSERT_EQ(GERROR_NONE, result);
-    ASSERT_EQ(3, count);
-    EXPECT_EQ(0, numbers[0]);
-    EXPECT_EQ(1, numbers[1]);
-    EXPECT_EQ(2, numbers[2]);
+    ASSERT_EQ(numOf(numbers), count);
+    ASSERT_EQ(count, transformations.number);
+    for (Gint index = 0; index < count; ++index)
+    {
+        EXPECT_EQ(index, numbers[index]);
+    }
 }
 
 TEST_F(TestWorkstationDescTable, reportsAnEmptyGdpList)
@@ -2346,7 +2348,7 @@ const NormalizationLimitCase invalidNormalizationLimits[] =
 {
     {"ViewportNegativeIndex", {0.0f, 1.0f, 0.0f, 1.0f}, gsetviewport, -1,
         GERROR_INVALID_TRAN_NUM, GFN_SET_VIEWPORT},
-    {"ViewportAboveMaximum", {0.0f, 1.0f, 0.0f, 1.0f}, gsetviewport, 3,
+    {"ViewportAboveMaximum", {0.0f, 1.0f, 0.0f, 1.0f}, gsetviewport, 11,
         GERROR_INVALID_TRAN_NUM, GFN_SET_VIEWPORT},
     {"ViewportInvalidIndex", {0.0f, 1.0f, 0.0f, 1.0f}, gsetviewport, 0,
         GERROR_INVALID_TRAN_NUM, GFN_SET_VIEWPORT},
@@ -2364,7 +2366,7 @@ const NormalizationLimitCase invalidNormalizationLimits[] =
         GERROR_VIEWPORT_NOT_IN_NDC, GFN_SET_VIEWPORT},
     {"WindowNegativeIndex", {0.0f, 1.0f, 0.0f, 1.0f}, gsetwindow, -1,
         GERROR_INVALID_TRAN_NUM, GFN_SET_WINDOW},
-    {"WindowAboveMaximum", {0.0f, 1.0f, 0.0f, 1.0f}, gsetwindow, 3,
+    {"WindowAboveMaximum", {0.0f, 1.0f, 0.0f, 1.0f}, gsetwindow, 11,
         GERROR_INVALID_TRAN_NUM, GFN_SET_WINDOW},
     {"WindowInvalidIndex", {0.0f, 1.0f, 0.0f, 1.0f}, gsetwindow, 0,
         GERROR_INVALID_TRAN_NUM, GFN_SET_WINDOW},
@@ -2769,6 +2771,32 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+class TestAdditionalNormalization : public TestPolylineDispatch,
+    public WithParamInterface<Gint>
+{
+};
+
+TEST_P(TestAdditionalNormalization, mapsOutputThroughTheSelectedTransform)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    const Gint selected = GetParam();
+    Glimit window{0, 2, 0, 2};
+    Glimit viewport{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(selected, &window));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(selected, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(selected));
+    Gpoint points[]{{0, 0}, {2, 2}};
+
+    const Gint result = gpolyline(numOf(points), points);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    ASSERT_EQ(1u, workstation->lines.size());
+    EXPECT_FLOAT_EQ(0.25f, workstation->lines[0].points.front().x);
+    EXPECT_FLOAT_EQ(0.75f, workstation->lines[0].points.back().x);
+}
+
+INSTANTIATE_TEST_SUITE_P(Transform, TestAdditionalNormalization, Range(3, 11));
 
 TEST_F(TestPolylineDispatch, rejectsPixelInquiriesWithoutReadback)
 {

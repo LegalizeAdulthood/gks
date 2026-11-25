@@ -65,7 +65,7 @@ enum
 {
     MAX_WORKSTATIONS = 8,
     MAX_SEGMENT_ASSOC = 0,
-    MAX_NUM_TRANSFORMS = 2,
+    MAX_NUM_TRANSFORMS = 10,
     MAX_NUM_COLORS = 64
 };
 
@@ -91,7 +91,7 @@ struct GGKSState
     Gint activeWs[MAX_WORKSTATIONS];
     Gint currentTransform;
     Gint numTransforms;
-    Gtran transforms[MAX_NUM_TRANSFORMS];
+    std::array<Gtran, MAX_NUM_TRANSFORMS> transforms;
     Gclip clipping;
     // polyline
     Gint currentLineType;
@@ -145,10 +145,11 @@ static GGKSState g_initialGksState =
     {},
     0,
     0,
-    {
-        identityNormalization,
-        identityNormalization
-    },
+    [] {
+        std::array<Gtran, MAX_NUM_TRANSFORMS> transforms;
+        transforms.fill(identityNormalization);
+        return transforms;
+    }(),
     GCLIP,
     // polyline
     GLN_SOLID,
