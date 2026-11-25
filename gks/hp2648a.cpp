@@ -38,6 +38,7 @@ public:
     }
 
     bool supportsRequests() const override { return true; }
+    bool supportsContinuousInput() const override { return true; }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
