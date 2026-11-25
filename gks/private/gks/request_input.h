@@ -4,6 +4,7 @@
 #include <gks/gkserror.h>
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace gks
@@ -24,6 +25,22 @@ struct InputEvent
     InputEventKind kind;
     Gpoint position;
     Gchar key{};
+};
+
+class StringMeasure
+{
+public:
+    StringMeasure(std::string_view initial, std::size_t cursor, std::size_t limit)
+        : value(initial), cursorPosition(cursor), capacity(limit) {}
+
+    const std::string &text() const { return value; }
+    std::size_t cursor() const { return cursorPosition; }
+    void update(const InputEvent &event);
+
+private:
+    std::string value;
+    std::size_t cursorPosition;
+    std::size_t capacity;
 };
 
 inline bool usesGraphicsCursor(GFunction function)

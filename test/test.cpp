@@ -34,6 +34,26 @@ void PrintTo(const Gidim &dimensions, std::ostream *output)
     *output << dimensions.x_dim << " x " << dimensions.y_dim;
 }
 
+TEST(TestLogicalMeasure, ownsItsInitialString)
+{
+    std::string initial = "initial";
+    gks::StringMeasure measure(initial, 0, 72);
+
+    initial.front() = 'X';
+
+    EXPECT_EQ("initial", measure.text());
+}
+
+TEST(TestLogicalMeasure, snapshotsEditedStringByValue)
+{
+    gks::StringMeasure measure("ac", 1, 72);
+    const std::string snapshot = measure.text();
+
+    measure.update({gks::InputEventKind::Key, {}, 'b'});
+
+    EXPECT_EQ("ac", snapshot);
+}
+
 class ScriptedRequest : public gks::RequestInput
 {
 public:

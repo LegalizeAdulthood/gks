@@ -5129,6 +5129,14 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
     return GERROR_NONE;
 }
 
+static void updateLocatorMeasure(Gloc &measure, Gint wsId, const gks::InputEvent &event)
+{
+    if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
+    {
+        measure = gks::mapInputPosition(wsId, event.position);
+    }
+}
+
 Gint greqloc(Gint wsId, Gint device, Gqloc *value)
 {
     constexpr GFunction function = GFN_REQUEST_LOCATOR;
@@ -5151,10 +5159,7 @@ Gint greqloc(Gint wsId, Gint device, Gqloc *value)
     Gistat status = GNONE;
     const Gint error = runDeviceRequest(wsId, setup, function, status,
         [&] { measure = initial; }, [&](const gks::InputEvent &event) {
-            if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
-            {
-                measure = gks::mapInputPosition(wsId, event.position);
-            }
+            updateLocatorMeasure(measure, wsId, event);
             return event.kind == gks::InputEventKind::Trigger;
         });
     if (error == GERROR_NONE)
@@ -5168,6 +5173,29 @@ Gint greqloc(Gint wsId, Gint device, Gqloc *value)
     return error;
 }
 
+static void updateStrokeMeasure(std::vector<Gpoint> &measure, size_t limit, Gint wsId,
+    const gks::InputEvent &event)
+{
+    if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position)
+        && measure.size() < limit)
+    {
+        measure.push_back(deviceToNdc(wsId, event.position));
+    }
+}
+
+static Gint snapshotStroke(const std::vector<Gpoint> &measure, Gint initialTransform,
+    Gpoint *points)
+{
+    const Gint transform = measure.empty() ? initialTransform
+        : selectInputTransform(measure.data(), measure.data() + measure.size());
+    const Gtran &normalization = normalizationTransform(transform);
+    for (size_t i = 0; i < measure.size(); ++i)
+    {
+        points[i] = denormalizePoint(measure[i], normalization);
+    }
+    return transform;
+}
+
 Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstroke *value)
 {
     constexpr GFunction function = GFN_REQUEST_STROKE;
@@ -5175,12 +5203,12 @@ Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstrok
     {
         return GERROR_IN_ERROR_HANDLER;
     }
-    std::array<Gpoint, 64> measure{};
+    std::array<Gpoint, 64> initial{};
     Gint initialTransform = 0;
     size_t count = 0;
     Gdefstroke setup{};
-    if (const Gint error = ginqstrokest(wsId, device, &initialTransform, measure.data(),
-            measure.size(), &count, &setup))
+    if (const Gint error = ginqstrokest(wsId, device, &initialTransform, initial.data(),
+            initial.size(), &count, &setup))
     {
         return reportError(error, function, g_errFile);
     }
@@ -5189,19 +5217,17 @@ Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstrok
         return reportError(GERROR_C_NULLPTR, function, g_errFile);
     }
 
+    std::vector<Gpoint> measure;
     Gistat status = GNONE;
     const Gint error = runDeviceRequest(wsId, setup, function, status, [&] {
         const Gtran &normalization = normalizationTransform(initialTransform);
+        measure.reserve(static_cast<size_t>(setup.maxPoints));
         for (size_t i = 0; i < count; ++i)
         {
-            measure[i] = normalizePoint(measure[i], normalization);
+            measure.push_back(normalizePoint(initial[i], normalization));
         }
     }, [&](const gks::InputEvent &event) {
-        if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position)
-            && count < static_cast<size_t>(setup.maxPoints))
-        {
-            measure[count++] = deviceToNdc(wsId, event.position);
-        }
+        updateStrokeMeasure(measure, static_cast<size_t>(setup.maxPoints), wsId, event);
         return event.kind == gks::InputEventKind::Trigger;
     });
     if (error != GERROR_NONE)
@@ -5213,19 +5239,51 @@ Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstrok
         value->status = status;
         return GERROR_NONE;
     }
-    if (count > capacity)
+    if (measure.size() > capacity)
     {
         return reportError(GERROR_INITIAL_STROKE_POINTS_EXCEED_BUFFER, function, g_errFile);
     }
-    const Gint transform = count ? selectInputTransform(measure.data(), measure.data() + count)
-        : initialTransform;
-    const Gtran &normalization = normalizationTransform(transform);
-    for (size_t i = 0; i < count; ++i)
-    {
-        points[i] = denormalizePoint(measure[i], normalization);
-    }
-    *value = {GOK, transform, count};
+    *value = {GOK, snapshotStroke(measure, initialTransform, points), measure.size()};
     return GERROR_NONE;
+}
+
+static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
+    const Gdefval &setup, gks::RequestInput &input, const gks::InputEvent &event)
+{
+    if (event.kind == gks::InputEventKind::Key)
+    {
+        if (event.key == '\b' && !digits.empty())
+        {
+            digits.pop_back();
+        }
+        else if (digits.size() < 32 && (event.key == '-' || event.key == '.' ||
+                (event.key >= '0' && event.key <= '9')))
+        {
+            digits.push_back(event.key);
+        }
+        input.echoText(digits, digits.size());
+    }
+    if (event.kind == gks::InputEventKind::Trigger && !digits.empty())
+    {
+        Gfloat entered = 0;
+        const char *end = digits.data() + digits.size();
+        const std::from_chars_result parsed = std::from_chars(
+            digits.data(), end, entered, std::chars_format::fixed);
+        if (parsed.ec != std::errc{} || parsed.ptr != end ||
+            entered < setup.low || entered > setup.high)
+        {
+            return false;
+        }
+        measure = entered;
+    }
+    if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
+    {
+        const Gfloat width = setup.echoArea.xmax - setup.echoArea.xmin;
+        const Gfloat fraction = std::clamp((event.position.x - setup.echoArea.xmin) / width,
+            0.0f, 1.0f);
+        measure = static_cast<Gfloat>((1.0 - fraction) * setup.low + fraction * setup.high);
+    }
+    return event.kind == gks::InputEventKind::Trigger;
 }
 
 Gint greqval(Gint wsId, Gint device, Gqval *value)
@@ -5248,44 +5306,10 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
     std::string digits;
     gks::RequestInput *input = findWorkstation(wsId)->backend->requestInput();
     Gistat status = GNONE;
-    const Gint error = runDeviceRequest(wsId, setup, function, status, [&] {
-        measure = setup.value;
-    }, [&](const gks::InputEvent &event) {
-        if (event.kind == gks::InputEventKind::Key)
-        {
-            if (event.key == '\b' && !digits.empty())
-            {
-                digits.pop_back();
-            }
-            else if (digits.size() < 32 && (event.key == '-' || event.key == '.' ||
-                    (event.key >= '0' && event.key <= '9')))
-            {
-                digits.push_back(event.key);
-            }
-            input->echoText(digits, digits.size());
-        }
-        if (event.kind == gks::InputEventKind::Trigger && !digits.empty())
-        {
-            Gfloat entered = 0;
-            const char *end = digits.data() + digits.size();
-            const std::from_chars_result parsed = std::from_chars(
-                digits.data(), end, entered, std::chars_format::fixed);
-            if (parsed.ec != std::errc{} || parsed.ptr != end ||
-                entered < setup.low || entered > setup.high)
-            {
-                return false;
-            }
-            measure = entered;
-        }
-        if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
-        {
-            const Gfloat width = setup.echoArea.xmax - setup.echoArea.xmin;
-            const Gfloat fraction = std::clamp((event.position.x - setup.echoArea.xmin) / width,
-                0.0f, 1.0f);
-            measure = static_cast<Gfloat>((1.0 - fraction) * setup.low + fraction * setup.high);
-        }
-        return event.kind == gks::InputEventKind::Trigger;
-    });
+    const Gint error = runDeviceRequest(wsId, setup, function, status,
+        [&] { measure = setup.value; }, [&](const gks::InputEvent &event) {
+            return updateValuatorMeasure(measure, digits, setup, *input, event);
+        });
     if (error == GERROR_NONE)
     {
         value->status = status;
@@ -5295,6 +5319,15 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
         }
     }
     return error;
+}
+
+static void updateChoiceMeasure(Gint &measure, Gint maxChoices, const gks::InputEvent &event)
+{
+    if (event.kind == gks::InputEventKind::Key)
+    {
+        const Gint choice = event.key - '0';
+        measure = choice >= 1 && choice <= maxChoices ? choice : 0;
+    }
 }
 
 Gint greqchoice(Gint wsId, Gint device, Gchoice *value)
@@ -5318,11 +5351,7 @@ Gint greqchoice(Gint wsId, Gint device, Gchoice *value)
     Gistat status = GNONE;
     const Gint error = runDeviceRequest(wsId, setup, function, status,
         [&] { measure = initial; }, [&](const gks::InputEvent &event) {
-            if (event.kind == gks::InputEventKind::Key)
-            {
-                const Gint choice = event.key - '0';
-                measure = choice >= 1 && choice <= setup.maxChoices ? choice : 0;
-            }
+            updateChoiceMeasure(measure, setup.maxChoices, event);
             return event.kind == gks::InputEventKind::Trigger;
         });
     if (error == GERROR_NONE)
@@ -5336,35 +5365,30 @@ Gint greqchoice(Gint wsId, Gint device, Gchoice *value)
     return error;
 }
 
-static void editInputString(const gks::InputEvent &event,
-    Gchar *text, size_t &length, size_t &cursor, size_t limit)
+void gks::StringMeasure::update(const InputEvent &event)
 {
     switch (event.kind)
     {
-    case gks::InputEventKind::CursorLeft:
-        if (cursor)
+    case InputEventKind::CursorLeft:
+        if (cursorPosition)
         {
-            --cursor;
+            --cursorPosition;
         }
         break;
-    case gks::InputEventKind::CursorRight:
-        if (cursor < length)
+    case InputEventKind::CursorRight:
+        if (cursorPosition < value.size())
         {
-            ++cursor;
+            ++cursorPosition;
         }
         break;
-    case gks::InputEventKind::Key:
-        if (event.key == '\b' && cursor)
+    case InputEventKind::Key:
+        if (event.key == '\b' && cursorPosition)
         {
-            std::move(text + cursor, text + length + 1, text + cursor - 1);
-            --cursor;
-            --length;
+            value.erase(--cursorPosition, 1);
         }
-        else if (event.key >= ' ' && event.key <= '~' && length < limit)
+        else if (event.key >= ' ' && event.key <= '~' && value.size() < capacity)
         {
-            std::move_backward(text + cursor, text + length + 1, text + length + 2);
-            text[cursor++] = event.key;
-            ++length;
+            value.insert(cursorPosition++, 1, event.key);
         }
         break;
     default:
@@ -5379,9 +5403,9 @@ Gint greqstring(Gint wsId, Gint device, Gchar *text, size_t capacity, Gistat *st
     {
         return GERROR_IN_ERROR_HANDLER;
     }
-    std::array<Gchar, 73> measure{};
+    std::array<Gchar, 73> initial{};
     Gdefstring setup{};
-    if (const Gint error = ginqstringst(wsId, device, measure.data(), measure.size(), &setup))
+    if (const Gint error = ginqstringst(wsId, device, initial.data(), initial.size(), &setup))
     {
         return reportError(error, function, g_errFile);
     }
@@ -5389,8 +5413,8 @@ Gint greqstring(Gint wsId, Gint device, Gchar *text, size_t capacity, Gistat *st
     {
         return reportError(GERROR_C_NULLPTR, function, g_errFile);
     }
-    size_t length = std::char_traits<Gchar>::length(measure.data());
-    size_t cursor = static_cast<size_t>(setup.cursor - 1);
+    gks::StringMeasure measure(initial.data(), static_cast<size_t>(setup.cursor - 1),
+        static_cast<size_t>(setup.maxCharacters));
     Gistat outcome = GNONE;
     gks::RequestInput *input = findWorkstation(wsId)->backend->requestInput();
     const Gint error = runDeviceRequest(wsId, setup, function, outcome, [] {},
@@ -5399,25 +5423,24 @@ Gint greqstring(Gint wsId, Gint device, Gchar *text, size_t capacity, Gistat *st
             {
                 return true;
             }
-            editInputString(event, measure.data(), length, cursor,
-                static_cast<size_t>(setup.maxCharacters));
+            measure.update(event);
             if (setup.echo == GECHO)
             {
-                input->echoText({measure.data(), length}, cursor);
+                input->echoText(measure.text(), measure.cursor());
             }
             return false;
-        }, {measure.data(), length});
+        }, measure.text());
     if (error != GERROR_NONE)
     {
         return error;
     }
     if (outcome == GOK)
     {
-        if (capacity <= length)
+        if (capacity <= measure.text().size())
         {
             return reportError(GERROR_STRING_EXCEEDS_BUFFER, function, g_errFile);
         }
-        std::copy_n(measure.data(), length + 1, text);
+        std::copy_n(measure.text().c_str(), measure.text().size() + 1, text);
     }
     *status = outcome;
     return GERROR_NONE;
@@ -5587,6 +5610,15 @@ static bool validInitialPick(Gint wsId, const Gpick &pick)
     });
 }
 
+static void updatePickMeasure(std::optional<Gpick> &measure, Gint wsId,
+    const gks::InputEvent &event)
+{
+    if (event.kind == gks::InputEventKind::Position)
+    {
+        measure = gks::pickInputGeometry(wsId, event.position);
+    }
+}
+
 Gint greqpick(Gint wsId, Gint device, Gqpick *value)
 {
     constexpr GFunction function = GFN_REQUEST_PICK;
@@ -5612,10 +5644,7 @@ Gint greqpick(Gint wsId, Gint device, Gqpick *value)
             measure = initial;
         }
     }, [&](const gks::InputEvent &event) {
-        if (event.kind == gks::InputEventKind::Position)
-        {
-            measure = gks::pickInputGeometry(wsId, event.position);
-        }
+        updatePickMeasure(measure, wsId, event);
         return event.kind == gks::InputEventKind::Trigger;
     });
     if (error == GERROR_NONE)
