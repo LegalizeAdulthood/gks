@@ -4309,6 +4309,41 @@ protected:
     }
 };
 
+TEST_F(TestMultipleWorkstations, flushesUndeliveredBackendReportsForOneWorkstation)
+{
+    first->script.continuousInput = true;
+    second->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(firstId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(secondId, 1, GEVENT, GNOECHO));
+    first->script.events = {{gks::InputEventKind::Trigger, {}}};
+    second->script.events = {{gks::InputEventKind::Trigger, {}}};
+    Gevent event{};
+
+    ASSERT_EQ(GERROR_NONE, gflushevents(firstId, GLOCATOR, 1));
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+
+    EXPECT_EQ(secondId, event.wsId);
+}
+
+TEST_F(TestMultipleWorkstations, deliversAnEventWhileAnotherWorkstationIsSampling)
+{
+    first->script.continuousInput = true;
+    second->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(firstId, 1, GSAMPLE, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(secondId, 1, GEVENT, GNOECHO));
+    first->script.events = {{gks::InputEventKind::Position, {90.0f, 180.0f}}};
+    second->script.events = {{gks::InputEventKind::Key, {}, '3'},
+        {gks::InputEventKind::Trigger, {}}};
+    Gloc measure{};
+    ASSERT_EQ(GERROR_NONE, gsampleloc(firstId, 1, &measure));
+    Gevent event{};
+
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+
+    EXPECT_EQ(secondId, event.wsId);
+    EXPECT_EQ(GCHOICE, event.inputClass);
+}
+
 TEST_F(TestMultipleWorkstations, presentsBnigOutputBeforeAnInteractionOnAnotherWorkstation)
 {
     ASSERT_EQ(GERROR_NONE, gsetdeferst(firstId, GBNIG, GSUPPRESSED));

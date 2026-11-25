@@ -5355,12 +5355,16 @@ Gint gflushevents(Gint wsId, Giclass inputClass, Gint device)
     {
         return reportError(error, function, g_errFile);
     }
+    const Gint pollError = pollOpenWorkstations(function);
     g_gksState.inputQueue.erase([&](const gks::InputReport &report) {
         return report.wsId == wsId && report.device == device
             && reportInputClass(report.function) == inputClass;
     });
-    return g_gksState.inputQueue.takeOverflowError()
-        ? reportError(GERROR_INPUT_QUEUE_OVERFLOW, function, g_errFile) : GERROR_NONE;
+    if (g_gksState.inputQueue.takeOverflowError())
+    {
+        return reportError(GERROR_INPUT_QUEUE_OVERFLOW, function, g_errFile);
+    }
+    return pollError;
 }
 
 Gint ginqinputoverflow(Gevent *source)
