@@ -796,6 +796,7 @@ typedef struct Gchoice
 Gint greqchoice(Gint wsId, Gint device, Gchoice *value);
 Gint gsamplechoice(Gint wsId, Gint device, Gchoice *value);
 Gint greqstring(Gint wsId, Gint device, Gchar *text, size_t capacity, Gistat *status);
+Gint gsamplestring(Gint wsId, Gint device, Gchar *text, size_t capacity);
 
 typedef struct Gpick
 {

@@ -3208,6 +3208,34 @@ TEST_F(TestPolylineDispatch, setsStringRequestEchoOff)
     EXPECT_EQ(GNOECHO, state.echo);
 }
 
+TEST_F(TestPolylineDispatch, samplesEditedStringWithoutATrigger)
+{
+    workstation->script.continuousInput = true;
+    Gdefstring initial{1, {0, 100, 0, 100}, 72, 2};
+    ASSERT_EQ(GERROR_NONE, ginitstring(wsId, 1, "ac", &initial));
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GSAMPLE, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Key, {}, 'b'}};
+    char value[4]{};
+
+    const Gint status = gsamplestring(wsId, 1, value, sizeof(value));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_STREQ("abc", value);
+}
+
+TEST_F(TestPolylineDispatch, preservesStringWhenSampleBufferIsTooSmall)
+{
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GSAMPLE, GNOECHO));
+    workstation->script.events = {{gks::InputEventKind::Key, {}, 'x'}};
+    char value[1]{'z'};
+
+    const Gint status = gsamplestring(wsId, 1, value, sizeof(value));
+
+    EXPECT_EQ(GERROR_STRING_EXCEEDS_BUFFER, status);
+    EXPECT_EQ('z', value[0]);
+}
+
 TEST_F(TestPolylineDispatch, samplesAChoiceWithoutATrigger)
 {
     workstation->script.continuousInput = true;

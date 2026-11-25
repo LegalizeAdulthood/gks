@@ -615,6 +615,7 @@ struct LogicalInput
     std::optional<InputDevice<Gdefstroke, InitialStroke>> stroke;
     std::optional<InitialStroke> currentStroke;
     std::optional<InputDevice<Gdefstring, std::string>> string;
+    std::optional<gks::StringMeasure> currentString;
 };
 
 struct GWSState
@@ -3317,6 +3318,10 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
         {
             state->input.currentPickPosition.reset();
         }
+        if (count == &Gnumdev::string)
+        {
+            state->input.currentString.reset();
+        }
     }
     control = {mode, echo};
     return GERROR_NONE;
@@ -5586,6 +5591,46 @@ void gks::StringMeasure::update(const InputEvent &event)
     }
 }
 
+static gks::StringMeasure &currentStringMeasure(LogicalInput &input)
+{
+    if (!input.currentString)
+    {
+        if (input.string)
+        {
+            input.currentString.emplace(input.string->initial,
+                static_cast<size_t>(input.string->setup.cursor - 1),
+                static_cast<size_t>(input.string->setup.maxCharacters));
+        }
+        else
+        {
+            input.currentString.emplace("", 0, 72);
+        }
+    }
+    return *input.currentString;
+}
+
+static Gint copyStringMeasure(const std::string &measure, Gchar *text, size_t capacity,
+    GFunction function)
+{
+    if (capacity <= measure.size())
+    {
+        return reportError(GERROR_STRING_EXCEEDS_BUFFER, function, g_errFile);
+    }
+    std::copy_n(measure.c_str(), measure.size() + 1, text);
+    return GERROR_NONE;
+}
+
+Gint gsamplestring(Gint wsId, Gint device, Gchar *text, size_t capacity)
+{
+    constexpr GFunction function = GFN_SAMPLE_STRING;
+    if (const Gint error = sampleDevice(wsId, device, &Gnumdev::string, function, text != nullptr))
+    {
+        return error;
+    }
+    return copyStringMeasure(currentStringMeasure(findWorkstation(wsId)->input).text(),
+        text, capacity, function);
+}
+
 Gint greqstring(Gint wsId, Gint device, Gchar *text, size_t capacity, Gistat *status)
 {
     constexpr GFunction function = GFN_REQUEST_STRING;
@@ -5626,11 +5671,10 @@ Gint greqstring(Gint wsId, Gint device, Gchar *text, size_t capacity, Gistat *st
     }
     if (outcome == GOK)
     {
-        if (capacity <= measure.text().size())
+        if (const Gint copyError = copyStringMeasure(measure.text(), text, capacity, function))
         {
-            return reportError(GERROR_STRING_EXCEEDS_BUFFER, function, g_errFile);
+            return copyError;
         }
-        std::copy_n(measure.text().c_str(), measure.text().size() + 1, text);
     }
     *status = outcome;
     return GERROR_NONE;
@@ -5944,6 +5988,16 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         && event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
     {
         input.currentPickPosition = event.position;
+    }
+    const InputControl &stringControl = input.controls[inputClassIndex(&Gnumdev::string)];
+    if (stringControl.mode != GREQUEST && event.kind != gks::InputEventKind::Trigger)
+    {
+        gks::StringMeasure &measure = currentStringMeasure(input);
+        measure.update(event);
+        if (stringControl.echo == GECHO)
+        {
+            state.backend->requestInput()->echoText(measure.text(), measure.cursor());
+        }
     }
 }
 
