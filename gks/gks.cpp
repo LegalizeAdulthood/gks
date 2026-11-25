@@ -5548,6 +5548,58 @@ std::optional<Gpick> gks::pickInputGeometry(Gint wsId, const Gpoint &position)
     return Gpick{top->segment->attributes.seg, top->pickIdentifier};
 }
 
+static bool validInitialPick(Gint wsId, const Gpick &pick)
+{
+    const GWSState &state = *findWorkstation(wsId);
+    return std::any_of(state.primitives.begin(), state.primitives.end(), [&](const PictureEntry &entry) {
+        return entry.segment && entry.segment->attributes.seg == pick.segment
+            && entry.segment->attributes.vis == GVISIBLE && entry.segment->attributes.det == GDETECTABLE
+            && entry.pickIdentifier == pick.identifier;
+    });
+}
+
+Gint greqpick(Gint wsId, Gint device, Gqpick *value)
+{
+    constexpr GFunction function = GFN_REQUEST_PICK;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    Gpick initial{};
+    Gdefpick setup{};
+    if (const Gint error = ginqpickst(wsId, device, &initial, &setup))
+    {
+        return reportError(error, function, g_errFile);
+    }
+    if (!value)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    Gistat status = GNONE;
+    std::optional<Gpick> measure;
+    const Gint error = runDeviceRequest(wsId, setup, function, status, [&] {
+        if (validInitialPick(wsId, initial))
+        {
+            measure = initial;
+        }
+    }, [&](const gks::InputEvent &event) {
+        if (event.kind == gks::InputEventKind::Position)
+        {
+            measure = gks::pickInputGeometry(wsId, event.position);
+        }
+        return event.kind == gks::InputEventKind::Trigger;
+    });
+    if (error == GERROR_NONE)
+    {
+        value->status = status == GNONE ? GP_NONE : (measure ? GP_OK : GP_NOPICK);
+        if (value->status == GP_OK)
+        {
+            value->pick = *measure;
+        }
+    }
+    return error;
+}
+
 static GError checkTransformationArguments(const Gpoint *fixed, const Gpoint *shift,
     const Gpoint *scale, Gcsw coordinates, const Gfloat result[2][3])
 {

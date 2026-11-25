@@ -799,6 +799,16 @@ typedef struct Gpick
     Gint identifier;
 } Gpick;
 
+typedef enum Gpstat { GP_OK, GP_NOPICK, GP_NONE } Gpstat;
+
+typedef struct Gqpick
+{
+    Gpstat status;
+    Gpick pick;
+} Gqpick;
+
+Gint greqpick(Gint wsId, Gint device, Gqpick *value);
+
 Gint gsetlocmode(Gint wsId, Gint device, Gimode mode, Gesw echo);
 Gint gsetstrokemode(Gint wsId, Gint device, Gimode mode, Gesw echo);
 Gint gsetvalmode(Gint wsId, Gint device, Gimode mode, Gesw echo);

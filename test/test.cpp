@@ -4240,6 +4240,33 @@ TEST_F(TestPickGeometry, hitsAnAffineCellInsideTheTransformedOutline)
     EXPECT_EQ(1, hit->segment);
 }
 
+TEST_F(TestPickGeometry, requestsTheTriggeredPick)
+{
+    ASSERT_NO_FATAL_FAILURE(addLine(1, 0.75f, GDETECTABLE));
+    first->script.events = {{gks::InputEventKind::Position, {50, 50}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gqpick result{};
+
+    const Gint status = greqpick(firstId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(1, result.pick.segment);
+    EXPECT_EQ(11, result.pick.identifier);
+}
+
+TEST_F(TestPickGeometry, reportsATriggerWithoutAPick)
+{
+    first->script.events = {{gks::InputEventKind::Position, {50, 50}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gqpick result{};
+
+    const Gint status = greqpick(firstId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GP_NOPICK, result.status);
+}
+
 TEST_F(TestPickGeometry, skipsAHiddenSegment)
 {
     ASSERT_NO_FATAL_FAILURE(addLine(1, 0.75f, GDETECTABLE));

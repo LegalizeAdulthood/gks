@@ -304,6 +304,7 @@ typedef enum GFunction
     GFN_REQUEST_STRING,
     GFN_SET_DETECTABILITY,
     GFN_SET_PICK_IDENTIFIER,
+    GFN_REQUEST_PICK,
 } GFunction;
 
 // Non-standard
