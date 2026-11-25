@@ -7,6 +7,17 @@
 #include <cstdio>
 #include <utility>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
+#include <unistd.h>
+#endif
+
 namespace
 {
 class StreamByteSink : public gks::TerminalByteSink
@@ -37,6 +48,160 @@ public:
 private:
     std::unique_ptr<std::FILE, decltype(&std::fclose)> stream;
 };
+
+using gks::TerminalReadResult;
+using gks::TerminalReadStatus;
+constexpr int inputPollMilliseconds = 100;
+
+#ifdef _WIN32
+class DuplexByteStream : public gks::TerminalByteSink
+{
+public:
+    explicit DuplexByteStream(const char *path)
+        : handle(CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+            OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr))
+    {
+    }
+
+    ~DuplexByteStream() override
+    {
+        if (isOpen())
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    bool isOpen() const { return handle != INVALID_HANDLE_VALUE; }
+    bool supportsRead() const override { return true; }
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        OVERLAPPED operation{};
+        operation.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        const std::unique_ptr<void, decltype(&CloseHandle)> event(operation.hEvent, CloseHandle);
+        if (!event)
+        {
+            return {0, true};
+        }
+        DWORD written = 0;
+        const DWORD count = static_cast<DWORD>(std::min<std::size_t>(bytes.size(), MAXDWORD));
+        const bool success = WriteFile(handle, bytes.data(), count, &written, &operation)
+            || (GetLastError() == ERROR_IO_PENDING
+                && GetOverlappedResult(handle, &operation, &written, TRUE));
+        return {written, !success};
+    }
+
+    TerminalReadResult readSome(char *bytes, std::size_t capacity) override
+    {
+        OVERLAPPED operation{};
+        operation.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        const std::unique_ptr<void, decltype(&CloseHandle)> event(operation.hEvent, CloseHandle);
+        if (!event)
+        {
+            return {TerminalReadStatus::Failed, 0};
+        }
+        DWORD received = 0;
+        const DWORD count = static_cast<DWORD>(std::min<std::size_t>(capacity, MAXDWORD));
+        if (ReadFile(handle, bytes, count, &received, &operation))
+        {
+            return complete(received);
+        }
+        const DWORD error = GetLastError();
+        if (error != ERROR_IO_PENDING)
+        {
+            return readError(error);
+        }
+        const DWORD wait = WaitForSingleObject(event.get(), inputPollMilliseconds);
+        if (wait != WAIT_OBJECT_0)
+        {
+            CancelIoEx(handle, &operation);
+        }
+        if (GetOverlappedResult(handle, &operation, &received, TRUE))
+        {
+            return complete(received);
+        }
+        const DWORD completionError = GetLastError();
+        if (completionError == ERROR_OPERATION_ABORTED && wait == WAIT_TIMEOUT)
+        {
+            return {TerminalReadStatus::Timeout, 0};
+        }
+        return readError(completionError);
+    }
+
+private:
+    static TerminalReadResult complete(DWORD count)
+    {
+        return {count ? TerminalReadStatus::Data : TerminalReadStatus::Timeout, count};
+    }
+
+    static TerminalReadResult readError(DWORD error)
+    {
+        return {error == ERROR_BROKEN_PIPE || error == ERROR_PIPE_NOT_CONNECTED
+            || error == ERROR_DEVICE_NOT_CONNECTED ? TerminalReadStatus::Closed
+            : TerminalReadStatus::Failed, 0};
+    }
+
+    HANDLE handle;
+};
+#else
+class DuplexByteStream : public gks::TerminalByteSink
+{
+public:
+    explicit DuplexByteStream(const char *path) : descriptor(::open(path, O_RDWR | O_NOCTTY)) {}
+
+    ~DuplexByteStream() override
+    {
+        if (isOpen())
+        {
+            ::close(descriptor);
+        }
+    }
+
+    bool isOpen() const { return descriptor >= 0; }
+    bool supportsRead() const override { return true; }
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        ssize_t count = 0;
+        do
+        {
+            count = ::write(descriptor, bytes.data(), bytes.size());
+        } while (count < 0 && errno == EINTR);
+        return {count < 0 ? 0 : static_cast<std::size_t>(count), count < 0};
+    }
+
+    TerminalReadResult readSome(char *bytes, std::size_t capacity) override
+    {
+        pollfd source{descriptor, POLLIN, 0};
+        const int ready = ::poll(&source, 1, inputPollMilliseconds);
+        if (ready == 0 || (ready < 0 && errno == EINTR))
+        {
+            return {TerminalReadStatus::Timeout, 0};
+        }
+        if (ready < 0 || (source.revents & (POLLERR | POLLNVAL)))
+        {
+            return {TerminalReadStatus::Failed, 0};
+        }
+        if ((source.revents & POLLIN) == 0)
+        {
+            return {TerminalReadStatus::Closed, 0};
+        }
+        const ssize_t count = ::read(descriptor, bytes, capacity);
+        if (count > 0)
+        {
+            return {TerminalReadStatus::Data, static_cast<std::size_t>(count)};
+        }
+        if (count < 0 && (errno == EINTR || errno == EAGAIN))
+        {
+            return {TerminalReadStatus::Timeout, 0};
+        }
+        return {count < 0 ? TerminalReadStatus::Failed : TerminalReadStatus::Closed, 0};
+    }
+
+private:
+    int descriptor;
+};
+#endif
 
 bool writeAll(gks::TerminalByteSink &sink, std::string_view remaining)
 {
@@ -408,6 +573,14 @@ std::unique_ptr<gks::TerminalByteSink> gks::openTerminalByteStream(const Gconn *
     if (!connection || !*connection)
     {
         return nullptr;
+    }
+
+    constexpr std::string_view duplexPrefix = "duplex:";
+    if (std::string_view(connection).substr(0, duplexPrefix.size()) == duplexPrefix)
+    {
+        std::unique_ptr<DuplexByteStream> stream =
+            std::make_unique<DuplexByteStream>(connection + duplexPrefix.size());
+        return stream->isOpen() ? std::move(stream) : nullptr;
     }
 
     std::unique_ptr<StreamByteSink> sink = std::make_unique<StreamByteSink>(connection);

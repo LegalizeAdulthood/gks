@@ -16,8 +16,71 @@
 #include <tuple>
 #include <utility>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 namespace
 {
+#ifdef _WIN32
+class TestTerminalTransport : public testing::Test
+{
+protected:
+    std::unique_ptr<void, decltype(&CloseHandle)> server{nullptr, CloseHandle};
+    std::unique_ptr<gks::TerminalByteSink> transport;
+
+    void SetUp() override
+    {
+        const std::string path = R"(\\.\pipe\gks-duplex-)" + std::to_string(GetCurrentProcessId());
+        const HANDLE handle = CreateNamedPipeA(path.c_str(), PIPE_ACCESS_DUPLEX,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, 1, 256, 256, 0, nullptr);
+        ASSERT_NE(INVALID_HANDLE_VALUE, handle);
+        server.reset(handle);
+        const std::string connection = "duplex:" + path;
+        transport = gks::openTerminalByteStream(connection.c_str());
+        ASSERT_TRUE(transport);
+    }
+};
+
+TEST_F(TestTerminalTransport, readsFromAHostDuplexConnection)
+{
+    DWORD sent = 0;
+    ASSERT_TRUE(WriteFile(server.get(), "abc", 3, &sent, nullptr));
+    ASSERT_EQ(3u, sent);
+    char bytes[3]{};
+
+    const gks::TerminalReadResult result = transport->readSome(bytes, sizeof(bytes));
+
+    ASSERT_EQ(gks::TerminalReadStatus::Data, result.status);
+    EXPECT_EQ("abc", std::string(bytes, result.count));
+}
+
+TEST_F(TestTerminalTransport, cancelsAnExpiredReadWithoutLosingTheConnection)
+{
+    char byte{};
+    ASSERT_EQ(gks::TerminalReadStatus::Timeout, transport->readSome(&byte, 1).status);
+    DWORD sent = 0;
+    ASSERT_TRUE(WriteFile(server.get(), "x", 1, &sent, nullptr));
+
+    const gks::TerminalReadResult result = transport->readSome(&byte, 1);
+
+    ASSERT_EQ(gks::TerminalReadStatus::Data, result.status);
+    EXPECT_EQ('x', byte);
+}
+
+TEST_F(TestTerminalTransport, reportsAClosedPeer)
+{
+    server.reset();
+    char byte{};
+
+    const gks::TerminalReadResult result = transport->readSome(&byte, 1);
+
+    EXPECT_EQ(gks::TerminalReadStatus::Closed, result.status);
+}
+#endif
+
 struct TerminalBytes
 {
     std::string bytes;

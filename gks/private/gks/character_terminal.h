@@ -14,12 +14,26 @@ struct TerminalWriteResult
     bool failed;
 };
 
+enum class TerminalReadStatus { Data, Timeout, Closed, Failed };
+
+struct TerminalReadResult
+{
+    TerminalReadStatus status;
+    std::size_t count;
+};
+
 class TerminalByteSink
 {
 public:
     virtual ~TerminalByteSink() = default;
     // Report the accepted prefix. A short write can succeed and allow a retry.
     virtual TerminalWriteResult writeSome(std::string_view bytes) = 0;
+    virtual bool supportsRead() const { return false; }
+    virtual TerminalReadResult readSome([[maybe_unused]] char *bytes,
+        [[maybe_unused]] std::size_t capacity)
+    {
+        return {TerminalReadStatus::Failed, 0};
+    }
 };
 
 class TerminalProtocol
