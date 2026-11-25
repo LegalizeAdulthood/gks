@@ -1,4 +1,5 @@
 #include <gks/hp2648a.h>
+#include <gks/input_queue.h>
 #include <gks/marker.h>
 #include <gks/metafile.h>
 #include <gks/request_input.h>
@@ -126,8 +127,7 @@ struct GGKSState
     // attribute source flags
     Gasfs asfs;
     // segments
-    // input queue
-    // current event report
+    gks::InputQueue inputQueue;
     Gint pickIdentifier = 0;
     std::array<Gint, MAX_NUM_TRANSFORMS + 1> inputPriority = [] {
         std::array<Gint, MAX_NUM_TRANSFORMS + 1> numbers{};
@@ -5213,7 +5213,14 @@ static Gint pollContinuousInput(GWSState &state, GFunction function)
         case gks::InputEventKind::Failed:
             return reportError(GERROR_IO_ERROR_WHILE_READING_WS, function, g_errFile);
         default:
-            applyContinuousEvent(state, event);
+            try
+            {
+                applyContinuousEvent(state, event);
+            }
+            catch (const std::bad_alloc &)
+            {
+                return reportError(GERROR_GKS_STORAGE_OVERFLOW, function, g_errFile);
+            }
             break;
         }
     }
@@ -5943,6 +5950,49 @@ Gint greqpick(Gint wsId, Gint device, Gqpick *value)
     return error;
 }
 
+static void queueTriggerReports(GWSState &state, bool valuatorReady)
+{
+    LogicalInput &input = state.input;
+    std::vector<gks::InputReport> reports;
+    const auto enabled = [&](Gint Gnumdev::*count) {
+        return input.controls[inputClassIndex(count)].mode == GEVENT;
+    };
+    if (enabled(&Gnumdev::locator))
+    {
+        reports.push_back({state.id, 1, GFN_REQUEST_LOCATOR, *input.currentLocator});
+    }
+    if (enabled(&Gnumdev::stroke))
+    {
+        const InitialStroke &stroke = currentStrokeMeasure(input);
+        gks::StrokeReport report{0, std::vector<Gpoint>(stroke.points.size())};
+        report.transform = snapshotStroke(stroke.points, stroke.transform, report.points.data());
+        reports.push_back({state.id, 1, GFN_REQUEST_STROKE, std::move(report)});
+        input.currentStroke.reset();
+    }
+    if (enabled(&Gnumdev::valuator) && valuatorReady)
+    {
+        reports.push_back({state.id, 1, GFN_REQUEST_VALUATOR, input.currentValuator->value});
+        input.currentValuator->digits.clear();
+    }
+    if (enabled(&Gnumdev::choice))
+    {
+        const Gint choice = *input.currentChoice;
+        reports.push_back({state.id, 1, GFN_REQUEST_CHOICE,
+            Gchoice{choice ? GC_OK : GC_NOCHOICE, choice}});
+    }
+    if (enabled(&Gnumdev::pick))
+    {
+        const std::optional<Gpick> pick = currentPickMeasure(state);
+        reports.push_back({state.id, 1, GFN_REQUEST_PICK,
+            Gqpick{pick ? GP_OK : GP_NOPICK, pick.value_or(Gpick{})}});
+    }
+    if (enabled(&Gnumdev::string))
+    {
+        reports.push_back({state.id, 1, GFN_REQUEST_STRING, currentStringMeasure(input).text()});
+    }
+    g_gksState.inputQueue.push(std::move(reports));
+}
+
 static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
 {
     LogicalInput &input = state.input;
@@ -5962,6 +6012,7 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         const size_t limit = input.stroke ? static_cast<size_t>(input.stroke->setup.maxPoints) : 64;
         updateStrokeMeasure(currentStrokeMeasure(input).points, limit, state.id, event);
     }
+    bool valuatorReady = false;
     const Gimode valuatorMode = input.controls[inputClassIndex(&Gnumdev::valuator)].mode;
     if (valuatorMode != GREQUEST)
     {
@@ -5972,7 +6023,7 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
             input.currentValuator = ValuatorMeasure{setup.value, {}};
         }
         ValuatorMeasure &measure = *input.currentValuator;
-        updateValuatorMeasure(measure.value, measure.digits, setup,
+        valuatorReady = updateValuatorMeasure(measure.value, measure.digits, setup,
             *state.backend->requestInput(), event, valuatorMode);
     }
     if (input.controls[inputClassIndex(&Gnumdev::choice)].mode != GREQUEST)
@@ -5998,6 +6049,10 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         {
             state.backend->requestInput()->echoText(measure.text(), measure.cursor());
         }
+    }
+    if (event.kind == gks::InputEventKind::Trigger)
+    {
+        queueTriggerReports(state, valuatorReady);
     }
 }
 

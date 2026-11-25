@@ -15,6 +15,7 @@ add_library(gks
     tek_color.cpp
     private/gks/character_terminal.h
     private/gks/hp2648a.h
+    private/gks/input_queue.h
     private/gks/marker.h
     private/gks/metafile.h
     private/gks/polyline.h

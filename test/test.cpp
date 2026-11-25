@@ -1,6 +1,7 @@
 #include <workstation_test_support.h>
 
 #include <gks/workstation.h>
+#include <gks/input_queue.h>
 #include <gks/request_input.h>
 #include <gks/metafile.h>
 
@@ -90,6 +91,49 @@ public:
         ++ends;
     }
 };
+
+TEST(TestInputQueue, preservesOrderAcrossTriggerGroups)
+{
+    gks::InputQueue queue;
+    queue.push({{12, 1, GFN_REQUEST_LOCATOR, Gloc{0, {0, 0}}}});
+    queue.push({{34, 1, GFN_REQUEST_CHOICE, Gchoice{GC_OK, 3}}});
+
+    const std::optional<gks::InputReport> first = queue.pop();
+    const std::optional<gks::InputReport> second = queue.pop();
+
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    EXPECT_LT(first->group, second->group);
+    EXPECT_EQ(12, first->wsId);
+    EXPECT_EQ(34, second->wsId);
+}
+
+TEST(TestInputQueue, assignsOneGroupToReportsFromOneTrigger)
+{
+    gks::InputQueue queue;
+
+    queue.push({{12, 1, GFN_REQUEST_LOCATOR, Gloc{0, {0, 0}}},
+        {12, 1, GFN_REQUEST_CHOICE, Gchoice{GC_OK, 3}}});
+
+    const std::optional<gks::InputReport> first = queue.pop();
+    const std::optional<gks::InputReport> second = queue.pop();
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    EXPECT_EQ(first->group, second->group);
+}
+
+TEST(TestInputQueue, ownsTheStringCapturedAtTriggerTime)
+{
+    gks::InputQueue queue;
+    std::string measure = "first";
+    queue.push({{12, 1, GFN_REQUEST_STRING, measure}});
+
+    measure = "second";
+
+    const std::optional<gks::InputReport> report = queue.pop();
+    ASSERT_TRUE(report);
+    EXPECT_EQ("first", std::get<std::string>(report->measure));
+}
 
 TEST(TestInputPolling, stopsAtIdleWithoutReading)
 {
