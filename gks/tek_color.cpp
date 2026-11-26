@@ -539,10 +539,7 @@ public:
     }
 
     bool supportsRequests() const override { return interactive; }
-    bool supportsContinuousInput() const override
-    {
-        return interactive && &profile != &tek4207;
-    }
+    bool supportsContinuousInput() const override { return interactive; }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
