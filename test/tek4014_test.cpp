@@ -9,6 +9,7 @@
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
 #include <gks/tek4205.h>
+#include <gks/tek4207.h>
 
 #include <algorithm>
 #include <deque>
@@ -243,6 +244,30 @@ TEST_F(TestTerminalRequests, decodesAFragmentedHpCursorReport)
     EXPECT_FLOAT_EQ(80, report.position.x);
     EXPECT_FLOAT_EQ(40, report.position.y);
     EXPECT_EQ("\x1b*dK\x1b*s4^\x11\x1b*dL", terminal->output);
+}
+
+class TestTek4207Output : public TestGKSOpen
+{
+protected:
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+        terminal = sink.get();
+        workstation = gks::openTek4207WithSink(std::move(sink));
+        ASSERT_NE(nullptr, workstation);
+    }
+
+    RequestByteStream *terminal = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+};
+
+TEST_F(TestTek4207Output, opensTheFullFourBitRasterWindow)
+{
+    const std::string &commands = terminal->output;
+
+    EXPECT_NE(std::string::npos, commands.find(
+        "\x1bRD14\x1bRC1\x1bTM110\x1bRW\x20\x60\x60\x20\x40#ow$_"));
 }
 
 class TestTek4107Output : public TestGKSOpen

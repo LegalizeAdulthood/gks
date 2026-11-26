@@ -4,6 +4,7 @@
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
 #include <gks/tek4205.h>
+#include <gks/tek4207.h>
 #include <gks/tek_gin.h>
 
 #include <algorithm>
@@ -122,6 +123,13 @@ constexpr TekColorProfile tek4205{
     // Give view 1 a four-bit surface and select RGB with opaque overlay.
     "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1"
 };
+
+constexpr TekColorProfile tek4207 = [] {
+    TekColorProfile profile = tek4205;
+    profile.width = gks::tek4207Width;
+    profile.height = gks::tek4207Height;
+    return profile;
+}();
 
 struct GraphicTextLayout
 {
@@ -765,7 +773,7 @@ private:
 std::unique_ptr<gks::Workstation> openTekColor(
     std::unique_ptr<gks::TerminalByteSink> sink, const TekColorProfile &profile)
 {
-    const bool interactive = sink && sink->supportsRead();
+    const bool interactive = &profile != &tek4207 && sink && sink->supportsRead();
     return gks::openCharacterTerminal(std::move(sink),
         std::make_unique<TekColorProtocol>(profile, interactive));
 }
@@ -823,4 +831,15 @@ std::unique_ptr<gks::Workstation> gks::openTek4205WithSink(
     std::unique_ptr<TerminalByteSink> sink)
 {
     return openTekColor(std::move(sink), tek4205);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4207(const Gconn *connection)
+{
+    return openTek4207WithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4207WithSink(
+    std::unique_ptr<TerminalByteSink> sink)
+{
+    return openTekColor(std::move(sink), tek4207);
 }

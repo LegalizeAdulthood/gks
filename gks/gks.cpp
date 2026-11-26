@@ -9,6 +9,7 @@
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
 #include <gks/tek4205.h>
+#include <gks/tek4207.h>
 #include <gks/polyline.h>
 
 #ifdef GKS_HAVE_X11
@@ -543,6 +544,8 @@ static const WorkstationType g_workstationTypes[] =
     hp2648aWorkstationType(),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
+    tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
+        gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),
