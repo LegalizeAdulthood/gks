@@ -273,6 +273,42 @@ TEST_F(TestTerminalRequests, programsThe4107SuperSurfacePalette)
     EXPECT_EQ("\x1bTG!4?A9C2D;", terminal->output);
 }
 
+TEST_F(TestTerminalRequests, selectsThe4107NativeDashedLineStyle)
+{
+    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+    RequestByteStream *terminal = sink.get();
+    const std::unique_ptr<gks::Workstation> workstation =
+        gks::openTek4107WithSink(std::move(sink));
+    ASSERT_NE(nullptr, workstation);
+    terminal->output.clear();
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const std::vector<Gpoint> points{{0, 0}, {1, 1}};
+
+    workstation->polyline(points, transform, GLN_DASHED, 15, 1, nullptr);
+    const bool written = workstation->update();
+
+    ASSERT_TRUE(written);
+    EXPECT_EQ(0u, terminal->output.find("\x1bMV7\x1bML?"));
+}
+
+TEST_F(TestTerminalRequests, selectsThe4107NativeMarkerAtTheHighestColorIndex)
+{
+    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+    RequestByteStream *terminal = sink.get();
+    const std::unique_ptr<gks::Workstation> workstation =
+        gks::openTek4107WithSink(std::move(sink));
+    ASSERT_NE(nullptr, workstation);
+    terminal->output.clear();
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+
+    const bool drawn = workstation->drawMarker({0, 0}, transform, nullptr, GMK_DOT, 1, 15, 1);
+    const bool written = workstation->update();
+
+    ASSERT_TRUE(drawn);
+    ASSERT_TRUE(written);
+    EXPECT_EQ("\x1bML?\x1bMM0\x1bLH\x20\x60\x60\x20\x40", terminal->output);
+}
+
 TEST_F(TestTerminalRequests, mapsThe4205GinReportToFullCoordinates)
 {
     std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();

@@ -104,6 +104,7 @@ struct TekColorProfile
     Gint graphicGlyphHeight;
     std::string_view graphicTextSetup;
     Gint paletteSurface = 1;
+    Gint dashedLineStyle = 3;
 };
 
 constexpr TekColorProfile tek4105{
@@ -113,7 +114,7 @@ constexpr TekColorProfile tek4105{
 
 constexpr TekColorProfile tek4107{
     gks::tek4107Width, gks::tek4107Height, gks::tek4107Colors.data(), gks::tek4107ColorCount,
-    "", "\x1bTM111", "", toTektronixRgb, 0, 0, {}, -1
+    "", "\x1bTM111", "", toTektronixRgb, 0, 0, {}, -1, 7
 };
 
 constexpr TekColorProfile tek4205{
@@ -259,13 +260,13 @@ Glimit panelBounds(const std::optional<Glimit> &clip, const Glimit &window)
         std::max(window.ymin, clip->ymin), std::min(window.ymax, clip->ymax)};
 }
 
-Gint tekLineStyle(Gint lineType)
+Gint tekLineStyle(Gint lineType, Gint dashedLineStyle)
 {
     switch (lineType)
     {
     case GLN_DOTTED: return 1;
     case GLN_DASHDOT: return 2;
-    case GLN_DASHED: return 3;
+    case GLN_DASHED: return dashedLineStyle;
     default: return 0;
     }
 }
@@ -321,7 +322,7 @@ public:
         Gint colorIndex, std::string &output) override
     {
         raster.invalidate();
-        appendLineStyle(tekLineStyle(lineType), output);
+        appendLineStyle(tekLineStyle(lineType, profile.dashedLineStyle), output);
         appendLineColor(colorIndex, output);
         output.append("\x1bLF");
         appendAddress(devicePoints.front(), output);
