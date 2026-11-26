@@ -2918,7 +2918,7 @@ TEST_P(TestTerminalFixedWidth, keepsNominalVectorBytesForWideRequests)
 
     ASSERT_EQ(GERROR_NONE, status);
     const bool colorTerminal = GetParam() == GWSTYPE_TEK4105 || GetParam() == GWSTYPE_TEK4205;
-    EXPECT_EQ((TerminalBytes{nominal.bytes.substr(colorTerminal ? 4 : 0)}),
+    EXPECT_EQ((TerminalBytes{nominal.bytes.substr(colorTerminal ? 4 : GetParam() == GWSTYPE_HP2648A ? 7 : 0)}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
@@ -3010,7 +3010,7 @@ TEST_P(TestTerminalMarkerScale, keepsTheDotAtItsMinimumSize)
     ASSERT_NO_FATAL_FAILURE(submit());
 
     const bool colorTerminal = GetParam() == GWSTYPE_TEK4105 || GetParam() == GWSTYPE_TEK4205;
-    EXPECT_EQ((TerminalBytes{nominal.bytes.substr(colorTerminal ? 8 : 0)}),
+    EXPECT_EQ((TerminalBytes{nominal.bytes.substr(colorTerminal ? 8 : GetParam() == GWSTYPE_HP2648A ? 7 : 0)}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
@@ -3358,6 +3358,22 @@ TEST_F(TestHp2648a, flushesClippedAsciiAbsoluteVectorsOnUpdate)
     EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m2a1B\x1b*pfa0,25 50,25 50,75Z"}), readOutput());
 }
 
+TEST_F(TestHp2648a, reusesDrawingModeAndPatternForAnotherLine)
+{
+    ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1b*pfa0,0 100,100Z"}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
 TEST_F(TestHp2648a, clearsGraphicsMemory)
 {
     const Gint status = gclearws(wsId, GALWAYS);
@@ -3426,9 +3442,9 @@ TEST_F(TestHp2648aCellArray, clipsReversedCellsToRectanglesSpansAndAPoint)
     ASSERT_NO_FATAL_FAILURE(submit());
 
     EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m2a1b2,3 5,4E"
-        "\x1b*m1a1B\x1b*pfa1,3 1,4Z"
-        "\x1b*m1a1B\x1b*pfa2,5 5,5Z"
-        "\x1b*m2a1B\x1b*pfa1,5D"}), readOutput());
+        "\x1b*m1A\x1b*pfa1,3 1,4Z"
+        "\x1b*pfa2,5 5,5Z"
+        "\x1b*m2A\x1b*pfa1,5D"}), readOutput());
 }
 
 TEST_F(TestHp2648aCellArray, clearsTheBackgroundCellOverExistingGraphics)
@@ -3440,7 +3456,7 @@ TEST_F(TestHp2648aCellArray, clearsTheBackgroundCellOverExistingGraphics)
 
     ASSERT_NO_FATAL_FAILURE(submit());
 
-    EXPECT_EQ((TerminalBytes{"\x1b*m1a1b1,2 2,3E"}),
+    EXPECT_EQ((TerminalBytes{"\x1b*m1a1,2 2,3E"}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
@@ -3623,7 +3639,7 @@ class TestHp2648aPattern : public TestHp2648a,
 {
 };
 
-TEST_P(TestHp2648aPattern, selectsNativePatternAndRestoresSolid)
+TEST_P(TestHp2648aPattern, selectsNativePattern)
 {
     ASSERT_NO_FATAL_FAILURE(activateWithViewport());
     const HpLinePattern &pattern = GetParam();
@@ -3634,7 +3650,7 @@ TEST_P(TestHp2648aPattern, selectsNativePatternAndRestoresSolid)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     EXPECT_EQ((TerminalBytes{std::string{"\x1b*dC"} + pattern.selection
-        + "\x1b*pfa0,0 100,100Z\x1b*m1B"}), readOutput());
+        + "\x1b*pfa0,0 100,100Z"}), readOutput());
 }
 
 INSTANTIATE_TEST_SUITE_P(Standard, TestHp2648aPattern,
@@ -3675,7 +3691,7 @@ TEST_F(TestHp2648a, replaysRetainedPatternAndDrawingMode)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m1a4B\x1b*pfa0,0 64,64Z\x1b*m1B"}),
+    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m1a4B\x1b*pfa0,0 64,64Z"}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 

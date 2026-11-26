@@ -109,6 +109,13 @@ public:
         }
     }
 
+    void outputCompleted(bool written) override
+    {
+        drawingColor.outputCompleted(written);
+        vectorPattern.outputCompleted(written);
+        textSize.outputCompleted(written);
+    }
+
     void resynchronize(std::string &output) override
     {
         open(output);
@@ -117,10 +124,7 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output) override
     {
-        const char pattern = linePattern(lineType);
-        appendDrawingMode(colorIndex, output);
-        output.push_back(pattern);
-        output.push_back('B');
+        selectVectorSettings(colorIndex, linePattern(lineType), output);
 
         // ASCII absolute plotting. Lift the pen for the first position.
         output.append("\x1b*pfa");
@@ -131,10 +135,7 @@ public:
             appendPosition(devicePoints[i], output);
         }
         output.push_back('Z');
-        if (pattern != '1')
-        {
-            output.append("\x1b*m1B");
-        }
+
     }
 
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
@@ -223,10 +224,17 @@ public:
         extent = {{upper.x, lower.y}, lower, {upper.x, lower.y}, upper, {lower.x, upper.y}};
         if (output)
         {
-            appendDrawingMode(text.colorIndex, *output);
-            output->append("1b");
-            output->push_back(static_cast<char>('0' + static_cast<int>(size)));
-            output->append("m1np1Q\x1b*pfa");
+            std::string parameters;
+            selectDrawingColor(text.colorIndex, parameters);
+            selectSolidAreaPattern(parameters);
+            const char labelSize = static_cast<char>('0' + static_cast<int>(size));
+            if (textSize.select(labelSize))
+            {
+                parameters.push_back(labelSize);
+                parameters.append("m1np1q");
+            }
+            appendModeCommand(parameters, *output);
+            output->append("\x1b*pfa");
             appendPosition(origin, *output);
             output->append("Z\x1b*l");
             output->append(text.string);
@@ -246,6 +254,7 @@ public:
 
     void clear(std::string &output) override
     {
+        outputCompleted(false);
         output.append("\x1b*dA");
     }
 
@@ -257,9 +266,44 @@ public:
 private:
     static constexpr int bottomRow = gks::hp2648aHeight - 1;
 
-    static void appendDrawingMode(Gint colorIndex, std::string &output)
+    void selectDrawingColor(Gint colorIndex, std::string &parameters) const
     {
-        output.append(colorIndex == 0 ? "\x1b*m1a" : "\x1b*m2a");
+        const char mode = colorIndex == 0 ? '1' : '2';
+        if (drawingColor.select(mode))
+        {
+            parameters.push_back(mode);
+            parameters.push_back('a');
+        }
+    }
+
+    void selectSolidAreaPattern(std::string &parameters) const
+    {
+        if (vectorPattern.select('1'))
+        {
+            parameters.append("1b");
+        }
+    }
+
+    static void appendModeCommand(std::string &parameters, std::string &output)
+    {
+        if (!parameters.empty())
+        {
+            parameters.back() = static_cast<char>(parameters.back() - 'a' + 'A');
+            output.append("\x1b*m");
+            output.append(parameters);
+        }
+    }
+
+    void selectVectorSettings(Gint colorIndex, char pattern, std::string &output)
+    {
+        std::string parameters;
+        selectDrawingColor(colorIndex, parameters);
+        if (vectorPattern.select(pattern))
+        {
+            parameters.push_back(pattern);
+            parameters.push_back('b');
+        }
+        appendModeCommand(parameters, output);
     }
 
     void appendCell(const gks::CellPixelRect &cell, Gint color, std::string &output)
@@ -272,8 +316,9 @@ private:
         if (cell.width() > 1 && cell.height() > 1)
         {
             // Absolute area fill accepts inclusive lower-left and upper-right dots.
-            appendDrawingMode(color, output);
-            output.append("1b");
+            output.append("\x1b*m");
+            selectDrawingColor(color, output);
+            selectSolidAreaPattern(output);
             appendPosition(lower, output);
             output.push_back(' ');
             appendPosition(upper, output);
@@ -289,10 +334,10 @@ private:
         }
     }
 
-    static void appendDot(const Gpoint &point, Gint colorIndex, std::string &output)
+    void appendDot(const Gpoint &point, Gint colorIndex, std::string &output)
     {
-        appendDrawingMode(colorIndex, output);
-        output.append("1B\x1b*pfa");
+        selectVectorSettings(colorIndex, '1', output);
+        output.append("\x1b*pfa");
         appendPosition(point, output);
         output.push_back('D');
     }
@@ -326,6 +371,9 @@ private:
         }
     }
 
+    mutable gks::TerminalAttribute<char> drawingColor;
+    mutable gks::TerminalAttribute<char> vectorPattern;
+    mutable gks::TerminalAttribute<char> textSize;
     bool graphicsInput = false;
     bool stroke = false;
     bool trigger = false;
