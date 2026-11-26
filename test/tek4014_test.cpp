@@ -1428,6 +1428,34 @@ public:
     TestTekColorLine() : TekColorLineCapture(GetParam()) {}
 };
 
+TEST_P(TestTekColorLine, sharesLineColorWithNativeMarkers)
+{
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t offset = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(colorIndex));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    Gpoint center{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(0u, readOutput().bytes.substr(offset).find("\x1bMM"));
+}
+
+TEST_P(TestTekColorLine, skipsTheSamePaletteEntry)
+{
+    Gcobundl color{0.2f, 0.4f, 0.6f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, colorIndex, &color));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const TerminalBytes configured = readOutput();
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, colorIndex, &color));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(configured, readOutput());
+}
+
 TEST_P(TestTekColorLine, reusesTheSelectedMarker)
 {
     ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
@@ -3749,6 +3777,43 @@ public:
         return result;
     }
 };
+
+TEST(TestTekColorState, reselectsColorAfterAnIncompleteWrite)
+{
+    std::unique_ptr<ScriptedByteSink> sink = std::make_unique<ScriptedByteSink>();
+    ScriptedByteSink *terminal = sink.get();
+    std::unique_ptr<gks::Workstation> workstation = gks::openTek4105WithSink(std::move(sink));
+    const std::vector<Gpoint> line{{0, 0}, {1, 1}};
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    workstation->polyline(line, transform, GLN_SOLID, 3, 1, nullptr);
+    terminal->writes = {{2, true}};
+    ASSERT_FALSE(workstation->update());
+    terminal->output.bytes.clear();
+
+    workstation->polyline(line, transform, GLN_SOLID, 3, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, terminal->output.bytes.find("\x1bML3"));
+}
+
+TEST(TestTekColorState, selectsColorIndependentlyOnTwoOpenTerminals)
+{
+    std::unique_ptr<ScriptedByteSink> firstSink = std::make_unique<ScriptedByteSink>();
+    std::unique_ptr<ScriptedByteSink> secondSink = std::make_unique<ScriptedByteSink>();
+    ScriptedByteSink *secondTerminal = secondSink.get();
+    std::unique_ptr<gks::Workstation> first = gks::openTek4105WithSink(std::move(firstSink));
+    std::unique_ptr<gks::Workstation> second = gks::openTek4105WithSink(std::move(secondSink));
+    const std::vector<Gpoint> line{{0, 0}, {1, 1}};
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    first->polyline(line, transform, GLN_SOLID, 3, 1, nullptr);
+    ASSERT_TRUE(first->update());
+    secondTerminal->output.bytes.clear();
+
+    second->polyline(line, transform, GLN_SOLID, 3, 1, nullptr);
+    ASSERT_TRUE(second->update());
+
+    EXPECT_EQ(0u, secondTerminal->output.bytes.find("\x1bML3"));
+}
 
 class TestTek4014WriteRecovery : public TestGKSOpen
 {

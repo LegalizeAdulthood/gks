@@ -478,8 +478,14 @@ public:
 
     void setColor(Gint index, const Gcobundl &color, std::string &output) override
     {
+        const ColorCoordinates previous = profile.encodeColor(palette[index]);
+        const ColorCoordinates desired = profile.encodeColor(color);
         palette[index] = color;
-        appendPalette(index, 1, output);
+        if (previous.first != desired.first || previous.second != desired.second
+            || previous.third != desired.third)
+        {
+            appendPalette(index, 1, output);
+        }
     }
 
     void clear(std::string &output) override
@@ -703,13 +709,14 @@ private:
     gks::TerminalAttribute<Gint> lineStyle;
     gks::TerminalAttribute<Gint> markerSymbol;
     gks::TerminalAttribute<Gint> panelPattern;
-    struct
+    struct GraphicTextState
     {
         gks::TerminalAttribute<bool> initialized;
         gks::TerminalAttribute<Gint> rotation;
         gks::TerminalAttribute<Gint> height;
         gks::TerminalAttribute<Gint> color;
-    } mutable textState;
+    };
+    mutable GraphicTextState textState;
     gks::TekGin gin;
     bool dialogActive = false;
     bool dialogEcho = false;
