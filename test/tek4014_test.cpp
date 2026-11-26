@@ -1158,6 +1158,51 @@ TEST_F(TestTek4208, preservesTheConnectionAndWorkstationType)
     EXPECT_STREQ(path.c_str(), connection.conn);
 }
 
+TEST_F(TestTek4208, updatesTheRgbPaletteAtIndexFifteen)
+{
+    const std::size_t startup = readOutput().bytes.size();
+    Gcobundl color{0.25f, 0.5f, 0.75f};
+
+    const Gint status = gsetcolorrep(wsId, 15, &color);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1bTG14?A9C2D;"}),
+        (TerminalBytes{readOutput().bytes.substr(startup)}));
+}
+
+TEST_F(TestTek4208, clipsADashedVectorToTheRasterCorner)
+{
+    Glimit bounds{0, 639, 0, 479};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &bounds));
+    Glimit window{0, 1, 0, 479.0f / 639.0f};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(15));
+    Gpoint points[]{{0, 0}, {2, 2 * window.ymax}};
+
+    const Gint status = gpolyline(numOf(points), points);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMV3\x1bML?\x1bLF\x20\x60\x60\x20\x40\x1bLG#ow$_"));
+}
+
+TEST_F(TestTek4208, selectsNativeMarkerAndColor)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(15));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    Gpoint point{0.25f, 0.25f};
+
+    const Gint status = gpolymarker(1, &point);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bML?\x1bMM0\x1bLH"));
+}
+
 class TestLevelMaOutputFacilities : public TestGKSOpen,
     public testing::WithParamInterface<Gwstype>
 {
