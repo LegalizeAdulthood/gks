@@ -103,6 +103,7 @@ struct TekColorProfile
     Gint graphicGlyphWidth;
     Gint graphicGlyphHeight;
     std::string_view graphicTextSetup;
+    Gint paletteSurface = 1;
 };
 
 constexpr TekColorProfile tek4105{
@@ -112,7 +113,7 @@ constexpr TekColorProfile tek4105{
 
 constexpr TekColorProfile tek4107{
     gks::tek4107Width, gks::tek4107Height, gks::tek4107Colors.data(), gks::tek4107ColorCount,
-    "", "\x1bTM111", "", toTektronixRgb, 0, 0, {}
+    "", "\x1bTM111", "", toTektronixRgb, 0, 0, {}, -1
 };
 
 constexpr TekColorProfile tek4205{
@@ -717,7 +718,8 @@ private:
 
     void appendPalette(Gint first, Gint count, std::string &output) const
     {
-        output.append("\x1bTG1");
+        output.append("\x1bTG");
+        appendInteger(profile.paletteSurface, output);
         appendInteger(4 * count, output);
         for (Gint index = first; index < first + count; ++index)
         {

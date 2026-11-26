@@ -257,6 +257,22 @@ TEST_F(TestTerminalRequests, opensThe4107WithItsFullRasterWindow)
     EXPECT_NE(std::string::npos, terminal->output.find("\x1bRW\x20\x60\x60\x20\x40#ow$_"));
 }
 
+TEST_F(TestTerminalRequests, programsThe4107SuperSurfacePalette)
+{
+    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+    RequestByteStream *terminal = sink.get();
+    const std::unique_ptr<gks::Workstation> workstation =
+        gks::openTek4107WithSink(std::move(sink));
+    ASSERT_NE(nullptr, workstation);
+    terminal->output.clear();
+
+    workstation->setColor(15, {0.25f, 0.5f, 0.75f});
+    const bool written = workstation->update();
+
+    ASSERT_TRUE(written);
+    EXPECT_EQ("\x1bTG!4?A9C2D;", terminal->output);
+}
+
 TEST_F(TestTerminalRequests, mapsThe4205GinReportToFullCoordinates)
 {
     std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
