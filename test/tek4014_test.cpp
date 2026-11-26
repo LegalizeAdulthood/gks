@@ -463,6 +463,27 @@ protected:
     }
 };
 
+TEST_F(TestTerminalRequests, reselectsEnhancedVectorStyleAfterGin)
+{
+    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+    RequestByteStream *terminal = sink.get();
+    std::unique_ptr<gks::Workstation> workstation =
+        gks::openTek4014WithSink(std::move(sink), GWSTYPE_TEK4014_ENHANCED);
+    const std::vector<Gpoint> line{{0, 0}, {1, 1}};
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    workstation->polyline(line, transform, GLN_DASHED, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input->begin({GECHO, {0, 100, 0, 100}}));
+    input->end();
+    terminal->output.clear();
+
+    workstation->polyline(line, transform, GLN_DASHED, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(0u, terminal->output.find("\x1b" "c"));
+}
+
 TEST_P(TestNativeTerminalRequests, locatesTheGraphicsCursor)
 {
     terminal->reads = {cursorReport('a')};

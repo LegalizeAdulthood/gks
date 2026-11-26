@@ -61,7 +61,11 @@ public:
         return gin.decode(bytes, output);
     }
 
-    void endInput(std::string &output) override { output.push_back(alphaMode); }
+    void endInput(std::string &output) override
+    {
+        output.push_back(alphaMode);
+        vectorMode = {};
+    }
 
     void resynchronize(std::string &output) override
     {
@@ -173,7 +177,7 @@ public:
     {
         if (colorIndex == 0 && model != TekStorageModel::tek4010)
         {
-            appendVectorMode(transientSolidVectors, output);
+            selectVectorMode(transientSolidVectors, output);
             usedWriteThrough = true;
         }
     }
@@ -182,7 +186,7 @@ public:
     {
         if (colorIndex == 0 && model != TekStorageModel::tek4010)
         {
-            appendVectorMode(solidVectors, output);
+            selectVectorMode(solidVectors, output);
         }
     }
 
