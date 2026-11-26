@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <tuple>
 
 namespace
 {
@@ -140,6 +141,14 @@ public:
         {
             XFreeGC(display.get(), graphics);
         }
+        if (presentation)
+        {
+            XFreeGC(display.get(), presentation);
+        }
+        if (patternPixmap != None)
+        {
+            XFreePixmap(display.get(), patternPixmap);
+        }
         if (backing != None)
         {
             XFreePixmap(display.get(), backing);
@@ -149,6 +158,8 @@ public:
             XDestroyWindow(display.get(), window);
         }
     }
+
+    unsigned changesForTest() const { return gcChanges; }
 
     bool open()
     {
@@ -170,7 +181,8 @@ public:
         XGCValues values{};
         values.graphics_exposures = False;
         graphics = XCreateGC(connection, backing, GCGraphicsExposures, &values);
-        if (!graphics)
+        presentation = XCreateGC(connection, backing, GCGraphicsExposures, &values);
+        if (!graphics || !presentation)
         {
             return false;
         }
@@ -185,6 +197,13 @@ public:
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
+    {
+        drawPolyline(points, transform, lineType, colorIndex, widthScale, clip, false);
+    }
+
+    void drawPolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip,
+        bool keepClip)
     {
         Display *connection = display.get();
         const unsigned int pixels = static_cast<unsigned int>(std::lround(
@@ -201,20 +220,22 @@ public:
             }
             setGraphicsClip(bounds);
         }
+        else if (!keepClip)
+        {
+            clearGraphicsClip();
+        }
 
         const std::string_view dashes = xgksLineDashes(lineType);
         const bool styled = !dashes.empty();
-        const bool customAttributes = wide || styled;
         if (styled)
         {
-            XSetDashes(connection, graphics, 0, dashes.data(), static_cast<int>(dashes.size()));
+            selectGc(activeDashes, dashes, [&](std::string_view value) {
+                XSetDashes(connection, graphics, 0, value.data(), static_cast<int>(value.size()));
+            });
         }
-        if (customAttributes)
-        {
-            XSetLineAttributes(connection, graphics, pixels,
-                styled ? LineOnOffDash : LineSolid, CapButt, JoinMiter);
-        }
-        XSetForeground(connection, graphics, colorIndex == 0 ? background : foreground);
+        selectLine(wide || styled ? pixels : 0u, styled ? LineOnOffDash : LineSolid);
+        selectFill(FillSolid);
+        selectForeground(colorIndex == 0 ? background : foreground);
         gks::forEachDevicePolyline(points, transform,
             [&](const std::vector<Gpoint> &path)
             {
@@ -229,15 +250,7 @@ public:
                     static_cast<int>(vertices.size()), CoordModeOrigin);
                 markDrawn();
             });
-        if (customAttributes)
-        {
-            // Native marker and fill paths share this GC.
-            XSetLineAttributes(connection, graphics, 0, LineSolid, CapButt, JoinMiter);
-        }
-        if (wide)
-        {
-            XSetClipMask(connection, graphics, None);
-        }
+
     }
 
     bool drawMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
@@ -272,10 +285,11 @@ public:
 
         Display *connection = display.get();
         setGraphicsClip(bounds);
-        XSetForeground(connection, graphics, colorIndex == 0 ? background : foreground);
+        selectLine(0, LineSolid);
+        selectFill(FillSolid);
+        selectForeground(colorIndex == 0 ? background : foreground);
         drawXgksMarker(connection, backing, graphics, type, static_cast<int>(x),
             static_cast<int>(y), deviceRadius);
-        XSetClipMask(connection, graphics, None);
         markDrawn();
         return true;
     }
@@ -316,21 +330,27 @@ public:
         }
 
         Display *connection = display.get();
-        XSetForeground(connection, graphics, area.colorIndex == 0 ? background : foreground);
-        const Pixmap pattern = applyFillPattern(area, transform, scale);
+        selectForeground(area.colorIndex == 0 ? background : foreground);
+        applyFillPattern(area, transform, scale);
         if (nativeClip)
         {
             setGraphicsClip(bounds);
         }
+        else
+        {
+            clearGraphicsClip();
+        }
         if (hollow)
         {
+            selectLine(0, LineSolid);
             vertices.push_back(vertices.front());
             XDrawLines(connection, backing, graphics, vertices.data(),
                 static_cast<int>(vertices.size()), CoordModeOrigin);
         }
         else if (encoded && nativeClip)
         {
-            XSetFillRule(connection, graphics, EvenOddRule);
+            selectGc(activeFillRule, EvenOddRule,
+                [&](int rule) { XSetFillRule(connection, graphics, rule); });
             XFillPolygon(connection, backing, graphics, vertices.data(),
                 static_cast<int>(vertices.size()), Complex, CoordModeOrigin);
         }
@@ -339,12 +359,6 @@ public:
             fillScanlines(area, transform, bounds, scale);
         }
 
-        XSetClipMask(connection, graphics, None);
-        if (pattern != None)
-        {
-            XSetFillStyle(connection, graphics, FillSolid);
-            XFreePixmap(connection, pattern);
-        }
         markDrawn();
     }
 
@@ -364,7 +378,8 @@ public:
             return;
         }
 
-        XSetFillStyle(display.get(), graphics, FillSolid);
+        clearGraphicsClip();
+        selectFill(FillSolid);
         bool drew = false;
         for (Guint row = 0; row < array.dimensions.y_dim; ++row)
         {
@@ -394,20 +409,25 @@ public:
         {
             setGraphicsClip(bounds);
         }
+        else
+        {
+            clearGraphicsClip();
+        }
         if (const std::optional<NativeText> layout = realizeText(text, transform, nativeClip))
         {
             Display *connection = display.get();
-            XSetForeground(connection, graphics, text.colorIndex == 0 ? background : foreground);
-            XSetFont(connection, graphics, layout->font->fid);
+            selectForeground(text.colorIndex == 0 ? background : foreground);
+            selectFill(FillSolid);
+            selectGc(activeFont, layout->font->fid,
+                [&](Font font) { XSetFont(connection, graphics, font); });
             XDrawString(connection, backing, graphics, layout->x, layout->y,
                 text.string.data(), static_cast<int>(text.string.size()));
-            XSetClipMask(connection, graphics, None);
             markDrawn();
             return;
         }
         const gks::PolylineVisitor drawStroke = [&](const std::vector<Gpoint> &points)
         {
-            polyline(points, transform, GLN_SOLID, text.colorIndex, 1.0f, nullptr);
+            drawPolyline(points, transform, GLN_SOLID, text.colorIndex, 1.0f, nullptr, true);
         };
         gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &points)
         {
@@ -420,10 +440,6 @@ public:
                 gks::forEachClippedPolyline(points, *clip, drawStroke);
             }
         });
-        if (nativeClip)
-        {
-            XSetClipMask(display.get(), graphics, None);
-        }
     }
 
     bool textExtent(const gks::Text &text, const Gtran &transform,
@@ -464,7 +480,9 @@ public:
     {
         if (flag == GALWAYS || hasDrawing)
         {
-            XSetForeground(display.get(), graphics, background);
+            clearGraphicsClip();
+            selectFill(FillSolid);
+            selectForeground(background);
             XFillRectangle(display.get(), backing, graphics, 0, 0, width, height);
             dirty = true;
             hasDrawing = false;
@@ -648,7 +666,7 @@ public:
         Display *connection = display.get();
         if (window != None && dirty)
         {
-            XCopyArea(connection, backing, window, graphics, 0, 0, width, height, 0, 0);
+            XCopyArea(connection, backing, window, presentation, 0, 0, width, height, 0, 0);
             dirty = false;
         }
         XSync(connection, False);
@@ -673,7 +691,7 @@ private:
         }
 
         Display *connection = display.get();
-        XSetForeground(connection, graphics, colorIndex == 0 ? background : foreground);
+        selectForeground(colorIndex == 0 ? background : foreground);
         if (fitsXCoordinate(pixels->right) && fitsXCoordinate(pixels->bottom))
         {
             const short x1 = static_cast<short>(pixels->left);
@@ -718,11 +736,12 @@ private:
         return true;
     }
 
-    Pixmap applyFillPattern(const gks::FillArea &area, const Gtran &transform, Gfloat scale)
+    void applyFillPattern(const gks::FillArea &area, const Gtran &transform, Gfloat scale)
     {
         if (area.interior != GHATCH && area.interior != GPATTERN)
         {
-            return None;
+            selectFill(FillSolid);
+            return;
         }
 
         const FillPattern &pattern = fillPattern(area.interior, area.styleIndex);
@@ -732,6 +751,19 @@ private:
             ? gks::realizeIndexedPattern(area, transform, scale, height - 1)
             : (hatch ? gks::RasterPattern{size, size, 0, 0}
                 : gks::realizeRasterPattern(area, transform, scale, height - 1, size));
+        Display *connection = display.get();
+        selectGc(activeOrigin, std::pair<int, int>{geometry.xOrigin, geometry.yOrigin},
+            [&](const std::pair<int, int> &origin) {
+                XSetTSOrigin(connection, graphics, origin.first, origin.second);
+            });
+        const PatternSettings desired{&pattern, area.indexedPattern,
+            geometry.width, geometry.height, hatch};
+        if (patternSettings == desired)
+        {
+            selectFill(hatch ? FillStippled : FillTiled);
+            return;
+        }
+
         const int stride = (geometry.width + 7) / 8;
         std::vector<char> bits(stride * geometry.height);
         for (int y = 0; y < geometry.height; ++y)
@@ -749,28 +781,31 @@ private:
             }
         }
 
-        Display *connection = display.get();
-        XSetTSOrigin(connection, graphics, geometry.xOrigin, geometry.yOrigin);
+        const Pixmap pixmap = hatch
+            ? XCreateBitmapFromData(connection, backing, bits.data(), geometry.width, geometry.height)
+            : XCreatePixmapFromBitmapData(connection, backing, bits.data(), geometry.width,
+                geometry.height, foreground, background, DefaultDepth(connection, screen));
+        if (pixmap == None)
+        {
+            selectFill(FillSolid);
+            return;
+        }
+        ++gcChanges;
         if (hatch)
         {
-            const Pixmap stipple = XCreateBitmapFromData(connection, backing, bits.data(),
-                geometry.width, geometry.height);
-            if (stipple != None)
-            {
-                XSetStipple(connection, graphics, stipple);
-                XSetFillStyle(connection, graphics, FillStippled);
-            }
-            return stipple;
+            XSetStipple(connection, graphics, pixmap);
         }
-
-        const Pixmap tile = XCreatePixmapFromBitmapData(connection, backing, bits.data(),
-            geometry.width, geometry.height, foreground, background, DefaultDepth(connection, screen));
-        if (tile != None)
+        else
         {
-            XSetTile(connection, graphics, tile);
-            XSetFillStyle(connection, graphics, FillTiled);
+            XSetTile(connection, graphics, pixmap);
         }
-        return tile;
+        if (patternPixmap != None)
+        {
+            XFreePixmap(connection, patternPixmap);
+        }
+        patternPixmap = pixmap;
+        patternSettings = desired;
+        selectFill(hatch ? FillStippled : FillTiled);
     }
 
     void fillScanlines(const gks::FillArea &area, const Gtran &transform,
@@ -892,12 +927,58 @@ private:
                 point(right, top), point(left, top)}};
     }
 
+    template<typename Value, typename Setter>
+    void selectGc(std::optional<Value> &current, Value desired, const Setter &setter)
+    {
+        if (current != desired)
+        {
+            ++gcChanges;
+            setter(desired);
+            current = desired;
+        }
+    }
+
+    void selectForeground(unsigned long pixel)
+    {
+        selectGc(activeForeground, pixel,
+            [&](unsigned long value) { XSetForeground(display.get(), graphics, value); });
+    }
+
+    void selectFill(int fill)
+    {
+        selectGc(activeFillStyle, fill,
+            [&](int mode) { XSetFillStyle(display.get(), graphics, mode); });
+    }
+
+    void selectLine(unsigned width, int style)
+    {
+        selectGc(activeLine, std::pair<unsigned, int>{width, style},
+            [&](const std::pair<unsigned, int> &line) {
+                XSetLineAttributes(display.get(), graphics, line.first, line.second,
+                    CapButt, JoinMiter);
+            });
+    }
+
     void setGraphicsClip(const gks::MarkerPixelClip &bounds)
     {
-        XRectangle rectangle{static_cast<short>(bounds.left), static_cast<short>(bounds.top),
-            static_cast<unsigned short>(bounds.right - bounds.left + 1),
-            static_cast<unsigned short>(bounds.bottom - bounds.top + 1)};
-        XSetClipRectangles(display.get(), graphics, 0, 0, &rectangle, 1, Unsorted);
+        const std::array<int, 4> desired{static_cast<int>(bounds.left),
+            static_cast<int>(bounds.top), static_cast<int>(bounds.right - bounds.left + 1),
+            static_cast<int>(bounds.bottom - bounds.top + 1)};
+        selectGc(activeClip, desired, [&](const std::array<int, 4> &value) {
+            XRectangle rectangle{static_cast<short>(value[0]), static_cast<short>(value[1]),
+                static_cast<unsigned short>(value[2]), static_cast<unsigned short>(value[3])};
+            XSetClipRectangles(display.get(), graphics, 0, 0, &rectangle, 1, Unsorted);
+        });
+    }
+
+    void clearGraphicsClip()
+    {
+        if (activeClip)
+        {
+            ++gcChanges;
+            XSetClipMask(display.get(), graphics, None);
+            activeClip.reset();
+        }
     }
 
     void markDrawn()
@@ -1008,6 +1089,20 @@ private:
     Window window = None;
     Pixmap backing = None;
     GC graphics = nullptr;
+    GC presentation = nullptr;
+    std::optional<unsigned long> activeForeground;
+    std::optional<std::pair<unsigned, int>> activeLine;
+    std::optional<std::string_view> activeDashes;
+    std::optional<Font> activeFont;
+    std::optional<std::array<int, 4>> activeClip;
+    std::optional<int> activeFillStyle;
+    std::optional<int> activeFillRule;
+    std::optional<std::pair<int, int>> activeOrigin;
+    using PatternSettings = std::tuple<const FillPattern *,
+        std::shared_ptr<const gks::IndexedPattern>, int, int, bool>;
+    std::optional<PatternSettings> patternSettings;
+    Pixmap patternPixmap = None;
+    unsigned gcChanges = 0;
     mutable XFontStruct *nativeFont = nullptr;
     mutable bool fontQueried = false;
     int width = gks::x11Width;
@@ -1058,6 +1153,12 @@ Gtxfac gks::x11TextFacilities()
         {4, GP_STROKE}, {5, GP_STROKE}, {6, GP_STROKE}, {7, GP_STROKE},
         {8, GP_STROKE}, {9, GP_STROKE}, {1, GP_STRING}, {1, GP_CHAR}};
     return {static_cast<Gint>(std::size(fonts)), fonts, 0, 0.01f, 1024.0f, 0, 0.001f, 1024.0f, 6};
+}
+
+unsigned gks::x11GcChangesForTest(const Workstation &workstation)
+{
+    const X11Workstation *target = dynamic_cast<const X11Workstation *>(&workstation);
+    return target ? target->changesForTest() : 0;
 }
 
 std::unique_ptr<gks::Workstation> gks::openX11(const Gconn *connection)

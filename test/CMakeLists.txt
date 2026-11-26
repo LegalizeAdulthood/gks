@@ -25,7 +25,7 @@ if(GKS_ENABLE_X11)
     target_compile_definitions(test-gks PRIVATE GKS_HAVE_X11)
 
     add_executable(test-gks-x11 x11_test.cpp TestGKSOpen.cpp error.cpp)
-    target_include_directories(test-gks-x11 PRIVATE .)
+    target_include_directories(test-gks-x11 PRIVATE . ../gks/private)
     target_link_libraries(test-gks-x11 PRIVATE gks GTest::gtest_main X11::X11)
     target_folder(test-gks-x11 "Tests")
     add_test(NAME gks-x11 COMMAND test-gks-x11)

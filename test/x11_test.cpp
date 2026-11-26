@@ -1,5 +1,6 @@
 #include <TestGKSOpen.h>
 #include <error.h>
+#include <gks/x11_workstation.h>
 
 #include <X11/Xlib.h>
 #include <X11/keysym.h>
@@ -184,6 +185,23 @@ protected:
         return BlackPixel(display, DefaultScreen(display));
     }
 };
+
+TEST_F(TestX11, reusesGcAttributesAcrossPresentedDashedLines)
+{
+    std::unique_ptr<gks::Workstation> target = gks::openX11(nullptr);
+    ASSERT_NE(nullptr, target);
+    const std::vector<Gpoint> line{{0, 0}, {1, 1}};
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    target->polyline(line, transform, GLN_DASHED, 1, 3, nullptr);
+    ASSERT_TRUE(target->update());
+    const unsigned first = gks::x11GcChangesForTest(*target);
+    ASSERT_GT(first, 0u);
+
+    target->polyline(line, transform, GLN_DASHED, 1, 3, nullptr);
+    ASSERT_TRUE(target->update());
+
+    EXPECT_EQ(first, gks::x11GcChangesForTest(*target));
+}
 
 TEST_F(TestX11, samplesLocatorFromNativeMotion)
 {
