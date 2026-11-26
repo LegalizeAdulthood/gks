@@ -3597,6 +3597,40 @@ TEST_F(TestHp2648a, replaysRetainedPatternAndDrawingMode)
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
+TEST(TestTerminalAttribute, queuedSelectionIsIsolated)
+{
+    gks::TerminalAttribute<Gint> first;
+    gks::TerminalAttribute<Gint> second;
+    ASSERT_TRUE(first.select(2));
+
+    const bool needsCommand = second.select(2);
+
+    EXPECT_TRUE(needsCommand);
+}
+
+TEST(TestTerminalAttribute, reusesSelectionAcrossSuccessfulWrites)
+{
+    gks::TerminalAttribute<Gint> attribute;
+    ASSERT_TRUE(attribute.select(2));
+    ASSERT_FALSE(attribute.select(2));
+
+    attribute.outputCompleted(true);
+
+    EXPECT_FALSE(attribute.select(2));
+}
+
+TEST(TestTerminalAttribute, forgetsSelectionAfterFailedWrites)
+{
+    gks::TerminalAttribute<Gint> attribute;
+    ASSERT_TRUE(attribute.select(2));
+    attribute.outputCompleted(true);
+    ASSERT_TRUE(attribute.select(3));
+
+    attribute.outputCompleted(false);
+
+    EXPECT_TRUE(attribute.select(2));
+}
+
 class ScriptedByteSink : public gks::TerminalByteSink
 {
 public:

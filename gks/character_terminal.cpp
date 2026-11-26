@@ -554,6 +554,7 @@ public:
     {
         prepareOutput();
         const bool written = writeAll(*sink, pending);
+        protocol->outputCompleted(written);
         pending.clear();
         if (!written)
         {

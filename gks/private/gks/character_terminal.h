@@ -44,10 +44,48 @@ public:
 
 std::optional<InputEvent> decodeTerminalKey(std::string &bytes);
 
+template<typename Value>
+class TerminalAttribute
+{
+public:
+    bool select(Value desired)
+    {
+        if (current() == desired)
+        {
+            return false;
+        }
+        queued = desired;
+        return true;
+    }
+
+    const std::optional<Value> &current() const
+    {
+        return queued ? queued : transmitted;
+    }
+
+    void outputCompleted(bool written)
+    {
+        if (!written)
+        {
+            transmitted.reset();
+        }
+        else if (queued)
+        {
+            transmitted = queued;
+        }
+        queued.reset();
+    }
+
+private:
+    std::optional<Value> transmitted;
+    std::optional<Value> queued;
+};
+
 class TerminalProtocol
 {
 public:
     virtual ~TerminalProtocol() = default;
+    virtual void outputCompleted([[maybe_unused]] bool written) {}
     virtual void open(std::string &output) = 0;
     virtual bool supportsRequests() const { return false; }
     virtual bool supportsContinuousInput() const { return false; }

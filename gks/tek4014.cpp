@@ -41,6 +41,8 @@ public:
         resetEnhancedVectorMode(output);
     }
 
+    void outputCompleted(bool written) override { vectorMode.outputCompleted(written); }
+
     bool supportsRequests() const override { return true; }
     bool supportsContinuousInput() const override { return true; }
 
@@ -81,7 +83,7 @@ public:
         }
         if (isEnhanced())
         {
-            if (vectorMode != transientSolidVectors)
+            if (vectorMode.current() != transientSolidVectors)
             {
                 selectVectorMode(vectorStyle(lineType), output);
             }
@@ -208,7 +210,7 @@ private:
 
     void selectVectorMode(char mode, std::string &output)
     {
-        if (vectorMode != mode)
+        if (vectorMode.current() != mode)
         {
             appendVectorMode(mode, output);
         }
@@ -218,7 +220,7 @@ private:
     {
         output.push_back('\x1b');
         output.push_back(mode);
-        vectorMode = mode;
+        vectorMode.select(mode);
     }
 
     Gipoint rasterSize() const
@@ -285,7 +287,7 @@ private:
 
     gks::TekGin gin;
     TekStorageModel model;
-    char vectorMode = 0;
+    gks::TerminalAttribute<char> vectorMode;
     bool usedWriteThrough = false;
 };
 } // namespace
