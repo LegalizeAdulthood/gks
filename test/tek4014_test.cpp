@@ -910,6 +910,12 @@ INSTANTIATE_TEST_SUITE_P(Tek4105, TestNativeTerminalContinuousInput,
 INSTANTIATE_TEST_SUITE_P(Tek4105, TestColorTerminalContinuousInput,
     testing::Values(GWSTYPE_TEK4105));
 
+INSTANTIATE_TEST_SUITE_P(Tek4107, TestNativeTerminalContinuousInput,
+    testing::Values(GWSTYPE_TEK4107));
+
+INSTANTIATE_TEST_SUITE_P(Tek4107, TestColorTerminalContinuousInput,
+    testing::Values(GWSTYPE_TEK4107));
+
 INSTANTIATE_TEST_SUITE_P(Tek4205, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_TEK4205));
 
