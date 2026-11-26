@@ -276,6 +276,8 @@ public:
     {
     }
 
+    void outputCompleted(bool written) override { lineColor.outputCompleted(written); }
+
     void open(std::string &output) override
     {
         configure(output, profile.initializeSurface);
@@ -462,6 +464,7 @@ public:
 
     void clear(std::string &output) override
     {
+        lineColor = {};
         output.append("\x1b\x0c");
     }
 
@@ -610,10 +613,13 @@ private:
         appendInteger(style, output);
     }
 
-    static void appendLineColor(Gint colorIndex, std::string &output)
+    void appendLineColor(Gint colorIndex, std::string &output)
     {
-        output.append("\x1bML");
-        appendInteger(colorIndex, output);
+        if (lineColor.select(colorIndex))
+        {
+            output.append("\x1bML");
+            appendInteger(colorIndex, output);
+        }
     }
 
     void configure(std::string &output, std::string_view initializeSurface) const
@@ -651,6 +657,7 @@ private:
     bool interactive;
     std::vector<Gcobundl> palette;
     bool usedPanel = false;
+    gks::TerminalAttribute<Gint> lineColor;
     gks::TekGin gin;
     bool dialogActive = false;
     bool dialogEcho = false;

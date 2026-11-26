@@ -1408,6 +1408,19 @@ public:
     TestTekColorLine() : TekColorLineCapture(GetParam()) {}
 };
 
+TEST_P(TestTekColorLine, reusesLineColorAcrossBatches)
+{
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{std::string{tekColorLineMove} + tekColorLineDraw}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
 TEST_P(TestTekColorLine, replaysRetainedDashStyleAfterRemapping)
 {
     ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
@@ -1728,8 +1741,8 @@ protected:
 
 const std::string glyphColorStrokesA{
     "\x1bML3\x1bLF\x20\x68\x69\x20\x48\x1bLG\x20\x65\x66\x20\x46"
-    "\x1bML3\x1bLF\x20\x68\x69\x20\x48\x1bLG\x20\x64\x66\x20\x4a"
-    "\x1bML3\x1bLF\x20\x64\x67\x20\x47\x1bLG\x20\x65\x67\x20\x49"
+    "\x1bLF\x20\x68\x69\x20\x48\x1bLG\x20\x64\x66\x20\x4a"
+    "\x1bLF\x20\x64\x67\x20\x47\x1bLG\x20\x65\x67\x20\x49"
 };
 
 TEST_P(TestTekColorText, drawsGlyphStrokesInTheRequestedPaletteIndex)
@@ -1791,7 +1804,7 @@ TEST_P(TestTekColorText, clipsGlyphStrokesAtTheNormalizationViewport)
 
     EXPECT_EQ((TerminalBytes{GetParam().setup.bytes + withStrokeColor(
         "\x1bML3\x1bLF\x20\x62\x68\x20\x4c\x1bLG\x20\x64\x66\x20\x4c"
-        "\x1bML3\x1bLF\x20\x65\x67\x20\x4c\x1bLG\x20\x66\x67\x20\x4c")}),
+        "\x1bLF\x20\x65\x67\x20\x4c\x1bLG\x20\x66\x67\x20\x4c")}),
         readOutput());
 }
 
@@ -1807,8 +1820,8 @@ TEST_P(TestTekColorText, replaysRetainedTextWithItsOriginalColor)
 
     EXPECT_EQ((TerminalBytes{GetParam().setup.bytes + withStrokeColor(glyphColorStrokesA + "\x1b\x0c"
         "\x1bML3\x1bLF\x20\x6b\x6b\x20\x49\x1bLG\x20\x6a\x67\x20\x47"
-        "\x1bML3\x1bLF\x20\x6b\x6b\x20\x49\x1bLG\x20\x6b\x67\x20\x4b"
-        "\x1bML3\x1bLF\x20\x6d\x68\x20\x48\x1bLG\x20\x6c\x68\x20\x4b")}),
+        "\x1bLF\x20\x6b\x6b\x20\x49\x1bLG\x20\x6b\x67\x20\x4b"
+        "\x1bLF\x20\x6d\x68\x20\x48\x1bLG\x20\x6c\x68\x20\x4b")}),
         readOutput());
 }
 
@@ -2438,7 +2451,7 @@ TEST_P(TestTekPanelPatternAlignment, keepsTheNativePanelPatternAfterGeometryChan
 
     ASSERT_NO_FATAL_FAILURE(submit());
 
-    EXPECT_EQ(original, drawing());
+    EXPECT_EQ((TerminalBytes{original.bytes.substr(4)}), drawing());
 }
 
 TEST_P(TestTekPanelPatternAlignment, keepsTheNativePanelPatternOnRemappedReplay)
@@ -2505,7 +2518,7 @@ TEST_P(TestTekColorFill, clipsSolidScanlines)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ((TerminalBytes{"\x1bML1\x1bLF\x20\x60\x60\x20\x40"
-        "\x1bLG\x20\x60\x60\x20\x41\x1bML1\x1bLF\x20\x64\x60\x20\x40"
+        "\x1bLG\x20\x60\x60\x20\x41\x1bLF\x20\x64\x60\x20\x40"
         "\x1bLG\x20\x64\x60\x20\x41"}), drawing());
 }
 
@@ -2839,7 +2852,9 @@ TEST_P(TestTerminalFixedWidth, keepsNominalVectorBytesForWideRequests)
     const Gint status = submit();
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ(nominal, (TerminalBytes{readOutput().bytes.substr(offset)}));
+    const bool colorTerminal = GetParam() == GWSTYPE_TEK4105 || GetParam() == GWSTYPE_TEK4205;
+    EXPECT_EQ((TerminalBytes{nominal.bytes.substr(colorTerminal ? 4 : 0)}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
 TEST_P(TestTerminalFixedWidth, replaysUsingNominalVectorBytes)
@@ -2929,7 +2944,9 @@ TEST_P(TestTerminalMarkerScale, keepsTheDotAtItsMinimumSize)
 
     ASSERT_NO_FATAL_FAILURE(submit());
 
-    EXPECT_EQ(nominal, (TerminalBytes{readOutput().bytes.substr(offset)}));
+    const bool colorTerminal = GetParam() == GWSTYPE_TEK4105 || GetParam() == GWSTYPE_TEK4205;
+    EXPECT_EQ((TerminalBytes{nominal.bytes.substr(colorTerminal ? 4 : 0)}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
 TEST_P(TestTerminalMarkerScale, replaysTheRetainedMarkerScale)
