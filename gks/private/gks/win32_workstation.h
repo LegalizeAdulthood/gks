@@ -15,4 +15,5 @@ Gtxfac win32TextFacilities();
 std::unique_ptr<Workstation> openWin32(const Gconn *connection);
 unsigned win32PenSelectionsForTest(void *window);
 unsigned win32DcChangesForTest(void *window);
+unsigned win32BrushSelectionsForTest(void *window);
 }

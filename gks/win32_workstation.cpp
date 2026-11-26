@@ -210,6 +210,7 @@ public:
 
     unsigned penSelectionsForTest() const { return penSelections; }
     unsigned dcChangesForTest() const { return attributes.changes; }
+    unsigned brushSelectionsForTest() const { return brushSelections; }
 
     bool open()
     {
@@ -846,7 +847,10 @@ private:
         {
             return false;
         }
-        const BrushSettings desired{&pattern, area.indexedPattern, geometry.width, geometry.height};
+        // GDI assigns the brush origin when realizing a selected brush.
+        // A new origin needs a new realization even with the same bitmap.
+        const BrushSettings desired{&pattern, area.indexedPattern, geometry.width, geometry.height,
+            geometry.xOrigin, geometry.yOrigin, color};
         if (patternBrush == desired)
         {
             return true;
@@ -869,6 +873,7 @@ private:
         {
             return true;
         }
+        ++brushSelections;
         if (!SelectObject(backing, brush))
         {
             if (owned)
@@ -1120,12 +1125,13 @@ private:
     HGDIOBJ selectedPen = nullptr;
     HGDIOBJ ownedPen = nullptr;
     using BrushSettings = std::tuple<const FillBitmap *,
-        std::shared_ptr<const gks::IndexedPattern>, int, int>;
+        std::shared_ptr<const gks::IndexedPattern>, int, int, int, int, COLORREF>;
     std::optional<BrushSettings> patternBrush;
     std::optional<std::pair<int, int>> brushOrigin;
     HGDIOBJ selectedBrush = nullptr;
     HGDIOBJ ownedBrush = nullptr;
     unsigned penSelections = 0;
+    unsigned brushSelections = 0;
     gks::Win32FontCache textFont;
     gks::Win32DcAttributes attributes;
     std::optional<std::array<int, 4>> activeClip;
@@ -1151,6 +1157,13 @@ unsigned gks::win32DcChangesForTest(void *window)
     const Win32Workstation *owner = reinterpret_cast<const Win32Workstation *>(
         GetWindowLongPtrW(static_cast<HWND>(window), GWLP_USERDATA));
     return owner ? owner->dcChangesForTest() : 0;
+}
+
+unsigned gks::win32BrushSelectionsForTest(void *window)
+{
+    const Win32Workstation *owner = reinterpret_cast<const Win32Workstation *>(
+        GetWindowLongPtrW(static_cast<HWND>(window), GWLP_USERDATA));
+    return owner ? owner->brushSelectionsForTest() : 0;
 }
 
 Gint gks::win32PredefinedPatterns()
