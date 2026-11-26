@@ -245,25 +245,31 @@ TEST_F(TestTerminalRequests, decodesAFragmentedHpCursorReport)
     EXPECT_EQ("\x1b*dK\x1b*s4^\x11\x1b*dL", terminal->output);
 }
 
-TEST_F(TestTerminalRequests, opensThe4107WithItsFullRasterWindow)
+class TestTek4107Output : public TestGKSOpen
 {
-    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
-    RequestByteStream *terminal = sink.get();
+protected:
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+        terminal = sink.get();
+        workstation = gks::openTek4107WithSink(std::move(sink));
+        ASSERT_NE(nullptr, workstation);
+    }
 
-    const std::unique_ptr<gks::Workstation> workstation =
-        gks::openTek4107WithSink(std::move(sink));
+    RequestByteStream *terminal = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+};
 
-    ASSERT_NE(nullptr, workstation);
-    EXPECT_NE(std::string::npos, terminal->output.find("\x1bRW\x20\x60\x60\x20\x40#ow$_"));
+TEST_F(TestTek4107Output, opensThe4107WithItsFullRasterWindow)
+{
+    const std::string &commands = terminal->output;
+
+    EXPECT_NE(std::string::npos, commands.find("\x1bRW\x20\x60\x60\x20\x40#ow$_"));
 }
 
-TEST_F(TestTerminalRequests, programsThe4107SuperSurfacePalette)
+TEST_F(TestTek4107Output, programsThe4107SuperSurfacePalette)
 {
-    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
-    RequestByteStream *terminal = sink.get();
-    const std::unique_ptr<gks::Workstation> workstation =
-        gks::openTek4107WithSink(std::move(sink));
-    ASSERT_NE(nullptr, workstation);
     terminal->output.clear();
 
     workstation->setColor(15, {0.25f, 0.5f, 0.75f});
@@ -273,13 +279,8 @@ TEST_F(TestTerminalRequests, programsThe4107SuperSurfacePalette)
     EXPECT_EQ("\x1bTG!4?A9C2D;", terminal->output);
 }
 
-TEST_F(TestTerminalRequests, selectsThe4107NativeDashedLineStyle)
+TEST_F(TestTek4107Output, selectsThe4107NativeDashedLineStyle)
 {
-    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
-    RequestByteStream *terminal = sink.get();
-    const std::unique_ptr<gks::Workstation> workstation =
-        gks::openTek4107WithSink(std::move(sink));
-    ASSERT_NE(nullptr, workstation);
     terminal->output.clear();
     const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
     const std::vector<Gpoint> points{{0, 0}, {1, 1}};
@@ -291,13 +292,8 @@ TEST_F(TestTerminalRequests, selectsThe4107NativeDashedLineStyle)
     EXPECT_EQ(0u, terminal->output.find("\x1bMV7\x1bML?"));
 }
 
-TEST_F(TestTerminalRequests, selectsThe4107NativeMarkerAtTheHighestColorIndex)
+TEST_F(TestTek4107Output, selectsThe4107NativeMarkerAtTheHighestColorIndex)
 {
-    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
-    RequestByteStream *terminal = sink.get();
-    const std::unique_ptr<gks::Workstation> workstation =
-        gks::openTek4107WithSink(std::move(sink));
-    ASSERT_NE(nullptr, workstation);
     terminal->output.clear();
     const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
 
@@ -307,6 +303,35 @@ TEST_F(TestTerminalRequests, selectsThe4107NativeMarkerAtTheHighestColorIndex)
     ASSERT_TRUE(drawn);
     ASSERT_TRUE(written);
     EXPECT_EQ("\x1bML?\x1bMM0\x1bLH\x20\x60\x60\x20\x40", terminal->output);
+}
+
+TEST_F(TestTek4107Output, emitsThe4107NativeGraphicText)
+{
+    terminal->output.clear();
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::Text text{{0.25f, 0.25f}, {0.09f, 0}, {0, 0.09f}, "A", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STRING}, 15, 1, 0};
+
+    workstation->drawText(text, transform);
+    const bool written = workstation->update();
+
+    ASSERT_TRUE(written);
+    EXPECT_EQ("\x1bMQ1\x1bMG1\x1bMN0\x1bMR00\x1bMC090\x1bMT?"
+        "\x1bLF\x20\x65\x66\x20\x46\x1bLT1A", terminal->output);
+}
+
+TEST_F(TestTek4107Output, reportsTheNativeGraphicTextExtent)
+{
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::Text text{{0.25f, 0.25f}, {0.09f, 0}, {0, 0.09f}, "A", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STRING}, 15, 1, 0};
+    Gextent extent{};
+
+    const bool realized = workstation->textExtent(text, transform, extent);
+
+    ASSERT_TRUE(realized);
+    EXPECT_FLOAT_EQ(0.32f, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(0.34f, extent.corner_3.y);
 }
 
 TEST_F(TestTerminalRequests, mapsThe4205GinReportToFullCoordinates)

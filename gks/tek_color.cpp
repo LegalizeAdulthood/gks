@@ -114,7 +114,7 @@ constexpr TekColorProfile tek4105{
 
 constexpr TekColorProfile tek4107{
     gks::tek4107Width, gks::tek4107Height, gks::tek4107Colors.data(), gks::tek4107ColorCount,
-    "", "\x1bTM111", "", toTektronixRgb, 0, 0, {}, -1, 7
+    "", "\x1bTM111", "", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", -1, 7
 };
 
 constexpr TekColorProfile tek4205{
@@ -170,7 +170,7 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
 {
     // Both terminals document fixed-size glyphs. Keep other
     // characters on the stroke path until their native metrics are known.
-    if (profile.graphicGlyphHeight == 0 || text.font.font != 1 || text.font.prec != GP_STRING
+    if (text.font.font != 1 || text.font.prec != GP_STRING
         || text.expansion != 1 || text.spacing != 0 || text.path != GTP_RIGHT
         || text.string.empty() || text.string.size() > static_cast<std::size_t>(profile.width)
         || !std::all_of(text.string.begin(), text.string.end(),
