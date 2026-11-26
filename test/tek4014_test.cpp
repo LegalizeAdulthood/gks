@@ -2588,6 +2588,18 @@ TEST_P(TestTekColorCellArray, drawsClippedPanelsInDirectedRowOrder)
         + panel(0, 4, 8, 10, 10) + panel(4, 2, 8, 4, 10)}), drawing());
 }
 
+TEST_P(TestTekColorCellArray, coalescesAdjacentCellsOfTheSameColor)
+{
+    dimensions = {3, 1};
+    colors[1] = colors[0];
+    colors[2] = lastColor - 5;
+
+    ASSERT_NO_FATAL_FAILURE(submit());
+
+    EXPECT_EQ((TerminalBytes{panel(lastColor, 0, 0, 5, 4)
+        + panel(lastColor - 5, 5, 0, 8, 4)}), drawing());
+}
+
 TEST_P(TestTekColorCellArray, usesForegroundForAnUnavailableColor)
 {
     colors[0] = lastColor + 1;

@@ -460,13 +460,22 @@ public:
             return;
         }
 
-        // GLI GCELLA submits one solid panel per indexed cell in row order.
+        // Group each horizontal color run before clipping its edge-free panel.
         for (Guint row = 0; row < array.dimensions.y_dim; ++row)
         {
-            for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+            Guint first = 0;
+            while (first < array.dimensions.x_dim)
             {
-                appendCellPanel(array.cellRectangle(column, row), array.colorAt(column, row),
-                    bounds, transform, scale, output);
+                const Gint color = array.colorAt(first, row);
+                Guint end = first + 1;
+                while (end < array.dimensions.x_dim && array.colorAt(end, row) == color)
+                {
+                    ++end;
+                }
+                Grect run = array.cellRectangle(first, row);
+                run.lr.x = array.cellRectangle(end - 1, row).lr.x;
+                appendCellPanel(run, color, bounds, transform, scale, output);
+                first = end;
             }
         }
     }
