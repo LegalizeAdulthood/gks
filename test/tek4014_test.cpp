@@ -2448,6 +2448,116 @@ protected:
     }
 };
 
+class TestTekPixelReadback : public TekColorFillCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+public:
+    TestTekPixelReadback() : TekColorFillCapture(GetParam()) {}
+
+protected:
+    void draw(Gidim dimensions, Gint *cells)
+    {
+        Grect rectangle{{0, 0.5f}, {0.5f, 0}};
+        ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, cells));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    const Gint highestColor = GetParam() == GWSTYPE_TEK4205 ? 15 : 7;
+    const Gpoint sample{0.25f, 0.125f};
+};
+
+TEST_P(TestTekPixelReadback, readsHighestCellColor)
+{
+    Gint cell = highestColor;
+    ASSERT_NO_FATAL_FAILURE(draw({1, 1}, &cell));
+    Gint color = -1;
+
+    const Gint status = ginqpixel(wsId, &sample, &color);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(cell, color);
+}
+
+TEST_P(TestTekPixelReadback, readsRowsTopToBottom)
+{
+    Gint cells[]{highestColor, highestColor - 6};
+    ASSERT_NO_FATAL_FAILURE(draw({1, 2}, cells));
+    const Gpoint upperLeft{0.25f, 0.3125f};
+    const Gipoint dimensions{1, 3};
+    Gint colors[3]{};
+    Gpxarray array{GABSENT, colors};
+
+    const Gint status = ginqpixelarray(wsId, &upperLeft, &dimensions, 3, &array);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::vector<Gint> expected{cells[0], cells[0], cells[1]};
+    EXPECT_EQ(expected, (std::vector<Gint>{colors, colors + 3}));
+}
+
+TEST_P(TestTekPixelReadback, retainsIndicesWhenPaletteChanges)
+{
+    Gint cell = highestColor;
+    ASSERT_NO_FATAL_FAILURE(draw({1, 1}, &cell));
+    Gcobundl replacement{0.25f, 0.5f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, cell, &replacement));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    Gint color = -1;
+
+    const Gint status = ginqpixel(wsId, &sample, &color);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(cell, color);
+}
+
+TEST_P(TestTekPixelReadback, readsBackgroundAfterClear)
+{
+    Gint cell = highestColor;
+    ASSERT_NO_FATAL_FAILURE(draw({1, 1}, &cell));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    Gint color = -1;
+
+    const Gint status = ginqpixel(wsId, &sample, &color);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(0, color);
+}
+
+TEST_P(TestTekPixelReadback, reportsClippedSamples)
+{
+    Gint cell = highestColor;
+    ASSERT_NO_FATAL_FAILURE(draw({1, 1}, &cell));
+    const Gpoint upperLeft{-0.0625f, 0.125f};
+    const Gipoint dimensions{2, 1};
+    Gint colors[2]{};
+    Gpxarray array{GABSENT, colors};
+
+    const Gint status = ginqpixelarray(wsId, &upperLeft, &dimensions, 2, &array);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GPRESENT, array.covalid);
+    EXPECT_EQ((std::vector<Gint>{-1, highestColor}), (std::vector<Gint>{colors, colors + 2}));
+}
+
+TEST_P(TestTekPixelReadback, tracksReplayedCellsAtTheNewViewport)
+{
+    Gint cell = highestColor;
+    ASSERT_NO_FATAL_FAILURE(draw({1, 1}, &cell));
+    Glimit viewport{0, 8, 0, 8};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const Gpoint oldLocation{0.75f, 0.25f};
+    Gint color = -1;
+
+    const Gint status = ginqpixel(wsId, &oldLocation, &color);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(0, color);
+}
+
+INSTANTIATE_TEST_SUITE_P(Terminals, TestTekPixelReadback,
+    testing::Values(GWSTYPE_TEK4205),
+    [](const testing::TestParamInfo<Gwstype> &info) { return tekColorTestName(info.param); });
+
 TEST_P(TestTekColorCellArray, drawsClippedPanelsInDirectedRowOrder)
 {
     rectangle = {{0.75f, 0.25f}, {-0.25f, 0.75f}};

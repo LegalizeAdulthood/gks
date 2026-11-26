@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <vector>
 
 namespace gks
 {
@@ -17,6 +18,106 @@ struct CellPixelRect
 
     int width() const { return right - left; }
     int height() const { return bottom - top; }
+};
+
+// Keeps terminal output queued separately from the last successful write.
+class TerminalRasterShadow
+{
+public:
+    TerminalRasterShadow(Gint width, Gint height)
+        : width(width), height(height),
+          queued(static_cast<std::size_t>(width) * height, unknown), transmitted(queued)
+    {
+    }
+
+    // Bounds are half-open and use upward device coordinates.
+    void fill(Gint left, Gint bottom, Gint right, Gint top, Gint color)
+    {
+        left = std::max(0, left);
+        right = std::min(width, right);
+        bottom = std::max(0, bottom);
+        top = std::min(height, top);
+        if (left >= right || bottom >= top)
+        {
+            return;
+        }
+        for (Gint y = bottom; y < top; ++y)
+        {
+            std::fill_n(queued.data() + offset(left, y), right - left, color);
+        }
+        allUnknown = false;
+        changed = true;
+    }
+
+    void clear()
+    {
+        std::fill(queued.begin(), queued.end(), 0);
+        allUnknown = false;
+        changed = true;
+    }
+
+    // Native shapes with unverified raster coverage cannot establish pixel indices.
+    void invalidate()
+    {
+        if (!allUnknown)
+        {
+            std::fill(queued.begin(), queued.end(), unknown);
+            allUnknown = true;
+            changed = true;
+        }
+    }
+
+    void outputCompleted(bool written)
+    {
+        if (!written)
+        {
+            invalidate();
+        }
+        if (changed)
+        {
+            transmitted = queued;
+            changed = false;
+        }
+    }
+
+    bool read(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
+        std::size_t stride) const
+    {
+        if (upperLeft.x < 0 || dimensions.x <= 0 || dimensions.y <= 0
+            || dimensions.x > width - upperLeft.x || upperLeft.y >= height
+            || upperLeft.y < dimensions.y - 1)
+        {
+            return false;
+        }
+        for (Gint row = 0; row < dimensions.y; ++row)
+        {
+            const Gint *first = transmitted.data() + offset(upperLeft.x, upperLeft.y - row);
+            if (std::find(first, first + dimensions.x, unknown) != first + dimensions.x)
+            {
+                return false;
+            }
+        }
+        for (Gint row = 0; row < dimensions.y; ++row)
+        {
+            std::copy_n(transmitted.data() + offset(upperLeft.x, upperLeft.y - row),
+                dimensions.x, colors + row * stride);
+        }
+        return true;
+    }
+
+private:
+    std::size_t offset(Gint x, Gint y) const
+    {
+        return static_cast<std::size_t>(y) * width + x;
+    }
+
+    static constexpr Gint unknown = -1;
+    Gint width;
+    Gint height;
+    std::vector<Gint> queued;
+    std::vector<Gint> transmitted;
+    bool allUnknown = true;
+    bool changed = false;
 };
 
 // Use half-open pixel bounds so a sample on a shared edge belongs to one cell.

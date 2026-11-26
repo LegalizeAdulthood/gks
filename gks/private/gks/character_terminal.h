@@ -87,6 +87,10 @@ public:
     virtual ~TerminalProtocol() = default;
     virtual void outputCompleted([[maybe_unused]] bool written) {}
     virtual void open(std::string &output) = 0;
+    virtual bool supportsPixelReadback() const { return false; }
+    virtual bool readPixels([[maybe_unused]] Gipoint upperLeft,
+        [[maybe_unused]] Gipoint dimensions, [[maybe_unused]] Gint *colors,
+        [[maybe_unused]] std::size_t stride) const { return false; }
     virtual bool supportsRequests() const { return false; }
     virtual bool supportsContinuousInput() const { return false; }
     virtual void beginInput([[maybe_unused]] const InputPrompt &prompt,

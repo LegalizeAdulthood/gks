@@ -566,6 +566,17 @@ public:
         return written;
     }
 
+    bool supportsPixelReadback() const override
+    {
+        return protocol->supportsPixelReadback();
+    }
+
+    bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
+        std::size_t stride) const override
+    {
+        return protocol->readPixels(upperLeft, dimensions, colors, stride);
+    }
+
     bool supportsInteractiveInput() const override
     {
         return sink->supportsRead() && protocol->supportsRequests();

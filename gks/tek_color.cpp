@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/polyline.h>
+#include <gks/raster_cell.h>
 #include <gks/tek4105.h>
 #include <gks/tek4205.h>
 #include <gks/tek_gin.h>
@@ -272,12 +273,23 @@ class TekColorProtocol : public gks::TerminalProtocol
 {
 public:
     explicit TekColorProtocol(const TekColorProfile &profile, bool interactive = false)
-        : profile(profile), interactive(interactive), palette(profile.initialPalette, profile.initialPalette + profile.colorCount)
+        : profile(profile), interactive(interactive),
+          palette(profile.initialPalette, profile.initialPalette + profile.colorCount),
+          raster(profile.width, profile.height)
     {
+    }
+
+    bool supportsPixelReadback() const override { return &profile == &tek4205; }
+
+    bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
+        std::size_t stride) const override
+    {
+        return supportsPixelReadback() && raster.read(upperLeft, dimensions, colors, stride);
     }
 
     void outputCompleted(bool written) override
     {
+        raster.outputCompleted(written);
         lineColor.outputCompleted(written);
         lineStyle.outputCompleted(written);
         markerSymbol.outputCompleted(written);
@@ -307,6 +319,7 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output) override
     {
+        raster.invalidate();
         appendLineStyle(tekLineStyle(lineType), output);
         appendLineColor(colorIndex, output);
         output.append("\x1bLF");
@@ -330,6 +343,7 @@ public:
         default: return false;
         }
         appendLineColor(colorIndex, output);
+        raster.invalidate();
         if (markerSymbol.select(markerNumber))
         {
             output.append("\x1bMM");
@@ -351,6 +365,7 @@ public:
         extent = layout->extent;
         if (output)
         {
+            raster.invalidate();
             // RW, RA and TG establish the view and palette. The 4205 also
             // needs string precision and overstrike. The 4105's MG command
             // applies to alphatext, so its Graphic Text setup is empty.
@@ -472,6 +487,7 @@ public:
             return false;
         }
 
+        raster.invalidate();
         appendPanel(devicePoints, -colorIndex, colorIndex, output);
         return true;
     }
@@ -490,6 +506,7 @@ public:
 
     void clear(std::string &output) override
     {
+        raster.clear();
         lineColor = {};
         markerSymbol = {};
         panelPattern = {};
@@ -605,6 +622,7 @@ private:
 
         appendPanel({first, {last.x, first.y}, last, {first.x, last.y}},
             -colorIndex, colorIndex, output);
+        recordCell(first, last, colorIndex);
     }
 
     void appendMappedPanel(const std::vector<Gpoint> &points, const Gtran &transform,
@@ -621,6 +639,7 @@ private:
         {
             devicePoints.push_back(gks::mapWorkstationPoint(point, transform, scale));
         }
+        raster.invalidate();
         appendPanel(devicePoints, pattern, colorIndex, output);
     }
 
@@ -701,9 +720,16 @@ private:
         }
     }
 
+    void recordCell(const Gpoint &first, const Gpoint &last, Gint color)
+    {
+        raster.fill(static_cast<Gint>(std::lround(first.x)),
+            static_cast<Gint>(std::lround(first.y)), static_cast<Gint>(std::lround(last.x)),
+            static_cast<Gint>(std::lround(last.y)), color);
+    }
     const TekColorProfile &profile;
     bool interactive;
     std::vector<Gcobundl> palette;
+    mutable gks::TerminalRasterShadow raster;
     bool usedPanel = false;
     gks::TerminalAttribute<Gint> lineColor;
     gks::TerminalAttribute<Gint> lineStyle;
