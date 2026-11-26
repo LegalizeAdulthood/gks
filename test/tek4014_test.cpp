@@ -364,6 +364,21 @@ TEST_F(TestTek4207Output, clipsANativePatternPanel)
     EXPECT_EQ(0u, terminal->output.find("\x1bML?\x1bMPA0\x1bLP\x20\x65\x66\x20\x46"));
 }
 
+TEST_F(TestTek4207Output, readsAReversedClippedCellNearTheFarRasterEdge)
+{
+    const Gtran transform{{0, 639, 0, 479}, {0, 639, 0, 479}};
+    const gks::CellArray array{{{639, 479}, {620, 450}}, {2, 1}, 2, {15, 1},
+        Glimit{625, 638, 452, 478}};
+    workstation->cellArray(array, transform);
+    ASSERT_TRUE(workstation->update());
+    Gint color = -1;
+
+    const bool read = workstation->readPixels({637, 477}, {1, 1}, &color, 1);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(15, color);
+}
+
 class TestTek4107Output : public TestGKSOpen
 {
 protected:
@@ -2731,7 +2746,7 @@ protected:
         ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
     }
 
-    const Gint highestColor = GetParam() == GWSTYPE_TEK4205 ? 15 : 7;
+    const Gint highestColor = GetParam() == GWSTYPE_TEK4105 ? 7 : 15;
     const Gpoint sample{0.25f, 0.125f};
 };
 
@@ -2824,8 +2839,11 @@ TEST_P(TestTekPixelReadback, tracksReplayedCellsAtTheNewViewport)
 }
 
 INSTANTIATE_TEST_SUITE_P(Terminals, TestTekPixelReadback,
-    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205),
-    [](const testing::TestParamInfo<Gwstype> &info) { return tekColorTestName(info.param); });
+    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205, GWSTYPE_TEK4207),
+    [](const testing::TestParamInfo<Gwstype> &info)
+    {
+        return info.param == GWSTYPE_TEK4207 ? "Tek4207" : tekColorTestName(info.param);
+    });
 
 TEST_P(TestTekColorCellArray, drawsClippedPanelsInDirectedRowOrder)
 {
