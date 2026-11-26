@@ -350,6 +350,20 @@ TEST_F(TestTek4207Output, reportsTheNativeGraphicTextExtent)
     EXPECT_FLOAT_EQ(0.34f, extent.corner_3.y);
 }
 
+TEST_F(TestTek4207Output, clipsANativePatternPanel)
+{
+    terminal->output.clear();
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::FillArea area{{{0, 0}, {0.5f, 0}, {0.5f, 0.5f}},
+        Glimit{0.25f, 0.75f, 0, 1}, GPATTERN, 16, 15, {}, {}, {}, {}};
+
+    workstation->fillArea(area, transform);
+    const bool written = workstation->update();
+
+    ASSERT_TRUE(written);
+    EXPECT_EQ(0u, terminal->output.find("\x1bML?\x1bMPA0\x1bLP\x20\x65\x66\x20\x46"));
+}
+
 class TestTek4107Output : public TestGKSOpen
 {
 protected:
