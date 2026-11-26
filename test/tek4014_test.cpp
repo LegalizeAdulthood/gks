@@ -270,6 +270,31 @@ TEST_F(TestTek4207Output, opensTheFullFourBitRasterWindow)
         "\x1bRD14\x1bRC1\x1bTM110\x1bRW\x20\x60\x60\x20\x40#ow$_"));
 }
 
+TEST_F(TestTek4207Output, programsSurfaceOneAtIndexFifteen)
+{
+    terminal->output.clear();
+
+    workstation->setColor(15, {0.25f, 0.5f, 0.75f});
+    const bool written = workstation->update();
+
+    ASSERT_TRUE(written);
+    EXPECT_EQ("\x1bTG14?A9C2D;", terminal->output);
+}
+
+TEST_F(TestTek4207Output, reusesAnIdenticalRgbPaletteEntry)
+{
+    const Gcobundl color{0.25f, 0.5f, 0.75f};
+    workstation->setColor(15, color);
+    ASSERT_TRUE(workstation->update());
+    terminal->output.clear();
+
+    workstation->setColor(15, color);
+    const bool written = workstation->update();
+
+    ASSERT_TRUE(written);
+    EXPECT_TRUE(terminal->output.empty());
+}
+
 class TestTek4107Output : public TestGKSOpen
 {
 protected:
