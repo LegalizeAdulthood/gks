@@ -7,6 +7,7 @@
 #include <gks/workstation.h>
 #include <gks/tek4014.h>
 #include <gks/tek4105.h>
+#include <gks/tek4107.h>
 #include <gks/tek4205.h>
 #include <gks/polyline.h>
 
@@ -540,6 +541,8 @@ static const WorkstationType g_workstationTypes[] =
     tekStorageWorkstationType(GWSTYPE_TEK4010, gks::tek4010Width,
         gks::tek4010Height, gks::openTek4010),
     hp2648aWorkstationType(),
+    tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
+        gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),

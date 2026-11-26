@@ -2,6 +2,7 @@
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
 #include <gks/tek4105.h>
+#include <gks/tek4107.h>
 #include <gks/tek4205.h>
 #include <gks/tek_gin.h>
 
@@ -109,6 +110,11 @@ constexpr TekColorProfile tek4105{
     "", "", "", toTektronixHls, 5, 7, {}
 };
 
+constexpr TekColorProfile tek4107{
+    gks::tek4107Width, gks::tek4107Height, gks::tek4107Colors.data(), gks::tek4107ColorCount,
+    "", "\x1bTM111", "", toTektronixRgb, 0, 0, {}
+};
+
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
     // Give view 1 a four-bit surface and select RGB with opaque overlay.
@@ -162,7 +168,7 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
 {
     // Both terminals document fixed-size glyphs. Keep other
     // characters on the stroke path until their native metrics are known.
-    if (text.font.font != 1 || text.font.prec != GP_STRING
+    if (profile.graphicGlyphHeight == 0 || text.font.font != 1 || text.font.prec != GP_STRING
         || text.expansion != 1 || text.spacing != 0 || text.path != GTP_RIGHT
         || text.string.empty() || text.string.size() > static_cast<std::size_t>(profile.width)
         || !std::all_of(text.string.begin(), text.string.end(),
@@ -755,7 +761,7 @@ private:
 std::unique_ptr<gks::Workstation> openTekColor(
     std::unique_ptr<gks::TerminalByteSink> sink, const TekColorProfile &profile)
 {
-    const bool interactive = sink && sink->supportsRead();
+    const bool interactive = &profile != &tek4107 && sink && sink->supportsRead();
     return gks::openCharacterTerminal(std::move(sink),
         std::make_unique<TekColorProtocol>(profile, interactive));
 }
@@ -791,6 +797,17 @@ std::unique_ptr<gks::Workstation> gks::openTek4105WithSink(
     std::unique_ptr<TerminalByteSink> sink)
 {
     return openTekColor(std::move(sink), tek4105);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4107(const Gconn *connection)
+{
+    return openTek4107WithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4107WithSink(
+    std::unique_ptr<TerminalByteSink> sink)
+{
+    return openTekColor(std::move(sink), tek4107);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4205(const Gconn *connection)

@@ -256,7 +256,7 @@ TEST_F(TestGKSOpen, gksLevel)
 
 TEST_F(TestGKSOpen, availableWorkstationTypes)
 {
-    const Gint numWsTypes{11};
+    const Gint numWsTypes{12};
     Gint start{};
     int wsTypeValues[numWsTypes];
     for (int &wsTypeValue : wsTypeValues)
@@ -271,7 +271,7 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
     ASSERT_EQ(GERROR_NONE, status);
     std::vector<Gwstype> expected{GWSTYPE_TEK4105, GWSTYPE_TEK4014,
         GWSTYPE_TEK4205, GWSTYPE_TEK4014_ENHANCED, GWSTYPE_TEK4010, GWSTYPE_HP2648A,
-        GWSTYPE_GKSM_INPUT, GWSTYPE_GKSM_OUTPUT, GWSTYPE_WISS};
+        GWSTYPE_TEK4107, GWSTYPE_GKSM_INPUT, GWSTYPE_GKSM_OUTPUT, GWSTYPE_WISS};
 #ifdef GKS_HAVE_X11
     expected.push_back(GWSTYPE_X11);
 #endif
@@ -282,6 +282,17 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
     ASSERT_EQ(numAvailTypes, wsTypes.number);
     EXPECT_EQ(expected, std::vector<Gwstype>(wsTypes.integers,
         wsTypes.integers + wsTypes.number));
+}
+
+TEST_F(TestGKSOpen, reportsTheTek4107RasterDimensions)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(GWSTYPE_TEK4107, &size);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(640, size.raster.x);
+    EXPECT_EQ(480, size.raster.y);
 }
 
 class TestWiss : public TestGKSOpen

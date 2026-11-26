@@ -7,6 +7,7 @@
 #include <gks/request_input.h>
 #include <gks/tek4014.h>
 #include <gks/tek4105.h>
+#include <gks/tek4107.h>
 #include <gks/tek4205.h>
 
 #include <algorithm>
@@ -242,6 +243,18 @@ TEST_F(TestTerminalRequests, decodesAFragmentedHpCursorReport)
     EXPECT_FLOAT_EQ(80, report.position.x);
     EXPECT_FLOAT_EQ(40, report.position.y);
     EXPECT_EQ("\x1b*dK\x1b*s4^\x11\x1b*dL", terminal->output);
+}
+
+TEST_F(TestTerminalRequests, opensThe4107WithItsFullRasterWindow)
+{
+    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+    RequestByteStream *terminal = sink.get();
+
+    const std::unique_ptr<gks::Workstation> workstation =
+        gks::openTek4107WithSink(std::move(sink));
+
+    ASSERT_NE(nullptr, workstation);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1bRW\x20\x60\x60\x20\x40#ow$_"));
 }
 
 TEST_F(TestTerminalRequests, mapsThe4205GinReportToFullCoordinates)
