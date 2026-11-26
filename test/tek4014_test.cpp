@@ -3581,6 +3581,48 @@ protected:
     }
 };
 
+TEST_F(TestHp2648aCellArray, readsMonochromeForeground)
+{
+    ASSERT_NO_FATAL_FAILURE(submit());
+    const Gpoint sample{0.25f, 0.25f};
+    Gint color = -1;
+
+    const Gint status = ginqpixel(wsId, &sample, &color);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1, color);
+}
+
+TEST_F(TestHp2648aCellArray, readsBackgroundAfterErasingGraphics)
+{
+    ASSERT_NO_FATAL_FAILURE(submit());
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    const Gpoint sample{0.25f, 0.25f};
+    Gint color = -1;
+
+    const Gint status = ginqpixel(wsId, &sample, &color);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(0, color);
+}
+
+TEST_F(TestHp2648aCellArray, readsReplayedCellAtItsNewLocation)
+{
+    Glimit initialViewport{0, 8, 0, 8};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &initialViewport));
+    ASSERT_NO_FATAL_FAILURE(submit());
+    Glimit smallerViewport{0, 4, 0, 4};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &smallerViewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const Gpoint sample{0.75f, 0.25f};
+    Gint color = -1;
+
+    const Gint status = ginqpixel(wsId, &sample, &color);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(0, color);
+}
+
 TEST_F(TestHp2648aCellArray, clipsReversedCellsToRectanglesSpansAndAPoint)
 {
     rectangle = {{0.75f, 0.25f}, {-0.25f, 0.75f}};

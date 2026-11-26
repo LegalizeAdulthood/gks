@@ -109,7 +109,21 @@ public:
         }
     }
 
+    bool supportsPixelReadback() const override { return true; }
+
+    bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
+        std::size_t stride) const override
+    {
+        return raster.read(upperLeft, dimensions, colors, stride);
+    }
+
     void outputCompleted(bool written) override
+    {
+        raster.outputCompleted(written);
+        resetAttributes(written);
+    }
+
+    void resetAttributes(bool written)
     {
         drawingColor.outputCompleted(written);
         vectorPattern.outputCompleted(written);
@@ -123,6 +137,13 @@ public:
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output) override
+    {
+        raster.invalidate();
+        appendVector(devicePoints, lineType, colorIndex, output);
+    }
+
+    void appendVector(const std::vector<Gpoint> &devicePoints, Gint lineType,
+        Gint colorIndex, std::string &output)
     {
         selectVectorSettings(colorIndex, linePattern(lineType), output);
 
@@ -146,6 +167,7 @@ public:
             return false;
         }
 
+        raster.invalidate();
         appendDot(deviceCenter, colorIndex, output);
         return true;
     }
@@ -224,6 +246,7 @@ public:
         extent = {{upper.x, lower.y}, lower, {upper.x, lower.y}, upper, {lower.x, upper.y}};
         if (output)
         {
+            raster.invalidate();
             std::string parameters;
             selectDrawingColor(text.colorIndex, parameters);
             selectSolidAreaPattern(parameters);
@@ -254,7 +277,8 @@ public:
 
     void clear(std::string &output) override
     {
-        outputCompleted(false);
+        raster.clear();
+        resetAttributes(false);
         output.append("\x1b*dA");
     }
 
@@ -264,6 +288,7 @@ public:
     }
 
 private:
+    mutable gks::TerminalRasterShadow raster{gks::hp2648aWidth, gks::hp2648aHeight};
     static constexpr int bottomRow = gks::hp2648aHeight - 1;
 
     void selectDrawingColor(Gint colorIndex, std::string &parameters) const
@@ -326,12 +351,14 @@ private:
         }
         else if (cell.width() > 1 || cell.height() > 1)
         {
-            polyline({lower, upper}, GLN_SOLID, color, output);
+            appendVector({lower, upper}, GLN_SOLID, color, output);
         }
         else
         {
             appendDot(lower, color, output);
         }
+        raster.fill(cell.left, bottomRow - cell.bottom + 1, cell.right,
+            bottomRow - cell.top + 1, color == 0 ? 0 : 1);
     }
 
     void appendDot(const Gpoint &point, Gint colorIndex, std::string &output)
