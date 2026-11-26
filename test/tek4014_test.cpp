@@ -1203,6 +1203,35 @@ TEST_F(TestTek4208, selectsNativeMarkerAndColor)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bML?\x1bMM0\x1bLH"));
 }
 
+TEST_F(TestTek4208, emitsNativeGraphicText)
+{
+    Glimit viewport{0, 100, 0, 100};
+    Gpoint anchor{0.25f, 0.25f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.09f));
+
+    const Gint status = gtext(&anchor, "A");
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bLT1A"));
+}
+
+TEST_F(TestTek4208, selectsANativePanelPattern)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(16));
+    Gpoint points[]{{0.25f, 0.25f}, {0.5f, 0.25f}, {0.5f, 0.5f}};
+
+    const Gint status = gfillarea(numOf(points), points);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMPA0\x1bLP"));
+}
+
 class TestLevelMaOutputFacilities : public TestGKSOpen,
     public testing::WithParamInterface<Gwstype>
 {
