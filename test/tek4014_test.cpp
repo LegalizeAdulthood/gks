@@ -1407,6 +1407,21 @@ public:
     TestTekColorLine() : TekColorLineCapture(GetParam()) {}
 };
 
+TEST_P(TestTekColorLine, reusesTheSelectedMarker)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NE(std::string::npos, readOutput().bytes.find("\x1bMM"));
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(std::string::npos, readOutput().bytes.find("\x1bMM", offset));
+}
+
 TEST_P(TestTekColorLine, reusesCompatibleDashedStyle)
 {
     ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
@@ -2464,7 +2479,9 @@ TEST_P(TestTekPanelPatternAlignment, keepsTheNativePanelPatternAfterGeometryChan
 
     ASSERT_NO_FATAL_FAILURE(submit());
 
-    EXPECT_EQ((TerminalBytes{original.bytes.substr(4)}), drawing());
+    const std::size_t beginPanel = original.bytes.find("\x1bLP");
+    ASSERT_NE(std::string::npos, beginPanel);
+    EXPECT_EQ((TerminalBytes{original.bytes.substr(beginPanel)}), drawing());
 }
 
 TEST_P(TestTekPanelPatternAlignment, keepsTheNativePanelPatternOnRemappedReplay)
@@ -2958,7 +2975,7 @@ TEST_P(TestTerminalMarkerScale, keepsTheDotAtItsMinimumSize)
     ASSERT_NO_FATAL_FAILURE(submit());
 
     const bool colorTerminal = GetParam() == GWSTYPE_TEK4105 || GetParam() == GWSTYPE_TEK4205;
-    EXPECT_EQ((TerminalBytes{nominal.bytes.substr(colorTerminal ? 4 : 0)}),
+    EXPECT_EQ((TerminalBytes{nominal.bytes.substr(colorTerminal ? 8 : 0)}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 

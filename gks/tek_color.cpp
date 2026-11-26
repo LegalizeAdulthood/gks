@@ -280,6 +280,8 @@ public:
     {
         lineColor.outputCompleted(written);
         lineStyle.outputCompleted(written);
+        markerSymbol.outputCompleted(written);
+        panelPattern.outputCompleted(written);
     }
 
     void open(std::string &output) override
@@ -324,8 +326,11 @@ public:
         default: return false;
         }
         appendLineColor(colorIndex, output);
-        output.append("\x1bMM");
-        appendInteger(markerNumber, output);
+        if (markerSymbol.select(markerNumber))
+        {
+            output.append("\x1bMM");
+            appendInteger(markerNumber, output);
+        }
         output.append("\x1bLH");
         appendAddress(deviceCenter, output);
         return true;
@@ -461,6 +466,8 @@ public:
     void clear(std::string &output) override
     {
         lineColor = {};
+        markerSymbol = {};
+        panelPattern = {};
         if (lineStyle.current() != 0)
         {
             lineStyle = {};
@@ -592,9 +599,12 @@ private:
     {
         appendLineStyle(0, output);
         appendLineColor(colorIndex, output);
-        output.append("\x1bMP");
-        // A nonpositive fill pattern selects a solid surface color.
-        appendInteger(pattern, output);
+        if (panelPattern.select(pattern))
+        {
+            output.append("\x1bMP");
+            // A nonpositive fill pattern selects a solid surface color.
+            appendInteger(pattern, output);
+        }
         output.append("\x1bLP");
         appendAddress(devicePoints.front(), output);
         appendInteger(0, output);
@@ -667,6 +677,8 @@ private:
     bool usedPanel = false;
     gks::TerminalAttribute<Gint> lineColor;
     gks::TerminalAttribute<Gint> lineStyle;
+    gks::TerminalAttribute<Gint> markerSymbol;
+    gks::TerminalAttribute<Gint> panelPattern;
     gks::TekGin gin;
     bool dialogActive = false;
     bool dialogEcho = false;
