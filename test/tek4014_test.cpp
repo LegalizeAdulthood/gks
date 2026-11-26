@@ -321,6 +321,35 @@ TEST_F(TestTek4207Output, drawsANativeMarkerAtTheHighestColorIndex)
     EXPECT_EQ("\x1bML?\x1bMM0\x1bLH\x20\x60\x60\x20\x40", terminal->output);
 }
 
+TEST_F(TestTek4207Output, emitsNativeGraphicText)
+{
+    terminal->output.clear();
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::Text text{{0.25f, 0.25f}, {0.09f, 0}, {0, 0.09f}, "A", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STRING}, 15, 1, 0};
+
+    workstation->drawText(text, transform);
+    const bool written = workstation->update();
+
+    ASSERT_TRUE(written);
+    EXPECT_EQ("\x1bMQ1\x1bMG1\x1bMN0\x1bMR00\x1bMC090\x1bMT?"
+        "\x1bLF\x20\x65\x66\x20\x46\x1bLT1A", terminal->output);
+}
+
+TEST_F(TestTek4207Output, reportsTheNativeGraphicTextExtent)
+{
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::Text text{{0.25f, 0.25f}, {0.09f, 0}, {0, 0.09f}, "A", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STRING}, 15, 1, 0};
+    Gextent extent{};
+
+    const bool realized = workstation->textExtent(text, transform, extent);
+
+    ASSERT_TRUE(realized);
+    EXPECT_FLOAT_EQ(0.32f, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(0.34f, extent.corner_3.y);
+}
+
 class TestTek4107Output : public TestGKSOpen
 {
 protected:
