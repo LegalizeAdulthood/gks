@@ -813,6 +813,54 @@ TEST_F(TestWorkstationDescTable, rejectsPatternInquiryOnHp2648a)
     ASSERT_EQ(GERROR_PATTERN_NOT_SUPPORTED, result);
 }
 
+struct TekPatternInquiryCase
+{
+    Gwstype workstation;
+    Gint index;
+    GError error;
+};
+
+class TestTekPredefinedPatternInquiry : public TestWorkstationDescTable,
+    public testing::WithParamInterface<TekPatternInquiryCase>
+{
+};
+
+TEST_P(TestTekPredefinedPatternInquiry, classifiesThePatternIndex)
+{
+    const TekPatternInquiryCase &sample = GetParam();
+    Gptbundl pattern{};
+
+    const Gint status = ginqpredpatrep(sample.workstation, sample.index, 0, &pattern);
+
+    EXPECT_EQ(sample.error, status);
+}
+
+static std::vector<TekPatternInquiryCase> tekPatternInquiryCases()
+{
+    std::vector<TekPatternInquiryCase> cases;
+    for (Gwstype workstation : {GWSTYPE_TEK4105, GWSTYPE_TEK4205})
+    {
+        cases.push_back({workstation, 0, GERROR_INVALID_PATTERN_INDEX});
+        for (Gint index : {1, 16, 50, 174})
+        {
+            cases.push_back({workstation, index, GERROR_PATTERN_NOT_SUPPORTED});
+        }
+        for (Gint index : {17, 49, 175})
+        {
+            cases.push_back({workstation, index, GERROR_PATTERN_REP_NOT_PREDEFINED});
+        }
+    }
+    return cases;
+}
+
+INSTANTIATE_TEST_SUITE_P(ColorTerminals, TestTekPredefinedPatternInquiry,
+    testing::ValuesIn(tekPatternInquiryCases()),
+    [](const testing::TestParamInfo<TekPatternInquiryCase> &info)
+    {
+        const char *model = info.param.workstation == GWSTYPE_TEK4105 ? "Tek4105" : "Tek4205";
+        return model + std::string{"_"} + std::to_string(info.param.index);
+    });
+
 TEST_F(TestWorkstationDescTable, workstationStateTableLengths)
 {
     Gwstables tables{-1, -1, -1, -1, -1, -1};

@@ -252,12 +252,6 @@ Glimit panelBounds(const std::optional<Glimit> &clip, const Glimit &window)
         std::max(window.ymin, clip->ymin), std::min(window.ymax, clip->ymax)};
 }
 
-bool isPredefinedPanelPattern(Gint index)
-{
-    // Both terminals reserve 17 through 49 between standard and dither patterns.
-    return (index >= 1 && index <= 16) || (index >= 50 && index <= 174);
-}
-
 Gint tekLineStyle(Gint lineType)
 {
     switch (lineType)
@@ -422,7 +416,7 @@ public:
             return false;
         }
 
-        const bool patterned = area.interior == GPATTERN && isPredefinedPanelPattern(area.styleIndex);
+        const bool patterned = area.interior == GPATTERN && gks::isTekColorPanelPattern(area.styleIndex);
         if (area.interior != GSOLID && !patterned)
         {
             return false;
