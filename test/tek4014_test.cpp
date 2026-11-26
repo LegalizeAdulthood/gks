@@ -1132,6 +1132,32 @@ private:
     Gwstype type;
 };
 
+class TestTek4208 : public TestTerminalCapture
+{
+protected:
+    TestTek4208() : TestTerminalCapture(GWSTYPE_TEK4208) {}
+};
+
+TEST_F(TestTek4208, opensTheFullFourBitRasterWindow)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_NE(std::string::npos, output.bytes.find(
+        "\x1bRD14\x1bRC1\x1bTM110\x1bRW\x20\x60\x60\x20\x40#ow$_"));
+}
+
+TEST_F(TestTek4208, preservesTheConnectionAndWorkstationType)
+{
+    Gint count = 0;
+    Gwsct connection{};
+
+    const Gint status = ginqwsconntype(wsId, 1, &count, &connection);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GWSTYPE_TEK4208, connection.type);
+    EXPECT_STREQ(path.c_str(), connection.conn);
+}
+
 class TestLevelMaOutputFacilities : public TestGKSOpen,
     public testing::WithParamInterface<Gwstype>
 {
