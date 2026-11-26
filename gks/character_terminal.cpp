@@ -447,11 +447,11 @@ public:
 
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
+        prepareOutput();
         std::string nativeCommands;
         Gextent extent{};
         if (protocol->graphicText(text, transform, extent, &nativeCommands))
         {
-            prepareOutput();
             pending.append(nativeCommands);
             hasDrawing = true;
             return;

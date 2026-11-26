@@ -282,6 +282,10 @@ public:
         lineStyle.outputCompleted(written);
         markerSymbol.outputCompleted(written);
         panelPattern.outputCompleted(written);
+        textState.initialized.outputCompleted(written);
+        textState.rotation.outputCompleted(written);
+        textState.height.outputCompleted(written);
+        textState.color.outputCompleted(written);
     }
 
     void open(std::string &output) override
@@ -350,13 +354,28 @@ public:
             // RW, RA and TG establish the view and palette. The 4205 also
             // needs string precision and overstrike. The 4105's MG command
             // applies to alphatext, so its Graphic Text setup is empty.
-            output->append(profile.graphicTextSetup);
-            output->append("\x1bMN0\x1bMR");
-            appendInteger(layout->rotation, *output);
-            output->append("0\x1bMC0");
-            appendInteger(layout->height, *output);
-            output->append("0\x1bMT");
-            appendInteger(text.colorIndex, *output);
+            if (textState.initialized.select(true))
+            {
+                output->append(profile.graphicTextSetup);
+                output->append("\x1bMN0");
+            }
+            if (textState.rotation.select(layout->rotation))
+            {
+                output->append("\x1bMR");
+                appendInteger(layout->rotation, *output);
+                output->push_back('0');
+            }
+            if (textState.height.select(layout->height))
+            {
+                output->append("\x1bMC0");
+                appendInteger(layout->height, *output);
+                output->push_back('0');
+            }
+            if (textState.color.select(text.colorIndex))
+            {
+                output->append("\x1bMT");
+                appendInteger(text.colorIndex, *output);
+            }
 
             // Position each glyph explicitly. The terminal's cursor
             // advance cannot accumulate error in our realized spacing.
@@ -468,6 +487,7 @@ public:
         lineColor = {};
         markerSymbol = {};
         panelPattern = {};
+        textState = {};
         if (lineStyle.current() != 0)
         {
             lineStyle = {};
@@ -486,6 +506,10 @@ public:
         }
         const bool graphics = gks::usesGraphicsCursor(prompt.function);
         dialogActive = !graphics;
+        if (dialogActive)
+        {
+            textState = {};
+        }
         dialogEcho = dialogActive && prompt.echo == GECHO;
         dialogLabel = {};
         echoedLength = 0;
@@ -679,6 +703,13 @@ private:
     gks::TerminalAttribute<Gint> lineStyle;
     gks::TerminalAttribute<Gint> markerSymbol;
     gks::TerminalAttribute<Gint> panelPattern;
+    struct
+    {
+        gks::TerminalAttribute<bool> initialized;
+        gks::TerminalAttribute<Gint> rotation;
+        gks::TerminalAttribute<Gint> height;
+        gks::TerminalAttribute<Gint> color;
+    } mutable textState;
     gks::TekGin gin;
     bool dialogActive = false;
     bool dialogEcho = false;

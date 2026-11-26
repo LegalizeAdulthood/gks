@@ -1929,6 +1929,20 @@ TEST_P(TestTekGraphicText, emitsNativeGlyphsAtPositionedOrigins)
         "\x1bLF\x20\x65\x66\x20\x46\x1bLT1A" + second}), readOutput());
 }
 
+TEST_P(TestTekGraphicText, reusesTheGraphicTextSettings)
+{
+    ASSERT_NO_FATAL_FAILURE(draw());
+    const std::string first = readOutput().bytes.substr(GetParam().setup.bytes.size());
+    const std::size_t firstGlyph = first.find("\x1bLF");
+    ASSERT_NE(std::string::npos, firstGlyph);
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(draw());
+
+    EXPECT_EQ((TerminalBytes{first.substr(firstGlyph)}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
 TEST_P(TestTekGraphicText, reportsNativeCellExtents)
 {
     Gextent extent{};
