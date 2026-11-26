@@ -1356,7 +1356,6 @@ struct TekColorLineStyle
     const char *name;
     Gint type;
     const char *select;
-    const char *restore;
 };
 
 void PrintTo(const TekColorLineStyle &style, std::ostream *output)
@@ -1378,7 +1377,7 @@ public:
     TestTekColorLineStyle() : TekColorLineCapture(std::get<0>(GetParam())) {}
 };
 
-TEST_P(TestTekColorLineStyle, usesNativeStyleAndRestoresSolid)
+TEST_P(TestTekColorLineStyle, usesNativeStyle)
 {
     const TekColorLineStyle &style = std::get<1>(GetParam());
     ASSERT_EQ(GERROR_NONE, gsetlinetype(style.type));
@@ -1387,15 +1386,15 @@ TEST_P(TestTekColorLineStyle, usesNativeStyleAndRestoresSolid)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     EXPECT_EQ((TerminalBytes{setup.bytes + style.select + lineColorCommand() + tekColorLineMove
-        + tekColorLineDraw + style.restore}), readOutput());
+        + tekColorLineDraw}), readOutput());
 }
 
 INSTANTIATE_TEST_SUITE_P(Standard, TestTekColorLineStyle, testing::Combine(
     testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205),
-    testing::Values(TekColorLineStyle{"Solid", GLN_SOLID, "", ""},
-        TekColorLineStyle{"Dashed", GLN_DASHED, "\x1bMV3", "\x1bMV0"},
-        TekColorLineStyle{"Dotted", GLN_DOTTED, "\x1bMV1", "\x1bMV0"},
-        TekColorLineStyle{"DashDot", GLN_DASHDOT, "\x1bMV2", "\x1bMV0"})),
+    testing::Values(TekColorLineStyle{"Solid", GLN_SOLID, ""},
+        TekColorLineStyle{"Dashed", GLN_DASHED, "\x1bMV3"},
+        TekColorLineStyle{"Dotted", GLN_DOTTED, "\x1bMV1"},
+        TekColorLineStyle{"DashDot", GLN_DASHDOT, "\x1bMV2"})),
     [](const testing::TestParamInfo<TekColorLineStyleCase> &info)
     {
         return std::string{tekColorTestName(std::get<0>(info.param))}
@@ -1407,6 +1406,20 @@ class TestTekColorLine : public TekColorLineCapture, public testing::WithParamIn
 public:
     TestTekColorLine() : TekColorLineCapture(GetParam()) {}
 };
+
+TEST_P(TestTekColorLine, reusesCompatibleDashedStyle)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{std::string{tekColorLineMove} + tekColorLineDraw}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
 
 TEST_P(TestTekColorLine, reusesLineColorAcrossBatches)
 {
@@ -1436,7 +1449,7 @@ TEST_P(TestTekColorLine, replaysRetainedDashStyleAfterRemapping)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ((TerminalBytes{std::string{"\x1b\x0c\x1bMV3"} + lineColorCommand() + tekColorLineMove
-        + "\x1bLG\x20\x60\x60\x20\x42\x1bMV0"}),
+        + "\x1bLG\x20\x60\x60\x20\x42"}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 

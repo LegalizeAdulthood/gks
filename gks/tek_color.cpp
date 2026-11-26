@@ -276,7 +276,11 @@ public:
     {
     }
 
-    void outputCompleted(bool written) override { lineColor.outputCompleted(written); }
+    void outputCompleted(bool written) override
+    {
+        lineColor.outputCompleted(written);
+        lineStyle.outputCompleted(written);
+    }
 
     void open(std::string &output) override
     {
@@ -297,20 +301,12 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output) override
     {
-        const Gint style = tekLineStyle(lineType);
-        if (style != 0)
-        {
-            appendLineStyle(style, output);
-        }
+        appendLineStyle(tekLineStyle(lineType), output);
         appendLineColor(colorIndex, output);
         output.append("\x1bLF");
         appendAddress(devicePoints.front(), output);
         appendDrawCommands(devicePoints, output);
-        if (style != 0)
-        {
-            // Panel boundaries and other primitives share terminal line state.
-            appendLineStyle(0, output);
-        }
+
     }
 
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
@@ -465,6 +461,10 @@ public:
     void clear(std::string &output) override
     {
         lineColor = {};
+        if (lineStyle.current() != 0)
+        {
+            lineStyle = {};
+        }
         output.append("\x1b\x0c");
     }
 
@@ -473,6 +473,10 @@ public:
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
+        if (lineStyle.current() != 0)
+        {
+            lineStyle = {};
+        }
         const bool graphics = gks::usesGraphicsCursor(prompt.function);
         dialogActive = !graphics;
         dialogEcho = dialogActive && prompt.echo == GECHO;
@@ -586,6 +590,7 @@ private:
     void appendPanel(const std::vector<Gpoint> &devicePoints, Gint pattern,
         Gint colorIndex, std::string &output)
     {
+        appendLineStyle(0, output);
         appendLineColor(colorIndex, output);
         output.append("\x1bMP");
         // A nonpositive fill pattern selects a solid surface color.
@@ -607,10 +612,13 @@ private:
         }
     }
 
-    static void appendLineStyle(Gint style, std::string &output)
+    void appendLineStyle(Gint style, std::string &output)
     {
-        output.append("\x1bMV");
-        appendInteger(style, output);
+        if (lineStyle.select(style))
+        {
+            output.append("\x1bMV");
+            appendInteger(style, output);
+        }
     }
 
     void appendLineColor(Gint colorIndex, std::string &output)
@@ -622,7 +630,7 @@ private:
         }
     }
 
-    void configure(std::string &output, std::string_view initializeSurface) const
+    void configure(std::string &output, std::string_view initializeSurface)
     {
         output.append("\x1b%!0\x1bLV0");
         if (interactive)
@@ -658,6 +666,7 @@ private:
     std::vector<Gcobundl> palette;
     bool usedPanel = false;
     gks::TerminalAttribute<Gint> lineColor;
+    gks::TerminalAttribute<Gint> lineStyle;
     gks::TekGin gin;
     bool dialogActive = false;
     bool dialogEcho = false;
