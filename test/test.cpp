@@ -4734,6 +4734,27 @@ TEST_F(TestPickGeometry, excludesGeometryOutsideTheStoredClip)
     EXPECT_FALSE(hit);
 }
 
+TEST_F(TestPickGeometry, picksTheVisibleArmOfAClippedMarker)
+{
+    Glimit clip{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(4.0f));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint center{0.24f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetdet(1, GDETECTABLE));
+
+    const std::optional<Gpick> hit = gks::pickInputGeometry(firstId, {32, 50});
+
+    ASSERT_TRUE(hit);
+    EXPECT_EQ(1, hit->segment);
+}
+
 TEST_F(TestPickGeometry, hitsAnAffineCellInsideTheTransformedOutline)
 {
     ASSERT_EQ(GERROR_NONE, gcreateseg(1));

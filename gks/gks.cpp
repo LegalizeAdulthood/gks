@@ -6030,13 +6030,10 @@ bool hitsPrimitive(RetainedPolymarker &markers, const Gfloat matrix[2][3],
         / measure.scale;
     for (const Gpoint &center : markers.centers)
     {
-        if (!inPickBounds(center, clip))
-        {
-            continue;
-        }
         if (markers.type == GMK_DOT)
         {
-            if (nearPickEdge(measure.point, center, center, measure.aperture + radius))
+            if (inPickBounds(center, clip)
+                && nearPickEdge(measure.point, center, center, measure.aperture + radius))
             {
                 return true;
             }
