@@ -2569,7 +2569,7 @@ TEST_P(TestTekPixelReadback, tracksReplayedCellsAtTheNewViewport)
 }
 
 INSTANTIATE_TEST_SUITE_P(Terminals, TestTekPixelReadback,
-    testing::Values(GWSTYPE_TEK4205),
+    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205),
     [](const testing::TestParamInfo<Gwstype> &info) { return tekColorTestName(info.param); });
 
 TEST_P(TestTekColorCellArray, drawsClippedPanelsInDirectedRowOrder)

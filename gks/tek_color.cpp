@@ -279,12 +279,12 @@ public:
     {
     }
 
-    bool supportsPixelReadback() const override { return &profile == &tek4205; }
+    bool supportsPixelReadback() const override { return true; }
 
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
         std::size_t stride) const override
     {
-        return supportsPixelReadback() && raster.read(upperLeft, dimensions, colors, stride);
+        return raster.read(upperLeft, dimensions, colors, stride);
     }
 
     void outputCompleted(bool written) override
