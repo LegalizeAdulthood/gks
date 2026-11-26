@@ -295,6 +295,32 @@ TEST_F(TestTek4207Output, reusesAnIdenticalRgbPaletteEntry)
     EXPECT_TRUE(terminal->output.empty());
 }
 
+TEST_F(TestTek4207Output, clipsAVectorToTheFullRasterBounds)
+{
+    terminal->output.clear();
+    const Gtran transform{{0, 639, 0, 479}, {0, 639, 0, 479}};
+    const std::vector<Gpoint> points{{630, 470}, {650, 490}};
+
+    workstation->polyline(points, transform, GLN_DASHED, 15, 1, nullptr);
+    const bool written = workstation->update();
+
+    ASSERT_TRUE(written);
+    EXPECT_EQ("\x1bMV3\x1bML?\x1bLF#ju$]\x1bLG#ow$_", terminal->output);
+}
+
+TEST_F(TestTek4207Output, drawsANativeMarkerAtTheHighestColorIndex)
+{
+    terminal->output.clear();
+    const Gtran transform{{0, 639, 0, 479}, {0, 639, 0, 479}};
+
+    const bool drawn = workstation->drawMarker({0, 0}, transform, nullptr, GMK_DOT, 1, 15, 1);
+    const bool written = workstation->update();
+
+    ASSERT_TRUE(drawn);
+    ASSERT_TRUE(written);
+    EXPECT_EQ("\x1bML?\x1bMM0\x1bLH\x20\x60\x60\x20\x40", terminal->output);
+}
+
 class TestTek4107Output : public TestGKSOpen
 {
 protected:
