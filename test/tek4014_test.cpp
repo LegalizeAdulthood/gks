@@ -348,6 +348,28 @@ TEST_F(TestTek4107Output, clipsASolidTriangleAsANativePanel)
     EXPECT_EQ(0u, terminal->output.find("\x1bML?\x1bMP/\x1bLP"));
 }
 
+TEST_F(TestTek4107Output, opensOneFourBitGraphicsSurface)
+{
+    const std::string &commands = terminal->output;
+
+    EXPECT_NE(std::string::npos, commands.find("\x1bRD14"));
+}
+
+TEST_F(TestTek4107Output, readsAClippedReversedCellAtIndexFifteen)
+{
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::CellArray array{{{1, 0.5f}, {0, 0}}, {2, 1}, 2, {15, 1},
+        Glimit{0.25f, 0.75f, 0, 1}};
+    workstation->cellArray(array, transform);
+    ASSERT_TRUE(workstation->update());
+    Gint color = -1;
+
+    const bool read = workstation->readPixels({60, 10}, {1, 1}, &color, 1);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(15, color);
+}
+
 TEST_F(TestTerminalRequests, mapsThe4205GinReportToFullCoordinates)
 {
     std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
