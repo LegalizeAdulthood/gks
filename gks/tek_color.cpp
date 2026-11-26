@@ -437,9 +437,10 @@ public:
         {
             appendMappedPanel(area.points, transform, pattern, area.colorIndex, output);
         }
-        else if (patterned)
+        else if (patterned || (&profile == &tek4107 && area.points.size() == 3))
         {
-            // Clipping the panel keeps the terminal's predefined pattern.
+            // A clipped triangle is a single contour. Other solid polygons
+            // retain the scanline fallback for disconnected intersections.
             appendMappedPanel(gks::clipFillContour(area.points, bounds), transform,
                 pattern, area.colorIndex, output);
         }

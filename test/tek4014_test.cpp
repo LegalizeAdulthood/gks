@@ -334,6 +334,20 @@ TEST_F(TestTek4107Output, reportsTheNativeGraphicTextExtent)
     EXPECT_FLOAT_EQ(0.34f, extent.corner_3.y);
 }
 
+TEST_F(TestTek4107Output, clipsASolidTriangleAsANativePanel)
+{
+    terminal->output.clear();
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::FillArea area{{{0, 0}, {0.5f, 0}, {0.5f, 0.5f}},
+        Glimit{0.25f, 0.75f, 0, 1}, GSOLID, 1, 15, {}, {}, {}, {}};
+
+    workstation->fillArea(area, transform);
+    const bool written = workstation->update();
+
+    ASSERT_TRUE(written);
+    EXPECT_EQ(0u, terminal->output.find("\x1bML?\x1bMP/\x1bLP"));
+}
+
 TEST_F(TestTerminalRequests, mapsThe4205GinReportToFullCoordinates)
 {
     std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();

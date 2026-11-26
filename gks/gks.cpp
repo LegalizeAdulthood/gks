@@ -1716,8 +1716,8 @@ Gint ginqpredpatrep(Gwstype wsType, Gint index, Gint buffSize, Gptbundl *value)
             {
                 return static_cast<GError>(GERROR_INVALID_PATTERN_INDEX);
             }
-            if ((wsType == GWSTYPE_TEK4105 || wsType == GWSTYPE_TEK4205)
-                && !gks::isTekColorPanelPattern(index))
+            if ((wsType == GWSTYPE_TEK4105 || wsType == GWSTYPE_TEK4107
+                    || wsType == GWSTYPE_TEK4205) && !gks::isTekColorPanelPattern(index))
             {
                 return static_cast<GError>(GERROR_PATTERN_REP_NOT_PREDEFINED);
             }
