@@ -496,6 +496,20 @@ TEST_P(TestNativeTerminalRequests, locatesTheGraphicsCursor)
     EXPECT_FLOAT_EQ(0.5f, result.loc.position.y);
 }
 
+TEST_P(TestNativeTerminalRequests, assemblesAFragmentedCursorReport)
+{
+    const std::string report = cursorReport('a');
+    terminal->reads = {report.substr(0, 2), report.substr(2)};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.y);
+}
+
 TEST_P(TestNativeTerminalRequests, collectsAStroke)
 {
     terminal->reads = {cursorReport('a'), cursorReport('.')};
