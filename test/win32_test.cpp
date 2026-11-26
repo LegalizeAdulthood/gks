@@ -1,5 +1,6 @@
 #include <TestGKSOpen.h>
 #include <error.h>
+#include <gks/win32_workstation.h>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -68,6 +69,17 @@ protected:
         return pixel;
     }
 };
+
+TEST_F(TestWin32, reusesTheSelectedPenForRepeatedLines)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    const unsigned first = gks::win32PenSelectionsForTest(window);
+
+    ASSERT_EQ(GERROR_NONE, plotLine());
+
+    EXPECT_EQ(first, gks::win32PenSelectionsForTest(window));
+}
 
 TEST_F(TestWin32, servicesCloseWhileAwaitingWithoutAnActiveInputDevice)
 {

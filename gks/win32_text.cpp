@@ -142,7 +142,7 @@ Gfloat verticalAlignment(Gtxver alignment, LONG ascent, LONG descent, Gfloat cap
 }
 
 bool measureNativeText(HDC target, const gks::Text &text, const Gtran &transform,
-    NativeLayout &layout)
+    NativeLayout &layout, gks::Win32FontCache *cache = nullptr)
 {
     // GLI uses GDI for string precision and portable strokes for other
     // precisions. Keep strokes for text attributes GDI cannot realize here.
@@ -170,11 +170,16 @@ bool measureNativeText(HDC target, const gks::Text &text, const Gtran &transform
     const LONG angle = std::lround(std::atan2(text.base.y, text.base.x)
         * tenthsOfDegreesPerRadian);
     layout.font = fontDescription(text.font.font, capHeight, angle);
-    const SelectedFont font(target, layout.font);
+    std::optional<SelectedFont> temporary;
+    if (cache ? !cache->select(target, layout.font)
+              : !static_cast<bool>(temporary.emplace(target, layout.font)))
+    {
+        return false;
+    }
     SIZE size{};
     TEXTMETRICW metrics{};
     const int count = static_cast<int>(text.string.size());
-    if (!font || !GetTextMetricsW(target, &metrics)
+    if (!GetTextMetricsW(target, &metrics)
         || !GetTextExtentPoint32A(target, text.string.data(), count, &size))
     {
         return false;
@@ -227,10 +232,53 @@ Gtxfac gks::win32TextFacilities()
         0, 0.001f, 1024.0f, 6};
 }
 
-bool gks::drawWin32Text(HDC target, const Text &text, const Gtran &transform, int height)
+gks::Win32FontCache::~Win32FontCache()
+{
+    if (font)
+    {
+        DeleteObject(font);
+    }
+}
+
+bool gks::Win32FontCache::select(HDC target, const LOGFONTW &desired)
+{
+    // The other description fields are constants in fontDescription.
+    const bool same = font && description.lfHeight == desired.lfHeight
+        && description.lfEscapement == desired.lfEscapement
+        && description.lfWeight == desired.lfWeight && description.lfItalic == desired.lfItalic
+        && description.lfCharSet == desired.lfCharSet
+        && std::wstring_view(description.lfFaceName) == std::wstring_view(desired.lfFaceName);
+    if (same && selected)
+    {
+        return true;
+    }
+    const HFONT next = same ? font : CreateFontIndirectW(&desired);
+    if (!next || !SelectObject(target, next))
+    {
+        if (next && !same)
+        {
+            DeleteObject(next);
+        }
+        return false;
+    }
+    if (!same)
+    {
+        if (font)
+        {
+            DeleteObject(font);
+        }
+        font = next;
+        description = desired;
+    }
+    selected = true;
+    return true;
+}
+
+bool gks::drawWin32Text(HDC target, const Text &text, const Gtran &transform, int height,
+    Win32FontCache &font)
 {
     NativeLayout layout;
-    if (!measureNativeText(target, text, transform, layout))
+    if (!measureNativeText(target, text, transform, layout, &font))
     {
         return false;
     }
@@ -244,11 +292,6 @@ bool gks::drawWin32Text(HDC target, const Text &text, const Gtran &transform, in
         return false;
     }
 
-    const SelectedFont font(target, layout.font);
-    if (!font)
-    {
-        return false;
-    }
     SetTextAlign(target, TA_LEFT | TA_BASELINE | TA_NOUPDATECP);
     SetTextColor(target, text.colorIndex == 0 ? RGB(0, 0, 0) : RGB(255, 255, 255));
     SetBkMode(target, TRANSPARENT);

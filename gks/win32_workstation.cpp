@@ -18,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <tuple>
 
 namespace
 {
@@ -64,12 +65,6 @@ bool drawGliMarker(HDC target, POINT center, Gint type, Gfloat radius, Gint colo
         return SetPixel(target, center.x, center.y, color) != CLR_INVALID;
     }
 
-    const HGDIOBJ pen = SelectObject(target,
-        GetStockObject(colorIndex == 0 ? BLACK_PEN : WHITE_PEN));
-    if (!pen)
-    {
-        return false;
-    }
     if (type == GMK_CIRCLE)
     {
         const int r = static_cast<int>(radius);
@@ -220,7 +215,13 @@ public:
         {
             DeleteDC(backing);
         }
+        if (ownedPen)
+        {
+            DeleteObject(ownedPen);
+        }
     }
+
+    unsigned penSelectionsForTest() const { return penSelections; }
 
     bool open()
     {
@@ -266,16 +267,11 @@ public:
             return;
         }
 
-        const HGDIOBJ originalPen = SelectObject(backing,
-            GetStockObject(colorIndex == 0 ? BLACK_PEN : WHITE_PEN));
-        if (!originalPen)
+        if (selectStockPen(colorIndex == 0 ? BLACK_PEN : WHITE_PEN))
         {
-            return;
+            // GLI draws software dash runs with the same pen as solid lines.
+            drawMappedPolyline(points, transform, lineType);
         }
-
-        // GLI draws software dash runs with the same pen as solid lines.
-        drawMappedPolyline(points, transform, lineType);
-        SelectObject(backing, originalPen);
     }
 
     bool drawMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
@@ -299,6 +295,10 @@ public:
             return true;
         }
 
+        if (type != GMK_DOT && !selectStockPen(colorIndex == 0 ? BLACK_PEN : WHITE_PEN))
+        {
+            return false;
+        }
         const int saved = SaveDC(backing);
         if (!saved)
         {
@@ -326,19 +326,31 @@ public:
             return;
         }
 
+        const bool filled = area.interior == GSOLID || area.interior == GPATTERN
+            || area.interior == GHATCH;
+        if (!selectStockPen(filled ? NULL_PEN : (area.colorIndex == 0 ? BLACK_PEN : WHITE_PEN)))
+        {
+            return;
+        }
+        if (area.interior == GSOLID
+            && !selectStockBrush(area.colorIndex == 0 ? BLACK_BRUSH : WHITE_BRUSH))
+        {
+            return;
+        }
         const int saved = SaveDC(backing);
         if (!saved)
         {
             return;
         }
         const bool clipped = applyClip(bounds);
-        const bool filled = area.interior == GSOLID || area.interior == GPATTERN
-            || area.interior == GHATCH;
         HBRUSH brush = nullptr;
         if (clipped && filled)
         {
-            brush = createFillBrush(backing, area, transform, scale, height - 1);
-            if (brush && SelectObject(backing, brush) && SelectObject(backing, GetStockObject(NULL_PEN)))
+            if (area.interior != GSOLID)
+            {
+                brush = createFillBrush(backing, area, transform, scale, height - 1);
+            }
+            if (area.interior == GSOLID || (brush && SelectObject(backing, brush)))
             {
                 SetPolyFillMode(backing, ALTERNATE);
                 std::vector<POINT> vertices;
@@ -354,7 +366,7 @@ public:
         {
             std::vector<Gpoint> closed = area.points;
             closed.push_back(closed.front());
-            polyline(closed, transform, GLN_SOLID, area.colorIndex, 1.0f, nullptr);
+            drawMappedPolyline(closed, transform, GLN_SOLID);
         }
         RestoreDC(backing, saved);
         if (brush)
@@ -406,8 +418,9 @@ public:
         if (saved)
         {
             const bool drawn = applyClip(bounds)
-                && gks::drawWin32Text(backing, text, transform, height);
+                && gks::drawWin32Text(backing, text, transform, height, textFont);
             RestoreDC(backing, saved);
+            textFont.restoreSelection();
             if (drawn)
             {
                 markDrawn();
@@ -746,57 +759,118 @@ private:
             return;
         }
 
-        const int saved = SaveDC(backing);
-        if (!saved)
-        {
-            return;
-        }
-
-        const LOGBRUSH brush{BS_SOLID, colorIndex == 0 ? RGB(0, 0, 0) : RGB(255, 255, 255), 0};
-        constexpr DWORD shape = PS_GEOMETRIC | PS_ENDCAP_FLAT | PS_JOIN_ROUND;
-        HPEN pen = ExtCreatePen(shape | static_cast<DWORD>(penStyle), pixels, &brush, 0, nullptr);
         Gint softwareStyle = GLN_SOLID;
-        if (!pen && penStyle != PS_SOLID)
+        if (!selectNativePen(penStyle, pixels, colorIndex))
         {
-            pen = ExtCreatePen(shape | PS_SOLID, pixels, &brush, 0, nullptr);
+            if (penStyle == PS_SOLID || !selectNativePen(PS_SOLID, pixels, colorIndex))
+            {
+                return;
+            }
             softwareStyle = lineType;
         }
-
-        if (pen && applyClip(bounds) && SetBkMode(backing, TRANSPARENT) && SelectObject(backing, pen))
+        const int saved = SaveDC(backing);
+        if (saved)
         {
-            drawMappedPolyline(points, transform, softwareStyle);
-        }
-        RestoreDC(backing, saved);
-        if (pen)
-        {
-            DeleteObject(pen);
+            if (applyClip(bounds) && SetBkMode(backing, TRANSPARENT))
+            {
+                drawMappedPolyline(points, transform, softwareStyle);
+            }
+            RestoreDC(backing, saved);
         }
     }
 
     bool drawWithStyledPen(const std::vector<Gpoint> &points, const Gtran &transform,
         int penStyle, Gint colorIndex)
     {
+        if (!selectNativePen(penStyle, 1, colorIndex))
+        {
+            return false;
+        }
+        const int originalMode = SetBkMode(backing, TRANSPARENT);
+        if (!originalMode)
+        {
+            return false;
+        }
+        // The selected pen supplies the dash pattern.
+        drawMappedPolyline(points, transform, GLN_SOLID);
+        SetBkMode(backing, originalMode);
+        return true;
+    }
+
+    bool selectStockPen(int stock)
+    {
+        if (!selectPen(GetStockObject(stock), false))
+        {
+            return false;
+        }
+        nativePen.reset();
+        return true;
+    }
+
+    bool selectNativePen(int style, DWORD pixels, Gint colorIndex)
+    {
+        const PenSettings settings{style, pixels, colorIndex == 0};
+        if (nativePen == settings)
+        {
+            return true;
+        }
         const COLORREF color = colorIndex == 0 ? RGB(0, 0, 0) : RGB(255, 255, 255);
-        const HPEN pen = CreatePen(penStyle, 1, color);
+        const LOGBRUSH brush{BS_SOLID, color, 0};
+        constexpr DWORD shape = PS_GEOMETRIC | PS_ENDCAP_FLAT | PS_JOIN_ROUND;
+        const HPEN pen = pixels == 1 ? CreatePen(style, 1, color)
+            : ExtCreatePen(shape | static_cast<DWORD>(style), pixels, &brush, 0, nullptr);
+        if (!selectPen(pen, true))
+        {
+            return false;
+        }
+        nativePen = settings;
+        return true;
+    }
+
+    bool selectPen(HGDIOBJ pen, bool owned)
+    {
         if (!pen)
         {
             return false;
         }
+        if (selectedPen == pen)
+        {
+            return true;
+        }
+        ++penSelections;
+        if (!SelectObject(backing, pen))
+        {
+            if (owned)
+            {
+                DeleteObject(pen);
+            }
+            return false;
+        }
+        if (ownedPen)
+        {
+            DeleteObject(ownedPen);
+        }
+        selectedPen = pen;
+        ownedPen = owned ? pen : nullptr;
+        return true;
+    }
 
-        const int originalMode = SetBkMode(backing, TRANSPARENT);
-        const HGDIOBJ originalPen = originalMode ? SelectObject(backing, pen) : nullptr;
-        if (originalPen)
+    bool selectStockBrush(int stock)
+    {
+        const HGDIOBJ brush = GetStockObject(stock);
+        if (!brush)
         {
-            // The selected pen supplies the dash pattern.
-            drawMappedPolyline(points, transform, GLN_SOLID);
-            SelectObject(backing, originalPen);
+            return false;
         }
-        if (originalMode)
+        if (selectedBrush != brush)
         {
-            SetBkMode(backing, originalMode);
+            if (!SelectObject(backing, brush))
+            {
+                return false;
+            }
+            selectedBrush = brush;
         }
-        DeleteObject(pen);
-        return originalPen != nullptr;
+        return true;
     }
 
     void drawMappedPolyline(const std::vector<Gpoint> &points, const Gtran &transform,
@@ -1003,6 +1077,13 @@ private:
     bool interrupted = false;
     bool pendingTrigger = false;
     HWND window = nullptr;
+    using PenSettings = std::tuple<int, DWORD, bool>;
+    std::optional<PenSettings> nativePen;
+    HGDIOBJ selectedPen = nullptr;
+    HGDIOBJ ownedPen = nullptr;
+    HGDIOBJ selectedBrush = nullptr;
+    unsigned penSelections = 0;
+    gks::Win32FontCache textFont;
     HDC backing = nullptr;
     HBITMAP bitmap = nullptr;
     HGDIOBJ originalBitmap = nullptr;
@@ -1012,6 +1093,13 @@ private:
     bool dirty = false;
 };
 } // namespace
+
+unsigned gks::win32PenSelectionsForTest(void *window)
+{
+    const auto *owner = reinterpret_cast<const Win32Workstation *>(
+        GetWindowLongPtrW(static_cast<HWND>(window), GWLP_USERDATA));
+    return owner ? owner->penSelectionsForTest() : 0;
+}
 
 Gint gks::win32PredefinedPatterns()
 {

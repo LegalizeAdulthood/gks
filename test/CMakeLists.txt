@@ -36,7 +36,7 @@ if(GKS_ENABLE_WIN32)
     target_compile_definitions(test-gks PRIVATE GKS_HAVE_WIN32)
 
     add_executable(test-gks-win32 win32_test.cpp TestGKSOpen.cpp error.cpp)
-    target_include_directories(test-gks-win32 PRIVATE .)
+    target_include_directories(test-gks-win32 PRIVATE . ../gks/private)
     target_link_libraries(test-gks-win32 PRIVATE gks GTest::gtest_main gdi32 user32)
     target_folder(test-gks-win32 "Tests")
     add_test(NAME gks-win32 COMMAND test-gks-win32)
