@@ -531,7 +531,10 @@ public:
     }
 
     bool supportsRequests() const override { return interactive; }
-    bool supportsContinuousInput() const override { return interactive; }
+    bool supportsContinuousInput() const override
+    {
+        return interactive && &profile != &tek4107;
+    }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
@@ -765,7 +768,7 @@ private:
 std::unique_ptr<gks::Workstation> openTekColor(
     std::unique_ptr<gks::TerminalByteSink> sink, const TekColorProfile &profile)
 {
-    const bool interactive = &profile != &tek4107 && sink && sink->supportsRead();
+    const bool interactive = sink && sink->supportsRead();
     return gks::openCharacterTerminal(std::move(sink),
         std::make_unique<TekColorProtocol>(profile, interactive));
 }

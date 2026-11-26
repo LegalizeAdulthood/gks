@@ -551,6 +551,7 @@ protected:
             {
             case GWSTYPE_HP2648A: return gks::openHp2648aWithSink(std::move(sink));
             case GWSTYPE_TEK4105: return gks::openTek4105WithSink(std::move(sink));
+            case GWSTYPE_TEK4107: return gks::openTek4107WithSink(std::move(sink));
             case GWSTYPE_TEK4205: return gks::openTek4205WithSink(std::move(sink));
             default: return gks::openTek4014WithSink(std::move(sink), GetParam());
             }
@@ -717,6 +718,9 @@ TEST_P(TestNativeTerminalRequests, cancelsACursorRequest)
 INSTANTIATE_TEST_SUITE_P(Profiles, TestNativeTerminalRequests,
     testing::Values(GWSTYPE_TEK4010, GWSTYPE_TEK4014, GWSTYPE_TEK4014_ENHANCED,
         GWSTYPE_TEK4105, GWSTYPE_TEK4205, GWSTYPE_HP2648A));
+
+INSTANTIATE_TEST_SUITE_P(Tek4107, TestNativeTerminalRequests,
+    testing::Values(GWSTYPE_TEK4107));
 
 class TestNativeTerminalContinuousInput : public TestNativeTerminalRequests
 {
