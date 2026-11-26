@@ -4,6 +4,8 @@
 
 #include <windows.h>
 
+#include <optional>
+
 namespace gks
 {
 class Win32FontCache
@@ -15,7 +17,6 @@ public:
     Win32FontCache &operator=(const Win32FontCache &) = delete;
 
     bool select(HDC target, const LOGFONTW &desired);
-    void restoreSelection() { selected = false; }
 
 private:
     LOGFONTW description{};
@@ -23,9 +24,42 @@ private:
     bool selected = false;
 };
 
+struct Win32DcAttributes
+{
+    std::optional<int> backgroundMode;
+    std::optional<int> fillMode;
+    std::optional<UINT> textAlignment;
+    std::optional<COLORREF> textColor;
+    std::optional<COLORREF> backgroundColor;
+    unsigned changes = 0;
+
+    template<typename Value, typename Update>
+    bool select(std::optional<Value> &active, Value desired, const Update &update)
+    {
+        if (active == desired)
+        {
+            return true;
+        }
+        ++changes;
+        if (!update(desired))
+        {
+            return false;
+        }
+        active = desired;
+        return true;
+    }
+
+    bool selectBackgroundMode(HDC target, int desired)
+    {
+        return select(backgroundMode, desired, [&](int mode) {
+            return SetBkMode(target, mode) != 0;
+        });
+    }
+};
+
 // Return false when the native realization needs the shared stroke path.
 bool drawWin32Text(HDC target, const Text &text, const Gtran &transform, int height,
-    Win32FontCache &font);
+    Win32FontCache &font, Win32DcAttributes &attributes);
 bool win32TextExtent(HDC target, const Text &text, const Gtran &transform, Gextent &extent);
 Text win32StrokeText(const Text &text);
 }

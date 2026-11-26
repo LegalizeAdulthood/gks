@@ -275,7 +275,7 @@ bool gks::Win32FontCache::select(HDC target, const LOGFONTW &desired)
 }
 
 bool gks::drawWin32Text(HDC target, const Text &text, const Gtran &transform, int height,
-    Win32FontCache &font)
+    Win32FontCache &font, Win32DcAttributes &attributes)
 {
     NativeLayout layout;
     if (!measureNativeText(target, text, transform, layout, &font))
@@ -292,9 +292,18 @@ bool gks::drawWin32Text(HDC target, const Text &text, const Gtran &transform, in
         return false;
     }
 
-    SetTextAlign(target, TA_LEFT | TA_BASELINE | TA_NOUPDATECP);
-    SetTextColor(target, text.colorIndex == 0 ? RGB(0, 0, 0) : RGB(255, 255, 255));
-    SetBkMode(target, TRANSPARENT);
+    const COLORREF color = text.colorIndex == 0 ? RGB(0, 0, 0) : RGB(255, 255, 255);
+    if (!attributes.select(attributes.textAlignment,
+            static_cast<UINT>(TA_LEFT | TA_BASELINE | TA_NOUPDATECP), [&](UINT alignment) {
+                return SetTextAlign(target, alignment) != GDI_ERROR;
+            })
+        || !attributes.select(attributes.textColor, color, [&](COLORREF desired) {
+                return SetTextColor(target, desired) != CLR_INVALID;
+            })
+        || !attributes.selectBackgroundMode(target, TRANSPARENT))
+    {
+        return false;
+    }
     return ExtTextOutA(target, std::lround(device.x), std::lround(height - 1.0 - device.y),
         0, nullptr, text.string.data(), static_cast<UINT>(text.string.size()), nullptr) != FALSE;
 }

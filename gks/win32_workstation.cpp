@@ -115,22 +115,9 @@ std::uint16_t patternBit(int column)
     return static_cast<std::uint16_t>((0x80u >> (column % 8)) << (8 * ((column % 16) / 8)));
 }
 
-HBRUSH createFillBrush(HDC target, const gks::FillArea &area, const Gtran &transform,
-    Gfloat scale, int bottomRow)
+HBRUSH createPatternBrush(const gks::FillArea &area, const FillBitmap &pattern,
+    const gks::RasterPattern &geometry)
 {
-    const COLORREF color = area.colorIndex == 0 && !area.indexedPattern
-        ? RGB(0, 0, 0) : RGB(255, 255, 255);
-    if (area.interior == GSOLID)
-    {
-        return CreateSolidBrush(color);
-    }
-
-    const FillBitmap &pattern = selectFillBitmap(area.interior, area.styleIndex);
-    const bool hatch = area.interior == GHATCH;
-    const gks::RasterPattern geometry = area.indexedPattern
-        ? gks::realizeIndexedPattern(area, transform, scale, bottomRow)
-        : (hatch ? gks::RasterPattern{pattern.size, pattern.size, 0, 0}
-            : gks::realizeRasterPattern(area, transform, scale, bottomRow, pattern.size));
     const int stride = (geometry.width + 15) / 16;
     std::vector<std::uint16_t> bits(stride * geometry.height);
     for (int y = 0; y < geometry.height; ++y)
@@ -154,10 +141,6 @@ HBRUSH createFillBrush(HDC target, const gks::FillArea &area, const Gtran &trans
     }
     const HBRUSH brush = CreatePatternBrush(bitmap);
     DeleteObject(bitmap);
-    SetTextColor(target, color);
-    SetBkColor(target, RGB(0, 0, 0));
-    SetBkMode(target, OPAQUE);
-    SetBrushOrgEx(target, geometry.xOrigin, geometry.yOrigin, nullptr);
     return brush;
 }
 
@@ -219,9 +202,14 @@ public:
         {
             DeleteObject(ownedPen);
         }
+        if (ownedBrush)
+        {
+            DeleteObject(ownedBrush);
+        }
     }
 
     unsigned penSelectionsForTest() const { return penSelections; }
+    unsigned dcChangesForTest() const { return attributes.changes; }
 
     bool open()
     {
@@ -267,7 +255,7 @@ public:
             return;
         }
 
-        if (selectStockPen(colorIndex == 0 ? BLACK_PEN : WHITE_PEN))
+        if (clearClip() && selectStockPen(colorIndex == 0 ? BLACK_PEN : WHITE_PEN))
         {
             // GLI draws software dash runs with the same pen as solid lines.
             drawMappedPolyline(points, transform, lineType);
@@ -299,15 +287,9 @@ public:
         {
             return false;
         }
-        const int saved = SaveDC(backing);
-        if (!saved)
-        {
-            return false;
-        }
         const bool drawn = applyClip(bounds)
             && drawGliMarker(backing, {static_cast<LONG>(x), static_cast<LONG>(y)},
                 type, deviceRadius, colorIndex);
-        RestoreDC(backing, saved);
         if (drawn)
         {
             markDrawn();
@@ -337,42 +319,35 @@ public:
         {
             return;
         }
-        const int saved = SaveDC(backing);
-        if (!saved)
+        if (!applyClip(bounds))
         {
             return;
         }
-        const bool clipped = applyClip(bounds);
-        HBRUSH brush = nullptr;
-        if (clipped && filled)
-        {
-            if (area.interior != GSOLID)
-            {
-                brush = createFillBrush(backing, area, transform, scale, height - 1);
-            }
-            if (area.interior == GSOLID || (brush && SelectObject(backing, brush)))
-            {
-                SetPolyFillMode(backing, ALTERNATE);
-                std::vector<POINT> vertices;
-                if (!encodeFillVertices(area.points, transform, scale, vertices)
-                    || !Polygon(backing, vertices.data(), static_cast<int>(vertices.size())))
-                {
-                    fillScanlines(area, transform, bounds, scale);
-                }
-                markDrawn();
-            }
-        }
-        else if (clipped)
+        if (!filled)
         {
             std::vector<Gpoint> closed = area.points;
             closed.push_back(closed.front());
             drawMappedPolyline(closed, transform, GLN_SOLID);
+            return;
         }
-        RestoreDC(backing, saved);
-        if (brush)
+        if (!attributes.select(attributes.fillMode, ALTERNATE, [&](int mode) {
+                return SetPolyFillMode(backing, mode) != 0;
+            }))
         {
-            DeleteObject(brush);
+            return;
         }
+
+        if (area.interior != GSOLID && !selectPatternBrush(area, transform, scale))
+        {
+            return;
+        }
+        std::vector<POINT> vertices;
+        if (!encodeFillVertices(area.points, transform, scale, vertices)
+            || !Polygon(backing, vertices.data(), static_cast<int>(vertices.size())))
+        {
+            fillScanlines(area, transform, bounds, scale);
+        }
+        markDrawn();
     }
 
     void cellArray(const gks::CellArray &array, const Gtran &transform) override
@@ -394,7 +369,7 @@ public:
         }
 
         // As in GLI, expand indexed cells into a 32-bit DIB and blit it.
-        if (withTopDownDib(backing, image->width(), image->height(),
+        if (clearClip() && withTopDownDib(backing, image->width(), image->height(),
                 [&](HDC source, std::uint32_t *bits) {
                     writeCellPixels(array, transform, scale, *image, bits);
                     return BitBlt(backing, image->left, image->top, image->width(),
@@ -414,18 +389,11 @@ public:
         {
             return;
         }
-        const int saved = SaveDC(backing);
-        if (saved)
+        if (applyClip(bounds)
+            && gks::drawWin32Text(backing, text, transform, height, textFont, attributes))
         {
-            const bool drawn = applyClip(bounds)
-                && gks::drawWin32Text(backing, text, transform, height, textFont);
-            RestoreDC(backing, saved);
-            textFont.restoreSelection();
-            if (drawn)
-            {
-                markDrawn();
-                return;
-            }
+            markDrawn();
+            return;
         }
 
         const gks::PolylineVisitor drawStroke = [&](const std::vector<Gpoint> &points)
@@ -488,7 +456,7 @@ public:
         {
             return true;
         }
-        if (!PatBlt(backing, 0, 0, width, height, BLACKNESS))
+        if (!clearClip() || !PatBlt(backing, 0, 0, width, height, BLACKNESS))
         {
             return false;
         }
@@ -768,32 +736,22 @@ private:
             }
             softwareStyle = lineType;
         }
-        const int saved = SaveDC(backing);
-        if (saved)
+        if (applyClip(bounds) && attributes.selectBackgroundMode(backing, TRANSPARENT))
         {
-            if (applyClip(bounds) && SetBkMode(backing, TRANSPARENT))
-            {
-                drawMappedPolyline(points, transform, softwareStyle);
-            }
-            RestoreDC(backing, saved);
+            drawMappedPolyline(points, transform, softwareStyle);
         }
     }
 
     bool drawWithStyledPen(const std::vector<Gpoint> &points, const Gtran &transform,
         int penStyle, Gint colorIndex)
     {
-        if (!selectNativePen(penStyle, 1, colorIndex))
-        {
-            return false;
-        }
-        const int originalMode = SetBkMode(backing, TRANSPARENT);
-        if (!originalMode)
+        if (!clearClip() || !selectNativePen(penStyle, 1, colorIndex)
+            || !attributes.selectBackgroundMode(backing, TRANSPARENT))
         {
             return false;
         }
         // The selected pen supplies the dash pattern.
         drawMappedPolyline(points, transform, GLN_SOLID);
-        SetBkMode(backing, originalMode);
         return true;
     }
 
@@ -857,19 +815,74 @@ private:
 
     bool selectStockBrush(int stock)
     {
-        const HGDIOBJ brush = GetStockObject(stock);
+        if (!selectBrush(GetStockObject(stock), false))
+        {
+            return false;
+        }
+        patternBrush.reset();
+        return true;
+    }
+
+    bool selectPatternBrush(const gks::FillArea &area, const Gtran &transform, Gfloat scale)
+    {
+        const FillBitmap &pattern = selectFillBitmap(area.interior, area.styleIndex);
+        const gks::RasterPattern geometry = area.indexedPattern
+            ? gks::realizeIndexedPattern(area, transform, scale, height - 1)
+            : (area.interior == GHATCH ? gks::RasterPattern{pattern.size, pattern.size, 0, 0}
+                : gks::realizeRasterPattern(area, transform, scale, height - 1, pattern.size));
+        const COLORREF color = area.colorIndex == 0 && !area.indexedPattern
+            ? RGB(0, 0, 0) : RGB(255, 255, 255);
+        if (!attributes.select(attributes.textColor, color, [&](COLORREF value) {
+                return SetTextColor(backing, value) != CLR_INVALID;
+            })
+            || !attributes.select(attributes.backgroundColor, RGB(0, 0, 0), [&](COLORREF value) {
+                return SetBkColor(backing, value) != CLR_INVALID;
+            })
+            || !attributes.selectBackgroundMode(backing, OPAQUE)
+            || !attributes.select(brushOrigin, std::pair<int, int>{geometry.xOrigin, geometry.yOrigin},
+                [&](const std::pair<int, int> &origin) {
+                    return SetBrushOrgEx(backing, origin.first, origin.second, nullptr) != FALSE;
+                }))
+        {
+            return false;
+        }
+        const BrushSettings desired{&pattern, area.indexedPattern, geometry.width, geometry.height};
+        if (patternBrush == desired)
+        {
+            return true;
+        }
+        if (!selectBrush(createPatternBrush(area, pattern, geometry), true))
+        {
+            return false;
+        }
+        patternBrush = desired;
+        return true;
+    }
+
+    bool selectBrush(HGDIOBJ brush, bool owned)
+    {
         if (!brush)
         {
             return false;
         }
-        if (selectedBrush != brush)
+        if (selectedBrush == brush)
         {
-            if (!SelectObject(backing, brush))
-            {
-                return false;
-            }
-            selectedBrush = brush;
+            return true;
         }
+        if (!SelectObject(backing, brush))
+        {
+            if (owned)
+            {
+                DeleteObject(brush);
+            }
+            return false;
+        }
+        if (ownedBrush)
+        {
+            DeleteObject(ownedBrush);
+        }
+        selectedBrush = brush;
+        ownedBrush = owned ? brush : nullptr;
         return true;
     }
 
@@ -942,9 +955,34 @@ private:
     bool applyClip(const gks::MarkerPixelClip &bounds)
     {
         // GDI excludes the right and bottom edges.
-        return IntersectClipRect(backing, static_cast<int>(bounds.left),
+        const std::array<int, 4> desired{static_cast<int>(bounds.left),
             static_cast<int>(bounds.top), static_cast<int>(bounds.right) + 1,
-            static_cast<int>(bounds.bottom) + 1) != ERROR;
+            static_cast<int>(bounds.bottom) + 1};
+        return attributes.select(activeClip, desired, [&](const std::array<int, 4> &rectangle) {
+            const HRGN region = CreateRectRgn(rectangle[0], rectangle[1], rectangle[2], rectangle[3]);
+            if (!region)
+            {
+                return false;
+            }
+            const bool selected = SelectClipRgn(backing, region) != ERROR;
+            DeleteObject(region);
+            return selected;
+        });
+    }
+
+    bool clearClip()
+    {
+        if (!activeClip)
+        {
+            return true;
+        }
+        ++attributes.changes;
+        if (SelectClipRgn(backing, nullptr) == ERROR)
+        {
+            return false;
+        }
+        activeClip.reset();
+        return true;
     }
 
     void markDrawn()
@@ -1081,9 +1119,16 @@ private:
     std::optional<PenSettings> nativePen;
     HGDIOBJ selectedPen = nullptr;
     HGDIOBJ ownedPen = nullptr;
+    using BrushSettings = std::tuple<const FillBitmap *,
+        std::shared_ptr<const gks::IndexedPattern>, int, int>;
+    std::optional<BrushSettings> patternBrush;
+    std::optional<std::pair<int, int>> brushOrigin;
     HGDIOBJ selectedBrush = nullptr;
+    HGDIOBJ ownedBrush = nullptr;
     unsigned penSelections = 0;
     gks::Win32FontCache textFont;
+    gks::Win32DcAttributes attributes;
+    std::optional<std::array<int, 4>> activeClip;
     HDC backing = nullptr;
     HBITMAP bitmap = nullptr;
     HGDIOBJ originalBitmap = nullptr;
@@ -1099,6 +1144,13 @@ unsigned gks::win32PenSelectionsForTest(void *window)
     const auto *owner = reinterpret_cast<const Win32Workstation *>(
         GetWindowLongPtrW(static_cast<HWND>(window), GWLP_USERDATA));
     return owner ? owner->penSelectionsForTest() : 0;
+}
+
+unsigned gks::win32DcChangesForTest(void *window)
+{
+    const Win32Workstation *owner = reinterpret_cast<const Win32Workstation *>(
+        GetWindowLongPtrW(static_cast<HWND>(window), GWLP_USERDATA));
+    return owner ? owner->dcChangesForTest() : 0;
 }
 
 Gint gks::win32PredefinedPatterns()

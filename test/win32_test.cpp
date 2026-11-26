@@ -70,6 +70,34 @@ protected:
     }
 };
 
+TEST_F(TestWin32, reusesDcAttributesForRepeatedPatternFill)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(1));
+    Gpoint area[]{{0.0f, 0.0f}, {0.3f, 0.0f}, {0.0f, 0.3f}};
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(area), area));
+    const unsigned first = gks::win32DcChangesForTest(window);
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(area), area));
+
+    EXPECT_EQ(first, gks::win32DcChangesForTest(window));
+}
+
+TEST_F(TestWin32, reusesDcAttributesForRepeatedWideLines)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(4));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    const unsigned first = gks::win32DcChangesForTest(window);
+    ASSERT_GT(first, 0u);
+
+    ASSERT_EQ(GERROR_NONE, plotLine());
+
+    EXPECT_EQ(first, gks::win32DcChangesForTest(window));
+}
+
 TEST_F(TestWin32, reusesTheSelectedPenForRepeatedLines)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
