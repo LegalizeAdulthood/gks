@@ -1372,6 +1372,30 @@ TEST_F(TestTEK4235, realizesNativeLineWidth)
     EXPECT_FLOAT_EQ(12.0f, realized.width);
 }
 
+class TestVT241 : public TestTerminalCapture
+{
+protected:
+    TestVT241() : TestTerminalCapture(GWSTYPE_VT241) {}
+};
+
+TEST_F(TestVT241, opensTheFullLogicalAddressSpace)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_NE(std::string::npos, output.bytes.find("S(A[0,0][799,479])"));
+}
+
+TEST_F(TestVT241, hasFourAddressableMapEntries)
+{
+    Gcofac facilities{};
+    Gint count = 0;
+
+    const Gint status = ginqcolorfacil(GWSTYPE_VT241, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(4, facilities.colors);
+}
+
 class TestVT240 : public TestTerminalCapture
 {
 protected:
