@@ -1163,6 +1163,12 @@ INSTANTIATE_TEST_SUITE_P(Tek4236, TestNativeTerminalContinuousInput,
 INSTANTIATE_TEST_SUITE_P(Tek4236, TestColorTerminalContinuousInput,
     testing::Values(GWSTYPE_TEK4236));
 
+INSTANTIATE_TEST_SUITE_P(Tek4237, TestNativeTerminalContinuousInput,
+    testing::Values(GWSTYPE_TEK4237, GWSTYPE_TEK4237_8PLANE));
+
+INSTANTIATE_TEST_SUITE_P(Tek4237, TestColorTerminalContinuousInput,
+    testing::Values(GWSTYPE_TEK4237, GWSTYPE_TEK4237_8PLANE));
+
 INSTANTIATE_TEST_SUITE_P(Hp2648a, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_HP2648A));
 
