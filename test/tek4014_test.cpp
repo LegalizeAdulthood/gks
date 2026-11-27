@@ -1562,13 +1562,16 @@ TEST_P(TestTek422xGraphics, selectsAnEightBitSolidPanelColor)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
-    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(255));
+    const Gint color = GetParam() == GWSTYPE_TEK4237 ? 4095 : 255;
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(color));
     Gpoint points[]{{0.25f, 0.25f}, {0.5f, 0.25f}, {0.5f, 0.5f}};
 
     ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMLO?\x1bMPO/\x1bLP"));
+    const char *command = color == 4095
+        ? "\x1bMLC\x7f?\x1bMPC\x7f/\x1bLP" : "\x1bMLO?\x1bMPO/\x1bLP";
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(command));
 }
 
 TEST_P(TestTek420xOutput, updatesTheRgbPaletteAtIndexFifteen)
@@ -3269,9 +3272,11 @@ protected:
         ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
     }
 
-    const Gint highestColor = GetParam() == GWSTYPE_TEK4105 ? 7
+    const Gint highestColor = GetParam() == GWSTYPE_TEK4237 ? 4095
+        : GetParam() == GWSTYPE_TEK4105 ? 7
         : (GetParam() == GWSTYPE_TEK4224 || GetParam() == GWSTYPE_TEK4225
-            || GetParam() == GWSTYPE_TEK4235_8PLANE || GetParam() == GWSTYPE_TEK4236) ? 255 : 15;
+            || GetParam() == GWSTYPE_TEK4235_8PLANE || GetParam() == GWSTYPE_TEK4236
+            || GetParam() == GWSTYPE_TEK4237_8PLANE) ? 255 : 15;
     const Gpoint sample{0.25f, 0.125f};
 };
 
@@ -3366,10 +3371,13 @@ TEST_P(TestTekPixelReadback, tracksReplayedCellsAtTheNewViewport)
 INSTANTIATE_TEST_SUITE_P(Terminals, TestTekPixelReadback,
     testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205, GWSTYPE_TEK4207,
         GWSTYPE_TEK4208, GWSTYPE_TEK4209, GWSTYPE_TEK4224, GWSTYPE_TEK4225,
-        GWSTYPE_TEK4235, GWSTYPE_TEK4235_8PLANE, GWSTYPE_TEK4236),
+        GWSTYPE_TEK4235, GWSTYPE_TEK4235_8PLANE, GWSTYPE_TEK4236,
+        GWSTYPE_TEK4237, GWSTYPE_TEK4237_8PLANE),
     [](const testing::TestParamInfo<Gwstype> &info)
     {
-        return info.param == GWSTYPE_TEK4236 ? "Tek4236"
+        return info.param == GWSTYPE_TEK4237 ? "Tek4237"
+            : info.param == GWSTYPE_TEK4237_8PLANE ? "Tek4237EightPlane"
+            : info.param == GWSTYPE_TEK4236 ? "Tek4236"
             : info.param == GWSTYPE_TEK4235 ? "Tek4235"
             : info.param == GWSTYPE_TEK4235_8PLANE ? "Tek4235EightPlane"
             : info.param == GWSTYPE_TEK4225 ? "Tek4225"
