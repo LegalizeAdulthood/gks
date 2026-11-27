@@ -1512,7 +1512,7 @@ protected:
 
 INSTANTIATE_TEST_SUITE_P(Tek422x, TestTek422xGraphics,
     testing::Values(GWSTYPE_TEK4224, GWSTYPE_TEK4225, GWSTYPE_TEK4235_8PLANE,
-        GWSTYPE_TEK4236));
+        GWSTYPE_TEK4236, GWSTYPE_TEK4237, GWSTYPE_TEK4237_8PLANE));
 
 TEST_P(TestTek422xGraphics, emitsTheNativeLineWidth)
 {
@@ -1529,14 +1529,16 @@ TEST_P(TestTek422xGraphics, emitsTheNativeLineWidth)
 TEST_P(TestTek422xGraphics, selectsAnEightBitMarkerColor)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
-    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(255));
+    const Gint color = GetParam() == GWSTYPE_TEK4237 ? 4095 : 255;
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(color));
     ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
     Gpoint point{0.25f, 0.25f};
 
     ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMLO?\x1bMM0\x1bLH"));
+    const char *command = color == 4095 ? "\x1bMLC\x7f?\x1bMM0\x1bLH" : "\x1bMLO?\x1bMM0\x1bLH";
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(command));
 }
 
 TEST_P(TestTek422xGraphics, selectsAnIndependentEightBitGraphicTextColor)
@@ -1546,12 +1548,14 @@ TEST_P(TestTek422xGraphics, selectsAnIndependentEightBitGraphicTextColor)
     ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     ASSERT_EQ(GERROR_NONE, gsetcharheight(0.09f));
-    ASSERT_EQ(GERROR_NONE, gsettextcolorind(255));
+    const Gint color = GetParam() == GWSTYPE_TEK4237 ? 4095 : 255;
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(color));
 
     ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMTO?"));
+    const char *command = color == 4095 ? "\x1bMTC\x7f?" : "\x1bMTO?";
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(command));
 }
 
 TEST_P(TestTek422xGraphics, selectsAnEightBitSolidPanelColor)
