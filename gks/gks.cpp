@@ -536,12 +536,12 @@ WorkstationType wissWorkstationType()
 
 WorkstationType regisWorkstationType(Gwstype id, Gint width, Gint height,
     gks::WorkstationFactory open, Gcobundl (*realizeColor)(const Gcobundl &color),
-    const Gcobundl *colorDefaults = nullptr)
+    const Gcobundl *colorDefaults = nullptr, Gint colorCount = 4)
 {
     static constexpr Gcobundl colors[]{{0, 0, 0}, {1, 1, 1},
         {1.0f / 3, 1.0f / 3, 1.0f / 3}, {2.0f / 3, 2.0f / 3, 2.0f / 3}};
     WorkstationType type = polylineWorkstation(id, width, height, std::move(open),
-        {4, colorDefaults ? GCOLOR : GMONOCHROME, 4}, colorDefaults ? colorDefaults : colors);
+        {colorCount, colorDefaults ? GCOLOR : GMONOCHROME, colorCount}, colorDefaults ? colorDefaults : colors);
     describeFill(type, tekColorFillFacilities());
     type.realizeColor = realizeColor;
     type.description.textFacilities = gks::terminalTextFacilities();
@@ -609,6 +609,9 @@ static const WorkstationType g_workstationTypes[] =
         gks::openVT241, gks::realizeVT241Color, gks::vt241Colors.data()),
     regisWorkstationType(GWSTYPE_VT330, gks::vt330Width, gks::vt330Height,
         gks::openVT330, gks::realizeVT330Color),
+    regisWorkstationType(GWSTYPE_VT340, gks::vt330Width, gks::vt330Height,
+        gks::openVT340, gks::realizeVT241Color, gks::vt340Colors.data(),
+        static_cast<Gint>(gks::vt340Colors.size())),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),

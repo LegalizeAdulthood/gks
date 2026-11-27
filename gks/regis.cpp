@@ -44,7 +44,8 @@ struct RegisProfile
     std::array<Gint, 4> lightness;
     bool polygonFill;
     bool interactiveReports;
-    bool color = false;
+    const Gcobundl *colorDefaults = nullptr;
+    std::size_t mapSize = 4;
     Gint scanLinePitch = 2;
     bool selectOneShot = false;
 };
@@ -56,7 +57,7 @@ constexpr RegisProfile vt240{gks::vt240Width, gks::vt240Height,
 
 constexpr RegisProfile vt241 = [] {
     RegisProfile profile = vt240;
-    profile.color = true;
+    profile.colorDefaults = gks::vt241Colors.data();
     return profile;
 }();
 
@@ -67,6 +68,13 @@ constexpr RegisProfile vt330 = [] {
     profile.scanLinePitch = 1;
     profile.intensity = vt330Intensity;
     profile.selectOneShot = true;
+    return profile;
+}();
+
+constexpr RegisProfile vt340 = [] {
+    RegisProfile profile = vt330;
+    profile.colorDefaults = gks::vt340Colors.data();
+    profile.mapSize = gks::vt340Colors.size();
     return profile;
 }();
 
@@ -105,12 +113,13 @@ class RegisProtocol : public gks::TerminalProtocol
 {
 public:
     RegisProtocol(const RegisProfile &profile, bool interactive)
-        : profile(profile), interactive(interactive), raster(profile.width, profile.height)
+        : profile(profile), interactive(interactive), raster(profile.width, profile.height),
+          palette(profile.mapSize)
     {
         constexpr std::array<Gint, 4> defaultLevels{0, 3, 1, 2};
         for (std::size_t index = 0; index < palette.size(); ++index)
         {
-            palette[index] = profile.color ? encodeColorMapValue(gks::vt241Colors[index])
+            palette[index] = profile.colorDefaults ? encodeColorMapValue(profile.colorDefaults[index])
                 : "L" + std::to_string(profile.lightness[defaultLevels[index]]);
         }
     }
@@ -208,7 +217,7 @@ public:
 
     void setColor(Gint index, const Gcobundl &color, std::string &output) override
     {
-        const std::string desired = profile.color ? encodeColorMapValue(color)
+        const std::string desired = profile.colorDefaults ? encodeColorMapValue(color)
             : "L" + std::to_string(profile.lightness[profile.intensity(color)]);
         if (palette[index] != desired)
         {
@@ -577,7 +586,7 @@ private:
     bool trigger = false;
     Gpoint cursor{};
     mutable gks::TerminalRasterShadow raster;
-    std::array<std::string, 4> palette;
+    std::vector<std::string> palette;
     mutable gks::TerminalAttribute<Gint> intensity;
     mutable gks::TerminalAttribute<std::string_view> pattern;
 };
@@ -601,6 +610,13 @@ Gcobundl gks::realizeVT241Color(const Gcobundl &color)
         return std::round(3.0f * value) / 3.0f;
     };
     return {channel(color.red), channel(color.green), channel(color.blue)};
+}
+
+std::unique_ptr<gks::Workstation> gks::openVT340(const Gconn *connection)
+{
+    std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(connection);
+    const bool interactive = sink && sink->supportsRead();
+    return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(vt340, interactive));
 }
 
 Gcobundl gks::realizeVT330Color(const Gcobundl &color)

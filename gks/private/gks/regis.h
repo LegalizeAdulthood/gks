@@ -14,6 +14,15 @@ inline constexpr Gint vt240Height = 240;
 inline constexpr Gint vt330Width = 800;
 inline constexpr Gint vt330Height = 480;
 
+inline constexpr std::array<Gcobundl, 16> vt340Colors{{
+    {0, 0, 0}, {1, 1, 1}, {1, 0, 0}, {0, 1, 0},
+    {0, 0, 1}, {0, 1, 1}, {1, 0, 1}, {1, 1, 0},
+    {1.0f / 3, 1.0f / 3, 1.0f / 3}, {2.0f / 3, 2.0f / 3, 2.0f / 3},
+    {2.0f / 3, 0, 0}, {0, 2.0f / 3, 0}, {0, 0, 2.0f / 3},
+    {0, 2.0f / 3, 2.0f / 3}, {2.0f / 3, 0, 2.0f / 3}, {2.0f / 3, 2.0f / 3, 0}
+}};
+std::unique_ptr<Workstation> openVT340(const Gconn *connection);
+
 std::unique_ptr<Workstation> openVT330(const Gconn *connection);
 std::unique_ptr<Workstation> openVT330WithSink(std::unique_ptr<TerminalByteSink> sink);
 Gcobundl realizeVT330Color(const Gcobundl &color);

@@ -1421,6 +1421,31 @@ TEST_F(TestTEK4235, realizesNativeLineWidth)
     EXPECT_FLOAT_EQ(12.0f, realized.width);
 }
 
+class TestVT340 : public TestTerminalCapture
+{
+protected:
+    TestVT340() : TestTerminalCapture(GWSTYPE_VT340) {}
+};
+
+TEST_F(TestVT340, reportsSixteenColorMapEntries)
+{
+    Gcofac facilities{};
+    Gint count = 0;
+
+    const Gint status = ginqcolorfacil(GWSTYPE_VT340, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(16, facilities.colors);
+}
+
+TEST_F(TestVT340, initializesTheFullRasterAndLastMapEntry)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_NE(std::string::npos, output.bytes.find("S(A[0,0][799,479])"));
+    EXPECT_NE(std::string::npos, output.bytes.find("S(M15("));
+}
+
 class TestVT330 : public TestTerminalCapture
 {
 protected:
