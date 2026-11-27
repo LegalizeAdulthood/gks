@@ -690,6 +690,7 @@ protected:
             case GWSTYPE_VT241: return gks::openVT241WithSink(std::move(sink));
             case GWSTYPE_VT330: return gks::openVT330WithSink(std::move(sink));
             case GWSTYPE_VT340: return gks::openVT340WithSink(std::move(sink));
+            case GWSTYPE_GIGI: return gks::openGigiWithSink(std::move(sink));
             case GWSTYPE_HP2648A: return gks::openHp2648aWithSink(std::move(sink));
             case GWSTYPE_TEK4105: return gks::openTek4105WithSink(std::move(sink));
             case GWSTYPE_TEK4107: return gks::openTek4107WithSink(std::move(sink));
@@ -732,6 +733,14 @@ protected:
 
     std::string cursorReport(char key)
     {
+        if (GetParam() == GWSTYPE_GIGI)
+        {
+            if (useInteractiveReports)
+            {
+                return (key == '.' ? std::string{} : std::string(1, key)) + "[48,382]\r";
+            }
+            return std::string(1, key == '.' ? '\r' : ' ') + "[48,382]\r";
+        }
         if (GetParam() == GWSTYPE_VT330 || GetParam() == GWSTYPE_VT340)
         {
             const char prefix = useInteractiveReports ? key : key == '.' ? '\r' : ' ';
@@ -871,7 +880,17 @@ TEST_P(TestNativeTerminalRequests, picksTheSegmentUnderTheCursor)
 
 TEST_P(TestNativeTerminalRequests, cancelsACursorRequest)
 {
-    terminal->reads = {(GetParam() == GWSTYPE_VT125 || GetParam() == GWSTYPE_VT240 || GetParam() == GWSTYPE_VT241 || GetParam() == GWSTYPE_VT330 || GetParam() == GWSTYPE_VT340) ? "\x03" : "\x1b"};
+    const char *cancel = "\x1b";
+    switch (GetParam())
+    {
+    case GWSTYPE_GIGI: cancel = "\r"; break;
+    case GWSTYPE_VT125:
+    case GWSTYPE_VT240:
+    case GWSTYPE_VT241:
+    case GWSTYPE_VT330:
+    case GWSTYPE_VT340: cancel = "\x03"; break;
+    }
+    terminal->reads = {cancel};
     Gqloc result{};
 
     ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
@@ -1005,6 +1024,58 @@ INSTANTIATE_TEST_SUITE_P(VT340, TestNativeTerminalRequests,
     testing::Values(GWSTYPE_VT340));
 
 INSTANTIATE_TEST_SUITE_P(VT340, TestVT330ReportFraming, testing::Values(GWSTYPE_VT340));
+
+INSTANTIATE_TEST_SUITE_P(Gigi, TestNativeTerminalRequests, testing::Values(GWSTYPE_GIGI));
+
+class TestGigiReportFraming : public TestNativeTerminalRequests {};
+
+TEST_P(TestGigiReportFraming, requestsTheInteractivePosition)
+{
+    terminal->reads = {"[48,382]\r"};
+    Gqloc result{};
+    terminal->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_NE(std::string::npos, terminal->output.find("R(P(I))\x1b\\"));
+}
+
+TEST_P(TestGigiReportFraming, acceptsBarePositionsFollowingAnsiTraffic)
+{
+    terminal->reads = {"\x1b[12;", "5R[48,", "382]\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.x);
+}
+
+TEST_P(TestGigiReportFraming, stopsAtTheDeleteCancellationReply)
+{
+    terminal->reads = {"\r", "[48,382]\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GNONE, result.status);
+}
+
+TEST_P(TestGigiReportFraming, queriesPositionWithoutEnteringTheLocatorForNoEcho)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GREQUEST, GNOECHO));
+    terminal->reads = {"\r", "[48,382]\r"};
+    terminal->output.clear();
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_NE(std::string::npos, terminal->output.find("R(P)\x1b\\"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Gigi, TestGigiReportFraming, testing::Values(GWSTYPE_GIGI));
 
 class TestNativeTerminalContinuousInput : public TestNativeTerminalRequests
 {

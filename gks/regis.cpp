@@ -43,6 +43,8 @@ Gint gigiIntensity(const Gcobundl &color)
     return static_cast<Gint>(realized.blue + 2 * realized.red + 4 * realized.green);
 }
 
+enum class InteractiveReport { None, KeyPrefixed, SelectOneShot, Vk100 };
+
 struct RegisProfile
 {
     Gint width;
@@ -50,12 +52,11 @@ struct RegisProfile
     Gint (*intensity)(const Gcobundl &color);
     std::array<Gint, 4> lightness;
     bool polygonFill;
-    bool interactiveReports;
+    InteractiveReport interactiveReport;
     const Gcobundl *colorDefaults = nullptr;
     std::size_t mapSize = 4;
     Gcobundl (*realizeColor)(const Gcobundl &color) = nullptr;
     Gint scanLinePitch = 2;
-    bool selectOneShot = false;
     std::string_view frame = enterRegis;
     std::string_view textOptions = "T(S1,D0,I0)";
     std::string_view initialWriteOptions = "W(R)";
@@ -65,9 +66,9 @@ struct RegisProfile
 };
 
 constexpr RegisProfile vt125{gks::vt125Width, gks::vt125Height,
-    gks::vt125Intensity, {0, 25, 50, 75}, false, false};
+    gks::vt125Intensity, {0, 25, 50, 75}, false, InteractiveReport::None};
 constexpr RegisProfile vt240{gks::vt240Width, gks::vt240Height,
-    vt240Intensity, {0, 33, 67, 100}, true, true};
+    vt240Intensity, {0, 33, 67, 100}, true, InteractiveReport::KeyPrefixed};
 
 constexpr RegisProfile vt241 = [] {
     RegisProfile profile = vt240;
@@ -82,7 +83,7 @@ constexpr RegisProfile vt330 = [] {
     profile.height = gks::vt330Height;
     profile.scanLinePitch = 1;
     profile.intensity = vt330Intensity;
-    profile.selectOneShot = true;
+    profile.interactiveReport = InteractiveReport::SelectOneShot;
     return profile;
 }();
 
@@ -104,6 +105,7 @@ constexpr RegisProfile gigi = [] {
     profile.fixedColors = true;
     profile.colorGroupWidth = 12;
     profile.nativePointAndCircleMarkers = true;
+    profile.interactiveReport = InteractiveReport::Vk100;
     profile.frame = "\x1bPp;";
     profile.textOptions = "T(S1,D0,I0,A0)";
     profile.initialWriteOptions = "W(V,A0,S0,N0)";
@@ -177,7 +179,8 @@ public:
                 0.0f, static_cast<Gfloat>(profile.height - 1))};
         // DEC interactive reporting displays crosshairs and only a local
         // keystroke can release it. Keep nonblocking and no-echo input host driven.
-        nativeReport = graphics && echo && !prompt.continuous && profile.interactiveReports;
+        nativeReport = graphics && echo && !prompt.continuous
+            && profile.interactiveReport != InteractiveReport::None;
         if (nativeReport)
         {
             requestInteractivePosition(output);
@@ -211,6 +214,14 @@ public:
         }
         if (awaitingPosition)
         {
+            if (nativeReport && profile.interactiveReport == InteractiveReport::Vk100
+                && bytes.front() == '\r')
+            {
+                // DEL in host-initiated locator mode reports CR by itself.
+                bytes.erase(0, 1);
+                awaitingPosition = false;
+                return InputEvent{InputEventKind::Break, {}};
+            }
             return decodePosition(bytes, output);
         }
         if (bytes.front() == '\x1b')
@@ -566,7 +577,8 @@ private:
         output.append(profile.frame);
         output += 'P';
         appendPosition(cursor, output);
-        output.append(profile.selectOneShot ? "R(I0)R(P(I))" : "R(P(I))");
+        output.append(profile.interactiveReport == InteractiveReport::SelectOneShot
+            ? "R(I0)R(P(I))" : "R(P(I))");
         output.append(leaveRegis);
     }
 
@@ -610,7 +622,9 @@ private:
         const Gfloat row = y / static_cast<Gfloat>(profile.scanLinePitch);
         cursor = {x, static_cast<Gfloat>(profile.height - 1) -
             (profile.scanLinePitch == 1 ? row : std::floor(row))};
-        trigger = nativeReport ? (!stroke || key == '\r' || key == '.') : finishPosition;
+        const bool vk100Return = profile.interactiveReport == InteractiveReport::Vk100 && prefix == 0;
+        trigger = nativeReport ? (!stroke || key == '\r' || key == '.' || vk100Return)
+            : finishPosition;
         if (nativeReport && !trigger)
         {
             requestInteractivePosition(output);
@@ -727,7 +741,8 @@ std::unique_ptr<gks::Workstation> gks::openGigi(const Gconn *connection)
 std::unique_ptr<gks::Workstation> gks::openGigiWithSink(
     std::unique_ptr<gks::TerminalByteSink> sink)
 {
-    return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(gigi, false));
+    const bool interactive = sink && sink->supportsRead();
+    return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(gigi, interactive));
 }
 
 Gcobundl gks::realizeVT340Color(const Gcobundl &color)
