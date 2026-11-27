@@ -478,11 +478,12 @@ gks::FillFacilities tekColorFillFacilities()
 template <std::size_t Count>
 WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
     gks::WorkstationFactory open, const std::array<Gcobundl, Count> &palette,
-    Gcobundl (*realizeColor)(const Gcobundl &color), Gint maxLineWidth = 1)
+    Gcobundl (*realizeColor)(const Gcobundl &color), Gint maxLineWidth = 1,
+    Gint predefined = static_cast<Gint>(Count))
 {
     constexpr Gint colorCount = static_cast<Gint>(Count);
     WorkstationType type = polylineWorkstation(id, width, height,
-        std::move(open), {colorCount, GCOLOR, colorCount}, palette.data());
+        std::move(open), {colorCount, GCOLOR, predefined}, palette.data());
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
     type.realizeColor = realizeColor;
@@ -578,6 +579,9 @@ static const WorkstationType g_workstationTypes[] =
     tekColorWorkstationType(GWSTYPE_TEK4236, gks::tek4225Width, gks::tek4225Height,
         gks::openTek4225, gks::tek4225Colors, gks::realizeTek4205Color,
         gks::tek4225MaxLineWidth),
+    tekColorWorkstationType(GWSTYPE_TEK4237, gks::tek4225Width, gks::tek4225Height,
+        gks::openTek4237, gks::tek4237Colors, gks::realizeTek4205Color,
+        gks::tek4225MaxLineWidth, gks::tek4237PredefinedColors),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),

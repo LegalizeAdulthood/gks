@@ -1314,6 +1314,54 @@ TEST_F(TestTEK4235, realizesNativeLineWidth)
     EXPECT_FLOAT_EQ(12.0f, realized.width);
 }
 
+class TestTek4237 : public TestTerminalCapture
+{
+protected:
+    TestTek4237() : TestTerminalCapture(GWSTYPE_TEK4237) {}
+};
+
+TEST_F(TestTek4237, opensTheTwelvePlaneRaster)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_NE(std::string::npos, output.bytes.find(
+        "\x1bRD1<\x1bRC1\x1bTM110\x1bRW\x20\x60\x60\x20\x40\x27\x6f\x7f\x29\x5f"));
+}
+
+TEST_F(TestTek4237, reportsTheTwelvePlanePalette)
+{
+    Gcofac facilities{};
+    Gint count = 0;
+
+    const Gint status = ginqcolorfacil(GWSTYPE_TEK4237, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(4096, facilities.colors);
+    EXPECT_EQ(257, facilities.predefined);
+}
+
+TEST_F(TestTek4237, programsIndex4095WithoutAliasing)
+{
+    const std::size_t startup = readOutput().bytes.size();
+    Gcobundl color{0.25f, 0.50f, 0.75f};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 4095, &color));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1bTG14C\x7f?A9C2D;"}),
+        (TerminalBytes{readOutput().bytes.substr(startup)}));
+}
+
+TEST_F(TestTek4237, initializesTheLastDocumentedColor)
+{
+    Gcobundl color{};
+
+    const Gint status = ginqcolorrep(wsId, 256, &color);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.38f, color.red);
+}
+
 class TestTek4236 : public TestTerminalCapture
 {
 protected:
