@@ -1416,6 +1416,22 @@ TEST_F(TestVT330, realizesLightnessBelowTheFirstThresholdAsBlack)
     EXPECT_FLOAT_EQ(0.0f, realized.red);
 }
 
+TEST_F(TestVT330, drawsTheTwentyScanLineTextCell)
+{
+    Glimit viewport{0, 100, 0, 100};
+    Gpoint anchor{0.25f, 0.25f};
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.2f));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("P[25,435]T(S1,D0,I0)"));
+}
+
 class TestVT241 : public TestTerminalCapture
 {
 protected:
@@ -1531,7 +1547,7 @@ protected:
     TestRegisDrawing() : TestTerminalCapture(GetParam()) {}
 };
 
-INSTANTIATE_TEST_SUITE_P(Regis, TestRegisDrawing, testing::Values(GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241));
+INSTANTIATE_TEST_SUITE_P(Regis, TestRegisDrawing, testing::Values(GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241, GWSTYPE_VT330));
 
 TEST_P(TestRegisDrawing, selectsTheDashedWritePattern)
 {
@@ -1551,7 +1567,7 @@ TEST_P(TestRegisDrawing, quotesNativeGraphicsText)
     Gpoint anchor{0.25f, 0.25f};
     ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
-    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(GetParam() == GWSTYPE_VT330 ? 0.2f : 0.1f));
     Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
     ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
 

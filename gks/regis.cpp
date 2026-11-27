@@ -271,7 +271,7 @@ public:
         std::string *output) const override
     {
         constexpr Gfloat cellWidth = 9.0f;
-        constexpr Gfloat cellHeight = 10.0f;
+        const Gfloat cellHeight = 20.0f / static_cast<Gfloat>(profile.scanLinePitch);
         const Gfloat scale = gks::workstationScale(transform);
         if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
             || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
