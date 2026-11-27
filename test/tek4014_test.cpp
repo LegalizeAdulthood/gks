@@ -687,6 +687,7 @@ protected:
             {
             case GWSTYPE_VT125: return gks::openVT125WithSink(std::move(sink));
             case GWSTYPE_VT240: return gks::openVT240WithSink(std::move(sink));
+            case GWSTYPE_VT241: return gks::openVT241WithSink(std::move(sink));
             case GWSTYPE_HP2648A: return gks::openHp2648aWithSink(std::move(sink));
             case GWSTYPE_TEK4105: return gks::openTek4105WithSink(std::move(sink));
             case GWSTYPE_TEK4107: return gks::openTek4107WithSink(std::move(sink));
@@ -729,11 +730,11 @@ protected:
 
     std::string cursorReport(char key)
     {
-        if (GetParam() == GWSTYPE_VT240 && useInteractiveReports)
+        if ((GetParam() == GWSTYPE_VT240 || GetParam() == GWSTYPE_VT241) && useInteractiveReports)
         {
             return std::string(1, key) + "[48,382]\r";
         }
-        if (GetParam() == GWSTYPE_VT125 || GetParam() == GWSTYPE_VT240)
+        if (GetParam() == GWSTYPE_VT125 || GetParam() == GWSTYPE_VT240 || GetParam() == GWSTYPE_VT241)
         {
             return std::string(1, key == '.' ? '\r' : ' ') + "[48,382]\r";
         }
@@ -863,7 +864,7 @@ TEST_P(TestNativeTerminalRequests, picksTheSegmentUnderTheCursor)
 
 TEST_P(TestNativeTerminalRequests, cancelsACursorRequest)
 {
-    terminal->reads = {(GetParam() == GWSTYPE_VT125 || GetParam() == GWSTYPE_VT240) ? "\x03" : "\x1b"};
+    terminal->reads = {(GetParam() == GWSTYPE_VT125 || GetParam() == GWSTYPE_VT240 || GetParam() == GWSTYPE_VT241) ? "\x03" : "\x1b"};
     Gqloc result{};
 
     ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
@@ -956,6 +957,11 @@ TEST_P(TestVT240ReportFraming, decodesAReportAfterAMultibyteKey)
 }
 
 INSTANTIATE_TEST_SUITE_P(VT240, TestVT240ReportFraming, testing::Values(GWSTYPE_VT240));
+
+INSTANTIATE_TEST_SUITE_P(VT241, TestNativeTerminalRequests,
+    testing::Values(GWSTYPE_VT241));
+
+INSTANTIATE_TEST_SUITE_P(VT241, TestVT240ReportFraming, testing::Values(GWSTYPE_VT241));
 
 class TestNativeTerminalContinuousInput : public TestNativeTerminalRequests
 {
