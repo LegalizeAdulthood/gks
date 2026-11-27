@@ -692,6 +692,7 @@ protected:
             case GWSTYPE_TEK4209: return gks::openTek4207WithSink(std::move(sink));
             case GWSTYPE_TEK4224: return gks::openTek4224WithSink(std::move(sink));
             case GWSTYPE_TEK4225:
+            case GWSTYPE_TEK4236:
             case GWSTYPE_TEK4235_8PLANE: return gks::openTek4225WithSink(std::move(sink));
             case GWSTYPE_TEK4235: return gks::openTek4235WithSink(std::move(sink));
             default: return gks::openTek4014WithSink(std::move(sink), GetParam());
@@ -905,6 +906,12 @@ INSTANTIATE_TEST_SUITE_P(Tek4235, TestNativeTerminalRequests,
 
 INSTANTIATE_TEST_SUITE_P(Tek4235, TestTek4225EdgeRequest,
     testing::Values(GWSTYPE_TEK4235, GWSTYPE_TEK4235_8PLANE));
+
+INSTANTIATE_TEST_SUITE_P(Tek4236, TestNativeTerminalRequests,
+    testing::Values(GWSTYPE_TEK4236));
+
+INSTANTIATE_TEST_SUITE_P(Tek4236, TestTek4225EdgeRequest,
+    testing::Values(GWSTYPE_TEK4236));
 
 class TestNativeTerminalContinuousInput : public TestNativeTerminalRequests
 {
