@@ -17,6 +17,7 @@ inline constexpr Gint tek4224MaxLineWidth = 1023;
 extern const std::array<Gcobundl, tek4224ColorCount> tek4224Colors;
 
 std::unique_ptr<Workstation> openTek4224(const Gconn *connection);
+std::unique_ptr<Workstation> openTek4224WithSink(std::unique_ptr<TerminalByteSink> sink);
 std::unique_ptr<Workstation> openTek4207(const Gconn *connection);
 std::unique_ptr<Workstation> openTek4207WithSink(std::unique_ptr<TerminalByteSink> sink);
 }
