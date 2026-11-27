@@ -550,8 +550,14 @@ static const WorkstationType g_workstationTypes[] =
         gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4209, gks::tek4207Width, gks::tek4207Height,
         gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color),
-    tekColorWorkstationType(GWSTYPE_TEK4224, gks::tek4224Width, gks::tek4224Height,
-        gks::openTek4224, gks::tek4224Colors, gks::realizeTek4205Color),
+    [] {
+        WorkstationType type = tekColorWorkstationType(GWSTYPE_TEK4224,
+            gks::tek4224Width, gks::tek4224Height,
+            gks::openTek4224, gks::tek4224Colors, gks::realizeTek4205Color);
+        type.description.lineFacilities.widths = gks::tek4224MaxLineWidth;
+        type.description.lineFacilities.max_width = gks::tek4224MaxLineWidth;
+        return type;
+    }(),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),

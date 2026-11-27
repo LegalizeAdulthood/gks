@@ -308,14 +308,14 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        Gint lineType, Gint colorIndex, [[maybe_unused]] Gfloat widthScale,
+        Gint lineType, Gint colorIndex, Gfloat widthScale,
         [[maybe_unused]] const Glimit *clip) override
     {
         gks::forEachDevicePolyline(points, transform,
             [&](const std::vector<Gpoint> &devicePoints)
             {
                 prepareOutput();
-                protocol->polyline(devicePoints, lineType, colorIndex, pending);
+                protocol->polyline(devicePoints, lineType, colorIndex, pending, widthScale);
                 hasDrawing = true;
             });
     }

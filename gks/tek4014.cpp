@@ -78,7 +78,7 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
-        Gint colorIndex, std::string &output) override
+        Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
         // A stock 4010 cannot erase a vector or draw it in write-through.
         if (model == TekStorageModel::tek4010 && colorIndex == 0)

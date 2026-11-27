@@ -13,6 +13,7 @@ inline constexpr Gint tek4207Height = 480;
 inline constexpr Gint tek4224Width = 1024;
 inline constexpr Gint tek4224Height = 768;
 inline constexpr Gint tek4224ColorCount = 256;
+inline constexpr Gint tek4224MaxLineWidth = 1023;
 extern const std::array<Gcobundl, tek4224ColorCount> tek4224Colors;
 
 std::unique_ptr<Workstation> openTek4224(const Gconn *connection);

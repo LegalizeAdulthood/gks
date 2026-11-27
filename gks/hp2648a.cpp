@@ -136,7 +136,7 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
-        Gint colorIndex, std::string &output) override
+        Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
         raster.invalidate();
         appendVector(devicePoints, lineType, colorIndex, output);

@@ -132,7 +132,7 @@ public:
     void resynchronize([[maybe_unused]] std::string &output) override {}
     void polyline([[maybe_unused]] const std::vector<Gpoint> &points,
         [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint color,
-        [[maybe_unused]] std::string &output) override {}
+        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override {}
     void clear([[maybe_unused]] std::string &output) override {}
     void close([[maybe_unused]] std::string &output) override {}
     bool supportsRequests() const override { return true; }
@@ -1221,6 +1221,18 @@ TEST_F(TestTek4224, programsTheLastPaletteIndex)
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ((TerminalBytes{"\x1bTG14O?A9C2D;"}),
         (TerminalBytes{readOutput().bytes.substr(startup)}));
+}
+
+TEST_F(TestTek4224, emitsTheNativeLineWidth)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(3.0f));
+    Gpoint points[]{{0, 0}, {1, 0}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMW3"));
 }
 
 TEST_P(TestTek420xOutput, updatesTheRgbPaletteAtIndexFifteen)

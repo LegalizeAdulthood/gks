@@ -106,7 +106,7 @@ public:
     // Reset encoder state and append commands to restore the terminal state.
     virtual void resynchronize(std::string &output) = 0;
     virtual void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
-        Gint colorIndex, std::string &output) = 0;
+        Gint colorIndex, std::string &output, Gfloat widthScale = 1.0f) = 0;
     virtual bool drawMarker([[maybe_unused]] const Gpoint &deviceCenter,
         [[maybe_unused]] Gint type, [[maybe_unused]] Gint colorIndex,
         [[maybe_unused]] std::string &output) { return false; }

@@ -196,6 +196,7 @@ struct TekColorProfile
     std::string_view graphicTextSetup;
     Gint paletteSurface = 1;
     Gint dashedLineStyle = 3;
+    Gint maxLineWidth = 1;
 };
 
 constexpr TekColorProfile tek4105{
@@ -228,6 +229,7 @@ constexpr TekColorProfile tek4224 = [] {
     profile.initializeSurface = "\x1bRD18";
     profile.initialPalette = gks::tek4224Colors.data();
     profile.colorCount = gks::tek4224ColorCount;
+    profile.maxLineWidth = gks::tek4224MaxLineWidth;
     return profile;
 }();
 
@@ -402,6 +404,7 @@ public:
         raster.outputCompleted(written);
         lineColor.outputCompleted(written);
         lineStyle.outputCompleted(written);
+        lineWidth.outputCompleted(written);
         markerSymbol.outputCompleted(written);
         panelPattern.outputCompleted(written);
         textState.initialized.outputCompleted(written);
@@ -427,9 +430,10 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
-        Gint colorIndex, std::string &output) override
+        Gint colorIndex, std::string &output, Gfloat widthScale) override
     {
         raster.invalidate();
+        appendLineWidth(widthScale, output);
         appendLineStyle(tekLineStyle(lineType, profile.dashedLineStyle), output);
         appendLineColor(colorIndex, output);
         output.append("\x1bLF");
@@ -452,6 +456,7 @@ public:
         case GMK_DIAGONAL_CROSS: markerNumber = 5; break;
         default: return false;
         }
+        appendLineWidth(1.0f, output);
         appendLineColor(colorIndex, output);
         raster.invalidate();
         if (markerSymbol.select(markerNumber))
@@ -475,6 +480,7 @@ public:
         extent = layout->extent;
         if (output)
         {
+            appendLineWidth(1.0f, *output);
             raster.invalidate();
             // RW, RA and TG establish the view and palette. The 4205 also
             // needs string precision and overstrike. The 4105's MG command
@@ -766,6 +772,7 @@ private:
     void appendPanel(const std::vector<Gpoint> &devicePoints, Gint pattern,
         Gint colorIndex, std::string &output)
     {
+        appendLineWidth(1.0f, output);
         appendLineStyle(0, output);
         appendLineColor(colorIndex, output);
         if (panelPattern.select(pattern))
@@ -788,6 +795,22 @@ private:
         {
             output.append("\x1bLG");
             appendAddress(devicePoints[i], output);
+        }
+    }
+
+    void appendLineWidth(Gfloat width, std::string &output) const
+    {
+        if (profile.maxLineWidth == 1)
+        {
+            return;
+        }
+
+        const Gint pixels = static_cast<Gint>(std::clamp(std::round(width),
+            1.0f, static_cast<Gfloat>(profile.maxLineWidth)));
+        if (lineWidth.select(pixels))
+        {
+            output.append("\x1bMW");
+            appendInteger(pixels, output);
         }
     }
 
@@ -821,6 +844,7 @@ private:
         output.append("\x1bRW");
         appendAddress({0.0f, 0.0f}, output);
         appendAddress({profile.width - 1.0f, profile.height - 1.0f}, output);
+        appendLineWidth(1.0f, output);
         appendLineStyle(0, output);
         output.append("\x1bRA100");
         // Bound each palette write to the size of a four-plane map.
@@ -859,6 +883,7 @@ private:
     bool usedPanel = false;
     gks::TerminalAttribute<Gint> lineColor;
     gks::TerminalAttribute<Gint> lineStyle;
+    mutable gks::TerminalAttribute<Gint> lineWidth;
     gks::TerminalAttribute<Gint> markerSymbol;
     gks::TerminalAttribute<Gint> panelPattern;
     struct GraphicTextState
