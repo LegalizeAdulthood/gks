@@ -46,6 +46,7 @@ public:
     explicit RegisProtocol(bool interactive) : interactive(interactive) {}
 
     bool supportsRequests() const override { return interactive; }
+    bool supportsContinuousInput() const override { return interactive; }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
