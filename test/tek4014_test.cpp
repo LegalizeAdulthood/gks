@@ -1388,7 +1388,15 @@ TEST_F(TestVT125, realizesAProgrammedMonochromeIntensity)
     EXPECT_FLOAT_EQ(2.0f / 3, realized.red);
 }
 
-TEST_F(TestVT125, selectsTheDashedWritePattern)
+class TestRegisDrawing : public TestTerminalCapture, public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestRegisDrawing() : TestTerminalCapture(GetParam()) {}
+};
+
+INSTANTIATE_TEST_SUITE_P(Regis, TestRegisDrawing, testing::Values(GWSTYPE_VT125, GWSTYPE_VT240));
+
+TEST_P(TestRegisDrawing, selectsTheDashedWritePattern)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
@@ -1400,7 +1408,7 @@ TEST_F(TestVT125, selectsTheDashedWritePattern)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("W(P11110000)"));
 }
 
-TEST_F(TestVT125, quotesNativeGraphicsText)
+TEST_P(TestRegisDrawing, quotesNativeGraphicsText)
 {
     Glimit viewport{0, 100, 0, 100};
     Gpoint anchor{0.25f, 0.25f};
