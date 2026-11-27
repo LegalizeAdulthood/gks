@@ -4,6 +4,7 @@
 #include <gks/character_terminal.h>
 #include <gks/gks.h>
 #include <gks/hp2648a.h>
+#include <gks/regis.h>
 #include <gks/request_input.h>
 #include <gks/tek4014.h>
 #include <gks/tek4105.h>
@@ -683,6 +684,7 @@ protected:
             terminal = sink.get();
             switch (GetParam())
             {
+            case GWSTYPE_VT125: return gks::openVT125WithSink(std::move(sink));
             case GWSTYPE_HP2648A: return gks::openHp2648aWithSink(std::move(sink));
             case GWSTYPE_TEK4105: return gks::openTek4105WithSink(std::move(sink));
             case GWSTYPE_TEK4107: return gks::openTek4107WithSink(std::move(sink));
@@ -725,6 +727,10 @@ protected:
 
     std::string cursorReport(char key)
     {
+        if (GetParam() == GWSTYPE_VT125)
+        {
+            return std::string(1, key == '.' ? '\r' : ' ') + "[48,382]\r";
+        }
         if (GetParam() == GWSTYPE_HP2648A)
         {
             return "+00048,+00048,0" + std::to_string(static_cast<int>(key)) + "\r";
@@ -851,7 +857,7 @@ TEST_P(TestNativeTerminalRequests, picksTheSegmentUnderTheCursor)
 
 TEST_P(TestNativeTerminalRequests, cancelsACursorRequest)
 {
-    terminal->reads = {"\x1b"};
+    terminal->reads = {GetParam() == GWSTYPE_VT125 ? "\x03" : "\x1b"};
     Gqloc result{};
 
     ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
@@ -920,6 +926,9 @@ INSTANTIATE_TEST_SUITE_P(Tek4237, TestNativeTerminalRequests,
 
 INSTANTIATE_TEST_SUITE_P(Tek4237, TestTek4225EdgeRequest,
     testing::Values(GWSTYPE_TEK4237, GWSTYPE_TEK4237_8PLANE));
+
+INSTANTIATE_TEST_SUITE_P(VT125, TestNativeTerminalRequests,
+    testing::Values(GWSTYPE_VT125));
 
 class TestNativeTerminalContinuousInput : public TestNativeTerminalRequests
 {

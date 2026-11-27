@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <charconv>
 
 namespace
 {
@@ -32,9 +33,88 @@ void appendPosition(const Gpoint &point, std::string &output)
     output += ']';
 }
 
+bool parseCoordinate(std::string_view field, Gint &value)
+{
+    const char *end = field.data() + field.size();
+    const std::from_chars_result result = std::from_chars(field.data(), end, value);
+    return result.ec == std::errc{} && result.ptr == end;
+}
+
 class RegisProtocol : public gks::TerminalProtocol
 {
 public:
+    explicit RegisProtocol(bool interactive) : interactive(interactive) {}
+
+    bool supportsRequests() const override { return interactive; }
+
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        graphics = gks::usesGraphicsCursor(prompt.function);
+        stroke = prompt.function == GFN_REQUEST_STROKE;
+        echo = prompt.echo == GECHO;
+        awaitingPosition = false;
+        trigger = false;
+        cursor = {std::clamp((prompt.area.xmin + prompt.area.xmax) / 2,
+                      0.0f, static_cast<Gfloat>(gks::vt125Width - 1)),
+            std::clamp((prompt.area.ymin + prompt.area.ymax) / 2,
+                0.0f, static_cast<Gfloat>(gks::vt125Height - 1))};
+        if (graphics && echo)
+        {
+            positionCursor(false, output);
+        }
+    }
+
+    std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
+    {
+        using gks::InputEvent;
+        using gks::InputEventKind;
+        if (!graphics)
+        {
+            return gks::decodeTerminalKey(bytes);
+        }
+        if (trigger)
+        {
+            trigger = false;
+            return InputEvent{InputEventKind::Trigger, {}};
+        }
+        if (bytes.empty())
+        {
+            return std::nullopt;
+        }
+        if (bytes.front() == '\x03')
+        {
+            return gks::decodeTerminalKey(bytes);
+        }
+        if (awaitingPosition)
+        {
+            return decodePosition(bytes);
+        }
+        if (bytes.front() == '\x1b')
+        {
+            return moveCursor(bytes, output);
+        }
+        const char key = bytes.front();
+        bytes.erase(0, 1);
+        if (key == '\r' || key == '\n' || key == ' ')
+        {
+            finishPosition = !stroke || key != ' ';
+            awaitingPosition = true;
+            positionCursor(true, output);
+        }
+        return InputEvent{InputEventKind::Key, {}, key};
+    }
+
+    void endInput(std::string &output) override
+    {
+        if (graphics)
+        {
+            output.append(leaveRegis);
+        }
+        graphics = false;
+        awaitingPosition = false;
+        trigger = false;
+    }
+
     void open(std::string &output) override
     {
         configure(output);
@@ -222,6 +302,83 @@ public:
     }
 
 private:
+    void positionCursor(bool request, std::string &output) const
+    {
+        output.append(enterRegis);
+        output += 'P';
+        appendPosition(cursor, output);
+        if (request)
+        {
+            output.append("R(P)");
+        }
+        output.append(leaveRegis);
+    }
+
+    std::optional<gks::InputEvent> moveCursor(std::string &bytes, std::string &output)
+    {
+        using gks::InputEvent;
+        using gks::InputEventKind;
+        if (bytes.size() < 2)
+        {
+            return std::nullopt;
+        }
+        if (bytes[1] != '[' && bytes[1] != 'O')
+        {
+            return gks::decodeTerminalKey(bytes);
+        }
+        if (bytes.size() < 3)
+        {
+            return std::nullopt;
+        }
+        const char direction = bytes[2];
+        bytes.erase(0, 3);
+        switch (direction)
+        {
+        case 'A': cursor.y += 1; break;
+        case 'B': cursor.y -= 1; break;
+        case 'C': cursor.x += 1; break;
+        case 'D': cursor.x -= 1; break;
+        default: return InputEvent{InputEventKind::Break, {}};
+        }
+        cursor.x = std::clamp(cursor.x, 0.0f, static_cast<Gfloat>(gks::vt125Width - 1));
+        cursor.y = std::clamp(cursor.y, 0.0f, static_cast<Gfloat>(gks::vt125Height - 1));
+        if (echo)
+        {
+            positionCursor(false, output);
+        }
+        return InputEvent{InputEventKind::Position, cursor};
+    }
+
+    std::optional<gks::InputEvent> decodePosition(std::string &bytes)
+    {
+        using gks::InputEvent;
+        using gks::InputEventKind;
+        const std::size_t end = bytes.find('\r');
+        if (end == std::string::npos)
+        {
+            return std::nullopt;
+        }
+
+        const std::string_view report(bytes.data(), end);
+        const std::size_t comma = report.find(',');
+        Gint x = 0;
+        Gint y = 0;
+        const bool valid = report.size() >= 5 && report.front() == '[' && report.back() == ']'
+            && comma != std::string_view::npos && comma > 1 && comma < report.size() - 2
+            && parseCoordinate(report.substr(1, comma - 1), x)
+            && parseCoordinate(report.substr(comma + 1, report.size() - comma - 2), y)
+            && x >= 0 && x < gks::vt125Width && y >= 0 && y < 2 * gks::vt125Height;
+        bytes.erase(0, end + 1);
+        awaitingPosition = false;
+        if (!valid)
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+        cursor = {static_cast<Gfloat>(x), static_cast<Gfloat>(gks::vt125Height - 1 - y / 2)};
+        trigger = finishPosition;
+        return InputEvent{InputEventKind::Position, cursor};
+    }
+
     void selectPattern(Gint lineType, std::string &output) const
     {
         const std::string_view bits = linePattern(lineType);
@@ -258,6 +415,14 @@ private:
         }
     }
 
+    const bool interactive;
+    bool graphics = false;
+    bool stroke = false;
+    bool echo = false;
+    bool awaitingPosition = false;
+    bool finishPosition = false;
+    bool trigger = false;
+    Gpoint cursor{};
     mutable gks::TerminalRasterShadow raster{gks::vt125Width, gks::vt125Height};
     std::array<Gint, 4> palette{0, 3, 1, 2};
     mutable gks::TerminalAttribute<Gint> intensity;
@@ -279,6 +444,12 @@ Gcobundl gks::realizeVT125Color(const Gcobundl &color)
 
 std::unique_ptr<gks::Workstation> gks::openVT125(const Gconn *connection)
 {
-    return openCharacterTerminal(openTerminalByteStream(connection),
-        std::make_unique<RegisProtocol>());
+    return openVT125WithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openVT125WithSink(
+    std::unique_ptr<gks::TerminalByteSink> sink)
+{
+    const bool interactive = sink && sink->supportsRead();
+    return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(interactive));
 }
