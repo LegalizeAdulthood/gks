@@ -1421,6 +1421,18 @@ TEST_F(TestVT241, realizesAnRgbChannelAtDacPrecision)
     EXPECT_FLOAT_EQ(1.0f, realized.blue);
 }
 
+TEST_F(TestVT241, selectsTheRequestedWriteIndex)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(3));
+    Gpoint line[]{{0, 0}, {1, 0}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("W(I3)"));
+}
+
 class TestVT240 : public TestTerminalCapture
 {
 protected:
@@ -1475,7 +1487,7 @@ protected:
     TestRegisDrawing() : TestTerminalCapture(GetParam()) {}
 };
 
-INSTANTIATE_TEST_SUITE_P(Regis, TestRegisDrawing, testing::Values(GWSTYPE_VT125, GWSTYPE_VT240));
+INSTANTIATE_TEST_SUITE_P(Regis, TestRegisDrawing, testing::Values(GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241));
 
 TEST_P(TestRegisDrawing, selectsTheDashedWritePattern)
 {
