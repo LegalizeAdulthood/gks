@@ -46,6 +46,7 @@ struct RegisProfile
     bool interactiveReports;
     bool color = false;
     Gint scanLinePitch = 2;
+    bool selectOneShot = false;
 };
 
 constexpr RegisProfile vt125{gks::vt125Width, gks::vt125Height,
@@ -65,6 +66,7 @@ constexpr RegisProfile vt330 = [] {
     profile.height = gks::vt330Height;
     profile.scanLinePitch = 1;
     profile.intensity = vt330Intensity;
+    profile.selectOneShot = true;
     return profile;
 }();
 
@@ -92,10 +94,10 @@ std::string encodeColorMapValue(const Gcobundl &color)
         + "S" + std::to_string(saturation);
 }
 
-bool parseCoordinate(std::string_view field, Gint &value)
+bool parseCoordinate(std::string_view field, Gfloat &value)
 {
     const char *end = field.data() + field.size();
-    const std::from_chars_result result = std::from_chars(field.data(), end, value);
+    const std::from_chars_result result = std::from_chars(field.data(), end, value, std::chars_format::fixed);
     return result.ec == std::errc{} && result.ptr == end;
 }
 
@@ -476,7 +478,7 @@ private:
         output.append(enterRegis);
         output += 'P';
         appendPosition(cursor, output);
-        output.append("R(P(I))");
+        output.append(profile.selectOneShot ? "R(I0)R(P(I))" : "R(P(I))");
         output.append(leaveRegis);
     }
 
@@ -503,20 +505,23 @@ private:
         const char key = prefix == 1 ? bytes.front() : '\0';
         const std::string_view report(bytes.data() + prefix, end - prefix);
         const std::size_t comma = report.find(',');
-        Gint x = 0;
-        Gint y = 0;
+        Gfloat x = 0;
+        Gfloat y = 0;
         const bool valid = report.size() >= 5 && report.front() == '[' && report.back() == ']'
             && comma != std::string_view::npos && comma > 1 && comma < report.size() - 2
             && parseCoordinate(report.substr(1, comma - 1), x)
             && parseCoordinate(report.substr(comma + 1, report.size() - comma - 2), y)
-            && x >= 0 && x < profile.width && y >= 0 && y < profile.scanLinePitch * profile.height;
+            && x >= 0 && x <= static_cast<Gfloat>(profile.width - 1)
+            && y >= 0 && y <= static_cast<Gfloat>(profile.scanLinePitch * profile.height - 1);
         bytes.erase(0, end + 1);
         awaitingPosition = false;
         if (!valid)
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
-        cursor = {static_cast<Gfloat>(x), static_cast<Gfloat>(profile.height - 1 - y / profile.scanLinePitch)};
+        const Gfloat row = y / static_cast<Gfloat>(profile.scanLinePitch);
+        cursor = {x, static_cast<Gfloat>(profile.height - 1) -
+            (profile.scanLinePitch == 1 ? row : std::floor(row))};
         trigger = nativeReport ? (!stroke || key == '\r' || key == '.') : finishPosition;
         if (nativeReport && !trigger)
         {
@@ -606,7 +611,12 @@ Gcobundl gks::realizeVT330Color(const Gcobundl &color)
 
 std::unique_ptr<gks::Workstation> gks::openVT330(const Gconn *connection)
 {
-    std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(connection);
+    return openVT330WithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openVT330WithSink(
+    std::unique_ptr<gks::TerminalByteSink> sink)
+{
     const bool interactive = sink && sink->supportsRead();
     return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(vt330, interactive));
 }

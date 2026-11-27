@@ -15,6 +15,7 @@ inline constexpr Gint vt330Width = 800;
 inline constexpr Gint vt330Height = 480;
 
 std::unique_ptr<Workstation> openVT330(const Gconn *connection);
+std::unique_ptr<Workstation> openVT330WithSink(std::unique_ptr<TerminalByteSink> sink);
 Gcobundl realizeVT330Color(const Gcobundl &color);
 
 inline constexpr std::array<Gcobundl, 4> vt241Colors{{
