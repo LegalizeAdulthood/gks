@@ -1142,12 +1142,6 @@ private:
     Gwstype type;
 };
 
-class TestTek4208 : public TestTerminalCapture
-{
-protected:
-    TestTek4208() : TestTerminalCapture(GWSTYPE_TEK4208) {}
-};
-
 class TestTek420xOutput : public TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {
@@ -1226,7 +1220,7 @@ TEST_P(TestTek420xOutput, selectsNativeMarkerAndColor)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bML?\x1bMM0\x1bLH"));
 }
 
-TEST_F(TestTek4208, emitsNativeGraphicText)
+TEST_P(TestTek420xOutput, emitsNativeGraphicText)
 {
     Glimit viewport{0, 100, 0, 100};
     Gpoint anchor{0.25f, 0.25f};
@@ -1241,7 +1235,7 @@ TEST_F(TestTek4208, emitsNativeGraphicText)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bLT1A"));
 }
 
-TEST_F(TestTek4208, selectsANativePanelPattern)
+TEST_P(TestTek420xOutput, selectsANativePanelPattern)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));

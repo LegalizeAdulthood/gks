@@ -1725,7 +1725,7 @@ Gint ginqpredpatrep(Gwstype wsType, Gint index, Gint buffSize, Gptbundl *value)
             }
             if ((wsType == GWSTYPE_TEK4105 || wsType == GWSTYPE_TEK4107
                     || wsType == GWSTYPE_TEK4205 || wsType == GWSTYPE_TEK4207
-                    || wsType == GWSTYPE_TEK4208)
+                    || wsType == GWSTYPE_TEK4208 || wsType == GWSTYPE_TEK4209)
                 && !gks::isTekColorPanelPattern(index))
             {
                 return static_cast<GError>(GERROR_PATTERN_REP_NOT_PREDEFINED);
