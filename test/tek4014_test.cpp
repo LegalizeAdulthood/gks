@@ -675,6 +675,7 @@ class TestNativeTerminalRequests : public TestGKSOpen,
 protected:
     static constexpr Gint wsId = 17;
     RequestByteStream *terminal = nullptr;
+    bool useInteractiveReports = true;
 
     void SetUp() override
     {
@@ -685,6 +686,7 @@ protected:
             switch (GetParam())
             {
             case GWSTYPE_VT125: return gks::openVT125WithSink(std::move(sink));
+            case GWSTYPE_VT240: return gks::openVT240WithSink(std::move(sink));
             case GWSTYPE_HP2648A: return gks::openHp2648aWithSink(std::move(sink));
             case GWSTYPE_TEK4105: return gks::openTek4105WithSink(std::move(sink));
             case GWSTYPE_TEK4107: return gks::openTek4107WithSink(std::move(sink));
@@ -727,7 +729,11 @@ protected:
 
     std::string cursorReport(char key)
     {
-        if (GetParam() == GWSTYPE_VT125)
+        if (GetParam() == GWSTYPE_VT240 && useInteractiveReports)
+        {
+            return std::string(1, key) + "[48,382]\r";
+        }
+        if (GetParam() == GWSTYPE_VT125 || GetParam() == GWSTYPE_VT240)
         {
             return std::string(1, key == '.' ? '\r' : ' ') + "[48,382]\r";
         }
@@ -857,7 +863,7 @@ TEST_P(TestNativeTerminalRequests, picksTheSegmentUnderTheCursor)
 
 TEST_P(TestNativeTerminalRequests, cancelsACursorRequest)
 {
-    terminal->reads = {GetParam() == GWSTYPE_VT125 ? "\x03" : "\x1b"};
+    terminal->reads = {(GetParam() == GWSTYPE_VT125 || GetParam() == GWSTYPE_VT240) ? "\x03" : "\x1b"};
     Gqloc result{};
 
     ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
@@ -929,6 +935,9 @@ INSTANTIATE_TEST_SUITE_P(Tek4237, TestTek4225EdgeRequest,
 
 INSTANTIATE_TEST_SUITE_P(VT125, TestNativeTerminalRequests,
     testing::Values(GWSTYPE_VT125));
+
+INSTANTIATE_TEST_SUITE_P(VT240, TestNativeTerminalRequests,
+    testing::Values(GWSTYPE_VT240));
 
 class TestNativeTerminalContinuousInput : public TestNativeTerminalRequests
 {

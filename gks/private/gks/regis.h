@@ -11,6 +11,7 @@ inline constexpr Gint vt240Width = 800;
 inline constexpr Gint vt240Height = 240;
 
 std::unique_ptr<Workstation> openVT240(const Gconn *connection);
+std::unique_ptr<Workstation> openVT240WithSink(std::unique_ptr<TerminalByteSink> sink);
 
 Gint vt125Intensity(const Gcobundl &color);
 Gcobundl realizeVT125Color(const Gcobundl &color);

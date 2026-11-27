@@ -37,12 +37,13 @@ struct RegisProfile
     Gint (*intensity)(const Gcobundl &color);
     std::array<Gint, 4> lightness;
     bool polygonFill;
+    bool interactiveReports;
 };
 
 constexpr RegisProfile vt125{gks::vt125Width, gks::vt125Height,
-    gks::vt125Intensity, {0, 25, 50, 75}, false};
+    gks::vt125Intensity, {0, 25, 50, 75}, false, false};
 constexpr RegisProfile vt240{gks::vt240Width, gks::vt240Height,
-    vt240Intensity, {0, 33, 67, 100}, true};
+    vt240Intensity, {0, 33, 67, 100}, true, true};
 
 bool parseCoordinate(std::string_view field, Gint &value)
 {
@@ -71,7 +72,14 @@ public:
                       0.0f, static_cast<Gfloat>(profile.width - 1)),
             std::clamp((prompt.area.ymin + prompt.area.ymax) / 2,
                 0.0f, static_cast<Gfloat>(profile.height - 1))};
-        if (graphics && echo)
+        // DEC interactive reporting displays crosshairs and only a local
+        // keystroke can release it. Keep nonblocking and no-echo input host driven.
+        nativeReport = graphics && echo && !prompt.continuous && profile.interactiveReports;
+        if (nativeReport)
+        {
+            requestInteractivePosition(output);
+        }
+        else if (graphics && echo)
         {
             positionCursor(false, output);
         }
@@ -100,7 +108,7 @@ public:
         }
         if (awaitingPosition)
         {
-            return decodePosition(bytes);
+            return decodePosition(bytes, output);
         }
         if (bytes.front() == '\x1b')
         {
@@ -406,17 +414,34 @@ private:
         return InputEvent{InputEventKind::Position, cursor};
     }
 
-    std::optional<gks::InputEvent> decodePosition(std::string &bytes)
+    void requestInteractivePosition(std::string &output)
+    {
+        awaitingPosition = true;
+        output.append(enterRegis);
+        output += 'P';
+        appendPosition(cursor, output);
+        output.append("R(P(I))");
+        output.append(leaveRegis);
+    }
+
+    std::optional<gks::InputEvent> decodePosition(std::string &bytes, std::string &output)
     {
         using gks::InputEvent;
         using gks::InputEventKind;
-        const std::size_t end = bytes.find('\r');
+        const std::size_t start = bytes.find('[');
+        if (start == std::string::npos && nativeReport)
+        {
+            return std::nullopt;
+        }
+        const std::size_t end = bytes.find('\r', nativeReport ? start : 0);
         if (end == std::string::npos)
         {
             return std::nullopt;
         }
 
-        const std::string_view report(bytes.data(), end);
+        const std::size_t prefix = nativeReport ? start : 0;
+        const char key = prefix == 1 ? bytes.front() : '\0';
+        const std::string_view report(bytes.data() + prefix, end - prefix);
         const std::size_t comma = report.find(',');
         Gint x = 0;
         Gint y = 0;
@@ -432,7 +457,11 @@ private:
             return InputEvent{InputEventKind::Failed, {}};
         }
         cursor = {static_cast<Gfloat>(x), static_cast<Gfloat>(profile.height - 1 - y / 2)};
-        trigger = finishPosition;
+        trigger = nativeReport ? (!stroke || key == '\r' || key == '.') : finishPosition;
+        if (nativeReport && !trigger)
+        {
+            requestInteractivePosition(output);
+        }
         return InputEvent{InputEventKind::Position, cursor};
     }
 
@@ -476,6 +505,7 @@ private:
     const RegisProfile &profile;
     const bool interactive;
     bool graphics = false;
+    bool nativeReport = false;
     bool stroke = false;
     bool echo = false;
     bool awaitingPosition = false;
@@ -521,7 +551,12 @@ std::unique_ptr<gks::Workstation> gks::openVT125WithSink(
 
 std::unique_ptr<gks::Workstation> gks::openVT240(const Gconn *connection)
 {
-    std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(connection);
+    return openVT240WithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openVT240WithSink(
+    std::unique_ptr<gks::TerminalByteSink> sink)
+{
     const bool interactive = sink && sink->supportsRead();
     return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(vt240, interactive));
 }

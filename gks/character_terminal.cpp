@@ -601,7 +601,7 @@ public:
         }
         subscriptions[index] = mode == GREQUEST ? std::nullopt
             : std::optional<Subscription>{
-                Subscription{mode, {echo, {}, {}, gks::inputRequests[index]}}};
+                Subscription{mode, {echo, {}, {}, gks::inputRequests[index], true}}};
         return GERROR_NONE;
     }
 

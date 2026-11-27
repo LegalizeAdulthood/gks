@@ -20,6 +20,7 @@ struct InputPrompt
     Glimit area;
     std::string_view initialText{};
     GFunction function = GFN_REQUEST_LOCATOR;
+    bool continuous = false;
 };
 
 struct InputEvent
