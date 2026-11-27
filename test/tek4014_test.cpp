@@ -1381,6 +1381,30 @@ TEST_F(TestTEK4235, realizesNativeLineWidth)
     EXPECT_FLOAT_EQ(12.0f, realized.width);
 }
 
+class TestVT330 : public TestTerminalCapture
+{
+protected:
+    TestVT330() : TestTerminalCapture(GWSTYPE_VT330) {}
+};
+
+TEST_F(TestVT330, reportsThePhysicalRaster)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(GWSTYPE_VT330, &size);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(800, size.raster.x);
+    EXPECT_EQ(480, size.raster.y);
+}
+
+TEST_F(TestVT330, initializesOneAddressPerScanLine)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_NE(std::string::npos, output.bytes.find("S(A[0,0][799,479])"));
+}
+
 class TestVT241 : public TestTerminalCapture
 {
 protected:

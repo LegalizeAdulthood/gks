@@ -11,6 +11,10 @@ inline constexpr Gint vt125Width = 768;
 inline constexpr Gint vt125Height = 240;
 inline constexpr Gint vt240Width = 800;
 inline constexpr Gint vt240Height = 240;
+inline constexpr Gint vt330Width = 800;
+inline constexpr Gint vt330Height = 480;
+
+std::unique_ptr<Workstation> openVT330(const Gconn *connection);
 
 inline constexpr std::array<Gcobundl, 4> vt241Colors{{
     {0, 0, 0}, {1, 1, 1}, {1, 0, 0}, {0, 1, 0}

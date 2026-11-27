@@ -39,6 +39,7 @@ struct RegisProfile
     bool polygonFill;
     bool interactiveReports;
     bool color = false;
+    Gint scanLinePitch = 2;
 };
 
 constexpr RegisProfile vt125{gks::vt125Width, gks::vt125Height,
@@ -49,6 +50,14 @@ constexpr RegisProfile vt240{gks::vt240Width, gks::vt240Height,
 constexpr RegisProfile vt241 = [] {
     RegisProfile profile = vt240;
     profile.color = true;
+    return profile;
+}();
+
+constexpr RegisProfile vt330 = [] {
+    RegisProfile profile = vt240;
+    profile.width = gks::vt330Width;
+    profile.height = gks::vt330Height;
+    profile.scanLinePitch = 1;
     return profile;
 }();
 
@@ -403,7 +412,7 @@ private:
         output += '[';
         output += std::to_string(std::lround(point.x));
         output += ',';
-        output += std::to_string(2 * (profile.height - 1 - std::lround(point.y)));
+        output += std::to_string(profile.scanLinePitch * (profile.height - 1 - std::lround(point.y)));
         output += ']';
     }
 
@@ -493,14 +502,14 @@ private:
             && comma != std::string_view::npos && comma > 1 && comma < report.size() - 2
             && parseCoordinate(report.substr(1, comma - 1), x)
             && parseCoordinate(report.substr(comma + 1, report.size() - comma - 2), y)
-            && x >= 0 && x < profile.width && y >= 0 && y < 2 * profile.height;
+            && x >= 0 && x < profile.width && y >= 0 && y < profile.scanLinePitch * profile.height;
         bytes.erase(0, end + 1);
         awaitingPosition = false;
         if (!valid)
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
-        cursor = {static_cast<Gfloat>(x), static_cast<Gfloat>(profile.height - 1 - y / 2)};
+        cursor = {static_cast<Gfloat>(x), static_cast<Gfloat>(profile.height - 1 - y / profile.scanLinePitch)};
         trigger = nativeReport ? (!stroke || key == '\r' || key == '.') : finishPosition;
         if (nativeReport && !trigger)
         {
@@ -533,7 +542,7 @@ private:
             appendMapEntry(index, output);
         }
         output.append("S(A[0,0][" + std::to_string(profile.width - 1) + ","
-            + std::to_string(2 * profile.height - 1) + "])S(I0)W(R)");
+            + std::to_string(profile.scanLinePitch * profile.height - 1) + "])S(I0)W(R)");
         output.append(leaveRegis);
     }
 
@@ -580,6 +589,13 @@ Gcobundl gks::realizeVT241Color(const Gcobundl &color)
         return std::round(3.0f * value) / 3.0f;
     };
     return {channel(color.red), channel(color.green), channel(color.blue)};
+}
+
+std::unique_ptr<gks::Workstation> gks::openVT330(const Gconn *connection)
+{
+    std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(connection);
+    const bool interactive = sink && sink->supportsRead();
+    return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(vt330, interactive));
 }
 
 std::unique_ptr<gks::Workstation> gks::openVT241(const Gconn *connection)
