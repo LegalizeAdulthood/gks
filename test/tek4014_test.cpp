@@ -1301,6 +1301,38 @@ TEST_F(TestTEK4235, realizesNativeLineWidth)
     EXPECT_FLOAT_EQ(12.0f, realized.width);
 }
 
+class TestTek4236 : public TestTerminalCapture
+{
+protected:
+    TestTek4236() : TestTerminalCapture(GWSTYPE_TEK4236) {}
+};
+
+TEST_F(TestTek4236, opensTheEightPlaneRaster)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_NE(std::string::npos, output.bytes.find(
+        "\x1bRD18\x1bRC1\x1bTM110\x1bRW\x20\x60\x60\x20\x40\x27\x6f\x7f\x29\x5f"));
+}
+
+TEST_F(TestTek4236, acceptsTheLastPaletteIndex)
+{
+    Gcobundl color{0.25f, 0.5f, 0.75f};
+
+    const Gint status = gsetcolorrep(wsId, 255, &color);
+
+    EXPECT_EQ(GERROR_NONE, status);
+}
+
+TEST_F(TestTek4236, rejectsAnIndexBeyondThePalette)
+{
+    Gcobundl color{0.25f, 0.5f, 0.75f};
+
+    const Gint status = gsetcolorrep(wsId, 256, &color);
+
+    EXPECT_EQ(GERROR_INVALID_COLOR_INDEX, status);
+}
+
 class TestTek4225 : public TestTerminalCapture
 {
 protected:
