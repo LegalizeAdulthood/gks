@@ -114,6 +114,15 @@ constexpr std::array<Gcobundl, gks::tek4224ColorCount> gks::tek4225Colors = [] {
     return colors;
 }();
 
+constexpr std::array<Gcobundl, 16> gks::tek4235Colors = [] {
+    std::array<Gcobundl, 16> colors{};
+    for (std::size_t index = 0; index < colors.size(); ++index)
+    {
+        colors[index] = gks::tek4225Colors[index];
+    }
+    return colors;
+}();
+
 namespace
 {
 void appendInteger(int value, std::string &output)
@@ -252,6 +261,14 @@ constexpr TekColorProfile tek4225 = [] {
     profile.height = gks::tek4225Height;
     profile.initialPalette = gks::tek4225Colors.data();
     profile.maxLineWidth = gks::tek4225MaxLineWidth;
+    return profile;
+}();
+
+constexpr TekColorProfile tek4235 = [] {
+    TekColorProfile profile = tek4225;
+    profile.initializeSurface = "\x1bRD14";
+    profile.initialPalette = gks::tek4235Colors.data();
+    profile.colorCount = static_cast<Gint>(gks::tek4235Colors.size());
     return profile;
 }();
 
@@ -983,6 +1000,11 @@ std::unique_ptr<gks::Workstation> gks::openTek4205WithSink(
     std::unique_ptr<TerminalByteSink> sink)
 {
     return openTekColor(std::move(sink), tek4205);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4235(const Gconn *connection)
+{
+    return openTekColor(openTerminalByteStream(connection), tek4235);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4225(const Gconn *connection)

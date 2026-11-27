@@ -1227,6 +1227,30 @@ INSTANTIATE_TEST_SUITE_P(Shared4200Profiles, TestTek420xOutput,
         return info.param == GWSTYPE_TEK4208 ? "Tek4208" : "Tek4209";
     });
 
+class TestTEK4235 : public TestTerminalCapture
+{
+protected:
+    TestTEK4235() : TestTerminalCapture(GWSTYPE_TEK4235) {}
+};
+
+TEST_F(TestTEK4235, selectsTheConfiguredSurface)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_NE(std::string::npos, output.bytes.find("\x1bRD14\x1bRC1\x1bTM110"));
+}
+
+TEST_F(TestTEK4235, reportsTheConfiguredPaletteSize)
+{
+    Gcofac facilities{};
+    Gint count = 0;
+
+    const Gint status = ginqcolorfacil(GWSTYPE_TEK4235, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(16, facilities.colors);
+}
+
 class TestTek4225 : public TestTerminalCapture
 {
 protected:
