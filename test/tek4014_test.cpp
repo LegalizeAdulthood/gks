@@ -3135,7 +3135,8 @@ protected:
     }
 
     const Gint highestColor = GetParam() == GWSTYPE_TEK4105 ? 7
-        : (GetParam() == GWSTYPE_TEK4224 || GetParam() == GWSTYPE_TEK4225) ? 255 : 15;
+        : (GetParam() == GWSTYPE_TEK4224 || GetParam() == GWSTYPE_TEK4225
+            || GetParam() == GWSTYPE_TEK4235_8PLANE) ? 255 : 15;
     const Gpoint sample{0.25f, 0.125f};
 };
 
@@ -3229,10 +3230,13 @@ TEST_P(TestTekPixelReadback, tracksReplayedCellsAtTheNewViewport)
 
 INSTANTIATE_TEST_SUITE_P(Terminals, TestTekPixelReadback,
     testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205, GWSTYPE_TEK4207,
-        GWSTYPE_TEK4208, GWSTYPE_TEK4209, GWSTYPE_TEK4224, GWSTYPE_TEK4225),
+        GWSTYPE_TEK4208, GWSTYPE_TEK4209, GWSTYPE_TEK4224, GWSTYPE_TEK4225,
+        GWSTYPE_TEK4235, GWSTYPE_TEK4235_8PLANE),
     [](const testing::TestParamInfo<Gwstype> &info)
     {
-        return info.param == GWSTYPE_TEK4225 ? "Tek4225"
+        return info.param == GWSTYPE_TEK4235 ? "Tek4235"
+            : info.param == GWSTYPE_TEK4235_8PLANE ? "Tek4235EightPlane"
+            : info.param == GWSTYPE_TEK4225 ? "Tek4225"
             : info.param == GWSTYPE_TEK4224 ? "Tek4224"
             : info.param == GWSTYPE_TEK4209 ? "Tek4209"
             : info.param == GWSTYPE_TEK4208 ? "Tek4208"
