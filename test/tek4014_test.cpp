@@ -1380,6 +1380,25 @@ TEST_F(TestVT125, quotesNativeGraphicsText)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("T(S1,D0,I0)\"A\"\"B\""));
 }
 
+TEST_F(TestVT125, readsTheIndexWrittenByACellArray)
+{
+    Glimit viewport{0, 16, 0, 16};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Grect rectangle{{0, 0.5f}, {0.5f, 0}};
+    Gidim size{1, 1};
+    Gint cell = 3;
+    const Gpoint sample{0.25f, 0.125f};
+    Gint color = -1;
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &size, &cell));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const Gint status = ginqpixel(wsId, &sample, &color);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(cell, color);
+}
+
 class TestTek4237 : public TestTerminalCapture
 {
 protected:

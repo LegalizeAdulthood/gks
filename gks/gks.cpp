@@ -592,6 +592,7 @@ static const WorkstationType g_workstationTypes[] =
         WorkstationType type = polylineWorkstation(GWSTYPE_VT125,
             gks::vt125Width, gks::vt125Height, gks::openVT125,
             {4, GMONOCHROME, 4}, colors);
+        describeFill(type, tekColorFillFacilities());
         type.realizeColor = gks::realizeVT125Color;
         type.description.textFacilities = gks::terminalTextFacilities();
         type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};

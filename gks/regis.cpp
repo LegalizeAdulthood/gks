@@ -1,6 +1,7 @@
 #include <gks/character_terminal.h>
 #include <gks/regis.h>
 #include <gks/polyline.h>
+#include <gks/raster_cell.h>
 
 #include <algorithm>
 #include <array>
@@ -42,6 +43,7 @@ public:
 
     void outputCompleted(bool written) override
     {
+        raster.outputCompleted(written);
         intensity.outputCompleted(written);
         pattern.outputCompleted(written);
     }
@@ -59,6 +61,7 @@ public:
     }
     void clear(std::string &output) override
     {
+        raster.clear();
         output.append(enterRegis);
         output.append("S(E)");
         output.append(leaveRegis);
@@ -75,6 +78,13 @@ public:
     void polyline(const std::vector<Gpoint> &points, Gint lineType,
         Gint colorIndex, std::string &output,
         [[maybe_unused]] Gfloat widthScale) override
+    {
+        raster.invalidate();
+        appendVector(points, lineType, colorIndex, output);
+    }
+
+    void appendVector(const std::vector<Gpoint> &points, Gint lineType,
+        Gint colorIndex, std::string &output) const
     {
         output.append(enterRegis);
         selectIntensity(colorIndex, output);
@@ -145,6 +155,7 @@ public:
         extent = {{upper.x, lower.y}, lower, {upper.x, lower.y}, upper, {lower.x, upper.y}};
         if (output)
         {
+            raster.invalidate();
             output->append(enterRegis);
             selectIntensity(text.colorIndex, *output);
             selectPattern(GLN_SOLID, *output);
@@ -166,6 +177,49 @@ public:
     }
 
     bool supportsStrokeText() const override { return true; }
+    bool supportsVectorFill() const override { return true; }
+    bool supportsPixelReadback() const override { return true; }
+
+    bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
+        std::size_t stride) const override
+    {
+        return raster.read(upperLeft, dimensions, colors, stride);
+    }
+
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform,
+        std::string &output) override
+    {
+        constexpr Gint bottomRow = gks::vt125Height - 1;
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return;
+        }
+        const Glimit *clip = array.clip ? &*array.clip : nullptr;
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(
+            transform, clip, scale, gks::vt125Width, gks::vt125Height);
+        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+        {
+            for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+            {
+                const std::optional<gks::CellPixelRect> cell = gks::mapCellToPixels(
+                    array.cellRectangle(column, row), transform, scale, bottomRow, bounds);
+                if (!cell)
+                {
+                    continue;
+                }
+                const Gint color = array.colorAt(column, row);
+                for (Gint scanline = cell->top; scanline < cell->bottom; ++scanline)
+                {
+                    const Gfloat y = static_cast<Gfloat>(bottomRow - scanline);
+                    appendVector({{static_cast<Gfloat>(cell->left), y},
+                        {static_cast<Gfloat>(cell->right - 1), y}}, GLN_SOLID, color, output);
+                }
+                raster.fill(cell->left, bottomRow - cell->bottom + 1, cell->right,
+                    bottomRow - cell->top + 1, color);
+            }
+        }
+    }
 
 private:
     void selectPattern(Gint lineType, std::string &output) const
@@ -204,6 +258,7 @@ private:
         }
     }
 
+    mutable gks::TerminalRasterShadow raster{gks::vt125Width, gks::vt125Height};
     std::array<Gint, 4> palette{0, 3, 1, 2};
     mutable gks::TerminalAttribute<Gint> intensity;
     mutable gks::TerminalAttribute<std::string_view> pattern;
