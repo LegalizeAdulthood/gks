@@ -16,6 +16,7 @@ inline constexpr Gint tek4225Width = 1280;
 inline constexpr Gint tek4225Height = 1024;
 inline constexpr Gint tek4224ColorCount = 256;
 inline constexpr Gint tek4224MaxLineWidth = 1023;
+inline constexpr Gint tek4225MaxLineWidth = 100;
 extern const std::array<Gcobundl, tek4224ColorCount> tek4224Colors;
 extern const std::array<Gcobundl, tek4224ColorCount> tek4225Colors;
 

@@ -1231,6 +1231,18 @@ TEST_F(TestTek4225, programsTheLastPaletteIndex)
         (TerminalBytes{readOutput().bytes.substr(startup)}));
 }
 
+TEST_F(TestTek4225, realizesTheWdt254MaximumLineWidth)
+{
+    const Glnbundl request{GLN_SOLID, 101.0f, 1};
+    ASSERT_EQ(GERROR_NONE, gsetlinerep(wsId, 1, &request));
+    Glnbundl actual{};
+
+    const Gint status = ginqlinerep(wsId, 1, GREALIZED, &actual);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(100.0f, actual.width);
+}
+
 class TestTek4224 : public TestTerminalCapture
 {
 protected:
@@ -1269,7 +1281,17 @@ TEST_F(TestTek4224, programsTheLastPaletteIndex)
         (TerminalBytes{readOutput().bytes.substr(startup)}));
 }
 
-TEST_F(TestTek4224, emitsTheNativeLineWidth)
+class TestTek422xGraphics : public TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestTek422xGraphics() : TestTerminalCapture(GetParam()) {}
+};
+
+INSTANTIATE_TEST_SUITE_P(Tek422x, TestTek422xGraphics,
+    testing::Values(GWSTYPE_TEK4224, GWSTYPE_TEK4225));
+
+TEST_P(TestTek422xGraphics, emitsTheNativeLineWidth)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     ASSERT_EQ(GERROR_NONE, gsetlinewidth(3.0f));
@@ -1281,7 +1303,7 @@ TEST_F(TestTek4224, emitsTheNativeLineWidth)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMW3"));
 }
 
-TEST_F(TestTek4224, selectsAnEightBitMarkerColor)
+TEST_P(TestTek422xGraphics, selectsAnEightBitMarkerColor)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(255));
@@ -1294,7 +1316,7 @@ TEST_F(TestTek4224, selectsAnEightBitMarkerColor)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMLO?\x1bMM0\x1bLH"));
 }
 
-TEST_F(TestTek4224, selectsAnIndependentEightBitGraphicTextColor)
+TEST_P(TestTek422xGraphics, selectsAnIndependentEightBitGraphicTextColor)
 {
     Glimit viewport{0, 100, 0, 100};
     Gpoint anchor{0.25f, 0.25f};
