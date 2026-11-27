@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/regis.h>
+#include <gks/polyline.h>
 
 #include <algorithm>
 #include <array>
@@ -98,6 +99,73 @@ public:
         polyline({point, point}, GLN_SOLID, colorIndex, output, 1.0f);
         return true;
     }
+
+    bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
+        std::string *output) const override
+    {
+        constexpr Gfloat cellWidth = 9.0f;
+        constexpr Gfloat cellHeight = 10.0f;
+        const Gfloat scale = gks::workstationScale(transform);
+        if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+            || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
+            || text.up.x != 0 || text.base.y != 0 || text.base.x != text.up.y
+            || std::abs(text.up.y * scale - cellHeight) > 0.0001f
+            || text.string.empty() || text.string.size() > 80
+            || !std::all_of(text.string.begin(), text.string.end(),
+                [](char character) { return character >= ' ' && character <= '~'; }))
+        {
+            return false;
+        }
+
+        Gpoint origin = gks::mapWorkstationPoint(text.anchor, transform, scale);
+        const Gfloat width = static_cast<Gfloat>(text.string.size()) * cellWidth;
+        if (text.alignment.hor == GAH_CENTER)
+        {
+            origin.x -= width / 2;
+        }
+        else if (text.alignment.hor == GAH_RIGHT)
+        {
+            origin.x -= width;
+        }
+        origin = {std::round(origin.x), std::round(origin.y)};
+        const auto toNdc = [&](Gfloat x, Gfloat y) -> Gpoint {
+            return {transform.w.xmin + (x - transform.v.xmin) / scale,
+                transform.w.ymin + (y - transform.v.ymin) / scale};
+        };
+        const Gpoint lower = toNdc(origin.x, origin.y);
+        const Gpoint upper = toNdc(origin.x + width, origin.y + cellHeight);
+        const auto contains = [&](const Glimit &bounds) {
+            return lower.x >= bounds.xmin && upper.x <= bounds.xmax
+                && lower.y >= bounds.ymin && upper.y <= bounds.ymax;
+        };
+        if (!contains(transform.w) || (text.clip && !contains(*text.clip)))
+        {
+            return false;
+        }
+        extent = {{upper.x, lower.y}, lower, {upper.x, lower.y}, upper, {lower.x, upper.y}};
+        if (output)
+        {
+            output->append(enterRegis);
+            selectIntensity(text.colorIndex, *output);
+            selectPattern(GLN_SOLID, *output);
+            *output += 'P';
+            appendPosition({origin.x, origin.y + cellHeight - 1}, *output);
+            output->append("T(S1,D0,I0)\"");
+            for (char character : text.string)
+            {
+                *output += character;
+                if (character == '"')
+                {
+                    *output += character;
+                }
+            }
+            *output += '"';
+            output->append(leaveRegis);
+        }
+        return true;
+    }
+
+    bool supportsStrokeText() const override { return true; }
 
 private:
     void selectPattern(Gint lineType, std::string &output) const

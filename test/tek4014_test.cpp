@@ -1364,6 +1364,22 @@ TEST_F(TestVT125, selectsTheDashedWritePattern)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("W(P11110000)"));
 }
 
+TEST_F(TestVT125, quotesNativeGraphicsText)
+{
+    Glimit viewport{0, 100, 0, 100};
+    Gpoint anchor{0.25f, 0.25f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A\"B"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("T(S1,D0,I0)\"A\"\"B\""));
+}
+
 class TestTek4237 : public TestTerminalCapture
 {
 protected:
