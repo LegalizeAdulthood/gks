@@ -233,6 +233,13 @@ constexpr TekColorProfile tek4224 = [] {
     return profile;
 }();
 
+constexpr TekColorProfile tek4225 = [] {
+    TekColorProfile profile = tek4224;
+    profile.width = gks::tek4225Width;
+    profile.height = gks::tek4225Height;
+    return profile;
+}();
+
 struct GraphicTextLayout
 {
     Gpoint origin;
@@ -961,6 +968,11 @@ std::unique_ptr<gks::Workstation> gks::openTek4205WithSink(
     std::unique_ptr<TerminalByteSink> sink)
 {
     return openTekColor(std::move(sink), tek4205);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4225(const Gconn *connection)
+{
+    return openTekColor(openTerminalByteStream(connection), tek4225);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4224(const Gconn *connection)

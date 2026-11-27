@@ -12,10 +12,13 @@ inline constexpr Gint tek4207Width = 640;
 inline constexpr Gint tek4207Height = 480;
 inline constexpr Gint tek4224Width = 1024;
 inline constexpr Gint tek4224Height = 768;
+inline constexpr Gint tek4225Width = 1280;
+inline constexpr Gint tek4225Height = 1024;
 inline constexpr Gint tek4224ColorCount = 256;
 inline constexpr Gint tek4224MaxLineWidth = 1023;
 extern const std::array<Gcobundl, tek4224ColorCount> tek4224Colors;
 
+std::unique_ptr<Workstation> openTek4225(const Gconn *connection);
 std::unique_ptr<Workstation> openTek4224(const Gconn *connection);
 std::unique_ptr<Workstation> openTek4224WithSink(std::unique_ptr<TerminalByteSink> sink);
 std::unique_ptr<Workstation> openTek4207(const Gconn *connection);

@@ -1195,6 +1195,20 @@ INSTANTIATE_TEST_SUITE_P(Shared4200Profiles, TestTek420xOutput,
         return info.param == GWSTYPE_TEK4208 ? "Tek4208" : "Tek4209";
     });
 
+class TestTek4225 : public TestTerminalCapture
+{
+protected:
+    TestTek4225() : TestTerminalCapture(GWSTYPE_TEK4225) {}
+};
+
+TEST_F(TestTek4225, opensAnEightBitSurfaceWithTheFullRasterWindow)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_NE(std::string::npos, output.bytes.find(
+        "\x1bRD18\x1bRC1\x1bTM110\x1bRW\x20\x60\x60\x20\x40\x27\x6f\x7f\x29\x5f"));
+}
+
 class TestTek4224 : public TestTerminalCapture
 {
 protected:

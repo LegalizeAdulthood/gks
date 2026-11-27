@@ -560,6 +560,8 @@ static const WorkstationType g_workstationTypes[] =
         type.description.lineFacilities.max_width = gks::tek4224MaxLineWidth;
         return type;
     }(),
+    tekColorWorkstationType(GWSTYPE_TEK4225, gks::tek4225Width, gks::tek4225Height,
+        gks::openTek4225, gks::tek4224Colors, gks::realizeTek4205Color),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),
