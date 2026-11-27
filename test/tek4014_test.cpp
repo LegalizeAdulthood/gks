@@ -1446,6 +1446,50 @@ TEST_F(TestVT340, initializesTheFullRasterAndLastMapEntry)
     EXPECT_NE(std::string::npos, output.bytes.find("S(M15("));
 }
 
+TEST_F(TestVT340, realizesTheLastEntryAtFourBitChannelPrecision)
+{
+    Gcobundl requested{0.4f, 0.0f, 0.0f};
+    Gcobundl realized{};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 15, &requested));
+
+    const Gint status = ginqcolorrepvalue(wsId, 15, GREALIZED, &realized);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.4f, realized.red);
+}
+
+TEST_F(TestVT340, programsTheLastEntryWithDecHls)
+{
+    const std::size_t startup = readOutput().bytes.size();
+    Gcobundl requested{0.4f, 0.0f, 0.0f};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 15, &requested));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1bP1pS(M15(AH120L20S100))\x1b\\"}),
+        (TerminalBytes{readOutput().bytes.substr(startup)}));
+}
+
+TEST_F(TestVT340, rejectsColorIndexSixteen)
+{
+    Gcobundl requested{1, 0, 0};
+
+    const Gint status = gsetcolorrep(wsId, 16, &requested);
+
+    EXPECT_EQ(GERROR_INVALID_COLOR_INDEX, status);
+}
+
+TEST_F(TestVT340, suppressesEquivalentMapWrites)
+{
+    const std::size_t startup = readOutput().bytes.size();
+    Gcobundl requested{0.01f, 0.01f, 0.01f};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &requested));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(startup, readOutput().bytes.size());
+}
+
 class TestVT330 : public TestTerminalCapture
 {
 protected:

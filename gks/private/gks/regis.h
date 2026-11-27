@@ -21,6 +21,7 @@ inline constexpr std::array<Gcobundl, 16> vt340Colors{{
     {2.0f / 3, 0, 0}, {0, 2.0f / 3, 0}, {0, 0, 2.0f / 3},
     {0, 2.0f / 3, 2.0f / 3}, {2.0f / 3, 0, 2.0f / 3}, {2.0f / 3, 2.0f / 3, 0}
 }};
+Gcobundl realizeVT340Color(const Gcobundl &color);
 std::unique_ptr<Workstation> openVT340(const Gconn *connection);
 
 std::unique_ptr<Workstation> openVT330(const Gconn *connection);

@@ -46,6 +46,7 @@ struct RegisProfile
     bool interactiveReports;
     const Gcobundl *colorDefaults = nullptr;
     std::size_t mapSize = 4;
+    Gcobundl (*realizeColor)(const Gcobundl &color) = nullptr;
     Gint scanLinePitch = 2;
     bool selectOneShot = false;
 };
@@ -58,6 +59,7 @@ constexpr RegisProfile vt240{gks::vt240Width, gks::vt240Height,
 constexpr RegisProfile vt241 = [] {
     RegisProfile profile = vt240;
     profile.colorDefaults = gks::vt241Colors.data();
+    profile.realizeColor = gks::realizeVT241Color;
     return profile;
 }();
 
@@ -74,13 +76,14 @@ constexpr RegisProfile vt330 = [] {
 constexpr RegisProfile vt340 = [] {
     RegisProfile profile = vt330;
     profile.colorDefaults = gks::vt340Colors.data();
+    profile.realizeColor = gks::realizeVT340Color;
     profile.mapSize = gks::vt340Colors.size();
     return profile;
 }();
 
-std::string encodeColorMapValue(const Gcobundl &color)
+std::string encodeColorMapValue(const Gcobundl &rgb)
 {
-    const Gcobundl rgb = gks::realizeVT241Color(color);
+    // Setting the alternate color also derives the monochrome value on VT340.
     const Gfloat high = std::max({rgb.red, rgb.green, rgb.blue});
     const Gfloat low = std::min({rgb.red, rgb.green, rgb.blue});
     const Gfloat chroma = high - low;
@@ -119,7 +122,7 @@ public:
         constexpr std::array<Gint, 4> defaultLevels{0, 3, 1, 2};
         for (std::size_t index = 0; index < palette.size(); ++index)
         {
-            palette[index] = profile.colorDefaults ? encodeColorMapValue(profile.colorDefaults[index])
+            palette[index] = profile.colorDefaults ? encodeColorMapValue(profile.realizeColor(profile.colorDefaults[index]))
                 : "L" + std::to_string(profile.lightness[defaultLevels[index]]);
         }
     }
@@ -217,7 +220,7 @@ public:
 
     void setColor(Gint index, const Gcobundl &color, std::string &output) override
     {
-        const std::string desired = profile.colorDefaults ? encodeColorMapValue(color)
+        const std::string desired = profile.colorDefaults ? encodeColorMapValue(profile.realizeColor(color))
             : "L" + std::to_string(profile.lightness[profile.intensity(color)]);
         if (palette[index] != desired)
         {
@@ -608,6 +611,14 @@ Gcobundl gks::realizeVT241Color(const Gcobundl &color)
 {
     const auto channel = [](Gfloat value) {
         return std::round(3.0f * value) / 3.0f;
+    };
+    return {channel(color.red), channel(color.green), channel(color.blue)};
+}
+
+Gcobundl gks::realizeVT340Color(const Gcobundl &color)
+{
+    const auto channel = [](Gfloat value) {
+        return std::round(15.0f * value) / 15.0f;
     };
     return {channel(color.red), channel(color.green), channel(color.blue)};
 }
