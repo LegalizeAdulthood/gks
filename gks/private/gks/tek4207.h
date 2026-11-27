@@ -24,6 +24,7 @@ inline constexpr Gint tek4237ColorCount = 4096;
 inline constexpr Gint tek4237PredefinedColors = 257;
 extern const std::array<Gcobundl, tek4237ColorCount> tek4237Colors;
 std::unique_ptr<Workstation> openTek4237(const Gconn *connection);
+std::unique_ptr<Workstation> openTek4237WithSink(std::unique_ptr<TerminalByteSink> sink);
 
 std::unique_ptr<Workstation> openTek4235(const Gconn *connection);
 std::unique_ptr<Workstation> openTek4235WithSink(std::unique_ptr<TerminalByteSink> sink);
