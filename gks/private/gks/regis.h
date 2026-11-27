@@ -23,6 +23,7 @@ inline constexpr std::array<Gcobundl, 16> vt340Colors{{
 }};
 Gcobundl realizeVT340Color(const Gcobundl &color);
 std::unique_ptr<Workstation> openVT340(const Gconn *connection);
+std::unique_ptr<Workstation> openVT340WithSink(std::unique_ptr<TerminalByteSink> sink);
 
 std::unique_ptr<Workstation> openVT330(const Gconn *connection);
 std::unique_ptr<Workstation> openVT330WithSink(std::unique_ptr<TerminalByteSink> sink);

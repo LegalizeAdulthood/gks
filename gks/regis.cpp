@@ -625,7 +625,12 @@ Gcobundl gks::realizeVT340Color(const Gcobundl &color)
 
 std::unique_ptr<gks::Workstation> gks::openVT340(const Gconn *connection)
 {
-    std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(connection);
+    return openVT340WithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openVT340WithSink(
+    std::unique_ptr<gks::TerminalByteSink> sink)
+{
     const bool interactive = sink && sink->supportsRead();
     return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(vt340, interactive));
 }
