@@ -2,6 +2,8 @@
 
 #include <gks/workstation.h>
 
+#include <array>
+
 namespace gks
 {
 class TerminalByteSink;
@@ -10,6 +12,8 @@ inline constexpr Gint tek4207Width = 640;
 inline constexpr Gint tek4207Height = 480;
 inline constexpr Gint tek4224Width = 1024;
 inline constexpr Gint tek4224Height = 768;
+inline constexpr Gint tek4224ColorCount = 256;
+extern const std::array<Gcobundl, tek4224ColorCount> tek4224Colors;
 
 std::unique_ptr<Workstation> openTek4224(const Gconn *connection);
 std::unique_ptr<Workstation> openTek4207(const Gconn *connection);

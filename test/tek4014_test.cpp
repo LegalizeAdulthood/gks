@@ -1199,6 +1199,30 @@ TEST_F(TestTek4224, opensAnEightBitSurfaceWithTheFullRasterWindow)
         "\x1bRD18\x1bRC1\x1bTM110\x1bRW\x20\x60\x60\x20\x40%\x6f\x7f'\x5f"));
 }
 
+TEST_F(TestTek4224, reportsTheEightBitPalette)
+{
+    Gint count = 0;
+    Gcofac facilities{};
+
+    const Gint status = ginqcolorfacil(GWSTYPE_TEK4224, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(256, facilities.colors);
+}
+
+TEST_F(TestTek4224, programsTheLastPaletteIndex)
+{
+    const std::size_t startup = readOutput().bytes.size();
+    Gcobundl color{0.25f, 0.5f, 0.75f};
+
+    const Gint status = gsetcolorrep(wsId, 255, &color);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1bTG14O?A9C2D;"}),
+        (TerminalBytes{readOutput().bytes.substr(startup)}));
+}
+
 TEST_P(TestTek420xOutput, updatesTheRgbPaletteAtIndexFifteen)
 {
     const std::size_t startup = readOutput().bytes.size();
