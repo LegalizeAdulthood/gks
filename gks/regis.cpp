@@ -143,6 +143,34 @@ bool parseCoordinate(std::string_view field, Gfloat &value)
     return result.ec == std::errc{} && result.ptr == end;
 }
 
+bool waitForAnsiCursorReport(std::string &bytes)
+{
+    constexpr std::string_view digits = "0123456789";
+    while (bytes.compare(0, 2, "\x1b[") == 0)
+    {
+        const std::size_t separator = bytes.find_first_not_of(digits, 2);
+        if (separator == std::string::npos)
+        {
+            return true;
+        }
+        if (separator == 2 || bytes[separator] != ';')
+        {
+            return false;
+        }
+        const std::size_t end = bytes.find_first_not_of(digits, separator + 1);
+        if (end == std::string::npos)
+        {
+            return true;
+        }
+        if (end == separator + 1 || bytes[end] != 'R')
+        {
+            return false;
+        }
+        bytes.erase(0, end + 1);
+    }
+    return false;
+}
+
 class RegisProtocol : public gks::TerminalProtocol
 {
 public:
@@ -204,7 +232,8 @@ public:
             trigger = false;
             return InputEvent{InputEventKind::Trigger, {}};
         }
-        if (bytes.empty())
+        if ((profile.interactiveReport == InteractiveReport::Vk100 && waitForAnsiCursorReport(bytes))
+            || bytes.empty())
         {
             return std::nullopt;
         }

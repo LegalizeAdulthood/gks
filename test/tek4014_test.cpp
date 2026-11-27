@@ -1342,6 +1342,77 @@ INSTANTIATE_TEST_SUITE_P(VT330, TestNativeTerminalContinuousInput,
 INSTANTIATE_TEST_SUITE_P(VT340, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_VT340));
 
+INSTANTIATE_TEST_SUITE_P(Gigi, TestNativeTerminalContinuousInput, testing::Values(GWSTYPE_GIGI));
+
+class TestGigiContinuousInput : public TestNativeTerminalContinuousInput {};
+
+TEST_P(TestGigiContinuousInput, usesNonblockingPositionQueriesWithEcho)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GECHO));
+    terminal->reads = {cursorReport('.')};
+    terminal->output.clear();
+    Gloc measure{};
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &measure));
+
+    EXPECT_NE(std::string::npos, terminal->output.find("R(P)\x1b\\"));
+    EXPECT_EQ(std::string::npos, terminal->output.find("R(P(I))"));
+}
+
+TEST_P(TestGigiContinuousInput, samplesCoordinatesAmidFragmentedAnsiCursorTraffic)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GECHO));
+    terminal->reads = {"\r\x1b[12;", "5R[48,", "382]\r"};
+    Gloc measure{};
+
+    const Gint status = gsampleloc(wsId, 1, &measure);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.5f, measure.position.x);
+}
+
+TEST_P(TestGigiContinuousInput, ignoresFragmentedAnsiRepliesBeforeTheTrigger)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GECHO));
+    terminal->reads = {"\x1b[12;", "5R", cursorReport('.')};
+    Gloc measure{};
+
+    const Gint status = gsampleloc(wsId, 1, &measure);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.5f, measure.position.x);
+}
+
+TEST_P(TestGigiContinuousInput, rearmsAfterKeyboardCancellation)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GECHO));
+    terminal->reads = {"\x03"};
+    ASSERT_EQ(GNCLASS, awaitReport().inputClass);
+
+    terminal->reads = {cursorReport('.')};
+    const Gevent event = awaitReport();
+
+    EXPECT_EQ(GLOCATOR, event.inputClass);
+}
+
+TEST_P(TestGigiContinuousInput, restoresOneShotLocatorAfterSwitchingToRequest)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GECHO));
+    terminal->reads = {cursorReport('.')};
+    Gloc measure{};
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &measure));
+    terminal->output.clear();
+    terminal->reads = {"[48,382]\r"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GREQUEST, GECHO));
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_NE(std::string::npos, terminal->output.find("R(P(I))\x1b\\"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Gigi, TestGigiContinuousInput, testing::Values(GWSTYPE_GIGI));
+
 INSTANTIATE_TEST_SUITE_P(Hp2648a, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_HP2648A));
 
