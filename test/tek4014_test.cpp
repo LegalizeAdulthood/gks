@@ -1235,6 +1235,34 @@ TEST_F(TestTek4224, emitsTheNativeLineWidth)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMW3"));
 }
 
+TEST_F(TestTek4224, selectsAnEightBitMarkerColor)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(255));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    Gpoint point{0.25f, 0.25f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMLO?\x1bMM0\x1bLH"));
+}
+
+TEST_F(TestTek4224, selectsAnIndependentEightBitGraphicTextColor)
+{
+    Glimit viewport{0, 100, 0, 100};
+    Gpoint anchor{0.25f, 0.25f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.09f));
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(255));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMTO?"));
+}
+
 TEST_P(TestTek420xOutput, updatesTheRgbPaletteAtIndexFifteen)
 {
     const std::size_t startup = readOutput().bytes.size();
