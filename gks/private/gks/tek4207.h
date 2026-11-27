@@ -21,6 +21,7 @@ extern const std::array<Gcobundl, tek4224ColorCount> tek4224Colors;
 extern const std::array<Gcobundl, tek4224ColorCount> tek4225Colors;
 
 std::unique_ptr<Workstation> openTek4225(const Gconn *connection);
+std::unique_ptr<Workstation> openTek4225WithSink(std::unique_ptr<TerminalByteSink> sink);
 std::unique_ptr<Workstation> openTek4224(const Gconn *connection);
 std::unique_ptr<Workstation> openTek4224WithSink(std::unique_ptr<TerminalByteSink> sink);
 std::unique_ptr<Workstation> openTek4207(const Gconn *connection);

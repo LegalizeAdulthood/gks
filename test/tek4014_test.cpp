@@ -691,6 +691,7 @@ protected:
             case GWSTYPE_TEK4208:
             case GWSTYPE_TEK4209: return gks::openTek4207WithSink(std::move(sink));
             case GWSTYPE_TEK4224: return gks::openTek4224WithSink(std::move(sink));
+            case GWSTYPE_TEK4225: return gks::openTek4225WithSink(std::move(sink));
             default: return gks::openTek4014WithSink(std::move(sink), GetParam());
             }
         });
@@ -871,6 +872,31 @@ INSTANTIATE_TEST_SUITE_P(Tek4209, TestNativeTerminalRequests,
 
 INSTANTIATE_TEST_SUITE_P(Tek4224, TestNativeTerminalRequests,
     testing::Values(GWSTYPE_TEK4224));
+
+INSTANTIATE_TEST_SUITE_P(Tek4225, TestNativeTerminalRequests,
+    testing::Values(GWSTYPE_TEK4225));
+
+class TestTek4225EdgeRequest : public TestNativeTerminalRequests
+{
+};
+
+TEST_P(TestTek4225EdgeRequest, mapsLegacyCursorReportsBeyondX1023)
+{
+    Glimit viewport{256, 1279, 0, 1023};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    terminal->reads = {"a\x29\x3f\x27\x3f"};
+    Gqloc report{};
+
+    const Gint status = greqloc(wsId, 1, &report);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, report.status);
+    EXPECT_FLOAT_EQ(1020.0f / 1023.0f, report.loc.position.x);
+    EXPECT_FLOAT_EQ(1020.0f / 1023.0f, report.loc.position.y);
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4225, TestTek4225EdgeRequest,
+    testing::Values(GWSTYPE_TEK4225));
 
 class TestNativeTerminalContinuousInput : public TestNativeTerminalRequests
 {
