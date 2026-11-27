@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/marker.h>
 #include <gks/regis.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
@@ -57,6 +58,7 @@ struct RegisProfile
     bool selectOneShot = false;
     std::string_view frame = enterRegis;
     bool fixedColors = false;
+    bool nativePointAndCircleMarkers = false;
 };
 
 constexpr RegisProfile vt125{gks::vt125Width, gks::vt125Height,
@@ -97,6 +99,7 @@ constexpr RegisProfile gigi = [] {
     profile.colorDefaults = gks::gigiColors.data();
     profile.mapSize = gks::gigiColors.size();
     profile.fixedColors = true;
+    profile.nativePointAndCircleMarkers = true;
     profile.frame = "\x1bPp;";
     return profile;
 }();
@@ -293,11 +296,7 @@ public:
     void appendVector(const std::vector<Gpoint> &points, Gint lineType,
         Gint colorIndex, std::string &output) const
     {
-        output.append(profile.frame);
-        selectIntensity(colorIndex, output);
-        selectPattern(lineType, output);
-        output += 'P';
-        appendPosition(points.front(), output);
+        beginVector(points.front(), lineType, colorIndex, output);
         output += 'V';
         for (std::size_t index = 1; index < points.size(); ++index)
         {
@@ -309,11 +308,26 @@ public:
     bool drawMarker(const Gpoint &point, Gint type, Gint colorIndex,
         std::string &output) override
     {
-        if (type != GMK_DOT)
+        if (type != GMK_DOT && !(profile.nativePointAndCircleMarkers && type == GMK_CIRCLE))
         {
             return false;
         }
-        polyline({point, point}, GLN_SOLID, colorIndex, output, 1.0f);
+        if (!profile.nativePointAndCircleMarkers)
+        {
+            polyline({point, point}, GLN_SOLID, colorIndex, output, 1.0f);
+            return true;
+        }
+        raster.invalidate();
+        beginVector(point, GLN_SOLID, colorIndex, output);
+        if (type == GMK_DOT)
+        {
+            output.append("V[]");
+        }
+        else
+        {
+            output.append("C[+" + std::to_string(static_cast<Gint>(gks::nominalMarkerRadius)) + "]");
+        }
+        output.append(leaveRegis);
         return true;
     }
 
@@ -464,6 +478,16 @@ public:
     }
 
 private:
+    void beginVector(const Gpoint &point, Gint lineType, Gint colorIndex,
+        std::string &output) const
+    {
+        output.append(profile.frame);
+        selectIntensity(colorIndex, output);
+        selectPattern(lineType, output);
+        output += 'P';
+        appendPosition(point, output);
+    }
+
     void appendPosition(const Gpoint &point, std::string &output) const
     {
         output += '[';

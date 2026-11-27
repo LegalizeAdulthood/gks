@@ -1476,6 +1476,71 @@ TEST_F(TestGigi, closesTheRegisString)
     EXPECT_EQ(bytes.size(), bytes.rfind("\x1b\\\x1b\\") + 4);
 }
 
+TEST_F(TestGigi, drawsDotsWithTheSinglePixelVector)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    Gpoint point{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("P[120,238]V[]"));
+}
+
+TEST_F(TestGigi, drawsNominalCirclesWithTheCurveCommand)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_CIRCLE));
+    Gpoint point{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("P[120,238]C[+3]"));
+}
+
+TEST_F(TestGigi, usesVectorsForNonNominalCircles)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_CIRCLE));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2.0f));
+    const std::size_t startup = readOutput().bytes.size();
+    Gpoint point{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+
+    const std::string output = readOutput().bytes.substr(startup);
+    EXPECT_EQ(std::string::npos, output.find("C["));
+    EXPECT_NE(std::string::npos, output.find("V["));
+}
+
+TEST_F(TestGigi, usesVectorsForClippedCircles)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_CIRCLE));
+    const std::size_t startup = readOutput().bytes.size();
+    Gpoint point{0, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+
+    const std::string output = readOutput().bytes.substr(startup);
+    EXPECT_EQ(std::string::npos, output.find("C["));
+    EXPECT_NE(std::string::npos, output.find("V["));
+}
+
+TEST_F(TestGigi, reusesVectorAttributesAcrossDraws)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    Gpoint line[]{{0, 0}, {1, 0}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+
+    EXPECT_EQ((TerminalBytes{"\x1bPp;P[0,478]V[239,478]\x1b\\"}),
+        (TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
 class TestGigiColors : public TestGigi,
     public testing::WithParamInterface<std::pair<Gint, Gint>>
 {
