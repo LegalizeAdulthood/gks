@@ -1338,7 +1338,18 @@ TEST_F(TestVT125, opensWithSynchronizedRegisFraming)
 {
     const TerminalBytes output = readOutput();
 
-    EXPECT_EQ((TerminalBytes{"\x1bP1pS(E)\x1b\\"}), output);
+    EXPECT_NE(std::string::npos, output.bytes.find("\x1bP1pS(E)\x1b\\"));
+}
+
+TEST_F(TestVT125, realizesAProgrammedMonochromeIntensity)
+{
+    Gcobundl requested{0.60f, 0.60f, 0.60f};
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &requested));
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(2.0f / 3, realized.red);
 }
 
 class TestTek4237 : public TestTerminalCapture

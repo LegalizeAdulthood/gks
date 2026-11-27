@@ -586,7 +586,15 @@ static const WorkstationType g_workstationTypes[] =
     tekColorWorkstationType(GWSTYPE_TEK4237_8PLANE, gks::tek4225Width, gks::tek4225Height,
         gks::openTek4225, gks::tek4225Colors, gks::realizeTek4205Color,
         gks::tek4225MaxLineWidth),
-    polylineWorkstation(GWSTYPE_VT125, gks::vt125Width, gks::vt125Height, gks::openVT125),
+    [] {
+        static constexpr Gcobundl colors[]{{0, 0, 0}, {1, 1, 1},
+            {1.0f / 3, 1.0f / 3, 1.0f / 3}, {2.0f / 3, 2.0f / 3, 2.0f / 3}};
+        WorkstationType type = polylineWorkstation(GWSTYPE_VT125,
+            gks::vt125Width, gks::vt125Height, gks::openVT125,
+            {4, GMONOCHROME, 4}, colors);
+        type.realizeColor = gks::realizeVT125Color;
+        return type;
+    }(),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),
