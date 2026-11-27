@@ -1263,6 +1263,19 @@ TEST_F(TestTek4224, selectsAnIndependentEightBitGraphicTextColor)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMTO?"));
 }
 
+TEST_F(TestTek4224, selectsAnEightBitSolidPanelColor)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(255));
+    Gpoint points[]{{0.25f, 0.25f}, {0.5f, 0.25f}, {0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMLO?\x1bMPO/\x1bLP"));
+}
+
 TEST_P(TestTek420xOutput, updatesTheRgbPaletteAtIndexFifteen)
 {
     const std::size_t startup = readOutput().bytes.size();

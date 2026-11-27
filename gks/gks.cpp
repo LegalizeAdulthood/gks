@@ -383,6 +383,7 @@ struct WorkstationType
     Gint predefinedPatterns = 0;
     void (*predefinedPattern)(Gint index, Gint buffSize, Gptbundl &value) = nullptr;
     Gnumdev inputDevices{};
+    bool usesTekPanelPatterns = false;
 };
 
 static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
@@ -487,6 +488,7 @@ WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
     type.description.textFacilities = gks::terminalTextFacilities();
     type.realizeColor = realizeColor;
     describeFill(type, tekColorFillFacilities());
+    type.usesTekPanelPatterns = true;
     return type;
 }
 
@@ -1731,10 +1733,7 @@ Gint ginqpredpatrep(Gwstype wsType, Gint index, Gint buffSize, Gptbundl *value)
             {
                 return static_cast<GError>(GERROR_INVALID_PATTERN_INDEX);
             }
-            if ((wsType == GWSTYPE_TEK4105 || wsType == GWSTYPE_TEK4107
-                    || wsType == GWSTYPE_TEK4205 || wsType == GWSTYPE_TEK4207
-                    || wsType == GWSTYPE_TEK4208 || wsType == GWSTYPE_TEK4209)
-                && !gks::isTekColorPanelPattern(index))
+            if (type->usesTekPanelPatterns && !gks::isTekColorPanelPattern(index))
             {
                 return static_cast<GError>(GERROR_PATTERN_REP_NOT_PREDEFINED);
             }
