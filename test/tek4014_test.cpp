@@ -1555,7 +1555,15 @@ TEST_P(TestRegisDrawing, readsCellsWithReversedAxes)
     EXPECT_EQ(1, color);
 }
 
-TEST_F(TestVT240, encodesASolidPolygonWithTheNativeFillCommand)
+class TestRegisPolygon : public TestTerminalCapture, public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestRegisPolygon() : TestTerminalCapture(GetParam()) {}
+};
+
+INSTANTIATE_TEST_SUITE_P(Regis, TestRegisPolygon, testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+
+TEST_P(TestRegisPolygon, encodesASolidPolygonWithTheNativeFillCommand)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
@@ -1565,6 +1573,27 @@ TEST_F(TestVT240, encodesASolidPolygonWithTheNativeFillCommand)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     EXPECT_NE(std::string::npos, readOutput().bytes.find("F(V(B)"));
+}
+
+TEST_F(TestVT241, retainsCellIndicesWhenTheColorMapChanges)
+{
+    Glimit viewport{0, 16, 0, 16};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Grect rectangle{{0, 0.5f}, {0.5f, 0}};
+    Gidim size{1, 1};
+    Gint cell = 3;
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &size, &cell));
+    Gcobundl color{0, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, cell, &color));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const Gpoint sample{0.25f, 0.125f};
+    Gint index = -1;
+
+    const Gint status = ginqpixel(wsId, &sample, &index);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(cell, index);
 }
 
 class TestTek4237 : public TestTerminalCapture
