@@ -1328,6 +1328,19 @@ TEST_F(TestTEK4235, realizesNativeLineWidth)
     EXPECT_FLOAT_EQ(12.0f, realized.width);
 }
 
+class TestVT125 : public TestTerminalCapture
+{
+protected:
+    TestVT125() : TestTerminalCapture(GWSTYPE_VT125) {}
+};
+
+TEST_F(TestVT125, opensWithSynchronizedRegisFraming)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_EQ((TerminalBytes{"\x1bP1pS(E)\x1b\\"}), output);
+}
+
 class TestTek4237 : public TestTerminalCapture
 {
 protected:

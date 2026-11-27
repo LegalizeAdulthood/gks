@@ -3,6 +3,8 @@ add_library(gks
     include/gks/gkserror.h
     character_terminal.cpp
     hp2648a.cpp
+    regis.cpp
+    private/gks/regis.h
     gks.cpp
     marker.cpp
     metafile.cpp
