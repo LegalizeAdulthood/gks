@@ -40,6 +40,7 @@ typedef Gint Gwstype;
 #define GWSTYPE_TEK4235_8PLANE 256
 #define GWSTYPE_TEK4236 257
 #define GWSTYPE_TEK4237 255
+#define GWSTYPE_TEK4237_8PLANE 258
 
 // Predefined line types
 #define GLN_SOLID 1
