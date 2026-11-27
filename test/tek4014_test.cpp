@@ -1268,6 +1268,9 @@ INSTANTIATE_TEST_SUITE_P(VT241, TestNativeTerminalContinuousInput,
 INSTANTIATE_TEST_SUITE_P(VT330, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_VT330));
 
+INSTANTIATE_TEST_SUITE_P(VT340, TestNativeTerminalContinuousInput,
+    testing::Values(GWSTYPE_VT340));
+
 INSTANTIATE_TEST_SUITE_P(Hp2648a, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_HP2648A));
 
