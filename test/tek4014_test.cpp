@@ -1209,6 +1209,28 @@ TEST_F(TestTek4225, opensAnEightBitSurfaceWithTheFullRasterWindow)
         "\x1bRD18\x1bRC1\x1bTM110\x1bRW\x20\x60\x60\x20\x40\x27\x6f\x7f\x29\x5f"));
 }
 
+TEST_F(TestTek4225, usesTheWdt254DefaultPalette)
+{
+    Gcobundl color{};
+
+    const Gint status = ginqpredcolorrep(GWSTYPE_TEK4225, 52, &color);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.25f, color.blue);
+}
+
+TEST_F(TestTek4225, programsTheLastPaletteIndex)
+{
+    const std::size_t startup = readOutput().bytes.size();
+    Gcobundl color{0.25f, 0.5f, 0.75f};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 255, &color));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1bTG14O?A9C2D;"}),
+        (TerminalBytes{readOutput().bytes.substr(startup)}));
+}
+
 class TestTek4224 : public TestTerminalCapture
 {
 protected:

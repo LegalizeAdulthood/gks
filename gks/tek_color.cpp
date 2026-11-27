@@ -101,6 +101,19 @@ constexpr std::array<Gcobundl, gks::tek4224ColorCount> gks::tek4224Colors{{
     {0.76f, 0.44f, 0.30f},
 }};
 
+constexpr std::array<Gcobundl, gks::tek4224ColorCount> gks::tek4225Colors = [] {
+    std::array<Gcobundl, gks::tek4224ColorCount> colors = gks::tek4224Colors;
+    // WDT 254 differs from WDT 252 at these seven entries.
+    colors[52] = {0.00f, 0.17f, 0.25f};
+    colors[103] = {0.24f, 0.75f, 0.00f};
+    colors[104] = {0.16f, 0.50f, 0.00f};
+    colors[105] = {0.08f, 0.25f, 0.00f};
+    colors[197] = {0.92f, 0.50f, 1.00f};
+    colors[198] = {0.88f, 0.25f, 1.00f};
+    colors[239] = {0.33f, 0.67f, 0.67f};
+    return colors;
+}();
+
 namespace
 {
 void appendInteger(int value, std::string &output)
@@ -237,6 +250,7 @@ constexpr TekColorProfile tek4225 = [] {
     TekColorProfile profile = tek4224;
     profile.width = gks::tek4225Width;
     profile.height = gks::tek4225Height;
+    profile.initialPalette = gks::tek4225Colors.data();
     return profile;
 }();
 
