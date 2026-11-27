@@ -1352,6 +1352,18 @@ TEST_F(TestVT125, realizesAProgrammedMonochromeIntensity)
     EXPECT_FLOAT_EQ(2.0f / 3, realized.red);
 }
 
+TEST_F(TestVT125, selectsTheDashedWritePattern)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    Gpoint line[]{{0, 0}, {1, 0}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("W(P11110000)"));
+}
+
 class TestTek4237 : public TestTerminalCapture
 {
 protected:

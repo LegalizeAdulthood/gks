@@ -10,6 +10,17 @@ namespace
 constexpr std::string_view enterRegis = "\x1bP1p";
 constexpr std::string_view leaveRegis = "\x1b\\";
 
+std::string_view linePattern(Gint lineType)
+{
+    switch (lineType)
+    {
+    case GLN_DASHED: return "11110000";
+    case GLN_DOTTED: return "10001000";
+    case GLN_DASHDOT: return "11101000";
+    default: return "11111111";
+    }
+}
+
 void appendPosition(const Gpoint &point, std::string &output)
 {
     output += '[';
@@ -28,7 +39,11 @@ public:
         clear(output);
     }
 
-    void outputCompleted(bool written) override { intensity.outputCompleted(written); }
+    void outputCompleted(bool written) override
+    {
+        intensity.outputCompleted(written);
+        pattern.outputCompleted(written);
+    }
 
     void setColor(Gint index, const Gcobundl &color, std::string &output) override
     {
@@ -56,12 +71,13 @@ public:
 
     void close(std::string &output) override { output.append(leaveRegis); }
 
-    void polyline(const std::vector<Gpoint> &points, [[maybe_unused]] Gint lineType,
+    void polyline(const std::vector<Gpoint> &points, Gint lineType,
         Gint colorIndex, std::string &output,
         [[maybe_unused]] Gfloat widthScale) override
     {
         output.append(enterRegis);
         selectIntensity(colorIndex, output);
+        selectPattern(lineType, output);
         output += 'P';
         appendPosition(points.front(), output);
         output += 'V';
@@ -72,7 +88,29 @@ public:
         output.append(leaveRegis);
     }
 
+    bool drawMarker(const Gpoint &point, Gint type, Gint colorIndex,
+        std::string &output) override
+    {
+        if (type != GMK_DOT)
+        {
+            return false;
+        }
+        polyline({point, point}, GLN_SOLID, colorIndex, output, 1.0f);
+        return true;
+    }
+
 private:
+    void selectPattern(Gint lineType, std::string &output) const
+    {
+        const std::string_view bits = linePattern(lineType);
+        if (pattern.select(bits))
+        {
+            output.append("W(P");
+            output.append(bits);
+            output += ')';
+        }
+    }
+
     void appendMapEntry(Gint index, std::string &output) const
     {
         output.append("S(M" + std::to_string(index) + "(L" +
@@ -100,6 +138,7 @@ private:
 
     std::array<Gint, 4> palette{0, 3, 1, 2};
     mutable gks::TerminalAttribute<Gint> intensity;
+    mutable gks::TerminalAttribute<std::string_view> pattern;
 };
 }
 
