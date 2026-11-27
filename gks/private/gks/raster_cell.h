@@ -31,7 +31,8 @@ public:
     }
 
     // Bounds are half-open and use upward device coordinates.
-    void fill(Gint left, Gint bottom, Gint right, Gint top, Gint color)
+    void fill(Gint left, Gint bottom, Gint right, Gint top, Gint color,
+        Gint colorGroupWidth = 1)
     {
         left = std::max(0, left);
         right = std::min(width, right);
@@ -43,7 +44,18 @@ public:
         }
         for (Gint y = bottom; y < top; ++y)
         {
-            std::fill_n(queued.data() + offset(left, y), right - left, color);
+            Gint *row = queued.data() + offset(0, y);
+            if (colorGroupWidth > 1)
+            {
+                // Writing a pixel can change the shared foreground of its group.
+                const Gint groupLeft = left - left % colorGroupWidth;
+                const Gint groupRight = std::min(width,
+                    ((right - 1) / colorGroupWidth + 1) * colorGroupWidth);
+                const auto affected = [color](Gint index) { return index != color; };
+                std::replace_if(row + groupLeft, row + left, affected, unknown);
+                std::replace_if(row + right, row + groupRight, affected, unknown);
+            }
+            std::fill(row + left, row + right, color);
         }
         allUnknown = false;
         changed = true;

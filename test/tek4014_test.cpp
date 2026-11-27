@@ -1440,7 +1440,7 @@ TEST_F(TestGigi, opensWithVk100RegisFraming)
 {
     const TerminalBytes output = readOutput();
 
-    EXPECT_EQ((TerminalBytes{"\x1bPp;S(A[0,0][767,479])S(I0)W(R)\x1b\\"
+    EXPECT_EQ((TerminalBytes{"\x1bPp;S(A[0,0][767,479])S(I0)W(V,A0,S0,N0)\x1b\\"
         "\x1bPp;S(E)\x1b\\"}), output);
 }
 
@@ -1605,6 +1605,79 @@ TEST_F(TestGigiText, measuresTheStrokeFallbackForUnmappedAttributes)
 
     EXPECT_FLOAT_EQ(strokes.concat.x, actual.concat.x);
     EXPECT_FLOAT_EQ(strokes.corner_3.y, actual.corner_3.y);
+}
+
+class TestGigiRaster : public TestGigi
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGigi::SetUp());
+        Glimit viewport{0, 16, 0, 16};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+};
+
+TEST_F(TestGigiRaster, drawsTheVisiblePixelOfAClippedCell)
+{
+    Grect rectangle{{-0.25f, 0.3125f}, {0.0625f, 0.25f}};
+    Gidim dimensions{1, 1};
+    Gint color = 7;
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, &color));
+
+    EXPECT_EQ((TerminalBytes{"\x1bPp;W(I6)W(P11111111)P[0,468]V[]\x1b\\"}),
+        (TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestGigiRaster, scansGeneralSolidFillsIntoSpans)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Gpoint triangle[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.25f, 0.75f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(triangle), triangle));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, output.find("V["));
+    EXPECT_EQ(std::string::npos, output.find("F("));
+}
+
+TEST_F(TestGigiRaster, reportsUncertaintyAfterWritingAnAdjacentColor)
+{
+    Grect rectangle{{0, 0.5f}, {0.5f, 0}};
+    Gidim dimensions{2, 1};
+    Gint cells[]{7, 2};
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, cells));
+    const Gpoint sample{0.125f, 0.25f};
+    Gint color = -1;
+
+    const Gint status = ginqpixel(wsId, &sample, &color);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
+}
+
+TEST_F(TestGigiRaster, preservesCellIndicesThroughColorRemapping)
+{
+    Glimit viewport{0, 48, 0, 48};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    Grect rectangle{{0.5f, 0}, {0, 0.5f}};
+    Gidim dimensions{2, 2};
+    Gint cells[]{7, 2, 3, 0};
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, cells));
+    Gcobundl replacement{0, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 7, &replacement));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const Gpoint sample{0.375f, 0.125f};
+    Gint color = -1;
+
+    const Gint status = ginqpixel(wsId, &sample, &color);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(7, color);
 }
 
 class TestGigiColors : public TestGigi,

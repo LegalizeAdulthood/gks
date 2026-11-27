@@ -58,7 +58,9 @@ struct RegisProfile
     bool selectOneShot = false;
     std::string_view frame = enterRegis;
     std::string_view textOptions = "T(S1,D0,I0)";
+    std::string_view initialWriteOptions = "W(R)";
     bool fixedColors = false;
+    Gint colorGroupWidth = 1;
     bool nativePointAndCircleMarkers = false;
 };
 
@@ -100,9 +102,11 @@ constexpr RegisProfile gigi = [] {
     profile.colorDefaults = gks::gigiColors.data();
     profile.mapSize = gks::gigiColors.size();
     profile.fixedColors = true;
+    profile.colorGroupWidth = 12;
     profile.nativePointAndCircleMarkers = true;
     profile.frame = "\x1bPp;";
     profile.textOptions = "T(S1,D0,I0,A0)";
+    profile.initialWriteOptions = "W(V,A0,S0,N0)";
     return profile;
 }();
 
@@ -300,9 +304,18 @@ public:
     {
         beginVector(points.front(), lineType, colorIndex, output);
         output += 'V';
-        for (std::size_t index = 1; index < points.size(); ++index)
+        if (profile.nativePointAndCircleMarkers && points.size() == 2
+            && std::lround(points.front().x) == std::lround(points.back().x)
+            && std::lround(points.front().y) == std::lround(points.back().y))
         {
-            appendPosition(points[index], output);
+            output.append("[]");
+        }
+        else
+        {
+            for (std::size_t index = 1; index < points.size(); ++index)
+            {
+                appendPosition(points[index], output);
+            }
         }
         output.append(leaveRegis);
     }
@@ -475,7 +488,7 @@ public:
                         {static_cast<Gfloat>(cell->right - 1), y}}, GLN_SOLID, color, output);
                 }
                 raster.fill(cell->left, bottomRow - cell->bottom + 1, cell->right,
-                    bottomRow - cell->top + 1, color);
+                    bottomRow - cell->top + 1, color, profile.colorGroupWidth);
             }
         }
     }
@@ -638,7 +651,7 @@ private:
         {
             output.append("S(I0)");
         }
-        output.append("W(R)");
+        output.append(profile.initialWriteOptions);
         output.append(leaveRegis);
     }
 
