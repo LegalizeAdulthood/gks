@@ -24,14 +24,24 @@ std::string_view linePattern(Gint lineType)
     }
 }
 
+Gint vt240Intensity(const Gcobundl &color)
+{
+    const Gfloat lightness = 0.30f * color.red + 0.59f * color.green + 0.11f * color.blue;
+    return std::clamp(static_cast<Gint>(std::lround(lightness * 100.0f)) / 25, 0, 3);
+}
+
 struct RegisProfile
 {
     Gint width;
     Gint height;
+    Gint (*intensity)(const Gcobundl &color);
+    std::array<Gint, 4> lightness;
 };
 
-constexpr RegisProfile vt125{gks::vt125Width, gks::vt125Height};
-constexpr RegisProfile vt240{gks::vt240Width, gks::vt240Height};
+constexpr RegisProfile vt125{gks::vt125Width, gks::vt125Height,
+    gks::vt125Intensity, {0, 25, 50, 75}};
+constexpr RegisProfile vt240{gks::vt240Width, gks::vt240Height,
+    vt240Intensity, {0, 33, 67, 100}};
 
 bool parseCoordinate(std::string_view field, Gint &value)
 {
@@ -132,7 +142,7 @@ public:
 
     void setColor(Gint index, const Gcobundl &color, std::string &output) override
     {
-        const Gint desired = gks::vt125Intensity(color);
+        const Gint desired = profile.intensity(color);
         if (palette[index] != desired)
         {
             palette[index] = desired;
@@ -404,7 +414,7 @@ private:
     void appendMapEntry(Gint index, std::string &output) const
     {
         output.append("S(M" + std::to_string(index) + "(L" +
-            std::to_string(palette[index] * 25) + "))");
+            std::to_string(profile.lightness[palette[index]]) + "))");
     }
 
     void configure(std::string &output) const
@@ -452,6 +462,12 @@ Gint gks::vt125Intensity(const Gcobundl &color)
 Gcobundl gks::realizeVT125Color(const Gcobundl &color)
 {
     const Gfloat level = static_cast<Gfloat>(vt125Intensity(color)) / 3.0f;
+    return {level, level, level};
+}
+
+Gcobundl gks::realizeVT240Color(const Gcobundl &color)
+{
+    const Gfloat level = static_cast<Gfloat>(vt240Intensity(color)) / 3.0f;
     return {level, level, level};
 }
 
