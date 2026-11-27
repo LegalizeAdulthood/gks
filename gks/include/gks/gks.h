@@ -33,6 +33,7 @@ typedef Gint Gwstype;
 #define GWSTYPE_TEK4107 12
 #define GWSTYPE_TEK4207 13
 #define GWSTYPE_TEK4208 14
+#define GWSTYPE_TEK4209 15
 
 // Predefined line types
 #define GLN_SOLID 1

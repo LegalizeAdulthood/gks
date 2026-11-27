@@ -1148,7 +1148,14 @@ protected:
     TestTek4208() : TestTerminalCapture(GWSTYPE_TEK4208) {}
 };
 
-TEST_F(TestTek4208, opensTheFullFourBitRasterWindow)
+class TestTek420xOutput : public TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestTek420xOutput() : TestTerminalCapture(GetParam()) {}
+};
+
+TEST_P(TestTek420xOutput, opensTheFullFourBitRasterWindow)
 {
     const TerminalBytes output = readOutput();
 
@@ -1156,7 +1163,7 @@ TEST_F(TestTek4208, opensTheFullFourBitRasterWindow)
         "\x1bRD14\x1bRC1\x1bTM110\x1bRW\x20\x60\x60\x20\x40#ow$_"));
 }
 
-TEST_F(TestTek4208, preservesTheConnectionAndWorkstationType)
+TEST_P(TestTek420xOutput, preservesTheConnectionAndWorkstationType)
 {
     Gint count = 0;
     Gwsct connection{};
@@ -1164,9 +1171,15 @@ TEST_F(TestTek4208, preservesTheConnectionAndWorkstationType)
     const Gint status = ginqwsconntype(wsId, 1, &count, &connection);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ(GWSTYPE_TEK4208, connection.type);
+    EXPECT_EQ(GetParam(), connection.type);
     EXPECT_STREQ(path.c_str(), connection.conn);
 }
+
+INSTANTIATE_TEST_SUITE_P(Shared4200Profiles, TestTek420xOutput,
+    testing::Values(GWSTYPE_TEK4208, GWSTYPE_TEK4209),
+    [](const testing::TestParamInfo<Gwstype> &info) {
+        return info.param == GWSTYPE_TEK4208 ? "Tek4208" : "Tek4209";
+    });
 
 TEST_F(TestTek4208, updatesTheRgbPaletteAtIndexFifteen)
 {

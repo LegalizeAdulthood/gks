@@ -548,6 +548,8 @@ static const WorkstationType g_workstationTypes[] =
         gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4208, gks::tek4207Width, gks::tek4207Height,
         gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color),
+    tekColorWorkstationType(GWSTYPE_TEK4209, gks::tek4207Width, gks::tek4207Height,
+        gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),
