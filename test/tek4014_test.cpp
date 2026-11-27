@@ -1405,6 +1405,17 @@ TEST_F(TestVT330, initializesOneAddressPerScanLine)
     EXPECT_NE(std::string::npos, output.bytes.find("S(A[0,0][799,479])"));
 }
 
+TEST_F(TestVT330, realizesLightnessBelowTheFirstThresholdAsBlack)
+{
+    Gcobundl requested{0.249f, 0.249f, 0.249f};
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &requested));
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(0.0f, realized.red);
+}
+
 class TestVT241 : public TestTerminalCapture
 {
 protected:

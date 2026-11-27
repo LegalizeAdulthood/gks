@@ -30,6 +30,12 @@ Gint vt240Intensity(const Gcobundl &color)
     return std::clamp(static_cast<Gint>(std::lround(lightness * 100.0f)) / 25, 0, 3);
 }
 
+Gint vt330Intensity(const Gcobundl &color)
+{
+    const Gfloat lightness = 0.30f * color.red + 0.59f * color.green + 0.11f * color.blue;
+    return std::clamp(static_cast<Gint>(lightness * 4.0f), 0, 3);
+}
+
 struct RegisProfile
 {
     Gint width;
@@ -58,6 +64,7 @@ constexpr RegisProfile vt330 = [] {
     profile.width = gks::vt330Width;
     profile.height = gks::vt330Height;
     profile.scanLinePitch = 1;
+    profile.intensity = vt330Intensity;
     return profile;
 }();
 
@@ -589,6 +596,12 @@ Gcobundl gks::realizeVT241Color(const Gcobundl &color)
         return std::round(3.0f * value) / 3.0f;
     };
     return {channel(color.red), channel(color.green), channel(color.blue)};
+}
+
+Gcobundl gks::realizeVT330Color(const Gcobundl &color)
+{
+    const Gfloat level = static_cast<Gfloat>(vt330Intensity(color)) / 3.0f;
+    return {level, level, level};
 }
 
 std::unique_ptr<gks::Workstation> gks::openVT330(const Gconn *connection)

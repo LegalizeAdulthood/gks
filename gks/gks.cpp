@@ -608,7 +608,7 @@ static const WorkstationType g_workstationTypes[] =
     regisWorkstationType(GWSTYPE_VT241, gks::vt240Width, gks::vt240Height,
         gks::openVT241, gks::realizeVT241Color, gks::vt241Colors.data()),
     regisWorkstationType(GWSTYPE_VT330, gks::vt330Width, gks::vt330Height,
-        gks::openVT330, gks::realizeVT240Color),
+        gks::openVT330, gks::realizeVT330Color),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),
