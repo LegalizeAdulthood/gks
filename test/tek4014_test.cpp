@@ -1490,6 +1490,18 @@ TEST_F(TestVT340, suppressesEquivalentMapWrites)
     EXPECT_EQ(startup, readOutput().bytes.size());
 }
 
+TEST_F(TestVT340, selectsIndexFifteenForAVector)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(15));
+    Gpoint points[]{{0, 0}, {1, 0}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("W(I15)"));
+}
+
 class TestVT330 : public TestTerminalCapture
 {
 protected:
@@ -1674,7 +1686,8 @@ protected:
     TestRegisDrawing() : TestTerminalCapture(GetParam()) {}
 };
 
-INSTANTIATE_TEST_SUITE_P(Regis, TestRegisDrawing, testing::Values(GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241, GWSTYPE_VT330));
+INSTANTIATE_TEST_SUITE_P(Regis, TestRegisDrawing, testing::Values(GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241,
+        GWSTYPE_VT330, GWSTYPE_VT340));
 
 TEST_P(TestRegisDrawing, selectsTheDashedWritePattern)
 {
@@ -1694,7 +1707,7 @@ TEST_P(TestRegisDrawing, quotesNativeGraphicsText)
     Gpoint anchor{0.25f, 0.25f};
     ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
-    ASSERT_EQ(GERROR_NONE, gsetcharheight(GetParam() == GWSTYPE_VT330 ? 0.2f : 0.1f));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight((GetParam() == GWSTYPE_VT330 || GetParam() == GWSTYPE_VT340) ? 0.2f : 0.1f));
     Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
     ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
 
