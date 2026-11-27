@@ -11,6 +11,9 @@
 
 namespace gks
 {
+std::vector<Gcobundl> makeWorkstationColorTable(Gint capacity,
+    const Gcobundl *defaults, Gint predefined);
+
 struct FillFacilities
 {
     Gint interiors;

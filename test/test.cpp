@@ -25,6 +25,29 @@
 
 using namespace testing;
 
+TEST(WorkstationColorTable, preservesStorageAcrossEightBitBoundary)
+{
+    const Gcobundl defaults[]{{0, 0, 0}, {1, 1, 1}};
+    std::vector<Gcobundl> table = gks::makeWorkstationColorTable(4096, defaults, 2);
+
+    table.at(255).red = 0.25f;
+    table.at(256).red = 0.5f;
+    table.at(4095).red = 0.75f;
+
+    EXPECT_FLOAT_EQ(0.25f, table.at(255).red);
+    EXPECT_FLOAT_EQ(0.5f, table.at(256).red);
+    EXPECT_FLOAT_EQ(0.75f, table.at(4095).red);
+}
+
+TEST(WorkstationColorTable, initializesEntriesBeyondThePredefinedPalette)
+{
+    const Gcobundl defaults[]{{0, 0, 0}, {1, 1, 1}};
+
+    const std::vector<Gcobundl> table = gks::makeWorkstationColorTable(4096, defaults, 2);
+
+    EXPECT_FLOAT_EQ(0.0f, table.at(4095).red);
+}
+
 void PrintTo(const Gpoint &point, std::ostream *output)
 {
     *output << '(' << point.x << ", " << point.y << ')';

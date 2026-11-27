@@ -71,8 +71,7 @@ static Gopst g_opState = GGKCL;
 enum
 {
     MAX_WORKSTATIONS = 8,
-    MAX_NUM_TRANSFORMS = 10,
-    MAX_NUM_COLORS = gks::tek4224ColorCount
+    MAX_NUM_TRANSFORMS = 10
 };
 
 struct GGKSDescription
@@ -675,7 +674,7 @@ struct GWSState
     //-- text
     //-- fill area
     //-- color table
-    Gcobundl colorTable[MAX_NUM_COLORS];
+    std::vector<Gcobundl> colorTable;
     //-- deferral mode
     Gwsti transform;
     std::unique_ptr<gks::Workstation> backend;
@@ -700,9 +699,7 @@ static GWSState initialWsState()
         {},
         false,
         0,
-        {
-            0
-        },
+        {},
         {
             GNOTPENDING,
             {
@@ -751,6 +748,17 @@ static void removeWorkstationSegments(Gint wsId)
 
 static GWSState g_wsState[MAX_WORKSTATIONS];
 static gks::WorkstationFactory g_testWorkstationFactory;
+
+std::vector<Gcobundl> gks::makeWorkstationColorTable(Gint capacity,
+    const Gcobundl *defaults, Gint predefined)
+{
+    std::vector<Gcobundl> table(static_cast<std::size_t>(capacity));
+    if (defaults)
+    {
+        std::copy_n(defaults, std::min(capacity, predefined), table.begin());
+    }
+    return table;
+}
 
 void gks::setWorkstationFactoryForTest(WorkstationFactory factory)
 {
@@ -2252,10 +2260,8 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
         state.lineBundles[index] = lineBundle(*type, index);
     }
     state.colorCount = type->description.colorFacilities.colors;
-    if (type->defaultColors)
-    {
-        std::copy_n(type->defaultColors, state.colorCount, state.colorTable);
-    }
+    state.colorTable = gks::makeWorkstationColorTable(state.colorCount,
+        type->defaultColors, type->description.colorFacilities.predefined);
     state.deviceViewport = type->defaultViewport;
     state.transform.request.v = type->defaultViewport;
     state.transform.current.v = type->defaultViewport;
@@ -3169,7 +3175,8 @@ Gint ginqcolorrepvalue(Gint wsId, Gint index, Ginqtype type, Gcobundl *value)
         }
         const WorkstationType &profile = *findWorkstationType(state->type);
         return profile.realizeColor ? profile.realizeColor(state->colorTable[index])
-            : profile.defaultColors[index];
+            : (profile.defaultColors && index < profile.description.colorFacilities.predefined
+                ? profile.defaultColors[index] : Gcobundl{});
     }, [&] {
         if (wsId < 0)
         {
