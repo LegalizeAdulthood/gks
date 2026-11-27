@@ -913,7 +913,8 @@ static std::vector<TekPatternInquiryCase> tekPatternInquiryCases()
     std::vector<TekPatternInquiryCase> cases;
     for (Gwstype workstation : {GWSTYPE_TEK4105, GWSTYPE_TEK4107,
             GWSTYPE_TEK4205, GWSTYPE_TEK4207, GWSTYPE_TEK4208, GWSTYPE_TEK4209,
-            GWSTYPE_TEK4224, GWSTYPE_TEK4225, GWSTYPE_TEK4235, GWSTYPE_TEK4235_8PLANE})
+            GWSTYPE_TEK4224, GWSTYPE_TEK4225, GWSTYPE_TEK4235, GWSTYPE_TEK4235_8PLANE,
+            GWSTYPE_TEK4236})
     {
         cases.push_back({workstation, 0, GERROR_INVALID_PATTERN_INDEX});
         for (Gint index : {1, 16, 50, 174})
@@ -941,7 +942,7 @@ INSTANTIATE_TEST_SUITE_P(ColorTerminals, TestTekPredefinedPatternInquiry,
             : info.param.workstation == GWSTYPE_TEK4225 ? "Tek4225"
             : info.param.workstation == GWSTYPE_TEK4235 ? "Tek4235"
             : info.param.workstation == GWSTYPE_TEK4235_8PLANE ? "Tek4235EightPlane"
-            : "Tek4205";
+            : info.param.workstation == GWSTYPE_TEK4236 ? "Tek4236" : "Tek4205";
         return model + std::string{"_"} + std::to_string(info.param.index);
     });
 
