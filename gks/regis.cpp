@@ -36,12 +36,13 @@ struct RegisProfile
     Gint height;
     Gint (*intensity)(const Gcobundl &color);
     std::array<Gint, 4> lightness;
+    bool polygonFill;
 };
 
 constexpr RegisProfile vt125{gks::vt125Width, gks::vt125Height,
-    gks::vt125Intensity, {0, 25, 50, 75}};
+    gks::vt125Intensity, {0, 25, 50, 75}, false};
 constexpr RegisProfile vt240{gks::vt240Width, gks::vt240Height,
-    vt240Intensity, {0, 33, 67, 100}};
+    vt240Intensity, {0, 33, 67, 100}, true};
 
 bool parseCoordinate(std::string_view field, Gint &value)
 {
@@ -270,6 +271,41 @@ public:
 
     bool supportsStrokeText() const override { return true; }
     bool supportsVectorFill() const override { return true; }
+
+    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
+        std::string &output) override
+    {
+        if (!profile.polygonFill || area.interior != GSOLID || area.points.size() < 3)
+        {
+            return false;
+        }
+        const auto inside = [](const Gpoint &point, const Glimit &bounds) {
+            return point.x >= bounds.xmin && point.x <= bounds.xmax
+                && point.y >= bounds.ymin && point.y <= bounds.ymax;
+        };
+        if (!std::all_of(area.points.begin(), area.points.end(), [&](const Gpoint &point) {
+                return inside(point, transform.w) && (!area.clip || inside(point, *area.clip));
+            }))
+        {
+            return false;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        raster.invalidate();
+        output.append(enterRegis);
+        selectIntensity(area.colorIndex, output);
+        selectPattern(GLN_SOLID, output);
+        output += 'P';
+        appendPosition(gks::mapWorkstationPoint(area.points.front(), transform, scale), output);
+        output.append("F(V(B)");
+        for (std::size_t index = 1; index < area.points.size(); ++index)
+        {
+            appendPosition(gks::mapWorkstationPoint(area.points[index], transform, scale), output);
+        }
+        output.append("(E))");
+        output.append(leaveRegis);
+        return true;
+    }
     bool supportsPixelReadback() const override { return true; }
 
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,

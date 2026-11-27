@@ -1424,7 +1424,7 @@ TEST_P(TestRegisDrawing, quotesNativeGraphicsText)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("T(S1,D0,I0)\"A\"\"B\""));
 }
 
-TEST_F(TestVT125, readsTheIndexWrittenByACellArray)
+TEST_P(TestRegisDrawing, readsTheIndexWrittenByACellArray)
 {
     Glimit viewport{0, 16, 0, 16};
     ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
@@ -1441,6 +1441,37 @@ TEST_F(TestVT125, readsTheIndexWrittenByACellArray)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ(cell, color);
+}
+
+TEST_P(TestRegisDrawing, readsCellsWithReversedAxes)
+{
+    Glimit viewport{0, 16, 0, 16};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Grect rectangle{{0.5f, 0}, {0, 0.5f}};
+    Gidim size{2, 2};
+    Gint cells[]{1, 2, 3, 0};
+    const Gpoint sample{0.375f, 0.125f};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &size, cells));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    Gint color = -1;
+    const Gint status = ginqpixel(wsId, &sample, &color);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1, color);
+}
+
+TEST_F(TestVT240, encodesASolidPolygonWithTheNativeFillCommand)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Gpoint points[]{{0.1f, 0.1f}, {0.4f, 0.1f}, {0.4f, 0.4f}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(3, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("F(V(B)"));
 }
 
 class TestTek4237 : public TestTerminalCapture
