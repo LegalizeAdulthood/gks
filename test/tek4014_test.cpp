@@ -1396,6 +1396,31 @@ TEST_F(TestVT241, hasFourAddressableMapEntries)
     EXPECT_EQ(4, facilities.colors);
 }
 
+TEST_F(TestVT241, encodesBlueUsingTheDecHueOrigin)
+{
+    const std::size_t startup = readOutput().bytes.size();
+    Gcobundl requested{0, 0, 1};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &requested));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1bP1pS(M2(AH0L50S100))\x1b\\"}),
+        (TerminalBytes{readOutput().bytes.substr(startup)}));
+}
+
+TEST_F(TestVT241, realizesAnRgbChannelAtDacPrecision)
+{
+    Gcobundl requested{0.29f, 0.65f, 1.0f};
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &requested));
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 3, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(1.0f / 3, realized.red);
+    EXPECT_FLOAT_EQ(2.0f / 3, realized.green);
+    EXPECT_FLOAT_EQ(1.0f, realized.blue);
+}
+
 class TestVT240 : public TestTerminalCapture
 {
 protected:

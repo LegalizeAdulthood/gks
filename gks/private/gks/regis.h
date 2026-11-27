@@ -2,6 +2,8 @@
 
 #include <gks/workstation.h>
 
+#include <array>
+
 namespace gks
 {
 class TerminalByteSink;
@@ -9,6 +11,12 @@ inline constexpr Gint vt125Width = 768;
 inline constexpr Gint vt125Height = 240;
 inline constexpr Gint vt240Width = 800;
 inline constexpr Gint vt240Height = 240;
+
+inline constexpr std::array<Gcobundl, 4> vt241Colors{{
+    {0, 0, 0}, {1, 1, 1}, {1, 0, 0}, {0, 1, 0}
+}};
+Gcobundl realizeVT241Color(const Gcobundl &color);
+std::unique_ptr<Workstation> openVT241(const Gconn *connection);
 
 std::unique_ptr<Workstation> openVT240(const Gconn *connection);
 std::unique_ptr<Workstation> openVT240WithSink(std::unique_ptr<TerminalByteSink> sink);

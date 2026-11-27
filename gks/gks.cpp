@@ -534,13 +534,14 @@ WorkstationType wissWorkstationType()
     return type;
 }
 
-WorkstationType monochromeRegisWorkstationType(Gwstype id, Gint width, Gint height,
-    gks::WorkstationFactory open, Gcobundl (*realizeColor)(const Gcobundl &color))
+WorkstationType regisWorkstationType(Gwstype id, Gint width, Gint height,
+    gks::WorkstationFactory open, Gcobundl (*realizeColor)(const Gcobundl &color),
+    const Gcobundl *colorDefaults = nullptr)
 {
     static constexpr Gcobundl colors[]{{0, 0, 0}, {1, 1, 1},
         {1.0f / 3, 1.0f / 3, 1.0f / 3}, {2.0f / 3, 2.0f / 3, 2.0f / 3}};
     WorkstationType type = polylineWorkstation(id, width, height, std::move(open),
-        {4, GMONOCHROME, 4}, colors);
+        {4, colorDefaults ? GCOLOR : GMONOCHROME, 4}, colorDefaults ? colorDefaults : colors);
     describeFill(type, tekColorFillFacilities());
     type.realizeColor = realizeColor;
     type.description.textFacilities = gks::terminalTextFacilities();
@@ -600,12 +601,12 @@ static const WorkstationType g_workstationTypes[] =
     tekColorWorkstationType(GWSTYPE_TEK4237_8PLANE, gks::tek4225Width, gks::tek4225Height,
         gks::openTek4225, gks::tek4225Colors, gks::realizeTek4205Color,
         gks::tek4225MaxLineWidth),
-    monochromeRegisWorkstationType(GWSTYPE_VT125, gks::vt125Width, gks::vt125Height,
+    regisWorkstationType(GWSTYPE_VT125, gks::vt125Width, gks::vt125Height,
         gks::openVT125, gks::realizeVT125Color),
-    monochromeRegisWorkstationType(GWSTYPE_VT240, gks::vt240Width, gks::vt240Height,
+    regisWorkstationType(GWSTYPE_VT240, gks::vt240Width, gks::vt240Height,
         gks::openVT240, gks::realizeVT240Color),
-    monochromeRegisWorkstationType(GWSTYPE_VT241, gks::vt240Width, gks::vt240Height,
-        gks::openVT240, gks::realizeVT240Color),
+    regisWorkstationType(GWSTYPE_VT241, gks::vt240Width, gks::vt240Height,
+        gks::openVT241, gks::realizeVT241Color, gks::vt241Colors.data()),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),
