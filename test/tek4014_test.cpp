@@ -1275,6 +1275,18 @@ TEST_F(TestTEK4235_8PLANE, reportsTheConfiguredPaletteSize)
     EXPECT_EQ(256, facilities.colors);
 }
 
+TEST_F(TestTEK4235, realizesNativeLineWidth)
+{
+    const Glnbundl requested{GLN_SOLID, 12.0f, 1};
+    ASSERT_EQ(GERROR_NONE, gsetlinerep(wsId, 1, &requested));
+    Glnbundl realized{};
+
+    const Gint status = ginqlinerep(wsId, 1, GREALIZED, &realized);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(12.0f, realized.width);
+}
+
 class TestTek4225 : public TestTerminalCapture
 {
 protected:
@@ -1369,7 +1381,7 @@ protected:
 };
 
 INSTANTIATE_TEST_SUITE_P(Tek422x, TestTek422xGraphics,
-    testing::Values(GWSTYPE_TEK4224, GWSTYPE_TEK4225));
+    testing::Values(GWSTYPE_TEK4224, GWSTYPE_TEK4225, GWSTYPE_TEK4235_8PLANE));
 
 TEST_P(TestTek422xGraphics, emitsTheNativeLineWidth)
 {

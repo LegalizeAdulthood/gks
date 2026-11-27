@@ -479,7 +479,7 @@ gks::FillFacilities tekColorFillFacilities()
 template <std::size_t Count>
 WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
     gks::WorkstationFactory open, const std::array<Gcobundl, Count> &palette,
-    Gcobundl (*realizeColor)(const Gcobundl &color))
+    Gcobundl (*realizeColor)(const Gcobundl &color), Gint maxLineWidth = 1)
 {
     constexpr Gint colorCount = static_cast<Gint>(Count);
     WorkstationType type = polylineWorkstation(id, width, height,
@@ -487,6 +487,8 @@ WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
     type.realizeColor = realizeColor;
+    type.description.lineFacilities.widths = maxLineWidth;
+    type.description.lineFacilities.max_width = static_cast<Gfloat>(maxLineWidth);
     describeFill(type, tekColorFillFacilities());
     type.usesTekPanelPatterns = true;
     return type;
@@ -569,9 +571,11 @@ static const WorkstationType g_workstationTypes[] =
         return type;
     }(),
     tekColorWorkstationType(GWSTYPE_TEK4235, gks::tek4225Width, gks::tek4225Height,
-        gks::openTek4235, gks::tek4235Colors, gks::realizeTek4205Color),
+        gks::openTek4235, gks::tek4235Colors, gks::realizeTek4205Color,
+        gks::tek4225MaxLineWidth),
     tekColorWorkstationType(GWSTYPE_TEK4235_8PLANE, gks::tek4225Width, gks::tek4225Height,
-        gks::openTek4235EightPlane, gks::tek4225Colors, gks::realizeTek4205Color),
+        gks::openTek4235EightPlane, gks::tek4225Colors, gks::realizeTek4205Color,
+        gks::tek4225MaxLineWidth),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),
