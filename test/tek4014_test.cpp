@@ -939,6 +939,24 @@ INSTANTIATE_TEST_SUITE_P(VT125, TestNativeTerminalRequests,
 INSTANTIATE_TEST_SUITE_P(VT240, TestNativeTerminalRequests,
     testing::Values(GWSTYPE_VT240));
 
+class TestVT240ReportFraming : public TestNativeTerminalRequests
+{
+};
+
+TEST_P(TestVT240ReportFraming, decodesAReportAfterAMultibyteKey)
+{
+    terminal->reads = {"\x1b[", "11~[48,382]\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.x);
+}
+
+INSTANTIATE_TEST_SUITE_P(VT240, TestVT240ReportFraming, testing::Values(GWSTYPE_VT240));
+
 class TestNativeTerminalContinuousInput : public TestNativeTerminalRequests
 {
 protected:

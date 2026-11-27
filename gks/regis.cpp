@@ -428,18 +428,22 @@ private:
     {
         using gks::InputEvent;
         using gks::InputEventKind;
-        const std::size_t start = bytes.find('[');
-        if (start == std::string::npos && nativeReport)
-        {
-            return std::nullopt;
-        }
-        const std::size_t end = bytes.find('\r', nativeReport ? start : 0);
-        if (end == std::string::npos)
+        const std::size_t terminator = nativeReport ? bytes.find("]\r") : bytes.find('\r');
+        if (terminator == std::string::npos)
         {
             return std::nullopt;
         }
 
-        const std::size_t prefix = nativeReport ? start : 0;
+        const std::size_t end = nativeReport ? terminator + 1 : terminator;
+        // The terminating coordinate pair follows the key, which can itself
+        // be an ANSI sequence containing an open bracket.
+        const std::size_t prefix = nativeReport ? bytes.rfind('[', terminator) : 0;
+        if (prefix == std::string::npos)
+        {
+            bytes.erase(0, end + 1);
+            awaitingPosition = false;
+            return InputEvent{InputEventKind::Failed, {}};
+        }
         const char key = prefix == 1 ? bytes.front() : '\0';
         const std::string_view report(bytes.data() + prefix, end - prefix);
         const std::size_t comma = report.find(',');
