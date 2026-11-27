@@ -24,14 +24,14 @@ std::string_view linePattern(Gint lineType)
     }
 }
 
-void appendPosition(const Gpoint &point, std::string &output)
+struct RegisProfile
 {
-    output += '[';
-    output += std::to_string(std::lround(point.x));
-    output += ',';
-    output += std::to_string(2 * (gks::vt125Height - 1 - std::lround(point.y)));
-    output += ']';
-}
+    Gint width;
+    Gint height;
+};
+
+constexpr RegisProfile vt125{gks::vt125Width, gks::vt125Height};
+constexpr RegisProfile vt240{gks::vt240Width, gks::vt240Height};
 
 bool parseCoordinate(std::string_view field, Gint &value)
 {
@@ -43,7 +43,8 @@ bool parseCoordinate(std::string_view field, Gint &value)
 class RegisProtocol : public gks::TerminalProtocol
 {
 public:
-    explicit RegisProtocol(bool interactive) : interactive(interactive) {}
+    RegisProtocol(const RegisProfile &profile, bool interactive)
+        : profile(profile), interactive(interactive), raster(profile.width, profile.height) {}
 
     bool supportsRequests() const override { return interactive; }
     bool supportsContinuousInput() const override { return interactive; }
@@ -56,9 +57,9 @@ public:
         awaitingPosition = false;
         trigger = false;
         cursor = {std::clamp((prompt.area.xmin + prompt.area.xmax) / 2,
-                      0.0f, static_cast<Gfloat>(gks::vt125Width - 1)),
+                      0.0f, static_cast<Gfloat>(profile.width - 1)),
             std::clamp((prompt.area.ymin + prompt.area.ymax) / 2,
-                0.0f, static_cast<Gfloat>(gks::vt125Height - 1))};
+                0.0f, static_cast<Gfloat>(profile.height - 1))};
         if (graphics && echo)
         {
             positionCursor(false, output);
@@ -270,7 +271,7 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
-        constexpr Gint bottomRow = gks::vt125Height - 1;
+        const Gint bottomRow = profile.height - 1;
         const Gfloat scale = gks::workstationScale(transform);
         if (!(scale > 0) || !std::isfinite(scale))
         {
@@ -278,7 +279,7 @@ public:
         }
         const Glimit *clip = array.clip ? &*array.clip : nullptr;
         const gks::MarkerPixelClip bounds = gks::markerPixelClip(
-            transform, clip, scale, gks::vt125Width, gks::vt125Height);
+            transform, clip, scale, profile.width, profile.height);
         for (Guint row = 0; row < array.dimensions.y_dim; ++row)
         {
             for (Guint column = 0; column < array.dimensions.x_dim; ++column)
@@ -303,6 +304,15 @@ public:
     }
 
 private:
+    void appendPosition(const Gpoint &point, std::string &output) const
+    {
+        output += '[';
+        output += std::to_string(std::lround(point.x));
+        output += ',';
+        output += std::to_string(2 * (profile.height - 1 - std::lround(point.y)));
+        output += ']';
+    }
+
     void positionCursor(bool request, std::string &output) const
     {
         output.append(enterRegis);
@@ -341,8 +351,8 @@ private:
         case 'D': cursor.x -= 1; break;
         default: return InputEvent{InputEventKind::Break, {}};
         }
-        cursor.x = std::clamp(cursor.x, 0.0f, static_cast<Gfloat>(gks::vt125Width - 1));
-        cursor.y = std::clamp(cursor.y, 0.0f, static_cast<Gfloat>(gks::vt125Height - 1));
+        cursor.x = std::clamp(cursor.x, 0.0f, static_cast<Gfloat>(profile.width - 1));
+        cursor.y = std::clamp(cursor.y, 0.0f, static_cast<Gfloat>(profile.height - 1));
         if (echo)
         {
             positionCursor(false, output);
@@ -368,14 +378,14 @@ private:
             && comma != std::string_view::npos && comma > 1 && comma < report.size() - 2
             && parseCoordinate(report.substr(1, comma - 1), x)
             && parseCoordinate(report.substr(comma + 1, report.size() - comma - 2), y)
-            && x >= 0 && x < gks::vt125Width && y >= 0 && y < 2 * gks::vt125Height;
+            && x >= 0 && x < profile.width && y >= 0 && y < 2 * profile.height;
         bytes.erase(0, end + 1);
         awaitingPosition = false;
         if (!valid)
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
-        cursor = {static_cast<Gfloat>(x), static_cast<Gfloat>(gks::vt125Height - 1 - y / 2)};
+        cursor = {static_cast<Gfloat>(x), static_cast<Gfloat>(profile.height - 1 - y / 2)};
         trigger = finishPosition;
         return InputEvent{InputEventKind::Position, cursor};
     }
@@ -404,7 +414,8 @@ private:
         {
             appendMapEntry(index, output);
         }
-        output.append("S(A[0,0][767,479])S(I0)W(R)");
+        output.append("S(A[0,0][" + std::to_string(profile.width - 1) + ","
+            + std::to_string(2 * profile.height - 1) + "])S(I0)W(R)");
         output.append(leaveRegis);
     }
 
@@ -416,6 +427,7 @@ private:
         }
     }
 
+    const RegisProfile &profile;
     const bool interactive;
     bool graphics = false;
     bool stroke = false;
@@ -424,7 +436,7 @@ private:
     bool finishPosition = false;
     bool trigger = false;
     Gpoint cursor{};
-    mutable gks::TerminalRasterShadow raster{gks::vt125Width, gks::vt125Height};
+    mutable gks::TerminalRasterShadow raster;
     std::array<Gint, 4> palette{0, 3, 1, 2};
     mutable gks::TerminalAttribute<Gint> intensity;
     mutable gks::TerminalAttribute<std::string_view> pattern;
@@ -452,5 +464,12 @@ std::unique_ptr<gks::Workstation> gks::openVT125WithSink(
     std::unique_ptr<gks::TerminalByteSink> sink)
 {
     const bool interactive = sink && sink->supportsRead();
-    return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(interactive));
+    return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(vt125, interactive));
+}
+
+std::unique_ptr<gks::Workstation> gks::openVT240(const Gconn *connection)
+{
+    std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(connection);
+    const bool interactive = sink && sink->supportsRead();
+    return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(vt240, interactive));
 }

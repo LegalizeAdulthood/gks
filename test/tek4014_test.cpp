@@ -1340,6 +1340,19 @@ TEST_F(TestTEK4235, realizesNativeLineWidth)
     EXPECT_FLOAT_EQ(12.0f, realized.width);
 }
 
+class TestVT240 : public TestTerminalCapture
+{
+protected:
+    TestVT240() : TestTerminalCapture(GWSTYPE_VT240) {}
+};
+
+TEST_F(TestVT240, initializesTheFullLogicalAddressSpace)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_NE(std::string::npos, output.bytes.find("S(A[0,0][799,479])"));
+}
+
 class TestVT125 : public TestTerminalCapture
 {
 protected:
