@@ -2966,10 +2966,12 @@ TEST_P(TestTekPixelReadback, tracksReplayedCellsAtTheNewViewport)
 }
 
 INSTANTIATE_TEST_SUITE_P(Terminals, TestTekPixelReadback,
-    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205, GWSTYPE_TEK4207, GWSTYPE_TEK4208),
+    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205, GWSTYPE_TEK4207,
+        GWSTYPE_TEK4208, GWSTYPE_TEK4209),
     [](const testing::TestParamInfo<Gwstype> &info)
     {
-        return info.param == GWSTYPE_TEK4208 ? "Tek4208"
+        return info.param == GWSTYPE_TEK4209 ? "Tek4209"
+            : info.param == GWSTYPE_TEK4208 ? "Tek4208"
             : info.param == GWSTYPE_TEK4207 ? "Tek4207" : tekColorTestName(info.param);
     });
 
