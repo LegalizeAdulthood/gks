@@ -1427,7 +1427,8 @@ protected:
 };
 
 INSTANTIATE_TEST_SUITE_P(Tek422x, TestTek422xGraphics,
-    testing::Values(GWSTYPE_TEK4224, GWSTYPE_TEK4225, GWSTYPE_TEK4235_8PLANE));
+    testing::Values(GWSTYPE_TEK4224, GWSTYPE_TEK4225, GWSTYPE_TEK4235_8PLANE,
+        GWSTYPE_TEK4236));
 
 TEST_P(TestTek422xGraphics, emitsTheNativeLineWidth)
 {
