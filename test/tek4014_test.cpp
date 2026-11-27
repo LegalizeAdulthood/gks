@@ -942,6 +942,8 @@ INSTANTIATE_TEST_SUITE_P(VT240, TestNativeTerminalRequests,
 class TestNativeTerminalContinuousInput : public TestNativeTerminalRequests
 {
 protected:
+    TestNativeTerminalContinuousInput() { useInteractiveReports = false; }
+
     Gevent awaitReport()
     {
         Gevent event{};
@@ -1189,6 +1191,9 @@ INSTANTIATE_TEST_SUITE_P(Tek4237, TestColorTerminalContinuousInput,
 
 INSTANTIATE_TEST_SUITE_P(VT125, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_VT125));
+
+INSTANTIATE_TEST_SUITE_P(VT240, TestNativeTerminalContinuousInput,
+    testing::Values(GWSTYPE_VT240));
 
 INSTANTIATE_TEST_SUITE_P(Hp2648a, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_HP2648A));
