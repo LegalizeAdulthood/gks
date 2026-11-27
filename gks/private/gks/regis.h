@@ -13,6 +13,11 @@ inline constexpr Gint vt240Width = 800;
 inline constexpr Gint vt240Height = 240;
 inline constexpr Gint vt330Width = 800;
 inline constexpr Gint vt330Height = 480;
+inline constexpr Gint gigiWidth = 768;
+inline constexpr Gint gigiHeight = 240;
+
+std::unique_ptr<Workstation> openGigi(const Gconn *connection);
+std::unique_ptr<Workstation> openGigiWithSink(std::unique_ptr<TerminalByteSink> sink);
 
 inline constexpr std::array<Gcobundl, 16> vt340Colors{{
     {0, 0, 0}, {1, 1, 1}, {1, 0, 0}, {0, 1, 0},

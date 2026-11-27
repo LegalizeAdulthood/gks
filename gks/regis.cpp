@@ -49,6 +49,7 @@ struct RegisProfile
     Gcobundl (*realizeColor)(const Gcobundl &color) = nullptr;
     Gint scanLinePitch = 2;
     bool selectOneShot = false;
+    std::string_view frame = enterRegis;
 };
 
 constexpr RegisProfile vt125{gks::vt125Width, gks::vt125Height,
@@ -78,6 +79,15 @@ constexpr RegisProfile vt340 = [] {
     profile.colorDefaults = gks::vt340Colors.data();
     profile.realizeColor = gks::realizeVT340Color;
     profile.mapSize = gks::vt340Colors.size();
+    return profile;
+}();
+
+constexpr RegisProfile gigi = [] {
+    RegisProfile profile = vt125;
+    profile.width = gks::gigiWidth;
+    profile.height = gks::gigiHeight;
+    profile.mapSize = 0;
+    profile.frame = "\x1bPp;";
     return profile;
 }();
 
@@ -220,12 +230,15 @@ public:
 
     void setColor(Gint index, const Gcobundl &color, std::string &output) override
     {
+        if (palette.empty())
+            return;
+
         const std::string desired = profile.colorDefaults ? encodeColorMapValue(profile.realizeColor(color))
             : "L" + std::to_string(profile.lightness[profile.intensity(color)]);
         if (palette[index] != desired)
         {
             palette[index] = desired;
-            output.append(enterRegis);
+            output.append(profile.frame);
             appendMapEntry(index, output);
             output.append(leaveRegis);
         }
@@ -233,7 +246,7 @@ public:
     void clear(std::string &output) override
     {
         raster.clear();
-        output.append(enterRegis);
+        output.append(profile.frame);
         output.append("S(E)");
         output.append(leaveRegis);
     }
@@ -257,7 +270,7 @@ public:
     void appendVector(const std::vector<Gpoint> &points, Gint lineType,
         Gint colorIndex, std::string &output) const
     {
-        output.append(enterRegis);
+        output.append(profile.frame);
         selectIntensity(colorIndex, output);
         selectPattern(lineType, output);
         output += 'P';
@@ -370,7 +383,7 @@ public:
 
         const Gfloat scale = gks::workstationScale(transform);
         raster.invalidate();
-        output.append(enterRegis);
+        output.append(profile.frame);
         selectIntensity(area.colorIndex, output);
         selectPattern(GLN_SOLID, output);
         output += 'P';
@@ -439,7 +452,7 @@ private:
 
     void positionCursor(bool request, std::string &output) const
     {
-        output.append(enterRegis);
+        output.append(profile.frame);
         output += 'P';
         appendPosition(cursor, output);
         if (request)
@@ -487,7 +500,7 @@ private:
     void requestInteractivePosition(std::string &output)
     {
         awaitingPosition = true;
-        output.append(enterRegis);
+        output.append(profile.frame);
         output += 'P';
         appendPosition(cursor, output);
         output.append(profile.selectOneShot ? "R(I0)R(P(I))" : "R(P(I))");
@@ -560,7 +573,7 @@ private:
 
     void configure(std::string &output) const
     {
-        output.append(enterRegis);
+        output.append(profile.frame);
         for (Gint index = 0; index < static_cast<Gint>(palette.size()); ++index)
         {
             appendMapEntry(index, output);
@@ -572,6 +585,8 @@ private:
 
     void selectIntensity(Gint colorIndex, std::string &output) const
     {
+        if (palette.empty() && colorIndex == 1)
+            colorIndex = 7;
         if (intensity.select(colorIndex))
         {
             output.append("W(I" + std::to_string(colorIndex) + ")");
@@ -613,6 +628,17 @@ Gcobundl gks::realizeVT241Color(const Gcobundl &color)
         return std::round(3.0f * value) / 3.0f;
     };
     return {channel(color.red), channel(color.green), channel(color.blue)};
+}
+
+std::unique_ptr<gks::Workstation> gks::openGigi(const Gconn *connection)
+{
+    return openGigiWithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openGigiWithSink(
+    std::unique_ptr<gks::TerminalByteSink> sink)
+{
+    return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(gigi, false));
 }
 
 Gcobundl gks::realizeVT340Color(const Gcobundl &color)

@@ -32,6 +32,7 @@ typedef Gint Gwstype;
 #define GWSTYPE_VT241 1721
 #define GWSTYPE_VT330 260
 #define GWSTYPE_VT340 261
+#define GWSTYPE_GIGI 262
 #define GWSTYPE_GKSM_INPUT 9
 #define GWSTYPE_GKSM_OUTPUT 10
 #define GWSTYPE_WISS 11

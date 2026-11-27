@@ -1430,6 +1430,52 @@ TEST_F(TestTEK4235, realizesNativeLineWidth)
     EXPECT_FLOAT_EQ(12.0f, realized.width);
 }
 
+class TestGigi : public TestTerminalCapture
+{
+protected:
+    TestGigi() : TestTerminalCapture(GWSTYPE_GIGI) {}
+};
+
+TEST_F(TestGigi, opensWithVk100RegisFraming)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_EQ((TerminalBytes{"\x1bPp;S(A[0,0][767,479])S(I0)W(R)\x1b\\"
+        "\x1bPp;S(E)\x1b\\"}), output);
+}
+
+TEST_F(TestGigi, reportsThePhysicalRaster)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(GWSTYPE_GIGI, &size);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(768, size.raster.x);
+    EXPECT_EQ(240, size.raster.y);
+}
+
+TEST_F(TestGigi, preservesTheConnection)
+{
+    Gint count = 0;
+    Gwsct connection{};
+
+    const Gint status = ginqwsconntype(wsId, 1, &count, &connection);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GWSTYPE_GIGI, connection.type);
+    EXPECT_STREQ(path.c_str(), connection.conn);
+}
+
+TEST_F(TestGigi, closesTheRegisString)
+{
+    const Gint error = gclosews(wsId);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    const std::string bytes = readOutput().bytes;
+    EXPECT_EQ(bytes.size(), bytes.rfind("\x1b\\\x1b\\") + 4);
+}
+
 class TestVT340 : public TestTerminalCapture
 {
 protected:
