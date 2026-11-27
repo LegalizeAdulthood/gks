@@ -1432,6 +1432,24 @@ TEST_F(TestVT330, drawsTheTwentyScanLineTextCell)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("P[25,435]T(S1,D0,I0)"));
 }
 
+TEST_F(TestVT330, writesAdjacentCellRowsOneAddressApart)
+{
+    const std::size_t startup = readOutput().bytes.size();
+    Glimit viewport{0, 16, 0, 16};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Grect rectangle{{0, 0.125f}, {0.125f, 0}};
+    Gidim size{1, 1};
+    Gint cell = 3;
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &size, &cell));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string output = readOutput().bytes.substr(startup);
+    EXPECT_NE(std::string::npos, output.find("P[0,477]V[1,477]"));
+    EXPECT_NE(std::string::npos, output.find("P[0,478]V[1,478]"));
+}
+
 class TestVT241 : public TestTerminalCapture
 {
 protected:
@@ -1621,7 +1639,7 @@ protected:
     TestRegisPolygon() : TestTerminalCapture(GetParam()) {}
 };
 
-INSTANTIATE_TEST_SUITE_P(Regis, TestRegisPolygon, testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+INSTANTIATE_TEST_SUITE_P(Regis, TestRegisPolygon, testing::Values(GWSTYPE_VT240, GWSTYPE_VT241, GWSTYPE_VT330));
 
 TEST_P(TestRegisPolygon, encodesASolidPolygonWithTheNativeFillCommand)
 {
