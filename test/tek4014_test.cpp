@@ -1251,6 +1251,30 @@ TEST_F(TestTEK4235, reportsTheConfiguredPaletteSize)
     EXPECT_EQ(16, facilities.colors);
 }
 
+class TestTEK4235_8PLANE : public TestTerminalCapture
+{
+protected:
+    TestTEK4235_8PLANE() : TestTerminalCapture(GWSTYPE_TEK4235_8PLANE) {}
+};
+
+TEST_F(TestTEK4235_8PLANE, selectsTheConfiguredSurface)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_NE(std::string::npos, output.bytes.find("\x1bRD18\x1bRC1\x1bTM110"));
+}
+
+TEST_F(TestTEK4235_8PLANE, reportsTheConfiguredPaletteSize)
+{
+    Gcofac facilities{};
+    Gint count = 0;
+
+    const Gint status = ginqcolorfacil(GWSTYPE_TEK4235_8PLANE, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(256, facilities.colors);
+}
+
 class TestTek4225 : public TestTerminalCapture
 {
 protected:
