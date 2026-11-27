@@ -57,6 +57,7 @@ struct RegisProfile
     Gint scanLinePitch = 2;
     bool selectOneShot = false;
     std::string_view frame = enterRegis;
+    std::string_view textOptions = "T(S1,D0,I0)";
     bool fixedColors = false;
     bool nativePointAndCircleMarkers = false;
 };
@@ -101,6 +102,7 @@ constexpr RegisProfile gigi = [] {
     profile.fixedColors = true;
     profile.nativePointAndCircleMarkers = true;
     profile.frame = "\x1bPp;";
+    profile.textOptions = "T(S1,D0,I0,A0)";
     return profile;
 }();
 
@@ -377,12 +379,13 @@ public:
         if (output)
         {
             raster.invalidate();
-            output->append(enterRegis);
+            output->append(profile.frame);
             selectIntensity(text.colorIndex, *output);
             selectPattern(GLN_SOLID, *output);
             *output += 'P';
             appendPosition({origin.x, origin.y + cellHeight - 1}, *output);
-            output->append("T(S1,D0,I0)\"");
+            output->append(profile.textOptions);
+            *output += '"';
             for (char character : text.string)
             {
                 *output += character;

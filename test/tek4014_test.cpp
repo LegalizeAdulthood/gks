@@ -1541,6 +1541,72 @@ TEST_F(TestGigi, reusesVectorAttributesAcrossDraws)
         (TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
+class TestGigiText : public TestGigi
+{
+protected:
+    Gpoint anchor{0.25f, 0.25f};
+
+    void SetUp() override
+    {
+        TestGigi::SetUp();
+        Glimit viewport{0, 100, 0, 100};
+        Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
+        ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    }
+};
+
+TEST_F(TestGigiText, drawsQuotedGraphicsTextInTheBuiltInAlphabet)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A\"B"));
+
+    EXPECT_EQ((TerminalBytes{"\x1bPp;W(I7)W(P11111111)"
+        "P[25,410]T(S1,D0,I0,A0)\"A\"\"B\"\x1b\\"}),
+        (TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestGigiText, measuresTheNativeCharacterCells)
+{
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &anchor, "AB", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.43f, extent.concat.x);
+    EXPECT_FLOAT_EQ(0.35f, extent.corner_3.y);
+}
+
+TEST_F(TestGigiText, usesStrokesForClippedGraphicsText)
+{
+    anchor.x = 0.9f;
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    const std::string rendered = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, rendered.find("T("));
+    EXPECT_NE(std::string::npos, rendered.find("V["));
+}
+
+TEST_F(TestGigiText, measuresTheStrokeFallbackForUnmappedAttributes)
+{
+    ASSERT_EQ(GERROR_NONE, gsetcharexpan(1.5f));
+    Gextent actual{};
+    Gextent strokes{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &actual));
+    Gtxfp font{1, GP_STROKE};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &strokes));
+
+    EXPECT_FLOAT_EQ(strokes.concat.x, actual.concat.x);
+    EXPECT_FLOAT_EQ(strokes.corner_3.y, actual.corner_3.y);
+}
+
 class TestGigiColors : public TestGigi,
     public testing::WithParamInterface<std::pair<Gint, Gint>>
 {
