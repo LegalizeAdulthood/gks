@@ -384,6 +384,7 @@ struct WorkstationType
     void (*predefinedPattern)(Gint index, Gint buffSize, Gptbundl &value) = nullptr;
     Gnumdev inputDevices{};
     bool usesTekPanelPatterns = false;
+    bool redrawOnColorChange = false;
 };
 
 static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
@@ -536,7 +537,7 @@ WorkstationType wissWorkstationType()
 
 WorkstationType regisWorkstationType(Gwstype id, Gint width, Gint height,
     gks::WorkstationFactory open, Gcobundl (*realizeColor)(const Gcobundl &color),
-    const Gcobundl *colorDefaults = nullptr, Gint colorCount = 4)
+    const Gcobundl *colorDefaults = nullptr, Gint colorCount = 4, bool redrawOnColorChange = false)
 {
     static constexpr Gcobundl colors[]{{0, 0, 0}, {1, 1, 1},
         {1.0f / 3, 1.0f / 3, 1.0f / 3}, {2.0f / 3, 2.0f / 3, 2.0f / 3}};
@@ -544,6 +545,7 @@ WorkstationType regisWorkstationType(Gwstype id, Gint width, Gint height,
         {colorCount, colorDefaults ? GCOLOR : GMONOCHROME, colorCount}, colorDefaults ? colorDefaults : colors);
     describeFill(type, tekColorFillFacilities());
     type.realizeColor = realizeColor;
+    type.redrawOnColorChange = redrawOnColorChange;
     type.description.textFacilities = gks::terminalTextFacilities();
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     return type;
@@ -613,7 +615,8 @@ static const WorkstationType g_workstationTypes[] =
         gks::openVT340, gks::realizeVT340Color, gks::vt340Colors.data(),
         static_cast<Gint>(gks::vt340Colors.size())),
     regisWorkstationType(GWSTYPE_GIGI, gks::gigiWidth, gks::gigiHeight,
-        gks::openGigi, gks::realizeVT125Color, nullptr, 2),
+        gks::openGigi, gks::realizeGigiColor, gks::gigiColors.data(),
+        static_cast<Gint>(gks::gigiColors.size()), true),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),
@@ -4339,8 +4342,14 @@ Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
     {
         return GERROR_IN_ERROR_HANDLER;
     }
+    Gcobundl previous{};
     const Gint status = setWorkstationValue<Gcobundl>(
-        [=]() -> Gcobundl & { return findWorkstation(wsId)->colorTable[index]; },
+        [&]() -> Gcobundl &
+        {
+            Gcobundl &color = findWorkstation(wsId)->colorTable[index];
+            previous = color;
+            return color;
+        },
         value, GFN_SET_COLOR_REPRESENTATION,
         [wsId, index, value]
         {
@@ -4361,7 +4370,20 @@ Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
         });
     if (status == GERROR_NONE)
     {
-        findWorkstation(wsId)->backend->setColor(index, *value);
+        GWSState &state = *findWorkstation(wsId);
+        state.backend->setColor(index, *value);
+        const WorkstationType &type = *findWorkstationType(state.type);
+        if (type.redrawOnColorChange && (index == 0 || !state.primitives.empty()))
+        {
+            const Gcobundl oldColor = type.realizeColor(previous);
+            const Gcobundl newColor = type.realizeColor(*value);
+            if (oldColor.red != newColor.red || oldColor.green != newColor.green
+                || oldColor.blue != newColor.blue)
+            {
+                state.redrawNeeded = true;
+                return presentWorkstationOutput(state, GFN_SET_COLOR_REPRESENTATION);
+            }
+        }
     }
     return status;
 }

@@ -1476,6 +1476,99 @@ TEST_F(TestGigi, closesTheRegisString)
     EXPECT_EQ(bytes.size(), bytes.rfind("\x1b\\\x1b\\") + 4);
 }
 
+class TestGigiColors : public TestGigi,
+    public testing::WithParamInterface<std::pair<Gint, Gint>>
+{
+};
+
+TEST_P(TestGigiColors, selectsTheFixedHardwareIntensity)
+{
+    const std::size_t startup = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(GetParam().first));
+    Gpoint points[]{{0, 0}, {1, 0}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string command = "W(I" + std::to_string(GetParam().second) + ")";
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(command, startup));
+}
+
+INSTANTIATE_TEST_SUITE_P(Vk100, TestGigiColors, testing::ValuesIn(
+    std::array<std::pair<Gint, Gint>, 8>{{
+        {0, 0}, {1, 7}, {2, 2}, {3, 4}, {4, 1}, {5, 5}, {6, 3}, {7, 6}}}));
+
+TEST_F(TestGigi, preservesTheRequestedColor)
+{
+    Gcobundl requested{0.48f, 0.52f, 0.9f};
+    Gcobundl actual{};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 7, &requested));
+
+    const Gint status = ginqcolorrepvalue(wsId, 7, GSET, &actual);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(requested.red, actual.red);
+    EXPECT_FLOAT_EQ(requested.green, actual.green);
+    EXPECT_FLOAT_EQ(requested.blue, actual.blue);
+}
+
+TEST_F(TestGigi, realizesRgbToTheNearestFixedColor)
+{
+    Gcobundl requested{0.48f, 0.52f, 0.9f};
+    Gcobundl realized{};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 7, &requested));
+
+    const Gint status = ginqcolorrepvalue(wsId, 7, GREALIZED, &realized);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0, realized.red);
+    EXPECT_FLOAT_EQ(1, realized.green);
+    EXPECT_FLOAT_EQ(1, realized.blue);
+}
+
+TEST_F(TestGigi, clearsToTheRemappedBackground)
+{
+    const std::size_t startup = readOutput().bytes.size();
+    Gcobundl red{1, 0, 0};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &red));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1bPp;S(I2)S(E)\x1b\\"}),
+        (TerminalBytes{readOutput().bytes.substr(startup)}));
+}
+
+TEST_F(TestGigi, replaysRetainedPrimitivesAfterRemapping)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    Gpoint points[]{{0, 0}, {1, 0}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    const std::size_t before = readOutput().bytes.size();
+    Gcobundl blue{0, 0, 1};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &blue));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("W(I1)", before));
+}
+
+TEST_F(TestGigi, suppressesReplayForEquivalentColors)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    Gpoint points[]{{0, 0}, {1, 0}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    const std::size_t before = readOutput().bytes.size();
+    Gcobundl equivalentRed{0.9f, 0.1f, 0.1f};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &equivalentRed));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
 class TestVT340 : public TestTerminalCapture
 {
 protected:

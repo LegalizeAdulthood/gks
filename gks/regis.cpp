@@ -36,6 +36,12 @@ Gint vt330Intensity(const Gcobundl &color)
     return std::clamp(static_cast<Gint>(lightness * 4.0f), 0, 3);
 }
 
+Gint gigiIntensity(const Gcobundl &color)
+{
+    const Gcobundl realized = gks::realizeGigiColor(color);
+    return static_cast<Gint>(realized.blue + 2 * realized.red + 4 * realized.green);
+}
+
 struct RegisProfile
 {
     Gint width;
@@ -50,6 +56,7 @@ struct RegisProfile
     Gint scanLinePitch = 2;
     bool selectOneShot = false;
     std::string_view frame = enterRegis;
+    bool fixedColors = false;
 };
 
 constexpr RegisProfile vt125{gks::vt125Width, gks::vt125Height,
@@ -86,7 +93,10 @@ constexpr RegisProfile gigi = [] {
     RegisProfile profile = vt125;
     profile.width = gks::gigiWidth;
     profile.height = gks::gigiHeight;
-    profile.mapSize = 0;
+    profile.intensity = gigiIntensity;
+    profile.colorDefaults = gks::gigiColors.data();
+    profile.mapSize = gks::gigiColors.size();
+    profile.fixedColors = true;
     profile.frame = "\x1bPp;";
     return profile;
 }();
@@ -127,8 +137,13 @@ class RegisProtocol : public gks::TerminalProtocol
 public:
     RegisProtocol(const RegisProfile &profile, bool interactive)
         : profile(profile), interactive(interactive), raster(profile.width, profile.height),
-          palette(profile.mapSize)
+          palette(profile.fixedColors ? 0 : profile.mapSize),
+          fixedPalette(profile.fixedColors ? profile.mapSize : 0)
     {
+        for (std::size_t index = 0; index < fixedPalette.size(); ++index)
+        {
+            fixedPalette[index] = profile.intensity(profile.colorDefaults[index]);
+        }
         constexpr std::array<Gint, 4> defaultLevels{0, 3, 1, 2};
         for (std::size_t index = 0; index < palette.size(); ++index)
         {
@@ -225,13 +240,17 @@ public:
     {
         raster.outputCompleted(written);
         intensity.outputCompleted(written);
+        background.outputCompleted(written);
         pattern.outputCompleted(written);
     }
 
     void setColor(Gint index, const Gcobundl &color, std::string &output) override
     {
-        if (palette.empty())
+        if (profile.fixedColors)
+        {
+            fixedPalette[index] = profile.intensity(color);
             return;
+        }
 
         const std::string desired = profile.colorDefaults ? encodeColorMapValue(profile.realizeColor(color))
             : "L" + std::to_string(profile.lightness[profile.intensity(color)]);
@@ -247,6 +266,10 @@ public:
     {
         raster.clear();
         output.append(profile.frame);
+        if (profile.fixedColors)
+        {
+            selectBackground(output);
+        }
         output.append("S(E)");
         output.append(leaveRegis);
     }
@@ -579,17 +602,36 @@ private:
             appendMapEntry(index, output);
         }
         output.append("S(A[0,0][" + std::to_string(profile.width - 1) + ","
-            + std::to_string(profile.scanLinePitch * profile.height - 1) + "])S(I0)W(R)");
+            + std::to_string(profile.scanLinePitch * profile.height - 1) + "])");
+        if (profile.fixedColors)
+        {
+            selectBackground(output);
+        }
+        else
+        {
+            output.append("S(I0)");
+        }
+        output.append("W(R)");
         output.append(leaveRegis);
     }
 
     void selectIntensity(Gint colorIndex, std::string &output) const
     {
-        if (palette.empty() && colorIndex == 1)
-            colorIndex = 7;
+        if (profile.fixedColors)
+        {
+            colorIndex = fixedPalette[colorIndex];
+        }
         if (intensity.select(colorIndex))
         {
             output.append("W(I" + std::to_string(colorIndex) + ")");
+        }
+    }
+
+    void selectBackground(std::string &output) const
+    {
+        if (background.select(fixedPalette.front()))
+        {
+            output.append("S(I" + std::to_string(fixedPalette.front()) + ")");
         }
     }
 
@@ -605,6 +647,8 @@ private:
     Gpoint cursor{};
     mutable gks::TerminalRasterShadow raster;
     std::vector<std::string> palette;
+    std::vector<Gint> fixedPalette;
+    mutable gks::TerminalAttribute<Gint> background;
     mutable gks::TerminalAttribute<Gint> intensity;
     mutable gks::TerminalAttribute<std::string_view> pattern;
 };
@@ -628,6 +672,11 @@ Gcobundl gks::realizeVT241Color(const Gcobundl &color)
         return std::round(3.0f * value) / 3.0f;
     };
     return {channel(color.red), channel(color.green), channel(color.blue)};
+}
+
+Gcobundl gks::realizeGigiColor(const Gcobundl &color)
+{
+    return {std::round(color.red), std::round(color.green), std::round(color.blue)};
 }
 
 std::unique_ptr<gks::Workstation> gks::openGigi(const Gconn *connection)
