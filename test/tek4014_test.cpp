@@ -2974,7 +2974,8 @@ protected:
         ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
     }
 
-    const Gint highestColor = GetParam() == GWSTYPE_TEK4105 ? 7 : 15;
+    const Gint highestColor = GetParam() == GWSTYPE_TEK4105 ? 7
+        : GetParam() == GWSTYPE_TEK4224 ? 255 : 15;
     const Gpoint sample{0.25f, 0.125f};
 };
 
@@ -3068,10 +3069,11 @@ TEST_P(TestTekPixelReadback, tracksReplayedCellsAtTheNewViewport)
 
 INSTANTIATE_TEST_SUITE_P(Terminals, TestTekPixelReadback,
     testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205, GWSTYPE_TEK4207,
-        GWSTYPE_TEK4208, GWSTYPE_TEK4209),
+        GWSTYPE_TEK4208, GWSTYPE_TEK4209, GWSTYPE_TEK4224),
     [](const testing::TestParamInfo<Gwstype> &info)
     {
-        return info.param == GWSTYPE_TEK4209 ? "Tek4209"
+        return info.param == GWSTYPE_TEK4224 ? "Tek4224"
+            : info.param == GWSTYPE_TEK4209 ? "Tek4209"
             : info.param == GWSTYPE_TEK4208 ? "Tek4208"
             : info.param == GWSTYPE_TEK4207 ? "Tek4207" : tekColorTestName(info.param);
     });
