@@ -691,7 +691,9 @@ protected:
             case GWSTYPE_TEK4208:
             case GWSTYPE_TEK4209: return gks::openTek4207WithSink(std::move(sink));
             case GWSTYPE_TEK4224: return gks::openTek4224WithSink(std::move(sink));
-            case GWSTYPE_TEK4225: return gks::openTek4225WithSink(std::move(sink));
+            case GWSTYPE_TEK4225:
+            case GWSTYPE_TEK4235_8PLANE: return gks::openTek4225WithSink(std::move(sink));
+            case GWSTYPE_TEK4235: return gks::openTek4235WithSink(std::move(sink));
             default: return gks::openTek4014WithSink(std::move(sink), GetParam());
             }
         });
@@ -897,6 +899,12 @@ TEST_P(TestTek4225EdgeRequest, mapsLegacyCursorReportsBeyondX1023)
 
 INSTANTIATE_TEST_SUITE_P(Tek4225, TestTek4225EdgeRequest,
     testing::Values(GWSTYPE_TEK4225));
+
+INSTANTIATE_TEST_SUITE_P(Tek4235, TestNativeTerminalRequests,
+    testing::Values(GWSTYPE_TEK4235, GWSTYPE_TEK4235_8PLANE));
+
+INSTANTIATE_TEST_SUITE_P(Tek4235, TestTek4225EdgeRequest,
+    testing::Values(GWSTYPE_TEK4235, GWSTYPE_TEK4235_8PLANE));
 
 class TestNativeTerminalContinuousInput : public TestNativeTerminalRequests
 {

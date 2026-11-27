@@ -1004,7 +1004,13 @@ std::unique_ptr<gks::Workstation> gks::openTek4205WithSink(
 
 std::unique_ptr<gks::Workstation> gks::openTek4235(const Gconn *connection)
 {
-    return openTekColor(openTerminalByteStream(connection), tek4235);
+    return openTek4235WithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4235WithSink(
+    std::unique_ptr<gks::TerminalByteSink> sink)
+{
+    return openTekColor(std::move(sink), tek4235);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4235EightPlane(const Gconn *connection)
