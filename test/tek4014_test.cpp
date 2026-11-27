@@ -1181,7 +1181,7 @@ INSTANTIATE_TEST_SUITE_P(Shared4200Profiles, TestTek420xOutput,
         return info.param == GWSTYPE_TEK4208 ? "Tek4208" : "Tek4209";
     });
 
-TEST_F(TestTek4208, updatesTheRgbPaletteAtIndexFifteen)
+TEST_P(TestTek420xOutput, updatesTheRgbPaletteAtIndexFifteen)
 {
     const std::size_t startup = readOutput().bytes.size();
     Gcobundl color{0.25f, 0.5f, 0.75f};
@@ -1194,7 +1194,7 @@ TEST_F(TestTek4208, updatesTheRgbPaletteAtIndexFifteen)
         (TerminalBytes{readOutput().bytes.substr(startup)}));
 }
 
-TEST_F(TestTek4208, clipsADashedVectorToTheRasterCorner)
+TEST_P(TestTek420xOutput, clipsADashedVectorToTheRasterCorner)
 {
     Glimit bounds{0, 639, 0, 479};
     ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &bounds));
@@ -1212,7 +1212,7 @@ TEST_F(TestTek4208, clipsADashedVectorToTheRasterCorner)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMV3\x1bML?\x1bLF\x20\x60\x60\x20\x40\x1bLG#ow$_"));
 }
 
-TEST_F(TestTek4208, selectsNativeMarkerAndColor)
+TEST_P(TestTek420xOutput, selectsNativeMarkerAndColor)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(15));
