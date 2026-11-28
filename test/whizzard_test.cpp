@@ -131,6 +131,46 @@ TEST_F(TestWhizzard, leavesClippedMarkersForTheVectorFallback)
     EXPECT_FALSE(drawn);
 }
 
+class TestWhizzardText : public TestWhizzard
+{
+protected:
+    gks::Text text{{0.25f, 0.25f}, {0.09f, 0}, {0, 0.09f}, "Ab", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+};
+
+TEST_F(TestWhizzardText, sendsTheNativeCharacterString)
+{
+    stream->output.clear();
+
+    workstation->drawText(text, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1dKAKhPadcdXA@Ab\x1d\x1f", stream->output);
+}
+
+TEST_F(TestWhizzardText, reportsTheSameNativeCellsAsDrawing)
+{
+    Gextent extent{};
+
+    const bool measured = workstation->textExtent(text, transform, extent);
+
+    ASSERT_TRUE(measured);
+    EXPECT_FLOAT_EQ(0.37f, extent.concat.x);
+    EXPECT_FLOAT_EQ(0.34f, extent.corner_3.y);
+}
+
+TEST_F(TestWhizzardText, usesStrokesWhenACharacterCellWouldCrossTheClip)
+{
+    text.clip = Glimit{0, 0.32f, 0, 1};
+    stream->output.clear();
+
+    workstation->drawText(text, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find('Q'));
+    EXPECT_EQ(std::string::npos, stream->output.find("XA@"));
+}
+
 TEST_F(TestWhizzard, realizesRequestedRedAsMonochromeBackground)
 {
     const Gcobundl requested{1, 0, 0};

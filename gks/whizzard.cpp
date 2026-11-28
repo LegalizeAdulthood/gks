@@ -1,7 +1,9 @@
 #include <gks/character_terminal.h>
+#include <gks/marker.h>
 #include <gks/whizzard.h>
 #include <gks/whizzard_wire.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <initializer_list>
@@ -130,7 +132,94 @@ public:
         return true;
     }
 
+    bool supportsStrokeText() const override { return true; }
+
+    bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
+        std::string *output) const override
+    {
+        if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+            || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
+            || text.string.empty() || !std::all_of(text.string.begin(), text.string.end(),
+                [](char letter) { return letter >= ' ' && letter <= '~'; }))
+        {
+            return false;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gfloat length = std::hypot(text.up.x, text.up.y);
+        const Gfloat size = length * scale * geometry.pitch / 18.0f;
+        if (!(size >= 0.9999f && size <= 8.0001f)
+            || std::abs(size - std::round(size)) > 0.0001f)
+        {
+            return false;
+        }
+        const unsigned sizeCode = static_cast<unsigned>(std::lround(size)) - 1;
+        const unsigned rotation = textRotation(text, length);
+        if (rotation >= textAxes.size())
+        {
+            return false;
+        }
+
+        const Gpoint axis = textAxes[rotation];
+        const Gpoint up{-axis.y, axis.x};
+        const Gfloat width = (12.0f * (sizeCode + 1) / geometry.pitch)
+            * static_cast<Gfloat>(text.string.size());
+        const Gfloat height = 18.0f * (sizeCode + 1) / geometry.pitch;
+        const Gfloat offset = text.alignment.hor == GAH_CENTER ? width / 2
+            : text.alignment.hor == GAH_RIGHT ? width : 0;
+        const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
+        const Gpoint origin{std::round(anchor.x - axis.x * offset),
+            std::round(anchor.y - axis.y * offset)};
+
+        const auto toNdc = [&](Gfloat along, Gfloat above) -> Gpoint {
+            return {transform.w.xmin + (origin.x + axis.x * along + up.x * above - transform.v.xmin) / scale,
+                transform.w.ymin + (origin.y + axis.y * along + up.y * above - transform.v.ymin) / scale};
+        };
+        const std::array<Gpoint, 4> corners{toNdc(0, 0), toNdc(width, 0),
+            toNdc(width, height), toNdc(0, height)};
+        if (!std::all_of(corners.begin(), corners.end(), [&](const Gpoint &point) {
+                return contains(transform.w, point) && (!text.clip || contains(*text.clip, point));
+            }))
+        {
+            return false;
+        }
+
+        extent = {corners[1], corners[0], corners[1], corners[2], corners[3]};
+        if (output)
+        {
+            std::string payload;
+            selectAttributes(payload, GLN_SOLID, text.colorIndex);
+            appendVectorPoint(payload, 0x10, origin);
+            appendGroups(payload, {0x18, sizeCode, rotation});
+            appendGraphicsString(payload, text.string);
+            appendCommand(*output, payload);
+        }
+        return true;
+    }
+
 private:
+    static constexpr std::array<Gpoint, 4> textAxes{{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
+
+    static unsigned textRotation(const gks::Text &text, Gfloat length)
+    {
+        for (unsigned rotation = 0; rotation < textAxes.size(); ++rotation)
+        {
+            const Gpoint axis = textAxes[rotation];
+            if (text.base.x == length * axis.x && text.base.y == length * axis.y
+                && text.up.x == -length * axis.y && text.up.y == length * axis.x)
+            {
+                return rotation;
+            }
+        }
+        return static_cast<unsigned>(textAxes.size());
+    }
+
+    static bool contains(const Glimit &bounds, Gpoint point)
+    {
+        return point.x >= bounds.xmin && point.x <= bounds.xmax
+            && point.y >= bounds.ymin && point.y <= bounds.ymax;
+    }
+
     void appendVectorPoint(std::string &payload, unsigned opcode, Gpoint point) const
     {
         appendGroup(payload, opcode);
