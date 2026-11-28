@@ -13,6 +13,27 @@ namespace
 struct Hp2393aStream : gks::TerminalByteSink
 {
     std::string output;
+    std::deque<std::string> replies;
+    bool duplex = false;
+
+    bool supportsRead() const override { return duplex; }
+
+    gks::TerminalReadResult readSome(char *bytes, std::size_t capacity) override
+    {
+        if (replies.empty())
+        {
+            return {gks::TerminalReadStatus::Timeout, 0};
+        }
+        std::string &reply = replies.front();
+        const std::size_t count = std::min(capacity, reply.size());
+        std::copy_n(reply.data(), count, bytes);
+        reply.erase(0, count);
+        if (reply.empty())
+        {
+            replies.pop_front();
+        }
+        return {gks::TerminalReadStatus::Data, count};
+    }
 
     gks::TerminalWriteResult writeSome(std::string_view bytes) override
     {
@@ -167,5 +188,59 @@ TEST(TestHp2393aStatus, rejectsCoordinatesWithoutTheDocumentedWidth)
         gks::hp2393a::decodeCursorStatus(reply, true);
 
     EXPECT_FALSE(cursor);
+}
+}
+
+namespace
+{
+class TestHp2393aRaster : public testing::TestWithParam<bool> {};
+
+TEST_P(TestHp2393aRaster, adoptsBothReportedRasters)
+{
+    const bool high = GetParam();
+    std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+    sink->duplex = true;
+    sink->replies = {high ? "+00000,+00000,+00639," : "+00000,+00000,+00511,",
+        high ? "+00399,00003.,00003.,\r" : "+00389,00002.,00002.\r"};
+
+    const std::unique_ptr<gks::Workstation> workstation = gks::openHp2393aWithSink(std::move(sink));
+
+    ASSERT_TRUE(workstation);
+    const std::optional<Gipoint> raster = workstation->rasterSize();
+    ASSERT_TRUE(raster);
+    EXPECT_EQ(high ? 640 : 512, raster->x);
+    EXPECT_EQ(high ? 400 : 390, raster->y);
+}
+
+INSTANTIATE_TEST_SUITE_P(DisplayModes, TestHp2393aRaster, testing::Bool());
+
+TEST_F(TestHp2393a, defaultsToTheLowRasterOnAWriteOnlyStream)
+{
+    const std::optional<Gipoint> raster = workstation->rasterSize();
+
+    ASSERT_TRUE(raster);
+    EXPECT_EQ(512, raster->x);
+    EXPECT_EQ(390, raster->y);
+}
+
+TEST_F(TestHp2393aType, acceptsAViewportInTheReportedHighRaster)
+{
+    gks::setWorkstationFactoryForTest([]([[maybe_unused]] const Gconn *connection)
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        sink->duplex = true;
+        sink->replies = {"+00000,+00000,+00639,+00399,00003.,00003.,\r"};
+        return gks::openHp2393aWithSink(std::move(sink));
+    });
+    const Gint opened = gopenws(1, nullptr, GWSTYPE_HP2393A);
+    gks::setWorkstationFactoryForTest({});
+    ASSERT_EQ(0, opened);
+    Glimit viewport{512, 639, 390, 399};
+
+    const Gint status = gsetwsviewport(1, &viewport);
+
+    EXPECT_EQ(0, status);
+
+    EXPECT_EQ(0, gclosews(1));
 }
 }

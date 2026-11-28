@@ -282,8 +282,8 @@ class CharacterTerminal : public gks::Workstation, public gks::RequestInput
 {
 public:
     CharacterTerminal(std::unique_ptr<gks::TerminalByteSink> sink,
-        std::unique_ptr<gks::TerminalProtocol> protocol)
-        : sink(std::move(sink)), protocol(std::move(protocol))
+        std::unique_ptr<gks::TerminalProtocol> protocol, std::optional<Gipoint> raster)
+        : sink(std::move(sink)), protocol(std::move(protocol)), raster(raster)
     {
     }
 
@@ -567,6 +567,8 @@ public:
         return protocol->readPixels(upperLeft, dimensions, colors, stride);
     }
 
+    std::optional<Gipoint> rasterSize() const override { return raster; }
+
     bool supportsInteractiveInput() const override
     {
         return sink->supportsRead() && protocol->supportsRequests();
@@ -813,6 +815,7 @@ private:
 
     std::unique_ptr<gks::TerminalByteSink> sink;
     std::unique_ptr<gks::TerminalProtocol> protocol;
+    const std::optional<Gipoint> raster;
     std::string pending;
     bool hasDrawing = false;
     bool needsRecovery = false;
@@ -888,7 +891,8 @@ std::unique_ptr<gks::TerminalByteSink> gks::openTerminalByteStream(const Gconn *
 }
 
 std::unique_ptr<gks::Workstation> gks::openCharacterTerminal(
-    std::unique_ptr<TerminalByteSink> sink, std::unique_ptr<TerminalProtocol> protocol)
+    std::unique_ptr<TerminalByteSink> sink, std::unique_ptr<TerminalProtocol> protocol,
+    std::optional<Gipoint> raster)
 {
     if (!sink)
     {
@@ -896,7 +900,7 @@ std::unique_ptr<gks::Workstation> gks::openCharacterTerminal(
     }
 
     std::unique_ptr<CharacterTerminal> workstation =
-        std::make_unique<CharacterTerminal>(std::move(sink), std::move(protocol));
+        std::make_unique<CharacterTerminal>(std::move(sink), std::move(protocol), raster);
     if (!workstation->open())
     {
         return nullptr;

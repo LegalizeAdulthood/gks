@@ -2328,9 +2328,6 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     state.colorCount = type->description.colorFacilities.colors;
     state.colorTable = gks::makeWorkstationColorTable(state.colorCount,
         type->defaultColors, type->description.colorFacilities.predefined);
-    state.deviceViewport = type->defaultViewport;
-    state.transform.request.v = type->defaultViewport;
-    state.transform.current.v = type->defaultViewport;
     const gks::WorkstationFactory &open = g_testWorkstationFactory && type->category != GWISS
         ? g_testWorkstationFactory : type->open;
     state.backend = open(state.hasConnection ? state.connection.c_str() : nullptr);
@@ -2340,6 +2337,14 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
         reportError(GERROR_WS_CANT_OPEN, GFN_OPEN_WORKSTATION, g_errFile);
         return GERROR_WS_CANT_OPEN;
     }
+
+    state.deviceViewport = type->defaultViewport;
+    if (const std::optional<Gipoint> size = state.backend->rasterSize())
+    {
+        state.deviceViewport = {0, size->x - 1.0f, 0, size->y - 1.0f};
+    }
+    state.transform.request.v = state.deviceViewport;
+    state.transform.current.v = state.deviceViewport;
 
     g_gksState.openWs[g_gksState.numOpenWs++] = wsId;
     if (g_opState == GGKOP)

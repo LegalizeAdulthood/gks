@@ -97,6 +97,7 @@ public:
     }
     virtual void setColor([[maybe_unused]] Gint index,
         [[maybe_unused]] const Gcobundl &color) {}
+    virtual std::optional<Gipoint> rasterSize() const { return std::nullopt; }
     virtual bool supportsInteractiveInput() const { return false; }
     virtual RequestInput *requestInput() { return nullptr; }
     virtual bool supportsPixelReadback() const { return false; }

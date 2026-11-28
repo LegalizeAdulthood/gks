@@ -33,5 +33,6 @@ std::optional<CursorStatus> decodeCursorStatus(std::string_view reply, bool with
 }
 
 std::unique_ptr<Workstation> openHp2393a(const Gconn *connection);
-std::unique_ptr<Workstation> openHp2393aWithSink(std::unique_ptr<TerminalByteSink> sink);
+std::unique_ptr<Workstation> openHp2393aWithSink(std::unique_ptr<TerminalByteSink> sink,
+    hp2393a::StatusFormat format = {});
 }

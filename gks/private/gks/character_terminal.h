@@ -152,6 +152,7 @@ public:
 };
 
 std::unique_ptr<Workstation> openCharacterTerminal(
-    std::unique_ptr<TerminalByteSink> sink, std::unique_ptr<TerminalProtocol> protocol);
+    std::unique_ptr<TerminalByteSink> sink, std::unique_ptr<TerminalProtocol> protocol,
+    std::optional<Gipoint> raster = std::nullopt);
 std::unique_ptr<TerminalByteSink> openTerminalByteStream(const Gconn *connection);
 }

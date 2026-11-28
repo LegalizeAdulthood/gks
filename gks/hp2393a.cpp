@@ -69,12 +69,94 @@ std::optional<gks::hp2393a::CursorStatus> gks::hp2393a::decodeCursorStatus(
     return CursorStatus{{static_cast<Gfloat>(x), static_cast<Gfloat>(y)}, static_cast<Gchar>(key)};
 }
 
-std::unique_ptr<gks::Workstation> gks::openHp2393a(const Gconn *connection)
+namespace
 {
-    return openHp2393aWithSink(openTerminalByteStream(connection));
+std::optional<std::string> readStatus(gks::TerminalByteSink &sink, int parameter,
+    gks::hp2393a::StatusFormat format)
+{
+    std::string bytes;
+    gks::hp2393a::appendStatusRequest(parameter, format, bytes);
+    if (!gks::writeTerminalBytes(sink, bytes))
+    {
+        return std::nullopt;
+    }
+    bytes.clear();
+    int idleReads = 0;
+    while (idleReads < 20 && bytes.size() < 96)
+    {
+        char byte;
+        const gks::TerminalReadResult read = sink.readSome(&byte, 1);
+        if (read.status == gks::TerminalReadStatus::Timeout)
+        {
+            ++idleReads;
+            continue;
+        }
+        if (read.status != gks::TerminalReadStatus::Data || read.count != 1)
+        {
+            break;
+        }
+        bytes.push_back(byte);
+        if (std::optional<std::string> reply = gks::hp2393a::takeStatus(bytes, format))
+        {
+            gks::hp2393a::releaseStatusEcho(bytes);
+            return gks::writeTerminalBytes(sink, bytes) ? std::move(reply) : std::nullopt;
+        }
+        idleReads = 0;
+    }
+    return std::nullopt;
 }
 
-std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(std::unique_ptr<TerminalByteSink> sink)
+Gipoint readRaster(gks::TerminalByteSink &sink, gks::hp2393a::StatusFormat format)
 {
-    return openCharacterTerminal(std::move(sink), std::make_unique<Hp2393aProtocol>());
+    if (sink.supportsRead())
+    {
+        const std::optional<std::string> reply = readStatus(sink, 5, format);
+        if (reply && (*reply == "+00000,+00000,+00639,+00399,00003.,00003.,"
+            || *reply == "+00000,+00000,+00639,+00399,00003.,00003."))
+        {
+            return {640, 400};
+        }
+    }
+    return {gks::hp2393aWidth, gks::hp2393aHeight};
+}
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2393a(const Gconn *connection)
+{
+    hp2393a::StatusFormat format;
+    if (connection)
+    {
+        std::string_view remaining(connection);
+        const auto takePrefix = [&](std::string_view prefix)
+        {
+            if (remaining.substr(0, prefix.size()) != prefix)
+            {
+                return false;
+            }
+            remaining.remove_prefix(prefix.size());
+            return true;
+        };
+        format.dc1 = !takePrefix("nodc1:");
+        if (takePrefix("crlf:"))
+        {
+            format.terminator = "\r\n";
+        }
+        else if (takePrefix("rs:"))
+        {
+            format.terminator = "\x1e";
+        }
+        connection = remaining.data();
+    }
+    return openHp2393aWithSink(openTerminalByteStream(connection), format);
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(
+    std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format)
+{
+    if (!sink)
+    {
+        return nullptr;
+    }
+    const Gipoint raster = readRaster(*sink, format);
+    return openCharacterTerminal(std::move(sink), std::make_unique<Hp2393aProtocol>(), raster);
 }
