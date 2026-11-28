@@ -498,6 +498,54 @@ TEST_F(TestHp2627aDither, fallsBackForACompatibleDensityWithTheWrongPhase)
     EXPECT_NE(std::string::npos, stream->output.find("\x1b*pf"));
 }
 
+class TestHp2627aCells : public TestHp2627a
+{
+protected:
+    const Gtran cellTransform{{0, 1, 0, 1}, {0, 16, 0, 16}};
+    gks::CellArray cells{{{0.125f, 0.375f}, {0.375f, 0.125f}}, {1, 1}, 1, {4}, {}};
+
+    void drawCells()
+    {
+        workstation->cellArray(cells, cellTransform);
+        ASSERT_TRUE(workstation->update());
+    }
+};
+
+TEST_F(TestHp2627aCells, drawsClippedCellRowsWithTheirRealizedColors)
+{
+    cells.dimensions = {1, 2};
+    cells.colors = {4, 2};
+    cells.clip = Glimit{0.1875f, 1, 0, 1};
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+
+    EXPECT_EQ("\x1b*m2a4x1g3,5 5,6E\x1b*m2x3,3 5,4E", stream->output);
+}
+
+TEST_F(TestHp2627aCells, mergesAdjacentCellsWithTheSameRealizedPen)
+{
+    workstation->setColor(2, {0, 0, 1});
+    cells.dimensions = {2, 1};
+    cells.rowStride = 2;
+    cells.colors = {4, 2};
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+
+    EXPECT_EQ("\x1b*m2a4x1g2,3 5,6E", stream->output);
+}
+
+TEST_F(TestHp2627aCells, emitsAPointForASinglePixelCell)
+{
+    cells.rectangle.lr = {0.1875f, 0.3125f};
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+
+    EXPECT_EQ("\x1b*m2a4x1B\x1b*pfa2,6D", stream->output);
+}
+
 TEST_F(TestHp2627a, hidesGraphicsOnClose)
 {
     stream->output.clear();

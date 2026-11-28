@@ -64,6 +64,12 @@ struct PixelRectangle
     int top;
 };
 
+PixelRectangle cellRectangle(const gks::CellPixelRect &cell, Gint height)
+{
+    const Gint bottomRow = height - 1;
+    return {cell.left, bottomRow - (cell.bottom - 1), cell.right - 1, bottomRow - cell.top};
+}
+
 Gpoint lowerLeft(const PixelRectangle &pixels)
 {
     return {static_cast<Gfloat>(pixels.left), static_cast<Gfloat>(pixels.bottom)};
@@ -438,6 +444,34 @@ public:
         return true;
     }
 
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform,
+        std::string &output) override
+    {
+        std::optional<PixelRectangle> run;
+        Gint runPen = 0;
+        gks::hp::forEachCell(array, transform, dimensions, [&](const gks::CellPixelRect &cell,
+                Gint color) {
+            const PixelRectangle pixels = cellRectangle(cell, dimensions.y);
+            const Gint pen = pens[color];
+            if (run && runPen == pen && run->right + 1 == pixels.left
+                && run->bottom == pixels.bottom && run->top == pixels.top)
+            {
+                run->right = pixels.right;
+                return;
+            }
+            if (run)
+            {
+                appendSolidRectangle(*run, runPen, output);
+            }
+            run = pixels;
+            runPen = pen;
+        });
+        if (run)
+        {
+            appendSolidRectangle(*run, runPen, output);
+        }
+    }
+
 private:
     bool selectPatternFill(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
         std::string &parameters, std::string &output)
@@ -778,9 +812,7 @@ private:
 
     void appendCell(const gks::CellPixelRect &cell, Gint color, std::string &output)
     {
-        constexpr int bottomRow = gks::hp2623aHeight - 1;
-        const PixelRectangle pixels{cell.left, bottomRow - (cell.bottom - 1),
-            cell.right - 1, bottomRow - cell.top};
+        const PixelRectangle pixels = cellRectangle(cell, dimensions.y);
         recordRectangle(pixels, color);
         interruptCursorRead();
         const Gpoint lower = lowerLeft(pixels);
