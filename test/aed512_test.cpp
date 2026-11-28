@@ -47,7 +47,7 @@ TEST_F(TestAed512Type, opensAFileConnection)
     {
         std::ifstream input(path, std::ios::binary);
         const std::string bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-        EXPECT_EQ("\x1bG1888N", bytes);
+        EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2\r", 20), bytes);
     }
 
     std::filesystem::remove(path);
@@ -72,7 +72,29 @@ protected:
 
 TEST_F(TestAed512, entersTheInterpreterOnADuplexConnection)
 {
-    EXPECT_EQ("\x1bG1888N", stream->output);
+    EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2", 19), stream->output);
+}
+
+TEST(TestAedWire, selectsTheCcirRaster)
+{
+    std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+    Hp2393aStream *stream = sink.get();
+
+    const std::unique_ptr<gks::Workstation> ws =
+        gks::openAed512WithSink(std::move(sink), gks::aed512CcirHeight);
+
+    ASSERT_TRUE(ws);
+    EXPECT_EQ(512, ws->rasterSize()->y);
+    EXPECT_EQ(std::string("g\x01\0\xff", 4), stream->output.substr(15));
+}
+
+TEST_F(TestAed512, exitsWithoutClearingTheDisplay)
+{
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_EQ("\r", stream->output);
 }
 
 TEST(TestAedWire, packsTheManualMoveExample)
