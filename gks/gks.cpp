@@ -1,6 +1,7 @@
 #include <gks/hp2393a.h>
 #include <gks/hp2397a.h>
 #include <gks/hp2623a.h>
+#include <gks/hp2627a.h>
 #include <gks/hp2648a.h>
 #include <gks/regis.h>
 #include <gks/whizzard.h>
@@ -545,6 +546,12 @@ WorkstationType hp2623aWorkstationType()
     return type;
 }
 
+WorkstationType hp2627aWorkstationType()
+{
+    return polylineWorkstation(GWSTYPE_HP2627A, gks::hp2623aWidth,
+        gks::hp2623aHeight, gks::openHp2627a, {8, GCOLOR, 0}, nullptr);
+}
+
 WorkstationType hp2648aWorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2648A, gks::hp2648aWidth,
@@ -629,6 +636,7 @@ static const WorkstationType g_workstationTypes[] =
     hp2393aWorkstationType(),
     hp2397aWorkstationType(),
     hp2623aWorkstationType(),
+    hp2627aWorkstationType(),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,

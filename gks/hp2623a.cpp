@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/hp2623a.h>
+#include <gks/hp2627a.h>
 #include <gks/hp_cursor.h>
 #include <gks/hp_graphics.h>
 #include <gks/raster_pattern.h>
@@ -80,26 +81,44 @@ PixelRectangle clipRectangle(const gks::FillArea &area, const Gtran &transform, 
         static_cast<int>(std::floor(std::min(upper.y, gks::hp2623aHeight - 1.0f)))};
 }
 
-class Hp2623aProtocol : public gks::hp::CursorProtocol
+class Hp262xProtocol : public gks::hp::CursorProtocol
 {
 public:
-    explicit Hp2623aProtocol(gks::hp2393a::StatusFormat format)
+    explicit Hp262xProtocol(gks::hp2393a::StatusFormat format)
         : CursorProtocol({gks::hp2623aWidth, gks::hp2623aHeight}, format) {}
+
+    void open(std::string &output) override { output.append(gks::hp::showGraphics); }
+    void close(std::string &output) override { output.append(gks::hp::hideGraphics); }
+    void resynchronize(std::string &output) override { open(output); }
+};
+
+class Hp2627aProtocol : public Hp262xProtocol
+{
+public:
+    using Hp262xProtocol::Hp262xProtocol;
+
+    bool supportsRequests() const override { return false; }
+
+    void clear(std::string &output) override { output.append(gks::hp::clearGraphics); }
+
+    void polyline([[maybe_unused]] const std::vector<Gpoint> &points,
+        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint color,
+        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override {}
+};
+
+class Hp2623aProtocol : public Hp262xProtocol
+{
+public:
+    using Hp262xProtocol::Hp262xProtocol;
 
     bool supportsContinuousInput() const override { return true; }
     bool pollsNativeEvents() const override { return true; }
-
-    void open(std::string &output) override { output.append(gks::hp::showGraphics); }
     void clear(std::string &output) override
     {
         interruptCursorRead();
         raster.clear();
         output.append(gks::hp::clearGraphics);
     }
-    void close(std::string &output) override { output.append(gks::hp::hideGraphics); }
-
-    void resynchronize(std::string &output) override { open(output); }
-
     void outputCompleted(bool written) override
     {
         pointBatch.reset();
@@ -468,5 +487,18 @@ std::unique_ptr<gks::Workstation> gks::openHp2623aWithSink(std::unique_ptr<Termi
     hp2393a::StatusFormat format)
 {
     return openCharacterTerminal(std::move(sink), std::make_unique<Hp2623aProtocol>(format),
+        Gipoint{hp2623aWidth, hp2623aHeight});
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2627a(const Gconn *connection)
+{
+    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
+    return openHp2627aWithSink(openTerminalByteStream(connection), format);
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2627aWithSink(
+    std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format)
+{
+    return openCharacterTerminal(std::move(sink), std::make_unique<Hp2627aProtocol>(format),
         Gipoint{hp2623aWidth, hp2623aHeight});
 }

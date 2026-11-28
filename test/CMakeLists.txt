@@ -6,6 +6,8 @@ add_executable(test-gks
     test.cpp
     tek4014_test.cpp
     hp2393a_test.cpp
+    hp2627a_test.cpp
+    hp_test_stream.h
     whizzard_test.cpp
     workstation_test_support.h
     error.h
