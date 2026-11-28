@@ -4,6 +4,7 @@ include(GoogleTest)
 
 add_executable(test-gks
     test.cpp
+    aed512_test.cpp
     tek4014_test.cpp
     hp2393a_test.cpp
     hp2627a_test.cpp

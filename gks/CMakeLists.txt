@@ -1,6 +1,8 @@
 add_library(gks
     include/gks/gks.h
     include/gks/gkserror.h
+    aed512.cpp
+    private/gks/aed512.h
     character_terminal.cpp
     hp2393a.cpp
     hp2623a.cpp
