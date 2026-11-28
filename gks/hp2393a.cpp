@@ -1007,12 +1007,13 @@ bool readColorFlag(std::string_view &reply, unsigned mask, unsigned bit, std::op
     {
         return true;
     }
-    int value = 0;
-    if (!gks::hp::readDecimal(reply, value) || value < 0 || value > 1)
+    if (reply.empty() || (reply.front() != '0' && reply.front() != '1')
+        || (reply.size() > 1 && reply[1] != ','))
     {
         return false;
     }
-    result = value != 0;
+    result = reply.front() == '1';
+    reply.remove_prefix(std::min<std::size_t>(reply.size(), 2));
     return true;
 }
 

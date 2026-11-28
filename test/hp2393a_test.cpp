@@ -1786,3 +1786,87 @@ TEST_F(TestHp2397aInput, cancelsAWaitOnChangingBackToRequest)
     EXPECT_EQ("\x1b*dL", stream->output);
 }
 }
+
+namespace
+{
+TEST_F(TestHp2397aOpen, updatesAVisiblePaletteEntryWithoutReplayingGeometry)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(4));
+    Gpoint line[]{{0, 0.5f}, {1, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    stream->output.clear();
+    Gcobundl color{0.2f, 0.7f, 1};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 4, &color));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ("\x1b*v0m.33a.66b1c4I", stream->output);
+}
+
+TEST_F(TestHp2397aOpen, replaysMixedColorPrimitivesInRetainedOrder)
+{
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(4));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(6));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint line[]{{0, 0.5f}, {1, 0.5f}};
+    Gpoint polygon[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gfillarea(3, polygon));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    stream->output.clear();
+    viewport = {0, 50, 0, 50};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ("\x1b*e0B\x1b*dA\x1b*m4X\x1b*pfa0,25 50,25Z"
+        "\x1b*m6X\x1b*pfas13,13 38,13 38,38T", stream->output);
+}
+
+TEST_F(TestHp2397aOpen, reportsTheRealizedPatternFillBundle)
+{
+    const Gflbundl requested{GPATTERN, 1, 5};
+    ASSERT_EQ(GERROR_NONE, gsetfillrep(wsId, 2, &requested));
+    Gflbundl result{};
+
+    const Gint status = ginqfillrep(wsId, 2, GREALIZED, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GPATTERN, result.interior);
+    EXPECT_EQ(1, result.style);
+    EXPECT_EQ(5, result.color);
+}
+
+TEST_F(TestHp2397aType, reportsOneDeviceForEachGksInputClass)
+{
+    Gnumdev result{};
+
+    const Gint status = ginqnumavailinput(GWSTYPE_HP2397A, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::array<Gint, 6>{1, 1, 1, 1, 1, 1}),
+        (std::array<Gint, 6>{result.locator, result.stroke, result.valuator, result.choice,
+            result.pick, result.string}));
+}
+
+TEST(TestHp2397aColorStatus, rejectsAMultiDigitStatusFlag)
+{
+    Hp2393aStream stream;
+    stream.duplex = true;
+    stream.replies = {"01,1.0000,0.0000,0.0000\r"};
+
+    const std::optional<gks::hp2397a::ColorStatus> status =
+        gks::hp2397a::readColorStatus(stream, 17, 1, 0);
+
+    EXPECT_FALSE(status);
+}
+}
