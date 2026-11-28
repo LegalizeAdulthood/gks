@@ -27,8 +27,8 @@ inline constexpr Profile profile767(Gipoint raster, bool legacyDfp)
     return {{1024, 1024}, raster, Model::Aed767, true, legacyDfp};
 }
 
-inline constexpr Profile profile1024(Gint height)
+inline constexpr Profile profile1024(Gint height, bool legacyDfp)
 {
-    return {{1024, 1024}, {aed1024StandardRaster.x, height}, Model::Aed1024, true};
+    return {{1024, 1024}, {aed1024StandardRaster.x, height}, Model::Aed1024, true, legacyDfp};
 }
 }

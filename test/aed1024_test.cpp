@@ -276,6 +276,66 @@ TEST_F(TestAed1024Gks, realizesTheTrackedColorOnAWriteOnlyConnection)
     EXPECT_TRUE(stream->output.empty());
 }
 
+class TestAed1024Polygon : public TestAed1024
+{
+protected:
+    std::unique_ptr<gks::Workstation> open(std::unique_ptr<gks::TerminalByteSink> sink) override
+    {
+        return gks::openAed1024WithSink(std::move(sink), gks::aed1024StandardRaster.y, true);
+    }
+
+    gks::FillArea polygon{{{900, 600}, {920, 600}, {910, 610}, {920, 620}, {900, 620}},
+        std::nullopt, GSOLID, 1, 4, {}, {}, {}, {}};
+};
+
+TEST_F(TestAed1024Polygon, selectsAKnownSafeScratchColorForNativeConcaveFills)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    ASSERT_TRUE(workstation->drawMarker({905, 605}, pixels, nullptr, GMK_DOT, 1, 255, 0));
+    stream->output.clear();
+
+    workstation->fillArea(polygon, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("DFP254.5.900.600.920.600."));
+}
+
+TEST_F(TestAed1024Polygon, usesScanlinesWithUnknownScratchCoverage)
+{
+    stream->output.clear();
+
+    workstation->fillArea(polygon, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("DFP"));
+    EXPECT_NE(std::string::npos, stream->output.find('A'));
+}
+
+TEST_F(TestAed1024Polygon, usesScanlinesForAClippedPolygon)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    polygon.clip = Glimit{905, 920, 600, 620};
+    stream->output.clear();
+
+    workstation->fillArea(polygon, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("DFP"));
+    EXPECT_NE(std::string::npos, stream->output.find('A'));
+}
+
+TEST_F(TestAed1024, fillsRectanglesNativelyAtTheRightEdge)
+{
+    const gks::FillArea area{{{1000, 740}, {1023, 740}, {1023, 766}, {1000, 766}},
+        std::nullopt, GSOLID, 1, 6, {}, {}, {}, {}};
+    stream->output.clear();
+
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("C\x06Q\x32\xe8\xe4o\x32\xff\xfe", 10), stream->output);
+}
+
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

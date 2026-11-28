@@ -1307,12 +1307,13 @@ std::unique_ptr<gks::Workstation> gks::openAed1024(const Gconn *connection)
     {
         return nullptr;
     }
-    return openAed1024WithSink(openTerminalByteStream(address.data()), raster.y);
+    const bool legacyDfp = consumePrefix(address, "dfp=legacy:");
+    return openAed1024WithSink(openTerminalByteStream(address.data()), raster.y, legacyDfp);
 }
 
 std::unique_ptr<gks::Workstation> gks::openAed1024WithSink(
-    std::unique_ptr<TerminalByteSink> sink, Gint height)
+    std::unique_ptr<TerminalByteSink> sink, Gint height, bool legacyDfp)
 {
     return height == aed1024StandardRaster.y || height == aed1024AlternateHeight
-        ? openAed(std::move(sink), aed::profile1024(height), std::nullopt) : nullptr;
+        ? openAed(std::move(sink), aed::profile1024(height, legacyDfp), std::nullopt) : nullptr;
 }
