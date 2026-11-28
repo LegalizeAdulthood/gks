@@ -383,6 +383,39 @@ TEST_F(TestAed1024Stipple, reusesThePatternDefinitionAndRestoresSolid)
     EXPECT_EQ(std::string("\"\0", 2), stream->output.substr(stream->output.size() - 2));
 }
 
+TEST_F(TestAed1024, batchesIdenticalMulticolorRowsIntoOneAreaTransfer)
+{
+    const Gtran full{{0, 1024, 0, 767}, {0, 1024, 0, 767}};
+    const gks::CellArray cells{{{0, 700}, {1024, 698}}, {2, 1}, 2, {7, 9}, {}};
+    stream->output.clear();
+
+    workstation->cellArray(cells, full);
+    ASSERT_TRUE(workstation->update());
+
+    const std::string header("Q\x02\0\xbc" "r\x32\xff\xbb\\", 9);
+    EXPECT_EQ(header, stream->output.substr(0, header.size()));
+    EXPECT_EQ(34u, stream->output.size());
+}
+
+TEST_F(TestAed1024, emitsARawCountedRowOf1024Pixels)
+{
+    const Gtran full{{0, 1024, 0, 767}, {0, 1024, 0, 767}};
+    gks::CellArray cells{{{0, 700}, {1024, 699}}, {1024, 1}, 1024,
+        std::vector<Gint>(1024), {}};
+    for (std::size_t index = 1; index < cells.colors.size(); index += 2)
+    {
+        cells.colors[index] = 255;
+    }
+    stream->output.clear();
+
+    workstation->cellArray(cells, full);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("Q\x02\0\xbcu\x04\0", 7), stream->output.substr(0, 7));
+    EXPECT_EQ(1031u, stream->output.size());
+    EXPECT_EQ('\xff', stream->output.back());
+}
+
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

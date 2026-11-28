@@ -508,7 +508,7 @@ public:
             const Gint *last = first + width;
             if (profile.indexedExtensions)
             {
-                const Gint rows = writeUniformRows(first, profile.raster.y - row, output);
+                const Gint rows = writeRepeatedRows(first, profile.raster.y - row, output);
                 if (rows > 1)
                 {
                     row += rows - 1;
@@ -717,7 +717,7 @@ private:
         return true;
     }
 
-    Gint writeUniformRows(const Gint *row, Gint remainingRows, std::string &output)
+    Gint writeRepeatedRows(const Gint *row, Gint remainingRows, std::string &output)
     {
         if (remainingRows < 2)
         {
@@ -731,8 +731,10 @@ private:
             return 1;
         }
         const Gint color = *start;
-        const Gint *end = std::find_if(start, last, [color](Gint next) { return next != color; });
-        if (!std::all_of(end, last, [](Gint colorIndex) { return colorIndex == -1; }))
+        const Gint *end = std::find(start, last, -1);
+        const bool uniform = std::all_of(start, end, [color](Gint value) { return value == color; });
+        if ((!uniform && profile.model != gks::aed::Model::Aed1024)
+            || !std::all_of(end, last, [](Gint value) { return value == -1; }))
         {
             return 1;
         }
@@ -746,9 +748,11 @@ private:
             return 1;
         }
         const Gint span = static_cast<Gint>(end - start);
-        const Gint pixels = span * rows;
-        const Gint perRow = std::min(3 + span, 6 + 2 * ((span + 254) / 255));
-        if (10 + 2 * ((pixels + 254) / 255) >= (4 + perRow) * rows)
+        const std::string runs = encodePixelRuns(start, end);
+        const std::size_t perRow = std::min(static_cast<std::size_t>(3 + span), 6 + runs.size());
+        const std::size_t runLength = uniform ? 2 * ((span * rows + 254) / 255)
+            : runs.size() * rows;
+        if (10 + runLength >= (4 + perRow) * rows)
         {
             return 1;
         }
@@ -758,14 +762,42 @@ private:
         output.push_back('r');
         gks::aed::appendPoint(output, {static_cast<Gint>(end - row) - 1, remainingRows - rows});
         output.push_back('\\');
-        for (Gint count = pixels; count > 0; count -= 255)
+        if (uniform)
         {
-            gks::aed::appendByte(output, static_cast<unsigned int>(std::min(count, 255)));
-            gks::aed::appendByte(output, static_cast<unsigned int>(color));
+            appendPixelRuns(output, span * rows, color);
+        }
+        else
+        {
+            for (Gint rowIndex = 0; rowIndex < rows; ++rowIndex)
+            {
+                output += runs;
+            }
         }
         output.push_back('\0');
         cap.outputCompleted(false);
         return rows;
+    }
+
+    static void appendPixelRuns(std::string &output, Gint count, Gint color)
+    {
+        for (; count > 0; count -= 255)
+        {
+            gks::aed::appendByte(output, static_cast<unsigned int>(std::min(count, 255)));
+            gks::aed::appendByte(output, static_cast<unsigned int>(color));
+        }
+    }
+
+    static std::string encodePixelRuns(const Gint *first, const Gint *last)
+    {
+        std::string output;
+        for (const Gint *pixel = first; pixel != last;)
+        {
+            const Gint color = *pixel;
+            const Gint *end = std::find_if(pixel, last, [color](Gint next) { return next != color; });
+            appendPixelRuns(output, static_cast<Gint>(end - pixel), color);
+            pixel = end;
+        }
+        return output;
     }
 
     void writeRow(Position start, const Gint *first, const Gint *last, std::string &output)
@@ -773,15 +805,7 @@ private:
         suspendCursor(output);
         move(start, output);
         const unsigned int count = static_cast<unsigned int>(last - first);
-        std::string runs;
-        for (const Gint *pixel = first; pixel != last;)
-        {
-            const Gint *end = std::find_if(pixel, pixel + std::min<std::ptrdiff_t>(255, last - pixel),
-                [&](Gint color) { return color != *pixel; });
-            gks::aed::appendByte(runs, static_cast<unsigned int>(end - pixel));
-            gks::aed::appendByte(runs, static_cast<unsigned int>(*pixel));
-            pixel = end;
-        }
+        const std::string runs = encodePixelRuns(first, last);
         if (runs.size() + 6 < count + 3)
         {
             output.push_back('r');
