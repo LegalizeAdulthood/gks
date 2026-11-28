@@ -1,4 +1,5 @@
 #include <gks/aed512.h>
+#include <gks/aed_wire.h>
 
 #include <TestGKSOpen.h>
 #include <error.h>
@@ -46,7 +47,7 @@ TEST_F(TestAed512Type, opensAFileConnection)
     {
         std::ifstream input(path, std::ios::binary);
         const std::string bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-        EXPECT_EQ("\x1b", bytes);
+        EXPECT_EQ("\x1bG1888N", bytes);
     }
 
     std::filesystem::remove(path);
@@ -71,6 +72,35 @@ protected:
 
 TEST_F(TestAed512, entersTheInterpreterOnADuplexConnection)
 {
-    EXPECT_EQ("\x1b", stream->output);
+    EXPECT_EQ("\x1bG1888N", stream->output);
+}
+
+TEST(TestAedWire, packsTheManualMoveExample)
+{
+    std::string bytes = "Q";
+
+    gks::aed::appendPoint(bytes, {100, 250});
+
+    EXPECT_EQ(std::string("Q\x00\x64\xfa", 4), bytes);
+}
+
+TEST(TestAedWire, preservesCoordinateHighNibbles)
+{
+    std::string bytes;
+
+    gks::aed::appendPoint(bytes, {511, 482});
+
+    EXPECT_EQ(std::string("\x11\xff\xe2", 3), bytes);
+}
+
+TEST(TestAedWire, writesCountsAndPixelsWithoutEscaping)
+{
+    std::string bytes;
+
+    gks::aed::appendWord(bytes, 256);
+    gks::aed::appendByte(bytes, 27);
+    gks::aed::appendByte(bytes, 255);
+
+    EXPECT_EQ(std::string("\x01\x00\x1b\xff", 4), bytes);
 }
 }

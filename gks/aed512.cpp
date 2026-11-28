@@ -6,7 +6,7 @@ namespace
 class Aed512Protocol : public gks::TerminalProtocol
 {
 public:
-    void open(std::string &output) override { output.push_back('\x1b'); }
+    void open(std::string &output) override { output += "\x1bG1888N"; }
     void resynchronize(std::string &output) override { open(output); }
     void close([[maybe_unused]] std::string &output) override {}
     void clear([[maybe_unused]] std::string &output) override {}
