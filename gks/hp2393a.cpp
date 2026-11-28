@@ -378,10 +378,15 @@ protected:
         cursorReadPending = true;
     }
 
+    void interruptCursorRead() const
+    {
+        // Graphics and palette escape sequences cancel an armed cursor wait.
+        cursorReadPending = false;
+    }
+
     void invalidateGraphics() const
     {
-        // Graphics escape sequences cancel an armed cursor wait.
-        cursorReadPending = false;
+        interruptCursorRead();
         raster.invalidate();
     }
 
@@ -669,7 +674,6 @@ public:
         }
     }
 
-    bool supportsContinuousInput() const override { return false; }
     void clear(std::string &output) override
     {
         if (backgroundPen.select(true))
@@ -794,6 +798,7 @@ private:
         static constexpr std::string_view intensity[]{"0", ".33", ".66", "1"};
         if (palette[index].select(levels))
         {
+            interruptCursorRead();
             output.append("\x1b*v0m").append(intensity[levels[0]]).push_back('a');
             output.append(intensity[levels[1]]).push_back('b');
             output.append(intensity[levels[2]]).push_back('c');

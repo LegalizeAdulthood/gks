@@ -1101,7 +1101,7 @@ protected:
 
     std::string cursorSample()
     {
-        return GetParam() == GWSTYPE_HP2393A ? "+00048,+00048\r" : cursorReport('a');
+        return hp239x() ? "+00048,+00048\r" : cursorReport('a');
     }
 
     Gevent awaitReport()
@@ -1437,6 +1437,26 @@ INSTANTIATE_TEST_SUITE_P(Gigi, TestGigiContinuousInput, testing::Values(GWSTYPE_
 
 INSTANTIATE_TEST_SUITE_P(Hp2393a, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_HP2393A));
+
+INSTANTIATE_TEST_SUITE_P(Hp2397a, TestNativeTerminalContinuousInput,
+    testing::Values(GWSTYPE_HP2397A));
+
+class TestHp2397aEventQueue : public TestNativeTerminalContinuousInput {};
+
+TEST_P(TestHp2397aEventQueue, ordersReportsFromTheSubscribedDevices)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(wsId, 1, GEVENT, GNOECHO));
+    terminal->reads = {cursorReport('a'), "3\r"};
+
+    const Gevent first = awaitReport();
+    const Gevent second = awaitReport();
+
+    EXPECT_EQ(GLOCATOR, first.inputClass);
+    EXPECT_EQ(GCHOICE, second.inputClass);
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp2397a, TestHp2397aEventQueue, testing::Values(GWSTYPE_HP2397A));
 
 INSTANTIATE_TEST_SUITE_P(Hp2648a, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_HP2648A));

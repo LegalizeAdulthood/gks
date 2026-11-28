@@ -1743,3 +1743,46 @@ TEST_F(TestHp2397aInput, rejectsReportsOutsideTheActiveRaster)
     EXPECT_EQ(gks::InputEventKind::Failed, event.kind);
 }
 }
+
+namespace
+{
+TEST_F(TestHp2397aInput, rearmsAnEchoedWaitAfterAPaletteWrite)
+{
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GEVENT, GECHO));
+    ASSERT_EQ(gks::InputEventKind::Idle, input->poll().kind);
+    workstation->setColor(3, {0.2f, 0.7f, 1});
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    const gks::InputEvent event = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Idle, event.kind);
+    EXPECT_EQ("\x1b*s4^\x11", stream->output);
+}
+
+TEST_F(TestHp2397aInput, leavesAWaitArmedWhenThePaletteIsUnchanged)
+{
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GEVENT, GECHO));
+    ASSERT_EQ(gks::InputEventKind::Idle, input->poll().kind);
+    stream->output.clear();
+
+    workstation->setColor(3, {1, 1, 0});
+    ASSERT_TRUE(workstation->update());
+    const gks::InputEvent event = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Idle, event.kind);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestHp2397aInput, cancelsAWaitOnChangingBackToRequest)
+{
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GEVENT, GECHO));
+    ASSERT_EQ(gks::InputEventKind::Idle, input->poll().kind);
+    stream->output.clear();
+
+    const GError result = input->changeMode(GFN_SET_LOCATOR_MODE, 1, GREQUEST, GNOECHO);
+
+    EXPECT_EQ(GERROR_NONE, result);
+    EXPECT_EQ("\x1b*dL", stream->output);
+}
+}
