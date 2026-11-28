@@ -210,6 +210,9 @@ public:
     explicit Hp262xProtocol(gks::hp2393a::StatusFormat format)
         : CursorProtocol({gks::hp2623aWidth, gks::hp2623aHeight}, format) {}
 
+    bool supportsContinuousInput() const override { return true; }
+    bool pollsNativeEvents() const override { return true; }
+
     void open(std::string &output) override { output.append(gks::hp::showGraphics); }
     void close(std::string &output) override { output.append(gks::hp::hideGraphics); }
     void resynchronize(std::string &output) override { open(output); }
@@ -738,9 +741,6 @@ class Hp2623aProtocol : public Hp262xProtocol
 {
 public:
     using Hp262xProtocol::Hp262xProtocol;
-
-    bool supportsContinuousInput() const override { return true; }
-    bool pollsNativeEvents() const override { return true; }
     void clear(std::string &output) override
     {
         interruptCursorRead();
