@@ -90,6 +90,7 @@ public:
     virtual void outputCompleted([[maybe_unused]] bool written) {}
     virtual void open(std::string &output) = 0;
     virtual bool supportsPixelReadback() const { return false; }
+    virtual bool canReadPixelsDuringInput() const { return false; }
     virtual bool readPixels([[maybe_unused]] Gipoint upperLeft,
         [[maybe_unused]] Gipoint dimensions, [[maybe_unused]] Gint *colors,
         [[maybe_unused]] std::size_t stride) const { return false; }

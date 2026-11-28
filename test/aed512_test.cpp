@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <ostream>
 
 namespace
 {
@@ -48,7 +49,8 @@ TEST_F(TestAed512Type, opensAFileConnection)
     {
         std::ifstream input(path, std::ios::binary);
         const std::string bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-        EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2[\0L\xffM\xff\xff\xff\xff" "1\xff\xff\r", 32), bytes);
+        EXPECT_EQ(31u + 3u + 255u * 3u + 6u, bytes.size() - 1u);
+        EXPECT_EQ('\r', bytes.back());
     }
 
     std::filesystem::remove(path);
@@ -73,7 +75,8 @@ protected:
 
 TEST_F(TestAed512, entersTheInterpreterOnADuplexConnection)
 {
-    EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2[\0L\xffM\xff\xff\xff\xff" "1\xff\xff", 31), stream->output);
+    EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2[\0L\xffM\xff\xff\xff\xff" "1\xff\xff", 31),
+        stream->output.substr(0, 31));
 }
 
 TEST(TestAedWire, selectsTheCcirRaster)
@@ -582,6 +585,127 @@ TEST_F(TestAed512Tablet, usesTheNativeTabletReadForSampling)
     EXPECT_EQ(gks::InputEventKind::Position, input->poll().kind);
     EXPECT_NE(std::string::npos, tablet->output.find('|'));
 }
+
+TEST_F(TestAed512, establishesTheCompletePaletteWithTwoBoundedTransfers)
+{
+    constexpr std::size_t firstTable = 31;
+    constexpr std::size_t secondTable = firstTable + 3 + 255 * 3;
+
+    EXPECT_EQ(std::string("K\0\xff\0\0\0\xff\0\0", 9), stream->output.substr(firstTable, 9));
+    EXPECT_EQ(std::string("K\xff\x01\0\0\0", 6), stream->output.substr(secondTable, 6));
+}
+
+TEST_F(TestAed512, retainsKnownPixelsOutsideAnUnverifiedVector)
+{
+    stream->duplex = false;
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    Gint pixel = -1;
+
+    workstation->polyline({{0, 0}, {1, 1}}, transform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+    ASSERT_TRUE(workstation->readPixels({511, 482}, {1, 1}, &pixel, 1));
+
+    EXPECT_EQ(0, pixel);
+}
+
+TEST_F(TestAed512Requests, suspendsIdleCursorTrackingForPixelInquiry)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GECHO));
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+    stream->output.clear();
+    stream->replies.emplace_back(1, '\xfe');
+    const Gpoint point{0.5f, 0.5f};
+    Gint index = -1;
+
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &point, &index));
+
+    EXPECT_EQ(254, index);
+    EXPECT_EQ(std::string("d5Q\0\x30\x30Y", 7), stream->output);
+}
+
+TEST_F(TestAed512Type, advertisesThePredefinedIndexedColors)
+{
+    Gcobundl value{};
+
+    ASSERT_EQ(GERROR_NONE, ginqpredcolorrep(GWSTYPE_AED512, 5, &value));
+
+    EXPECT_FLOAT_EQ(1, value.red);
+    EXPECT_FLOAT_EQ(0, value.green);
+    EXPECT_FLOAT_EQ(1, value.blue);
+}
+
+TEST_F(TestAed512Requests, replaysRetainedVectorsAfterAGksClear)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint points[]{{0.25f, 0.25f}, {0.50f, 0.50f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("~Q\0\x18\x18" "A\0\x30\x30", 9)));
+}
+
+TEST_F(TestAed512, mapsTheRawJoystickWhenEchoIsDisabled)
+{
+    gks::RequestInput *input = workstation->requestInput();
+    stream->replies = {"a", std::string("\x01\0\xff", 3)};
+    stream->output.clear();
+
+    ASSERT_TRUE(input->begin({GNOECHO, {0, 100, 0, 100}}));
+    const gks::InputEvent position = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_FLOAT_EQ(0, position.position.x);
+    EXPECT_FLOAT_EQ(100, position.position.y);
+    EXPECT_EQ("q", stream->output);
+
+    input->end();
+}
+
+struct AedEventCase
+{
+    Gint (*setMode)(Gint wsId, Gint device, Gimode mode, Gesw echo);
+    Giclass inputClass;
+    const char *name;
+    const char *keys;
+    bool positional;
+};
+
+void PrintTo(const AedEventCase &input, std::ostream *output)
+{
+    *output << input.name;
+}
+
+class TestAed512Events : public TestAed512Requests,
+    public testing::WithParamInterface<AedEventCase> {};
+
+TEST_P(TestAed512Events, publishesTheSubscribedClass)
+{
+    const AedEventCase &input = GetParam();
+    ASSERT_EQ(GERROR_NONE, input.setMode(wsId, 1, GEVENT, GECHO));
+    stream->replies = {input.keys};
+    if (input.positional)
+    {
+        stream->replies.push_back(position({48, 48}));
+    }
+    Gevent event{};
+
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+
+    EXPECT_EQ(input.inputClass, event.inputClass);
+}
+
+INSTANTIATE_TEST_SUITE_P(Classes, TestAed512Events, testing::Values(
+    AedEventCase{gsetstrokemode, GISTROKE, "Stroke", ".", true},
+    AedEventCase{gsetvalmode, GVALUATOR, "Valuator", "0.25\r", false},
+    AedEventCase{gsetchoicemode, GCHOICE, "Choice", "3\r", false},
+    AedEventCase{gsetpickmode, GPICK, "Pick", ".", true},
+    AedEventCase{gsetstringmode, GISTRING, "String", "words\r", false}),
+    [](const testing::TestParamInfo<AedEventCase> &info) { return info.param.name; });
 
 TEST(TestAedWire, packsTheManualMoveExample)
 {

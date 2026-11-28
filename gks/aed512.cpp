@@ -118,6 +118,7 @@ public:
     {
         std::transform(gks::aed512Palette.begin(), gks::aed512Palette.end(), sent.begin(), encodeColor);
         desired = sent;
+        dirty.fill(true);
     }
 
     void setColor(Gint index, const Gcobundl &color,
@@ -155,8 +156,16 @@ public:
         selectLineStyle({255, 255}, output);
     }
 
-    void resynchronize(std::string &output) override { open(output); }
-    void close(std::string &output) override { output.push_back('\r'); }
+    void resynchronize(std::string &output) override
+    {
+        suspendCursor(output);
+        open(output);
+    }
+    void close(std::string &output) override
+    {
+        cursor.end(output);
+        output.push_back('\r');
+    }
     void clear(std::string &output) override
     {
         suspendCursor(output);
@@ -254,6 +263,7 @@ public:
     }
 
     bool supportsPixelReadback() const override { return true; }
+    bool canReadPixelsDuringInput() const override { return cursor.canReadPixels(); }
 
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *indices,
         std::size_t stride) const override
@@ -274,6 +284,7 @@ public:
             return readArea(sink, upperLeft, dimensions, indices, stride);
         }
         std::string command;
+        suspendCursor(command);
         move({upperLeft.x, upperLeft.y}, command);
         command.push_back('Y');
         if (!writeQuery(sink, command))
@@ -423,8 +434,9 @@ private:
     {
         const std::size_t count = static_cast<std::size_t>(dimensions.x) * dimensions.y;
         const bool useRuns = count > 8;
-        const std::optional<Position> previous = cap.current();
         std::string command;
+        suspendCursor(command);
+        const std::optional<Position> previous = cap.current();
         move({upperLeft.x, upperLeft.y}, command);
         command.push_back('r');
         gks::aed::appendPoint(command, {upperLeft.x + dimensions.x - 1,
@@ -633,7 +645,12 @@ private:
             output.append(2, '\0');
         }
         cap.select(point(path.back()));
-        shadow.invalidate();
+        const auto horizontal = std::minmax_element(path.begin(), path.end(),
+            [](Gpoint a, Gpoint b) { return a.x < b.x; });
+        const auto vertical = std::minmax_element(path.begin(), path.end(),
+            [](Gpoint a, Gpoint b) { return a.y < b.y; });
+        shadow.forget(std::lround(horizontal.first->x), std::lround(vertical.first->y),
+            std::lround(horizontal.second->x) + 1, std::lround(vertical.second->y) + 1);
     }
 
     void appendPalette(std::string &output)

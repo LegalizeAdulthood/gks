@@ -113,6 +113,11 @@ public:
         sampling = false;
     }
 
+    bool canReadPixels() const
+    {
+        return !waiting && (!tablet || !graphics);
+    }
+
     bool armEcho(std::string &output)
     {
         if (!echo || tracking || tablet)
