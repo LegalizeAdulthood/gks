@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <filesystem>
 
 namespace
@@ -182,6 +183,86 @@ TEST_F(TestAed767, keepsPalettesIndependentBetweenConnections)
 
     ASSERT_TRUE(other);
     EXPECT_EQ(std::string("K\0\xff\0\0\0", 6), otherStream->output.substr(33, 6));
+}
+
+class TestAed767Gks : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 22;
+    Hp2393aStream *stream = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            stream->duplex = true;
+            return gks::openAed767WithSink(std::move(sink));
+        });
+        const Gint opened = gopenws(wsId, nullptr, GWSTYPE_AED767);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, opened);
+        stream->output.clear();
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        TestGKSOpen::TearDown();
+    }
+};
+
+TEST_F(TestAed767Gks, inquiresRealizedRgbFromTheTerminal)
+{
+    stream->replies = {std::string("\xff", 1), std::string("\x80\0K", 3)};
+    Gcobundl value{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 255, GREALIZED, &value));
+
+    EXPECT_FLOAT_EQ(1, value.red);
+    EXPECT_FLOAT_EQ(128.0f / 255, value.green);
+    EXPECT_FLOAT_EQ(0, value.blue);
+    EXPECT_EQ(std::string("\x81\xff\x01", 3), stream->output);
+    ASSERT_FALSE(stream->replies.empty());
+    EXPECT_EQ("K", stream->replies.front());
+}
+
+TEST_F(TestAed767Gks, preservesTheSetColorWhenRealizedRgbDiffers)
+{
+    stream->replies = {std::string("\xff\x80\x40", 3)};
+    Gcobundl value{};
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 255, GREALIZED, &value));
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 255, GSET, &value));
+
+    EXPECT_FLOAT_EQ(0, value.red);
+}
+
+TEST_F(TestAed767Gks, preservesTheInquiryOutputForATruncatedRgbReply)
+{
+    stream->replies = {std::string("\xff", 1)};
+    Gcobundl value{0, 1, 0};
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, ginqcolorrepvalue(wsId, 1, GREALIZED, &value));
+
+    EXPECT_FLOAT_EQ(1, value.green);
+}
+
+TEST_F(TestAed767, splitsNativePaletteReadsAtOneByteCounts)
+{
+    std::array<Gcobundl, 256> values{};
+    stream->replies = {std::string(765, '\0'), std::string("\xff\x80\x40", 3)};
+    stream->output.clear();
+
+    EXPECT_EQ(gks::ColorRead::Complete, workstation->readColors(0, values.size(), values.data()));
+
+    EXPECT_EQ(std::string("\x81\0\xff\x81\xff\x01", 6), stream->output);
+    EXPECT_FLOAT_EQ(64.0f / 255, values.back().blue);
 }
 
 TEST_F(TestAed767, returnsTheVisibleRasterForADuplexConnection)

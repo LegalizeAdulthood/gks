@@ -73,6 +73,8 @@ struct CellArray
 
 class RequestInput;
 
+enum class ColorRead { Unavailable, Complete, Failed };
+
 class Workstation
 {
 public:
@@ -97,6 +99,11 @@ public:
     }
     virtual void setColor([[maybe_unused]] Gint index,
         [[maybe_unused]] const Gcobundl &color) {}
+    virtual ColorRead readColors([[maybe_unused]] Gint first,
+        [[maybe_unused]] std::size_t count, [[maybe_unused]] Gcobundl *colors) const
+    {
+        return ColorRead::Unavailable;
+    }
     virtual std::optional<Gipoint> rasterSize() const { return std::nullopt; }
     virtual bool supportsInteractiveInput() const { return false; }
     virtual RequestInput *requestInput() { return nullptr; }

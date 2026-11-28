@@ -3325,7 +3325,8 @@ Gint ginqcolorrep(Gint wsId, Gint index, Gcobundl *value)
 Gint ginqcolorrepvalue(Gint wsId, Gint index, Ginqtype type, Gcobundl *value)
 {
     const GWSState *state = findWorkstation(wsId);
-    return getWorkstationValue<Gcobundl>(value, [&] {
+    Gcobundl color{};
+    const Gint status = getWorkstationValue<Gcobundl>(&color, [&] {
         if (type == GSET)
         {
             return state->colorTable[index];
@@ -3357,6 +3358,16 @@ Gint ginqcolorrepvalue(Gint wsId, Gint index, Ginqtype type, Gcobundl *value)
         }
         return value ? GERROR_NONE : GERROR_C_NULLPTR;
     });
+    if (status != GERROR_NONE)
+    {
+        return status;
+    }
+    if (type == GREALIZED && state->backend->readColors(index, 1, &color) == gks::ColorRead::Failed)
+    {
+        return GERROR_IO_ERROR_WHILE_READING_WS;
+    }
+    *value = color;
+    return GERROR_NONE;
 }
 
 Gint ginqwsconntype(Gint wsId, Gint buffSize, Gint *ctSize, Gwsct *ct)

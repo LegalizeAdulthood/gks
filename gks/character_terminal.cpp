@@ -563,6 +563,15 @@ public:
         return written;
     }
 
+    gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
+    {
+        if (inputActive || needsRecovery || !pending.empty() || !sink->supportsRead())
+        {
+            return gks::ColorRead::Unavailable;
+        }
+        return protocol->readColors(*sink, first, count, colors);
+    }
+
     bool supportsPixelReadback() const override
     {
         return protocol->supportsPixelReadback();

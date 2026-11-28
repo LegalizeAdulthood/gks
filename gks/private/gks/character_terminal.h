@@ -89,6 +89,12 @@ public:
     virtual void prepareUpdate([[maybe_unused]] std::string &output) {}
     virtual void outputCompleted([[maybe_unused]] bool written) {}
     virtual void open(std::string &output) = 0;
+    virtual ColorRead readColors([[maybe_unused]] TerminalByteSink &sink,
+        [[maybe_unused]] Gint first, [[maybe_unused]] std::size_t count,
+        [[maybe_unused]] Gcobundl *colors) const
+    {
+        return ColorRead::Unavailable;
+    }
     virtual bool supportsPixelReadback() const { return false; }
     virtual bool canReadPixelsDuringInput() const { return false; }
     virtual bool readPixels([[maybe_unused]] Gipoint upperLeft,

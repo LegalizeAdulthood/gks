@@ -273,6 +273,43 @@ public:
         cap.outputCompleted(false);
     }
 
+    gks::ColorRead readColors(gks::TerminalByteSink &sink, Gint first, std::size_t count,
+        Gcobundl *colors) const override
+    {
+        using gks::ColorRead;
+        if (profile.model != gks::aed::Model::Aed767)
+        {
+            return ColorRead::Unavailable;
+        }
+        if (first < 0 || first >= static_cast<Gint>(sent.size()) || !colors || count == 0
+            || count > sent.size() - static_cast<std::size_t>(first))
+        {
+            return ColorRead::Failed;
+        }
+        std::string reply(count * 3, '\0');
+        for (std::size_t offset = 0; offset < count;)
+        {
+            const std::size_t transfer = std::min<std::size_t>(255, count - offset);
+            std::string command;
+            gks::aed::appendByte(command, 0x81); // RCT in eight-bit command mode.
+            gks::aed::appendByte(command, static_cast<unsigned int>(first + offset));
+            gks::aed::appendByte(command, static_cast<unsigned int>(transfer));
+            if (!gks::writeTerminalBytes(sink, command)
+                || !readExact(sink, reply.data() + offset * 3, transfer * 3))
+            {
+                return ColorRead::Failed;
+            }
+            offset += transfer;
+        }
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const char *rgb = reply.data() + index * 3;
+            colors[index] = {gks::aed::byte(rgb[0]) / 255.0f, gks::aed::byte(rgb[1]) / 255.0f,
+                gks::aed::byte(rgb[2]) / 255.0f};
+        }
+        return ColorRead::Complete;
+    }
+
     bool supportsPixelReadback() const override { return true; }
     bool canReadPixelsDuringInput() const override { return cursor.canReadPixels(); }
 
