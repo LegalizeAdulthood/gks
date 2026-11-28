@@ -1,4 +1,5 @@
 #include <gks/aed512.h>
+#include <gks/aed_profile.h>
 #include <gks/aed_cursor.h>
 #include <gks/aed_wire.h>
 #include <gks/character_terminal.h>
@@ -109,12 +110,11 @@ Rgb encodeColor(const Gcobundl &color)
     return {convert(color.red), convert(color.green), convert(color.blue)};
 }
 
-class Aed512Protocol : public gks::TerminalProtocol
+class AedProtocol : public gks::TerminalProtocol
 {
 public:
-    Aed512Protocol(Gint rasterHeight, std::optional<gks::aed::TabletMapping> tablet)
-        : height(rasterHeight), shadow(gks::aed512Width, height),
-          cursor({gks::aed512Width, height}, tablet)
+    AedProtocol(gks::aed::Profile model, std::optional<gks::aed::TabletMapping> tablet)
+        : profile(model), shadow(profile.raster.x, profile.raster.y), cursor(profile.raster, tablet)
     {
         std::transform(gks::aed512Palette.begin(), gks::aed512Palette.end(), sent.begin(), encodeColor);
         desired = sent;
@@ -150,8 +150,12 @@ public:
     void open(std::string &output) override
     {
         output += "\x1bG1888NHS";
-        output.append("-\0&E\x01\x01g", 7);
-        gks::aed::appendPoint(output, {0, height - 1});
+        if (profile.superoam)
+        {
+            output.append("-\0", 2);
+        }
+        output.append("&E\x01\x01g", 5);
+        gks::aed::appendPoint(output, {0, profile.raster.y - 1});
         output.append("[\0L\xffM\xff\xff\xff\xff", 9);
         selectLineStyle({255, 255}, output);
     }
@@ -179,7 +183,7 @@ public:
         {
             return;
         }
-        const Glimit bounds{0, gks::aed512Width - 1.0f, 0, height - 1.0f};
+        const Glimit bounds{0, profile.raster.x - 1.0f, 0, profile.raster.y - 1.0f};
         gks::forEachClippedPolyline(points, bounds, [&](const std::vector<Gpoint> &path) {
             suspendCursor(output);
             selectColor(color, output);
@@ -211,8 +215,8 @@ public:
         }
         const Position position = point(center);
         const Gint margin = type == GMK_CIRCLE ? radius : 0;
-        if (position[0] < margin || position[0] >= gks::aed512Width - margin
-            || position[1] < margin || position[1] >= height - margin)
+        if (position[0] < margin || position[0] >= profile.raster.x - margin
+            || position[1] < margin || position[1] >= profile.raster.y - margin)
         {
             return false;
         }
@@ -326,8 +330,8 @@ public:
             std::min({std::max(a.y, b.y), clip.ymax, transform.w.ymax})}, transform, scale);
         const Gfloat left = std::ceil(std::max(0.0f, lower.x));
         const Gfloat bottom = std::ceil(std::max(0.0f, lower.y));
-        const Gfloat right = std::floor(std::min(gks::aed512Width - 1.0f, upper.x));
-        const Gfloat top = std::floor(std::min(height - 1.0f, upper.y));
+        const Gfloat right = std::floor(std::min(profile.raster.x - 1.0f, upper.x));
+        const Gfloat top = std::floor(std::min(profile.raster.y - 1.0f, upper.y));
         if (left <= right && bottom <= top)
         {
             fillRectangle(point({left, bottom}), point({right, top}), area.colorIndex, output);
@@ -338,17 +342,17 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
-        constexpr Gint width = gks::aed512Width;
-        std::vector<Gint> pixels(static_cast<std::size_t>(width) * height, -1);
-        gks::forEachRasterCell(array, transform, {width, height},
+        const Gint width = profile.raster.x;
+        std::vector<Gint> pixels(static_cast<std::size_t>(width) * profile.raster.y, -1);
+        gks::forEachRasterCell(array, transform, {width, profile.raster.y},
             [&](const gks::CellPixelRect &cell, Gint color) {
                 for (Gint row = cell.top; row < cell.bottom; ++row)
                 {
                     std::fill_n(pixels.data() + row * width + cell.left, cell.width(), color);
                 }
-                shadow.fill(cell.left, height - cell.bottom, cell.right, height - cell.top, color);
+                shadow.fill(cell.left, profile.raster.y - cell.bottom, cell.right, profile.raster.y - cell.top, color);
             });
-        for (Gint row = 0; row < height; ++row)
+        for (Gint row = 0; row < profile.raster.y; ++row)
         {
             const Gint *first = pixels.data() + row * width;
             const Gint *last = first + width;
@@ -360,7 +364,7 @@ public:
                     break;
                 }
                 pixel = std::find(start, last, -1);
-                writeRow({static_cast<Gint>(start - first), height - 1 - row},
+                writeRow({static_cast<Gint>(start - first), profile.raster.y - 1 - row},
                     start, pixel, output);
             }
         }
@@ -372,7 +376,7 @@ public:
         std::string *output) const override
     {
         const std::optional<Label> label = realizeLabel(text, transform,
-            {gks::aed512Width, height}, extent);
+            {profile.raster.x, profile.raster.y}, extent);
         if (!label)
         {
             return false;
@@ -412,9 +416,9 @@ public:
         Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
     {
         return gks::strokeTerminalPolyline(points, transform, lineType, width, clip,
-            {gks::aed512Width, height}, gks::aed512MaxLineWidth,
+            {profile.raster.x, profile.raster.y}, gks::aed512MaxLineWidth,
             [&](const gks::CellPixelRect &span) {
-                const Gfloat y = static_cast<Gfloat>(height - 1 - span.top);
+                const Gfloat y = static_cast<Gfloat>(profile.raster.y - 1 - span.top);
                 polyline({{static_cast<Gfloat>(span.left), y},
                     {static_cast<Gfloat>(span.right - 1), y}}, GLN_SOLID, color, output, 1.0f);
             });
@@ -501,8 +505,8 @@ private:
     bool validRead(Gipoint upperLeft, Gipoint dimensions, const Gint *indices,
         std::size_t stride) const
     {
-        return indices && upperLeft.x >= 0 && upperLeft.y < height
-            && dimensions.x > 0 && dimensions.x <= gks::aed512Width - upperLeft.x
+        return indices && upperLeft.x >= 0 && upperLeft.y < profile.raster.y
+            && dimensions.x > 0 && dimensions.x <= profile.raster.x - upperLeft.x
             && dimensions.y > 0 && upperLeft.y >= dimensions.y - 1
             && stride >= static_cast<std::size_t>(dimensions.x);
     }
@@ -682,7 +686,7 @@ private:
         }
     }
 
-    Gint height;
+    const gks::aed::Profile profile;
     mutable gks::TerminalRasterShadow shadow;
     mutable gks::TerminalAttribute<Position> cap;
     mutable gks::TerminalAttribute<Gint> graphicsColor;
@@ -800,6 +804,7 @@ std::unique_ptr<gks::Workstation> gks::openAed512WithSink(
     {
         return nullptr;
     }
+    const aed::Profile profile = aed::profile512(height);
     return openCharacterTerminal(std::make_unique<AedStream>(std::move(sink)),
-        std::make_unique<Aed512Protocol>(height, tablet), Gipoint{aed512Width, height});
+        std::make_unique<AedProtocol>(profile, tablet), profile.raster);
 }

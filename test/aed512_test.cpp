@@ -1,4 +1,5 @@
 #include <gks/aed512.h>
+#include <gks/aed_profile.h>
 #include <gks/aed_wire.h>
 
 #include <TestGKSOpen.h>
@@ -77,6 +78,14 @@ TEST_F(TestAed512, entersTheInterpreterOnADuplexConnection)
 {
     EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2[\0L\xffM\xff\xff\xff\xff" "1\xff\xff", 31),
         stream->output.substr(0, 31));
+}
+
+TEST(TestAedWire, separatesTheAed512VisibleRasterFromMemory)
+{
+    const gks::aed::Profile profile = gks::aed::profile512(gks::aed512NtscHeight);
+
+    EXPECT_EQ(483, profile.raster.y);
+    EXPECT_EQ(512, profile.memory.y);
 }
 
 TEST(TestAedWire, selectsTheCcirRaster)
