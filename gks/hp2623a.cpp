@@ -165,6 +165,60 @@ public:
     void open(std::string &output) override { output.append(gks::hp::showGraphics); }
     void close(std::string &output) override { output.append(gks::hp::hideGraphics); }
     void resynchronize(std::string &output) override { open(output); }
+
+    void outputCompleted(bool written) override
+    {
+        pointBatch.reset();
+        if (!written)
+        {
+            interruptCursorRead();
+        }
+    }
+
+protected:
+    virtual void selectDrawing(Gint color, Gint pattern, std::string &output) const = 0;
+
+    void appendDot(const Gpoint &point, Gint colorIndex, std::string &output)
+    {
+        interruptCursorRead();
+        if (pointBatch && pointBatch->end == output.size() && pointBatch->color == colorIndex)
+        {
+            if (pointBatch->multiple)
+            {
+                output.back() = ' ';
+            }
+            else
+            {
+                output.resize(pointBatch->start);
+                selectDrawing(colorIndex, 11, output);
+                output.append("\x1b*pfb");
+                gks::hp::appendPosition(pointBatch->first, output);
+                output.push_back(' ');
+                pointBatch->multiple = true;
+            }
+            gks::hp::appendPosition(point, output);
+            output.push_back('Z');
+            pointBatch->end = output.size();
+            return;
+        }
+
+        selectDrawing(colorIndex, 1, output);
+        const std::size_t start = output.size();
+        output.append("\x1b*pfa");
+        gks::hp::appendPosition(point, output);
+        output.push_back('D');
+        pointBatch = PointBatch{point, colorIndex, start, output.size(), false};
+    }
+
+    struct PointBatch
+    {
+        Gpoint first;
+        Gint color;
+        std::size_t start;
+        std::size_t end;
+        bool multiple;
+    };
+    std::optional<PointBatch> pointBatch;
 };
 
 class Hp2627aProtocol : public Hp262xProtocol
@@ -182,6 +236,7 @@ public:
     void clear(std::string &output) override
     {
         interruptCursorRead();
+        pointBatch.reset();
         const Gint pen = pens[0];
         if (background.select(pen))
         {
@@ -199,6 +254,7 @@ public:
 
     void outputCompleted(bool written) override
     {
+        Hp262xProtocol::outputCompleted(written);
         background.outputCompleted(written);
         mode.outputCompleted(written);
         primary.outputCompleted(written);
@@ -224,8 +280,18 @@ public:
             });
     }
 
+    bool drawMarker(const Gpoint &point, Gint type, Gint color, std::string &output) override
+    {
+        if (type != GMK_DOT)
+        {
+            return false;
+        }
+        appendDot(point, pens[color], output);
+        return true;
+    }
+
 private:
-    void selectDrawing(Gint pen, Gint pattern, std::string &output) const
+    void selectDrawing(Gint pen, Gint pattern, std::string &output) const override
     {
         std::string parameters;
         selectAttribute(mode, 2, 'a', parameters);
@@ -237,6 +303,7 @@ private:
     void appendPenVector(const std::vector<Gpoint> &points, Gint pen, Gint pattern, std::string &output)
     {
         interruptCursorRead();
+        pointBatch.reset();
         selectDrawing(pen, pattern, output);
         gks::hp::appendVector(points, output);
     }
@@ -263,11 +330,7 @@ public:
     }
     void outputCompleted(bool written) override
     {
-        pointBatch.reset();
-        if (!written)
-        {
-            interruptCursorRead();
-        }
+        Hp262xProtocol::outputCompleted(written);
         raster.outputCompleted(written);
         drawingMode.outputCompleted(written);
         linePattern.outputCompleted(written);
@@ -470,39 +533,7 @@ private:
         gks::hp::appendRectangle(lowerLeft(pixels), upperRight(pixels), output);
     }
 
-    void appendDot(const Gpoint &point, Gint colorIndex, std::string &output)
-    {
-        interruptCursorRead();
-        if (pointBatch && pointBatch->end == output.size() && pointBatch->color == colorIndex)
-        {
-            if (pointBatch->multiple)
-            {
-                output.back() = ' ';
-            }
-            else
-            {
-                output.resize(pointBatch->start);
-                selectDrawing(colorIndex, 11, output);
-                output.append("\x1b*pfb");
-                gks::hp::appendPosition(pointBatch->first, output);
-                output.push_back(' ');
-                pointBatch->multiple = true;
-            }
-            gks::hp::appendPosition(point, output);
-            output.push_back('Z');
-            pointBatch->end = output.size();
-            return;
-        }
-
-        selectDrawing(colorIndex, 1, output);
-        const std::size_t start = output.size();
-        output.append("\x1b*pfa");
-        gks::hp::appendPosition(point, output);
-        output.push_back('D');
-        pointBatch = PointBatch{point, colorIndex, start, output.size(), false};
-    }
-
-    void selectDrawing(Gint colorIndex, int pattern, std::string &output) const
+    void selectDrawing(Gint colorIndex, Gint pattern, std::string &output) const override
     {
         std::string parameters;
         selectMode(colorIndex == 0 ? '1' : '2', parameters);
@@ -534,15 +565,6 @@ private:
     mutable gks::TerminalAttribute<int> labelDirection;
     mutable gks::TerminalAttribute<bool> labelDefaults;
     gks::TerminalAttribute<PatternRows> areaPattern;
-    struct PointBatch
-    {
-        Gpoint first;
-        Gint color;
-        std::size_t start;
-        std::size_t end;
-        bool multiple;
-    };
-    std::optional<PointBatch> pointBatch;
 };
 }
 

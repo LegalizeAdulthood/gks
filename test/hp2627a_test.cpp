@@ -262,6 +262,32 @@ TEST_F(TestHp2627aVectors, reselectsNativeDrawingStateAfterAShortWrite)
     EXPECT_EQ("\x1b*dC\x1b*m2a4x4B\x1b*pfa0,50 100,50Z", stream->output);
 }
 
+TEST_F(TestHp2627a, plotsANativeColorDotAtTheRasterEdge)
+{
+    const Gtran edge{{0, 1, 0, 1}, {0, 511, 0, 511}};
+    stream->output.clear();
+
+    const bool drawn = workstation->drawMarker({1, 389.0f / 511}, edge,
+        nullptr, GMK_DOT, 1, 6, 0);
+    ASSERT_TRUE(workstation->update());
+
+    ASSERT_TRUE(drawn);
+    EXPECT_EQ("\x1b*m2a6x1B\x1b*pfa511,389D", stream->output);
+}
+
+TEST_F(TestHp2627a, batchesOnlyDotsWithMatchingRealizedPens)
+{
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({0, 0}, transform, nullptr, GMK_DOT, 1, 4, 0));
+    ASSERT_TRUE(workstation->drawMarker({0.25f, 0.25f}, transform, nullptr, GMK_DOT, 1, 4, 0));
+    ASSERT_TRUE(workstation->drawMarker({0.5f, 0.5f}, transform, nullptr, GMK_DOT, 1, 2, 0));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m2a4x1B\x1b*m11B\x1b*pfb0,0 25,25Z"
+        "\x1b*m2x1B\x1b*pfa50,50D", stream->output);
+}
+
 TEST_F(TestHp2627a, hidesGraphicsOnClose)
 {
     stream->output.clear();
