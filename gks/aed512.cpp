@@ -4,6 +4,7 @@
 #include <gks/aed_cursor.h>
 #include <gks/aed_wire.h>
 #include <gks/character_terminal.h>
+#include <gks/raster_pattern.h>
 #include <gks/terminal_stroke.h>
 
 #include <algorithm>
@@ -14,6 +15,7 @@ namespace
 {
 using Rgb = std::array<unsigned char, 3>;
 using Position = std::array<Gint, 2>;
+using Stipple = std::array<unsigned char, 8>;
 
 struct LabelFont
 {
@@ -141,6 +143,8 @@ public:
         graphicsColor.outputCompleted(written);
         lineStyle.outputCompleted(written);
         alphaFont.outputCompleted(written);
+        stipple.outputCompleted(written);
+        stippleSelection.outputCompleted(written);
         if (written)
         {
             sent = desired;
@@ -162,7 +166,8 @@ public:
         if (profile.model == gks::aed::Model::Aed767)
         {
             // AAV 0 and SPF 0 select solid indexed graphics.
-            output.append("\x82\0\"\0", 4);
+            output.append("\x82\0", 2);
+            selectStipple(0, output);
         }
         selectLineStyle({255, 255}, output);
     }
@@ -354,13 +359,15 @@ public:
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
         std::string &output) override
     {
-        if (area.interior != GSOLID)
-        {
-            return false;
-        }
-        if (!gks::isAxisAlignedRectangle(area.points))
+        if (area.interior == GSOLID && !gks::isAxisAlignedRectangle(area.points))
         {
             return fillSolidPolygon(area, transform, output);
+        }
+        const bool patterned = profile.model == gks::aed::Model::Aed767
+            && area.interior == GPATTERN && area.indexedPattern;
+        if ((area.interior != GSOLID && !patterned) || !gks::isAxisAlignedRectangle(area.points))
+        {
+            return false;
         }
         const Gfloat scale = gks::workstationScale(transform);
         if (!(scale > 0) || !std::isfinite(scale))
@@ -379,11 +386,24 @@ public:
         const Gfloat left = std::ceil(std::max(0.0f, lower.x));
         const Gfloat bottom = std::ceil(std::max(0.0f, lower.y));
         const Gfloat right = std::floor(std::min(profile.raster.x - 1.0f, upper.x));
-        const Gfloat top = std::floor(std::min(profile.raster.y - 1.0f, upper.y));
-        if (left <= right && bottom <= top)
+        Gfloat top = std::floor(std::min(profile.raster.y - 1.0f, upper.y));
+        if (patterned)
         {
-            fillRectangle(point({left, bottom}), point({right, top}), area.colorIndex, output);
+            const Gpoint uncropped = gks::mapWorkstationPoint({a.x, std::max(a.y, b.y)},
+                transform, scale);
+            top = std::min(top, std::ceil(uncropped.y) - 1);
         }
+        if (left > right || bottom > top)
+        {
+            return true;
+        }
+        const Position first = point({left, bottom});
+        const Position last = point({right, top});
+        if (patterned)
+        {
+            return fillStipple(area, transform, scale, first, last, output);
+        }
+        fillRectangle(first, last, area.colorIndex, output);
         return true;
     }
 
@@ -714,7 +734,81 @@ private:
         return static_cast<Gint>(used.rend() - free - 1);
     }
 
+    void selectStipple(unsigned int slot, std::string &output)
+    {
+        if (stippleSelection.select(slot))
+        {
+            output.push_back('"');
+            gks::aed::appendByte(output, slot);
+        }
+    }
+
+    bool fillStipple(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
+        Position lower, Position upper, std::string &output)
+    {
+        const gks::RasterPattern grid = gks::realizeIndexedPattern(area, transform, scale, 0);
+        if (grid.width != 8 || grid.height != 8)
+        {
+            return false;
+        }
+        const auto wrap = [](int value) { return (value % 8 + 8) % 8; };
+        Stipple rows{};
+        Gint foreground = 0;
+        for (int y = 0; y < 8; ++y)
+        {
+            for (int x = 0; x < 8; ++x)
+            {
+                const Gint index = gks::indexedPatternColor(*area.indexedPattern, grid,
+                    wrap(x - grid.xOrigin), wrap(-y - grid.yOrigin));
+                if (index == 0)
+                {
+                    continue;
+                }
+                if (foreground != 0 && foreground != index)
+                {
+                    return false;
+                }
+                foreground = index;
+                rows[y] |= static_cast<unsigned char>(0x80 >> x);
+            }
+        }
+        // Equal rows have the same phase in either direction of the firmware's row scan.
+        if (foreground == 0 || !std::all_of(rows.begin(), rows.end(),
+                [&](unsigned char row) { return row == rows.front(); }))
+        {
+            return false;
+        }
+
+        fillRectangle(lower, upper, 0, output);
+        if (stipple.select(rows))
+        {
+            gks::aed::appendByte(output, 0x7f); // DSP in eight-bit command mode.
+            gks::aed::appendByte(output, 1);
+            for (unsigned char row : rows)
+            {
+                gks::aed::appendByte(output, row);
+            }
+        }
+        selectStipple(1, output);
+        emitRectangle(lower, upper, foreground, output);
+        selectStipple(0, output);
+        for (Gint x = lower[0]; x <= upper[0]; ++x)
+        {
+            if ((rows.front() & (0x80 >> (x % 8))) != 0)
+            {
+                shadow.fill(x, lower[1], x + 1, upper[1] + 1, foreground);
+            }
+        }
+        return true;
+    }
+
     void fillRectangle(Position lower, Position upper, Gint color, std::string &output)
+    {
+        emitRectangle(lower, upper, color, output);
+        shadow.fill(lower[0], lower[1], upper[0] + 1, upper[1] + 1, color);
+    }
+
+    void emitRectangle(Position lower, Position upper, Gint color, std::string &output)
     {
         suspendCursor(output);
         selectColor(color, output);
@@ -722,7 +816,6 @@ private:
         output.push_back('o');
         gks::aed::appendPoint(output, {upper[0], upper[1]});
         cap.select(upper);
-        shadow.fill(lower[0], lower[1], upper[0] + 1, upper[1] + 1, color);
     }
 
     void selectLineStyle(std::array<unsigned int, 2> style, std::string &output)
@@ -837,6 +930,8 @@ private:
     mutable gks::TerminalAttribute<Gint> graphicsColor;
     mutable gks::TerminalAttribute<const LabelFont *> alphaFont;
     gks::TerminalAttribute<std::array<unsigned int, 2>> lineStyle;
+    gks::TerminalAttribute<Stipple> stipple;
+    gks::TerminalAttribute<unsigned int> stippleSelection;
     mutable gks::aed::CursorInput cursor;
     std::array<Rgb, 256> desired{};
     std::array<Rgb, 256> sent{};

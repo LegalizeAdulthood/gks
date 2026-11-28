@@ -325,6 +325,62 @@ TEST_F(TestAed767LegacyDfp, usesScanlinesWhenThePolygonIsClipped)
     EXPECT_NE(std::string::npos, stream->output.find('A'));
 }
 
+class TestAed767Stipple : public TestAed767
+{
+protected:
+    gks::FillArea area{{{510, 510}, {519, 510}, {519, 518}, {510, 518}}, std::nullopt,
+        GPATTERN, 1, 4, {8, 0}, {0, 8}, {0, 0},
+        std::make_shared<gks::IndexedPattern>(gks::IndexedPattern{{8, 1},
+            {4, 0, 0, 0, 0, 0, 0, 0}})};
+};
+
+TEST_F(TestAed767Stipple, encodesMarksFromTheHighBitAtTheMemoryOrigin)
+{
+    stream->output.clear();
+
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    const std::string definition = std::string("\x7f\x01", 2) + std::string(8, '\x80');
+    EXPECT_NE(std::string::npos, stream->output.find(definition));
+}
+
+TEST_F(TestAed767Stipple, reusesTheDefinedPatternSlot)
+{
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find('\x7f'));
+}
+
+TEST_F(TestAed767Stipple, restoresSolidFillAfterAStipple)
+{
+    stream->output.clear();
+
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    ASSERT_GE(stream->output.size(), 2u);
+    EXPECT_EQ(std::string("\"\0", 2), stream->output.substr(stream->output.size() - 2));
+}
+
+TEST_F(TestAed767Stipple, recordsTheSolidBackgroundAndPatternPixels)
+{
+    stream->duplex = false;
+    Gint indices[2]{};
+
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+    ASSERT_TRUE(workstation->readPixels({512, 512}, {2, 1}, indices, 2));
+
+    EXPECT_EQ(4, indices[0]);
+    EXPECT_EQ(0, indices[1]);
+}
+
 TEST_F(TestAed767, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();
