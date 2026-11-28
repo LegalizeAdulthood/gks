@@ -187,6 +187,28 @@ TEST_F(TestAed512, usesSolidStrokesForUnsupportedNativeWidths)
     EXPECT_NE(std::string::npos, stream->output.find(std::string("A\0\x5a\x31", 4)));
 }
 
+TEST_F(TestAed512, plotsNativeDotsInTheRequestedIndexWithoutMovingCap)
+{
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({0.5f, 0.5f}, transform, nullptr, GMK_DOT, 1, 255, 0));
+    ASSERT_TRUE(workstation->drawMarker({0.5f, 0.5f}, transform, nullptr, GMK_DOT, 1, 15, 0));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("Q\0\x32\x32T\xffT\x0f", 8), stream->output);
+}
+
+TEST_F(TestAed512, drawsANativeCircleAtTheMarkerCenter)
+{
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({0.5f, 0.5f}, transform, nullptr,
+        GMK_CIRCLE, 1, 2, 3));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("Q\0\x32\x32" "C\x02O\x03", 8), stream->output);
+}
+
 TEST(TestAedWire, packsTheManualMoveExample)
 {
     std::string bytes = "Q";

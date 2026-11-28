@@ -112,6 +112,39 @@ public:
         });
     }
 
+    bool drawMarker(const Gpoint &center, Gint type, Gint color, std::string &output) override
+    {
+        constexpr Gint radius = static_cast<Gint>(gks::nominalMarkerRadius);
+        if (type != GMK_DOT && type != GMK_CIRCLE)
+        {
+            return false;
+        }
+        const Position position = point(center);
+        const Gint margin = type == GMK_CIRCLE ? radius : 0;
+        if (position[0] < margin || position[0] >= gks::aed512Width - margin
+            || position[1] < margin || position[1] >= height - margin)
+        {
+            return false;
+        }
+        move(position, output);
+        if (type == GMK_DOT)
+        {
+            output.push_back('T');
+            gks::aed::appendByte(output, static_cast<unsigned int>(color));
+            shadow.fill(position[0], position[1], position[0] + 1, position[1] + 1, color);
+        }
+        else
+        {
+            selectColor(color, output);
+            selectLineStyle({255, 255}, output);
+            output.push_back('O');
+            gks::aed::appendByte(output, radius);
+            shadow.forget(position[0] - radius, position[1] - radius,
+                position[0] + radius + 1, position[1] + radius + 1);
+        }
+        return true;
+    }
+
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
