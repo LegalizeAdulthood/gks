@@ -295,6 +295,7 @@ public:
         linePattern.outputCompleted(written);
         textPen.outputCompleted(written);
         areaSelector.outputCompleted(written);
+        boundaryDisabled.outputCompleted(written);
     }
 
     void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint color,
@@ -359,17 +360,75 @@ public:
         std::string &output) override
     {
         const Gfloat scale = gks::workstationScale(transform);
-        if (area.interior != GSOLID || area.indexedPattern || !(scale > 0) || !std::isfinite(scale)
-            || !isRectangle(area.points))
+        if (area.interior != GSOLID || area.indexedPattern || !(scale > 0) || !std::isfinite(scale))
         {
             return false;
         }
-        const PixelRectangle pixels = clipRectangle(area, transform, scale);
-        appendSolidRectangle(pixels, pens[area.colorIndex], output);
+        const Gint pen = pens[area.colorIndex];
+        if (isRectangle(area.points))
+        {
+            appendSolidRectangle(clipRectangle(area, transform, scale), pen, output);
+            return true;
+        }
+        const std::size_t edges = polygonEdges(area, transform, scale);
+        if (edges == 0)
+        {
+            return false;
+        }
+        std::string parameters;
+        selectSolidFill(pen, parameters);
+        appendNativePolygon(area, transform, scale, edges, parameters, output);
         return true;
     }
 
 private:
+    std::size_t polygonEdges(const gks::FillArea &area, const Gtran &transform, Gfloat scale) const
+    {
+        std::size_t edges = area.points.size();
+        if (edges > 1 && area.points.front().x == area.points.back().x
+            && area.points.front().y == area.points.back().y)
+        {
+            --edges;
+        }
+        if (edges < 3 || edges > 148)
+        {
+            return 0;
+        }
+        const auto contains = [](const Glimit &bounds, const Gpoint &point) {
+            return point.x >= bounds.xmin && point.x <= bounds.xmax
+                && point.y >= bounds.ymin && point.y <= bounds.ymax;
+        };
+        const Glimit rasterBounds{0, dimensions.x - 1.0f, 0, dimensions.y - 1.0f};
+        const bool inside = std::all_of(area.points.begin(), area.points.end(),
+            [&](const Gpoint &point) {
+                return contains(transform.w, point) && (!area.clip || contains(*area.clip, point))
+                    && contains(rasterBounds, gks::mapWorkstationPoint(point, transform, scale));
+            });
+        return inside ? edges : 0;
+    }
+
+    void appendNativePolygon(const gks::FillArea &area, const Gtran &transform,
+        Gfloat scale, std::size_t edges, std::string &parameters, std::string &output)
+    {
+        interruptCursorRead();
+        pointBatch.reset();
+        if (boundaryDisabled.select(true))
+        {
+            parameters.push_back('h');
+        }
+        gks::hp::appendModeCommand(parameters, output);
+        output.append("\x1b*pfas");
+        for (std::size_t i = 0; i < edges; ++i)
+        {
+            if (i != 0)
+            {
+                output.push_back(' ');
+            }
+            gks::hp::appendPosition(gks::mapWorkstationPoint(area.points[i], transform, scale), output);
+        }
+        output.push_back('T');
+    }
+
     void appendSolidRectangle(const PixelRectangle &pixels, Gint pen, std::string &output)
     {
         if (pixels.left > pixels.right || pixels.bottom > pixels.top)
@@ -429,6 +488,7 @@ private:
     mutable gks::TerminalAttribute<Gint> linePattern;
     mutable gks::TerminalAttribute<Gint> textPen;
     gks::TerminalAttribute<Gint> areaSelector;
+    gks::TerminalAttribute<bool> boundaryDisabled;
     std::array<Gint, gks::hp2627a::colors.size()> pens{0, 1, 2, 3, 4, 5, 6, 7};
     gks::TerminalAttribute<Gint> background;
 };

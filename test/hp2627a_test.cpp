@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <ostream>
 
 namespace
@@ -364,6 +365,50 @@ TEST_F(TestHp2627aFill, usesANativeDotForAClippedSinglePixel)
 
     EXPECT_EQ("\x1b*m2a4x1B\x1b*pfa25,25D", stream->output);
 }
+
+TEST_F(TestHp2627aFill, closesNativePolygonsWithTheBoundaryPenDisabled)
+{
+    area.points.pop_back();
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m2a4x1gH\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+
+TEST_F(TestHp2627aFill, fallsBackWhenAPolygonCrossesTheClip)
+{
+    area.points.pop_back();
+    area.clip = Glimit{0.5f, 1, 0, 1};
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa50,"));
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
+}
+
+class TestHp2627aPolygonCapacity : public TestHp2627aFill,
+    public testing::WithParamInterface<std::size_t> {};
+
+TEST_P(TestHp2627aPolygonCapacity, usesTheDocumentedEdgeLimit)
+{
+    const std::size_t edges = GetParam();
+    area.points.clear();
+    for (std::size_t i = 0; i < edges; ++i)
+    {
+        const double angle = static_cast<double>(i) * 6.28318530718 / edges;
+        area.points.push_back({0.5f + 0.3f * static_cast<Gfloat>(std::cos(angle)),
+            0.5f + 0.3f * static_cast<Gfloat>(std::sin(angle))});
+    }
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ(edges <= 148, stream->output.find("\x1b*pfas") != std::string::npos);
+}
+
+INSTANTIATE_TEST_SUITE_P(Edges, TestHp2627aPolygonCapacity, testing::Values(148u, 149u));
 
 TEST_F(TestHp2627a, hidesGraphicsOnClose)
 {
