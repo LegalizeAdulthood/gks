@@ -8,6 +8,8 @@ add_library(gks
     hp2623a.cpp
     hp2648a.cpp
     hpgl.cpp
+    calcomp81.cpp
+    private/gks/calcomp81.h
     private/gks/hpgl.h
     private/gks/hp2623a.h
     private/gks/hp2627a.h
