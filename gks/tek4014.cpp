@@ -146,6 +146,13 @@ public:
         const Gpoint coordinateScale = wyse ? Gpoint{639.0f / 1023, 479.0f / 780}
             : Gpoint{scale, scale};
         gin.begin(prompt.function, coordinateScale, output, !wyse);
+        previousEcho.clear();
+        previousCursor = 0;
+        if (wyse && prompt.echo == GECHO && !prompt.initialText.empty()
+            && prompt.function == GFN_REQUEST_STRING)
+        {
+            echoInput(prompt.initialText, prompt.initialText.size(), output);
+        }
         continuousGin = wyse && prompt.continuous && gks::usesGraphicsCursor(prompt.function);
         sampleGin = continuousGin && prompt.mode == GSAMPLE;
         needsGin = false;
@@ -185,6 +192,25 @@ public:
             }
         }
         return gin.decode(bytes, output);
+    }
+
+    void echoInput(std::string_view response, std::size_t cursor, std::string &output) override
+    {
+        if (!wyse || (previousEcho == response && previousCursor == cursor))
+        {
+            return;
+        }
+        if (previousEcho.empty())
+        {
+            output.push_back('\r');
+        }
+        output.append(previousCursor, '\b');
+        output.append(response);
+        const std::size_t end = std::max(response.size(), previousEcho.size());
+        output.append(end - response.size(), ' ');
+        output.append(end - cursor, '\b');
+        previousEcho.assign(response);
+        previousCursor = cursor;
     }
 
     void endInput(std::string &output) override
@@ -520,6 +546,8 @@ private:
     bool sampleGin = false;
     bool continuousGin = false;
     bool inquiriesOutstanding = false;
+    std::string previousEcho;
+    std::size_t previousCursor = 0;
     bool usedWriteThrough = false;
 };
 } // namespace

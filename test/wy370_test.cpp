@@ -2,9 +2,12 @@
 #include <gks/request_input.h>
 
 #include <TestGKSOpen.h>
+#include <error.h>
 #include <hp_test_stream.h>
 
 #include <gtest/gtest.h>
+
+#include <ostream>
 
 namespace
 {
@@ -433,6 +436,244 @@ TEST_F(TestWy370, rearmsAnEventCursorAfterOutput)
 
     input->stopContinuousInput();
 }
+
+class TestWy370Gks : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 24;
+    Hp2393aStream *stream = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            stream->duplex = true;
+            return gks::openWy370WithSink(std::move(sink));
+        });
+        const Gint opened = gopenws(wsId, nullptr, GWSTYPE_WY370);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, opened);
+        stream->output.clear();
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        TestGKSOpen::TearDown();
+    }
+};
+
+TEST_F(TestWy370Gks, echoesStringEditsWhenRequested)
+{
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GREQUEST, GECHO));
+    stream->replies = {"ax\bb\r"};
+    Gchar value[8]{};
+    Gistat status{};
+
+    ASSERT_EQ(GERROR_NONE, greqstring(wsId, 1, value, sizeof(value), &status));
+
+    EXPECT_NE(std::string::npos, stream->output.find("ab"));
+}
+
+TEST_F(TestWy370Gks, suppressesStringEchoWhenRequested)
+{
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GREQUEST, GNOECHO));
+    stream->replies = {"ab\r"};
+    Gchar value[8]{};
+    Gistat status{};
+
+    ASSERT_EQ(GERROR_NONE, greqstring(wsId, 1, value, sizeof(value), &status));
+
+    EXPECT_EQ(std::string::npos, stream->output.find("ab"));
+}
+
+TEST_F(TestWy370Gks, replaysRetainedVectorsWhenTheRealizedColorChanges)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint path[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, path));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    stream->output.clear();
+    Gcobundl red{1, 0, 0};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &red));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b[49;1x"));
+}
+
+struct Wy370InputCase
+{
+    Giclass type;
+    const char *name;
+    Gint (*setMode)(Gint wsId, Gint device, Gimode mode, Gesw echo);
+    const char *keys;
+};
+
+void PrintTo(const Wy370InputCase &input, std::ostream *output)
+{
+    *output << input.name;
+}
+
+class TestWy370Input : public TestWy370Gks, public testing::WithParamInterface<Wy370InputCase>
+{
+protected:
+    void enqueue(Gimode mode)
+    {
+        const Wy370InputCase &input = GetParam();
+        if (input.type == GPICK)
+        {
+            ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+            ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+            Gpoint path[]{{0, 0}, {1, 1}};
+            ASSERT_EQ(GERROR_NONE, gpolyline(2, path));
+            ASSERT_EQ(GERROR_NONE, gcloseseg());
+            ASSERT_EQ(GERROR_NONE, gsetdet(1, GDETECTABLE));
+        }
+        ASSERT_EQ(GERROR_NONE, input.setMode(wsId, 1, mode, GECHO));
+        if (input.keys)
+        {
+            const std::string keys(input.keys);
+            stream->replies = {mode == GSAMPLE ? keys : keys + '\r'};
+            return;
+        }
+        const std::string reply = mode == GSAMPLE ? ", ,'"
+            : "., ,'";
+        stream->replies.push_back(reply.substr(0, 1));
+        stream->replies.push_back(reply.substr(1));
+    }
+
+    bool requestedMeasure(Giclass type)
+    {
+        switch (type)
+        {
+        case GLOCATOR:
+        {
+            Gqloc value{};
+            return greqloc(wsId, 1, &value) == GERROR_NONE && value.status == GOK
+                && value.loc.position.x > 0.4f;
+        }
+        case GISTROKE:
+        {
+            Gpoint point[2]{};
+            Gqstroke value{};
+            return greqstroke(wsId, 1, point, 2, &value) == GERROR_NONE
+                && value.status == GOK && value.count == 1;
+        }
+        case GVALUATOR:
+        {
+            Gqval value{};
+            return greqval(wsId, 1, &value) == GERROR_NONE
+                && value.status == GOK && value.value == 0.25f;
+        }
+        case GCHOICE:
+        {
+            Gchoice value{};
+            return greqchoice(wsId, 1, &value) == GERROR_NONE && value.choice == 3;
+        }
+        case GPICK:
+        {
+            Gqpick value{};
+            return greqpick(wsId, 1, &value) == GERROR_NONE
+                && value.status == GP_OK && value.pick.segment == 1;
+        }
+        case GISTRING:
+        {
+            char value[3]{};
+            Gistat status{};
+            return greqstring(wsId, 1, value, sizeof(value), &status) == GERROR_NONE
+                && status == GOK && std::string_view(value) == "ab";
+        }
+        default:
+            return false;
+        }
+    }
+
+    bool sampledMeasure(Giclass type)
+    {
+        switch (type)
+        {
+        case GLOCATOR:
+        {
+            Gloc value{};
+            return gsampleloc(wsId, 1, &value) == GERROR_NONE && value.position.x > 0.4f;
+        }
+        case GISTROKE:
+        {
+            Gpoint point[2]{};
+            Gqstroke value{};
+            return gsamplestroke(wsId, 1, point, 2, &value) == GERROR_NONE && value.count == 1;
+        }
+        case GVALUATOR:
+        {
+            Gfloat value{};
+            return gsampleval(wsId, 1, &value) == GERROR_NONE && value == 0.25f;
+        }
+        case GCHOICE:
+        {
+            Gchoice value{};
+            return gsamplechoice(wsId, 1, &value) == GERROR_NONE && value.choice == 3;
+        }
+        case GPICK:
+        {
+            Gqpick value{};
+            return gsamplepick(wsId, 1, &value) == GERROR_NONE
+                && value.status == GP_OK && value.pick.segment == 1;
+        }
+        case GISTRING:
+        {
+            char value[3]{};
+            return gsamplestring(wsId, 1, value, sizeof(value)) == GERROR_NONE
+                && std::string_view(value) == "ab";
+        }
+        default:
+            return false;
+        }
+    }
+};
+
+TEST_P(TestWy370Input, requestsTheLogicalMeasure)
+{
+    enqueue(GREQUEST);
+
+    EXPECT_TRUE(requestedMeasure(GetParam().type));
+}
+
+TEST_P(TestWy370Input, samplesTheLogicalMeasure)
+{
+    enqueue(GSAMPLE);
+
+    EXPECT_TRUE(sampledMeasure(GetParam().type));
+}
+
+TEST_P(TestWy370Input, queuesTheSubscribedClass)
+{
+    enqueue(GEVENT);
+    Gevent event{};
+
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+
+    EXPECT_EQ(GetParam().type, event.inputClass);
+}
+
+INSTANTIATE_TEST_SUITE_P(Classes, TestWy370Input, testing::Values(
+    Wy370InputCase{GLOCATOR, "Locator", gsetlocmode, nullptr},
+    Wy370InputCase{GISTROKE, "Stroke", gsetstrokemode, nullptr},
+    Wy370InputCase{GVALUATOR, "Valuator", gsetvalmode, "0.25"},
+    Wy370InputCase{GCHOICE, "Choice", gsetchoicemode, "3"},
+    Wy370InputCase{GPICK, "Pick", gsetpickmode, nullptr},
+    Wy370InputCase{GISTRING, "String", gsetstringmode, "ax\b" "b"}),
+    [](const testing::TestParamInfo<Wy370InputCase> &info) { return info.param.name; });
+
 
 INSTANTIATE_TEST_SUITE_P(TekCoordinates, TestWy370AddressWidth, testing::Bool());
 } // namespace
