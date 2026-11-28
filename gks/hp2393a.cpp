@@ -98,6 +98,41 @@ std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &tran
     return NativeLabel{origin, static_cast<int>(size), static_cast<int>(axes - labelAxes) + 1};
 }
 
+template<int period>
+std::optional<std::array<Gint, period * period>> indexedTile(
+    const gks::FillArea &area, const Gtran &transform, Gfloat scale)
+{
+    const gks::RasterPattern grid = gks::realizeIndexedPattern(area, transform, scale, 0);
+    if (grid.width != period || grid.height != period)
+    {
+        return std::nullopt;
+    }
+    std::array<Gint, period * period> tile{};
+    const auto wrap = [](int value) { return (value % period + period) % period; };
+    // The terminal numbers rows upward from the bottom.
+    for (int y = 0; y < period; ++y)
+    {
+        for (int x = 0; x < period; ++x)
+        {
+            tile[y * period + x] = gks::indexedPatternColor(*area.indexedPattern, grid,
+                wrap(x - grid.xOrigin), wrap(-y - grid.yOrigin));
+        }
+    }
+    return tile;
+}
+
+template<typename Foreground>
+std::array<unsigned, 8> binaryPatternRows(const std::array<Gint, 64> &tile,
+    const Foreground &foreground)
+{
+    std::array<unsigned, 8> rows{};
+    for (std::size_t i = 0; i < tile.size(); ++i)
+    {
+        rows[i / 8] |= static_cast<unsigned>(foreground(tile[i])) << (7 - i % 8);
+    }
+    return rows;
+}
+
 class Hp239xProtocol : public gks::TerminalProtocol
 {
 public:
@@ -409,28 +444,26 @@ protected:
             bottomRow - cell.top + 1, color == 0 ? 0 : 1);
     }
 
-    bool fillIndexedPolygon(const gks::FillArea &area, const Gtran &transform,
+    virtual bool fillIndexedPolygon(const gks::FillArea &area, const Gtran &transform,
         Gfloat scale, std::string &output)
     {
-        static constexpr int period = 8;
-        const gks::RasterPattern grid = gks::realizeIndexedPattern(area, transform, scale, 0);
-        if (grid.width != period || grid.height != period)
+        const std::optional<std::array<Gint, 64>> tile = indexedTile<8>(area, transform, scale);
+        if (!tile)
         {
             return false;
         }
-        std::array<unsigned, period> rows{};
-        const auto wrap = [](int value) { return (value % period + period) % period; };
-        // HP row zero is at the bottom, with the most significant bit on the left.
-        for (int y = 0; y < period; ++y)
-        {
-            for (int x = 0; x < period; ++x)
-            {
-                const Gint color = gks::indexedPatternColor(*area.indexedPattern, grid,
-                    wrap(x - grid.xOrigin), wrap(-y - grid.yOrigin));
-                rows[y] |= static_cast<unsigned>(color != 0) << (period - 1 - x);
-            }
-        }
         invalidateGraphics();
+        appendPatternRows(binaryPatternRows(*tile, [](Gint color) { return color != 0; }), output);
+        std::string parameters;
+        selectMode('4', parameters); // Jam writes the foreground and background bits.
+        selectAreaPattern(2, parameters);
+        gks::hp::appendModeCommand(parameters, output);
+        appendPolygon(area.points, transform, scale, output);
+        return true;
+    }
+
+    void appendPatternRows(const std::array<unsigned, 8> &rows, std::string &output)
+    {
         if (patternRows.select(rows))
         {
             output.append("\x1b*m");
@@ -442,12 +475,6 @@ protected:
             }
             output.push_back('D');
         }
-        std::string parameters;
-        selectMode('4', parameters); // Jam writes the foreground and background bits.
-        selectAreaPattern(2, parameters);
-        gks::hp::appendModeCommand(parameters, output);
-        appendPolygon(area.points, transform, scale, output);
-        return true;
     }
 
     static bool canFillPolygon(const gks::FillArea &area, const Gtran &transform,
@@ -590,6 +617,7 @@ public:
         textPen.outputCompleted(written);
         backgroundPen.outputCompleted(written);
         boundaryPen.outputCompleted(written);
+        secondaryPen.outputCompleted(written);
         for (gks::TerminalAttribute<ColorLevels> &entry : palette)
         {
             entry.outputCompleted(written);
@@ -609,14 +637,6 @@ public:
     bool supportsRequests() const override { return false; }
     bool supportsContinuousInput() const override { return false; }
     bool supportsPixelReadback() const override { return false; }
-    bool supportsVectorFill() const override { return true; }
-
-    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
-        std::string &output) override
-    {
-        return !area.indexedPattern && Hp239xProtocol::nativeFillArea(area, transform, output);
-    }
-
     void clear(std::string &output) override
     {
         if (backgroundPen.select(true))
@@ -657,6 +677,37 @@ private:
     mutable gks::TerminalAttribute<Gint> primaryPen;
     mutable gks::TerminalAttribute<Gint> textPen;
 
+    bool fillIndexedPolygon(const gks::FillArea &area, const Gtran &transform,
+        Gfloat scale, std::string &output) override
+    {
+        const std::optional<std::array<Gint, 64>> tile = indexedTile<8>(area, transform, scale);
+        if (!tile)
+        {
+            return false;
+        }
+        const auto [low, high] = std::minmax_element(tile->begin(), tile->end());
+        if (std::any_of(tile->begin(), tile->end(),
+            [&](Gint index) { return index != *low && index != *high; }))
+        {
+            return false;
+        }
+        invalidateGraphics();
+        appendPatternRows(binaryPatternRows(*tile, [&](Gint index) { return index == *high; }),
+            output);
+        std::string parameters;
+        selectMode('4', parameters);
+        selectPrimaryPen(*high, parameters);
+        if (secondaryPen.select(*low))
+        {
+            parameters.append(std::to_string(*low)).push_back('y');
+        }
+        prepareFill(parameters);
+        selectAreaPattern(2, parameters);
+        gks::hp::appendModeCommand(parameters, output);
+        appendPolygon(area.points, transform, scale, output);
+        return true;
+    }
+
     void prepareFill(std::string &parameters) override
     {
         if (boundaryPen.select(false))
@@ -667,6 +718,7 @@ private:
 
     gks::TerminalAttribute<bool> backgroundPen;
     gks::TerminalAttribute<bool> boundaryPen;
+    gks::TerminalAttribute<Gint> secondaryPen;
 
     void appendPaletteEntry(std::size_t index, const ColorLevels &levels, std::string &output)
     {

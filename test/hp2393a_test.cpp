@@ -1388,3 +1388,85 @@ TEST_F(TestHp2397aFill, retainsTheBoundaryAndPrimaryPenStateBetweenFills)
     EXPECT_EQ("\x1b*pfas25,25 75,25 75,75T", stream->output);
 }
 }
+
+namespace
+{
+class TestHp2397aPattern : public TestHp2397aFill
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2397aFill::SetUp());
+        std::vector<Gint> colors(64, 2);
+        for (std::size_t row = 0; row < 8; ++row)
+        {
+            colors[row * 8] = 6;
+        }
+        area.interior = GPATTERN;
+        area.patternWidth = {0.08f, 0};
+        area.patternHeight = {0, 0.08f};
+        area.patternReference = {0.02f, 0};
+        area.indexedPattern = std::make_shared<gks::IndexedPattern>(
+            gks::IndexedPattern{{8, 8}, std::move(colors)});
+        stream->output.clear();
+    }
+};
+
+TEST_F(TestHp2397aPattern, downloadsAShiftedTileAndSelectsBothMixes)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m32 32 32 32 32 32 32 32D\x1b*m4a6x2yh2G"
+        "\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+
+TEST_F(TestHp2397aPattern, reusesTheTileAndBothPenMixes)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+
+TEST_F(TestHp2397aPattern, restoresSolidFillModeAfterJam2)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    stream->output.clear();
+    area.indexedPattern.reset();
+    area.interior = GSOLID;
+    area.colorIndex = 6;
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m2a1G\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+
+TEST_F(TestHp2397aPattern, fallsBackForAThreeColorEightByEightTile)
+{
+    std::shared_ptr<gks::IndexedPattern> pattern =
+        std::make_shared<gks::IndexedPattern>(*area.indexedPattern);
+    pattern->colors[1] = 3;
+    area.indexedPattern = pattern;
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
+}
+
+TEST_F(TestHp2397aType, exposesThePredefinedCheckerboard)
+{
+    Gint colors[64]{};
+    Gptbundl pattern{{}, colors};
+
+    const Gint status = ginqpredpatrep(GWSTYPE_HP2397A, 1, 64, &pattern);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(8, pattern.dimensions.x_dim);
+    EXPECT_EQ(8, pattern.dimensions.y_dim);
+    EXPECT_EQ(1, colors[0]);
+    EXPECT_EQ(0, colors[1]);
+}
+}
