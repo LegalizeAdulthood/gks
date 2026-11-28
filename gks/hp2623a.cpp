@@ -490,6 +490,17 @@ std::unique_ptr<gks::Workstation> gks::openHp2623aWithSink(std::unique_ptr<Termi
         Gipoint{hp2623aWidth, hp2623aHeight});
 }
 
+Gint gks::hp2627a::realizePen(const Gcobundl &color)
+{
+    return (color.red >= 0.5f ? 1 : 0) | (color.green >= 0.5f ? 2 : 0)
+        | (color.blue >= 0.5f ? 4 : 0);
+}
+
+Gcobundl gks::hp2627a::realizeColor(const Gcobundl &color)
+{
+    return colors[realizePen(color)];
+}
+
 bool gks::hp2627a::checkStatus(TerminalByteSink &sink, Report report, hp2393a::StatusFormat format)
 {
     if (!sink.supportsRead())

@@ -548,8 +548,12 @@ WorkstationType hp2623aWorkstationType()
 
 WorkstationType hp2627aWorkstationType()
 {
-    return polylineWorkstation(GWSTYPE_HP2627A, gks::hp2623aWidth,
-        gks::hp2623aHeight, gks::openHp2627a, {8, GCOLOR, 0}, nullptr);
+    constexpr Gint colors = static_cast<Gint>(gks::hp2627a::colors.size());
+    WorkstationType type = polylineWorkstation(GWSTYPE_HP2627A, gks::hp2623aWidth,
+        gks::hp2623aHeight, gks::openHp2627a, {colors, GCOLOR, colors}, gks::hp2627a::colors.data());
+    type.realizeColor = gks::hp2627a::realizeColor;
+    type.redrawOnColorChange = true;
+    return type;
 }
 
 WorkstationType hp2648aWorkstationType()

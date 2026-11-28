@@ -83,6 +83,76 @@ TEST_F(TestHp2627aType, advertisesEightColors)
     EXPECT_EQ(8, facilities.colors);
 }
 
+class TestHp2627aOpen : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 21;
+    Hp2393aStream *stream = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            return gks::openHp2627aWithSink(std::move(sink));
+        });
+        const Gint result = gopenws(wsId, nullptr, GWSTYPE_HP2627A);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, result);
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        TestGKSOpen::TearDown();
+    }
+};
+
+TEST_F(TestHp2627aOpen, realizesTheNearestFixedColor)
+{
+    Gcobundl request{0.9f, 0.1f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &request));
+    Gcobundl realized{};
+
+    const Gint result = ginqcolorrepvalue(wsId, 2, GREALIZED, &realized);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(1.0f, realized.red);
+    EXPECT_EQ(0.0f, realized.green);
+    EXPECT_EQ(1.0f, realized.blue);
+}
+
+TEST_F(TestHp2627aOpen, retainsTheRequestedColor)
+{
+    Gcobundl request{0.2f, 0.3f, 0.4f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 6, &request));
+    Gcobundl stored{};
+
+    const Gint result = ginqcolorrepvalue(wsId, 6, GSET, &stored);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(request.red, stored.red);
+    EXPECT_EQ(request.green, stored.green);
+    EXPECT_EQ(request.blue, stored.blue);
+}
+
+TEST_F(TestHp2627aType, reportsTheFixedBluePen)
+{
+    Gcobundl color{};
+
+    const Gint result = ginqpredcolorrep(GWSTYPE_HP2627A, 4, &color);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(0.0f, color.red);
+    EXPECT_EQ(0.0f, color.green);
+    EXPECT_EQ(1.0f, color.blue);
+}
+
 class TestHp2627a : public testing::Test
 {
 protected:
