@@ -255,7 +255,7 @@ public:
             {
                 const Gint color = array.colorAt(column, row);
                 // The 4010 has no write-through beam mode.
-                if (color == 0 && !hasWriteThrough())
+                if (!wyse && color == 0 && !hasWriteThrough())
                 {
                     continue;
                 }
@@ -263,7 +263,11 @@ public:
                     array.cellRectangle(column, row), transform, scale, bottomRow, bounds);
                 if (cell)
                 {
-                    if (hasNativeLineStyles() && color != 0)
+                    if (wyse)
+                    {
+                        selectColors(color, output);
+                    }
+                    if (hasNativeLineStyles() && (color != 0 || wyse))
                     {
                         selectVectorMode(solidVectors, output);
                     }
@@ -275,7 +279,10 @@ public:
         }
     }
 
-    Gint realizeFillColor(Gint colorIndex) const override { return colorIndex <= 1 ? colorIndex : 1; }
+    Gint realizeFillColor(Gint colorIndex) const override
+    {
+        return wyse || colorIndex <= 1 ? colorIndex : 1;
+    }
 
     bool supportsVectorFill() const override { return true; }
 

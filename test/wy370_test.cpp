@@ -272,5 +272,42 @@ TEST_F(TestWy370, usesStrokesWhenAlphaTextCannotFitTheClip)
 INSTANTIATE_TEST_SUITE_P(AlphaLayouts, TestWy370Alpha,
     testing::Values(std::pair<int, int>{8, ':'}, std::pair<int, int>{13, '8'}));
 
+TEST_F(TestWy370, fillsWithTheRequestedIndexedColor)
+{
+    open();
+    stream->output.clear();
+    const gks::FillArea area{{{10, 10}, {15, 10}, {15, 15}, {10, 15}}, {},
+        GSOLID, 1, 49, {}, {}, {}, {}};
+
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b[49;1x"));
+}
+
+TEST_F(TestWy370, includesBackgroundCellsInIndexedRendering)
+{
+    open();
+    stream->output.clear();
+    const gks::CellArray array{{{0, 2}, {4, 0}}, {2, 1}, 2, {49, 0}, {}};
+
+    workstation->cellArray(array, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b[1;1x"));
+}
+
+TEST_F(TestWy370, doesNotChangeColorForCellsOutsideTheClip)
+{
+    open();
+    stream->output.clear();
+    const gks::CellArray array{{{0, 2}, {4, 0}}, {2, 1}, 2, {49, 0}, Glimit{5, 10, 5, 10}};
+
+    workstation->cellArray(array, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
 INSTANTIATE_TEST_SUITE_P(TekCoordinates, TestWy370AddressWidth, testing::Bool());
 } // namespace
