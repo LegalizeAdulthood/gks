@@ -221,6 +221,43 @@ public:
         return true;
     }
 
+    bool supportsPixelReadback() const override { return true; }
+
+    bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *indices,
+        std::size_t stride) const override
+    {
+        return validRead(upperLeft, dimensions, indices, stride)
+            && shadow.read(upperLeft, dimensions, indices, stride);
+    }
+
+    bool readPixelsFromStream(gks::TerminalByteSink &sink, Gipoint upperLeft,
+        Gipoint dimensions, Gint *indices, std::size_t stride) const override
+    {
+        if (!validRead(upperLeft, dimensions, indices, stride))
+        {
+            return false;
+        }
+        if (dimensions.x != 1 || dimensions.y != 1)
+        {
+            return readPixels(upperLeft, dimensions, indices, stride);
+        }
+        std::string command;
+        move({upperLeft.x, upperLeft.y}, command);
+        command.push_back('Y');
+        if (!writeQuery(sink, command))
+        {
+            return false;
+        }
+        char pixel = 0;
+        if (!readExact(sink, &pixel, 1))
+        {
+            cap.outputCompleted(false);
+            return false;
+        }
+        *indices = static_cast<unsigned char>(pixel);
+        return true;
+    }
+
     bool supportsVectorFill() const override { return true; }
 
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
@@ -340,6 +377,38 @@ public:
     }
 
 private:
+    bool validRead(Gipoint upperLeft, Gipoint dimensions, const Gint *indices,
+        std::size_t stride) const
+    {
+        return indices && upperLeft.x >= 0 && upperLeft.y < height
+            && dimensions.x > 0 && dimensions.x <= gks::aed512Width - upperLeft.x
+            && dimensions.y > 0 && upperLeft.y >= dimensions.y - 1
+            && stride >= static_cast<std::size_t>(dimensions.x);
+    }
+
+    bool writeQuery(gks::TerminalByteSink &sink, const std::string &command) const
+    {
+        const bool written = gks::writeTerminalBytes(sink, command);
+        cap.outputCompleted(written);
+        return written;
+    }
+
+    static bool readExact(gks::TerminalByteSink &sink, char *output, std::size_t length)
+    {
+        while (length > 0)
+        {
+            const gks::TerminalReadResult result = sink.readSome(output, length);
+            if (result.status != gks::TerminalReadStatus::Data || result.count == 0
+                || result.count > length)
+            {
+                return false;
+            }
+            output += result.count;
+            length -= result.count;
+        }
+        return true;
+    }
+
     void writeRow(Position start, const Gint *first, const Gint *last, std::string &output)
     {
         move(start, output);

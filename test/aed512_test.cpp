@@ -280,6 +280,40 @@ TEST_F(TestAed512, usesRunsForRepeatedPaletteIndices)
     EXPECT_EQ(std::string("Q\0\0\x03r\0\x27\x03\\\x28\xc8\0", 12), stream->output);
 }
 
+TEST_F(TestAed512, readsOneBinaryPixelAndLeavesTheNextByteQueued)
+{
+    Gint pixel = -1;
+    stream->replies.emplace_back("\xff" "K", 2);
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->readPixels({511, 482}, {1, 1}, &pixel, 1));
+
+    EXPECT_EQ(255, pixel);
+    EXPECT_EQ(std::string("Q\x11\xff\xe2Y", 5), stream->output);
+    ASSERT_FALSE(stream->replies.empty());
+    EXPECT_EQ("K", stream->replies.front());
+}
+
+TEST_F(TestAed512, preservesThePixelOnAClosedReply)
+{
+    Gint pixel = -1;
+
+    EXPECT_FALSE(workstation->readPixels({0, 0}, {1, 1}, &pixel, 1));
+
+    EXPECT_EQ(-1, pixel);
+}
+
+TEST_F(TestAed512, reportsKnownClearPixelsForWriteOnlyConnections)
+{
+    stream->duplex = false;
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    Gint pixel = -1;
+
+    ASSERT_TRUE(workstation->readPixels({0, 0}, {1, 1}, &pixel, 1));
+
+    EXPECT_EQ(0, pixel);
+}
+
 TEST(TestAedWire, packsTheManualMoveExample)
 {
     std::string bytes = "Q";
