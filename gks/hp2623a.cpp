@@ -230,6 +230,8 @@ public:
     }
 
 protected:
+    bool supportsExtendedSelect() const override { return false; }
+
     virtual void selectDrawing(Gint color, Gint pattern, std::string &output) const = 0;
 
     void appendLabelSettings(const gks::hp::NativeLabel &label, std::string &parameters) const
@@ -875,8 +877,6 @@ public:
     }
 
 private:
-    bool supportsExtendedSelect() const override { return false; }
-
     void recordRectangle(const PixelRectangle &pixels, Gint color)
     {
         raster.fill(pixels.left, pixels.bottom, pixels.right + 1, pixels.top + 1, color != 0);
