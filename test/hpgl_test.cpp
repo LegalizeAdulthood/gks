@@ -218,4 +218,31 @@ TEST_F(TestHpgl, letsSharedVectorsHandleAClippedCircle)
     EXPECT_FALSE(drawn);
 }
 
+TEST_F(TestHpgl, rendersStrokeTextWithTheSelectedPen)
+{
+    open();
+    stream->output.clear();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const gks::Text label{{20, 20}, {12, 0}, {0, 12}, "A", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STROKE}, 4, 1, 0};
+
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(0, stream->output.find("SP4;PA"));
+}
+
+TEST_F(TestHpgl, measuresTheSharedStrokeText)
+{
+    open();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const gks::Text label{{20, 20}, {12, 0}, {0, 12}, "AA", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STROKE}, 1, 1, 0};
+    Gextent extent{};
+
+    ASSERT_TRUE(workstation->textExtent(label, coordinates, extent));
+
+    EXPECT_GT(extent.concat.x, label.anchor.x);
+}
+
 } // namespace
