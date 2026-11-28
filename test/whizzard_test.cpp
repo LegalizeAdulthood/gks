@@ -1,6 +1,7 @@
 #include <gks/whizzard_wire.h>
 #include <gks/character_terminal.h>
 #include <gks/whizzard.h>
+#include <gks/tek4014.h>
 
 #include <TestGKSOpen.h>
 #include <error.h>
@@ -634,6 +635,53 @@ TEST_F(TestWhizzardEventGKS, flushesOnlyTheRequestedLogicalDevice)
 
     EXPECT_EQ(GLOCATOR, event.inputClass);
 }
+
+class TestWhizzardTek : public testing::TestWithParam<Gwstype>
+{
+protected:
+    WhizzardStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+
+    void SetUp() override
+    {
+        std::unique_ptr<WhizzardStream> sink = std::make_unique<WhizzardStream>();
+        stream = sink.get();
+        workstation = gks::openTek4014WithSink(std::move(sink), GetParam());
+        ASSERT_TRUE(workstation);
+    }
+};
+
+TEST_P(TestWhizzardTek, opensTheOperatorSelectedEmulationInAlphaMode)
+{
+    EXPECT_EQ("\x1f", stream->output);
+}
+
+TEST_P(TestWhizzardTek, encodesTheSelectedCompatibilityAddressSize)
+{
+    stream->output.clear();
+    const std::vector<Gpoint> points{{0.25f, 0.25f}, {0.75f, 0.25f}};
+
+    workstation->polyline(points, transform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    const bool enhanced = GetParam() == GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED;
+    EXPECT_EQ(enhanced ? "\x1d ef F gf R" : "\x1d y Y y\"K", stream->output);
+}
+
+TEST_P(TestWhizzardTek, leavesUnsupportedBackgroundVectorsOutOfTheStream)
+{
+    stream->output.clear();
+    const std::vector<Gpoint> points{{0, 0}, {1, 1}};
+
+    workstation->polyline(points, transform, GLN_SOLID, 0, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(Compatibility, TestWhizzardTek,
+    testing::Values(GWSTYPE_WHIZZARD1645_TEK4014, GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED));
 
 class TestWhizzardFill : public TestWhizzard
 {

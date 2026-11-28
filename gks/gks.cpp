@@ -467,7 +467,10 @@ WorkstationType tekStorageWorkstationType(Gwstype id, Gint width, Gint height,
         : numOf(lineTypes) - 1;
     type.description.lineFacilities.types = {lineTypeCount, lineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
-    type.classification = GVECTOR;
+    if (id != GWSTYPE_WHIZZARD1645_TEK4014 && id != GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED)
+    {
+        type.classification = GVECTOR;
+    }
     describeFill(type, gks::tek4014FillFacilities());
     return type;
 }
@@ -634,6 +637,10 @@ static const WorkstationType g_workstationTypes[] =
         static_cast<Gint>(gks::gigiColors.size()), true),
     whizzardWorkstationType(GWSTYPE_WHIZZARD1645, gks::whizzard1024, gks::openWhizzard),
     whizzardWorkstationType(GWSTYPE_WHIZZARD1645_1280, gks::whizzard1280, gks::openWhizzard1280),
+    tekStorageWorkstationType(GWSTYPE_WHIZZARD1645_TEK4014, gks::tek4014Width,
+        gks::tek4014Height, gks::openWhizzardTek4014),
+    tekStorageWorkstationType(GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED, gks::tek4014EnhancedWidth,
+        gks::tek4014EnhancedHeight, gks::openWhizzardTek4014Enhanced),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),

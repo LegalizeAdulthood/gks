@@ -28,7 +28,7 @@ char vectorStyle(Gint lineType)
     }
 }
 
-enum class TekStorageModel { tek4010, tek4014, enhanced4014 };
+enum class TekStorageModel { tek4010, tek4014, enhanced4014, whizzard4014, enhancedWhizzard4014 };
 
 class TekStorageProtocol : public gks::TerminalProtocol
 {
@@ -43,8 +43,8 @@ public:
 
     void outputCompleted(bool written) override { vectorMode.outputCompleted(written); }
 
-    bool supportsRequests() const override { return true; }
-    bool supportsContinuousInput() const override { return true; }
+    bool supportsRequests() const override { return !whizzardEmulation(); }
+    bool supportsContinuousInput() const override { return supportsRequests(); }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
@@ -71,7 +71,7 @@ public:
     {
         // Allow for an interrupted escape sequence before selecting alpha mode.
         output.append(2, alphaMode);
-        if (isEnhanced() || usedWriteThrough)
+        if (hasNativeLineStyles() || usedWriteThrough)
         {
             appendVectorMode(solidVectors, output);
         }
@@ -80,12 +80,12 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
-        // A stock 4010 cannot erase a vector or draw it in write-through.
-        if (model == TekStorageModel::tek4010 && colorIndex == 0)
+        // A 4010 and the Whizzard emulation lack write-through.
+        if (colorIndex == 0 && !hasWriteThrough())
         {
             return;
         }
-        if (isEnhanced())
+        if (hasNativeLineStyles())
         {
             if (vectorMode.current() != transientSolidVectors)
             {
@@ -108,7 +108,10 @@ public:
 
         if (isEnhanced())
         {
-            selectVectorMode(solidVectors, output);
+            if (hasNativeLineStyles())
+            {
+                selectVectorMode(solidVectors, output);
+            }
             output.push_back(pointPlotMode);
             appendAddress(deviceCenter, output);
             output.push_back(alphaMode);
@@ -147,7 +150,7 @@ public:
             {
                 const Gint color = array.colorAt(column, row);
                 // The 4010 has no write-through beam mode.
-                if (color == 0 && model == TekStorageModel::tek4010)
+                if (color == 0 && !hasWriteThrough())
                 {
                     continue;
                 }
@@ -155,7 +158,7 @@ public:
                     array.cellRectangle(column, row), transform, scale, bottomRow, bounds);
                 if (cell)
                 {
-                    if (isEnhanced() && color != 0)
+                    if (hasNativeLineStyles() && color != 0)
                     {
                         selectVectorMode(solidVectors, output);
                     }
@@ -175,7 +178,7 @@ public:
 
     void beginVectors(Gint colorIndex, std::string &output) override
     {
-        if (colorIndex == 0 && model != TekStorageModel::tek4010)
+        if (colorIndex == 0 && hasWriteThrough())
         {
             selectVectorMode(transientSolidVectors, output);
             usedWriteThrough = true;
@@ -184,7 +187,7 @@ public:
 
     void endVectors(Gint colorIndex, std::string &output) override
     {
-        if (colorIndex == 0 && model != TekStorageModel::tek4010)
+        if (colorIndex == 0 && hasWriteThrough())
         {
             selectVectorMode(solidVectors, output);
         }
@@ -202,11 +205,26 @@ public:
     }
 
 private:
-    bool isEnhanced() const { return model == TekStorageModel::enhanced4014; }
+    bool isEnhanced() const
+    {
+        return model == TekStorageModel::enhanced4014 || model == TekStorageModel::enhancedWhizzard4014;
+    }
+
+    bool whizzardEmulation() const
+    {
+        return model == TekStorageModel::whizzard4014 || model == TekStorageModel::enhancedWhizzard4014;
+    }
+
+    bool hasNativeLineStyles() const { return model == TekStorageModel::enhanced4014; }
+
+    bool hasWriteThrough() const
+    {
+        return model == TekStorageModel::tek4014 || model == TekStorageModel::enhanced4014;
+    }
 
     void resetEnhancedVectorMode(std::string &output)
     {
-        if (isEnhanced())
+        if (hasNativeLineStyles())
         {
             appendVectorMode(solidVectors, output);
         }
@@ -318,6 +336,16 @@ std::unique_ptr<gks::Workstation> gks::openTek4014Enhanced(const Gconn *connecti
     return openTek4014WithSink(openTerminalByteStream(connection), GWSTYPE_TEK4014_ENHANCED);
 }
 
+std::unique_ptr<gks::Workstation> gks::openWhizzardTek4014(const Gconn *connection)
+{
+    return openTek4014WithSink(openTerminalByteStream(connection), GWSTYPE_WHIZZARD1645_TEK4014);
+}
+
+std::unique_ptr<gks::Workstation> gks::openWhizzardTek4014Enhanced(const Gconn *connection)
+{
+    return openTek4014WithSink(openTerminalByteStream(connection), GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED);
+}
+
 std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
     std::unique_ptr<TerminalByteSink> sink, Gwstype type)
 {
@@ -329,6 +357,14 @@ std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
     else if (type == GWSTYPE_TEK4014_ENHANCED)
     {
         model = TekStorageModel::enhanced4014;
+    }
+    else if (type == GWSTYPE_WHIZZARD1645_TEK4014)
+    {
+        model = TekStorageModel::whizzard4014;
+    }
+    else if (type == GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED)
+    {
+        model = TekStorageModel::enhancedWhizzard4014;
     }
     return openCharacterTerminal(std::move(sink), std::make_unique<TekStorageProtocol>(model));
 }
