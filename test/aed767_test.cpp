@@ -690,6 +690,72 @@ INSTANTIATE_TEST_SUITE_P(Classes, TestAed767Input, testing::Values(
     AedInputCase{GISTRING, "String", gsetstringmode, "ab"}),
     [](const testing::TestParamInfo<AedInputCase> &info) { return info.param.name; });
 
+class TestAed767Tablet : public testing::Test
+{
+protected:
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+    gks::RequestInput *input = nullptr;
+
+    void SetUp() override
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        sink->duplex = true;
+        stream = sink.get();
+        workstation = gks::openAed767WithSink(std::move(sink), gks::aed767StandardRaster,
+            false, gks::aed::TabletMapping{100, 200, 7, 8});
+        ASSERT_TRUE(workstation);
+        input = workstation->requestInput();
+        ASSERT_TRUE(input);
+        stream->output.clear();
+    }
+
+    void TearDown() override
+    {
+        if (input)
+        {
+            input->end();
+        }
+    }
+};
+
+TEST_F(TestAed767Tablet, acceptsMappedPenHitsBeyond511)
+{
+    stream->replies = {std::string("\x1d\x11\0\x15\0\x10", 6),
+        std::string("\x1d\x01\x02", 3), std::string("\x8a\x02\x1c", 3)};
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+
+    const gks::InputEvent sample = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, sample.kind);
+    EXPECT_FLOAT_EQ(650, sample.position.x);
+    EXPECT_FLOAT_EQ(540, sample.position.y);
+}
+
+TEST_F(TestAed767Tablet, calibratesOnlyOnceAcrossSuccessfulSessions)
+{
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+    input->end();
+
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+
+    const std::string expected("2\0\x64\0\xc8\x07\x08" "3\x1d" "3\0" "3\x1d", 13);
+    EXPECT_EQ(expected, stream->output);
+}
+
+TEST_F(TestAed767Tablet, requestsTabletReportsOnDemandInSampleMode)
+{
+    stream->replies = {std::string("\x1d\0\x02\x8a\x02\x1c", 6)};
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GSAMPLE, GNOECHO));
+    input->selectPollDevice(GFN_REQUEST_LOCATOR);
+
+    const gks::InputEvent event = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Position, event.kind);
+    EXPECT_FLOAT_EQ(650, event.position.x);
+    EXPECT_NE(std::string::npos, stream->output.find('|'));
+}
+
 TEST_F(TestAed767, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

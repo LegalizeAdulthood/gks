@@ -144,6 +144,7 @@ public:
         graphicsColor.outputCompleted(written);
         lineStyle.outputCompleted(written);
         alphaFont.outputCompleted(written);
+        cursor.outputCompleted(written);
         stipple.outputCompleted(written);
         stippleSelection.outputCompleted(written);
         if (written)
@@ -1098,6 +1099,24 @@ bool consumeNumber(std::string_view &address, char separator, Number &value)
     return true;
 }
 
+bool consumeTablet(std::string_view &address, std::optional<gks::aed::TabletMapping> &tablet)
+{
+    if (!consumePrefix(address, "tablet="))
+    {
+        return true;
+    }
+    gks::aed::TabletMapping mapping{};
+    if (!consumeNumber(address, ',', mapping.xOrigin) || mapping.xOrigin > 65535
+        || !consumeNumber(address, ',', mapping.yOrigin) || mapping.yOrigin > 65535
+        || !consumeNumber(address, ',', mapping.xScale) || mapping.xScale == 0 || mapping.xScale > 255
+        || !consumeNumber(address, ':', mapping.yScale) || mapping.yScale == 0 || mapping.yScale > 255)
+    {
+        return false;
+    }
+    tablet = mapping;
+    return true;
+}
+
 std::unique_ptr<gks::Workstation> openAed(std::unique_ptr<gks::TerminalByteSink> sink,
     gks::aed::Profile profile, std::optional<gks::aed::TabletMapping> tablet)
 {
@@ -1132,32 +1151,9 @@ std::unique_ptr<gks::Workstation> gks::openAed512(const Gconn *connection)
     }
 
     std::optional<aed::TabletMapping> tablet;
-    constexpr std::string_view tabletPrefix = "tablet=";
-    if (address.substr(0, tabletPrefix.size()) == tabletPrefix)
+    if (!consumeTablet(address, tablet))
     {
-        address.remove_prefix(tabletPrefix.size());
-        std::array<unsigned int, 4> fields{};
-        for (std::size_t index = 0; index < fields.size(); ++index)
-        {
-            const std::size_t separator = address.find(index + 1 == fields.size() ? ':' : ',');
-            if (separator == std::string_view::npos)
-            {
-                return nullptr;
-            }
-            const char *end = address.data() + separator;
-            const std::from_chars_result parsed = std::from_chars(address.data(), end, fields[index]);
-            if (parsed.ec != std::errc{} || parsed.ptr != end)
-            {
-                return nullptr;
-            }
-            address.remove_prefix(separator + 1);
-        }
-        if (fields[0] > 65535 || fields[1] > 65535 || fields[2] == 0 || fields[2] > 255
-            || fields[3] == 0 || fields[3] > 255)
-        {
-            return nullptr;
-        }
-        tablet = aed::TabletMapping{fields[0], fields[1], fields[2], fields[3]};
+        return nullptr;
     }
     return openAed512WithSink(openTerminalByteStream(address.data()),
         ccir ? aed512CcirHeight : aed512NtscHeight, tablet);
@@ -1184,12 +1180,18 @@ std::unique_ptr<gks::Workstation> gks::openAed767(const Gconn *connection)
         return nullptr;
     }
     const bool legacyDfp = consumePrefix(address, "dfp=legacy:");
-    return openAed767WithSink(openTerminalByteStream(address.data()), raster, legacyDfp);
+    std::optional<aed::TabletMapping> tablet;
+    if (!consumeTablet(address, tablet))
+    {
+        return nullptr;
+    }
+    return openAed767WithSink(openTerminalByteStream(address.data()), raster, legacyDfp, tablet);
 }
 
 std::unique_ptr<gks::Workstation> gks::openAed767WithSink(
-    std::unique_ptr<TerminalByteSink> sink, Gipoint raster, bool legacyDfp)
+    std::unique_ptr<TerminalByteSink> sink, Gipoint raster, bool legacyDfp,
+    std::optional<aed::TabletMapping> tablet)
 {
     return valid767Raster(raster)
-        ? openAed(std::move(sink), aed::profile767(raster, legacyDfp), std::nullopt) : nullptr;
+        ? openAed(std::move(sink), aed::profile767(raster, legacyDfp), tablet) : nullptr;
 }

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gks/aed512.h>
+#include <gks/aed_tablet.h>
 #include <gks/aed_wire.h>
 #include <gks/character_terminal.h>
 
@@ -28,11 +28,14 @@ public:
         }
         if (tablet)
         {
-            output.push_back('2');
-            appendWord(output, tablet->xOrigin);
-            appendWord(output, tablet->yOrigin);
-            appendByte(output, tablet->xScale);
-            appendByte(output, tablet->yScale);
+            if (tabletCalibration.select(true))
+            {
+                output.push_back('2');
+                appendWord(output, tablet->xOrigin);
+                appendWord(output, tablet->yOrigin);
+                appendByte(output, tablet->xScale);
+                appendByte(output, tablet->yScale);
+            }
             output.push_back('3');
             output.push_back(tabletId);
             return;
@@ -112,6 +115,8 @@ public:
         waiting = false;
         sampling = false;
     }
+
+    void outputCompleted(bool written) { tabletCalibration.outputCompleted(written); }
 
     bool canReadPixels() const
     {
@@ -214,6 +219,7 @@ private:
     Gipoint raster;
     Gipoint memory;
     std::optional<TabletMapping> tablet;
+    TerminalAttribute<bool> tabletCalibration;
     Glimit area{};
     bool graphics = false;
     bool waiting = false;

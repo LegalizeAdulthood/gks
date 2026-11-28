@@ -1,20 +1,10 @@
 #pragma once
 
+#include <gks/aed_tablet.h>
 #include <gks/workstation.h>
 
 namespace gks
 {
-namespace aed
-{
-struct TabletMapping
-{
-    unsigned int xOrigin;
-    unsigned int yOrigin;
-    unsigned int xScale;
-    unsigned int yScale;
-};
-}
-
 class TerminalByteSink;
 
 inline constexpr Gint aed512Width = 512;
