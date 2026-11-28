@@ -62,6 +62,7 @@ public:
         drawColor = {};
         dashEnabled = {};
         pattern = {};
+        markerGlyph = {};
         std::string payload;
         appendGroup(payload, 7);
         if (background.select(colors[0]))
@@ -83,6 +84,7 @@ public:
         dashEnabled.outputCompleted(written);
         pattern.outputCompleted(written);
         background.outputCompleted(written);
+        markerGlyph.outputCompleted(written);
     }
 
     void setColor(Gint index, const Gcobundl &color, [[maybe_unused]] std::string &output) override
@@ -103,11 +105,41 @@ public:
         appendCommand(output, payload);
     }
 
+    bool drawMarker(const Gpoint &point, Gint type, Gint colorIndex, std::string &output) override
+    {
+        char glyph;
+        switch (type)
+        {
+        case GMK_PLUS: glyph = '+'; break;
+        case GMK_STAR: glyph = '*'; break;
+        default: return false;
+        }
+
+        std::string payload;
+        selectAttributes(payload, GLN_SOLID, colorIndex);
+        if (markerGlyph.select(glyph))
+        {
+            // Set Marker carries the glyph as seven-bit ASCII.
+            appendGroups(payload, {0x3e, 0x0a, 0});
+            payload += glyph;
+        }
+        // Absolute marker position with the connecting vector disabled.
+        appendGroups(payload, {0x1c, 0});
+        appendPosition(payload, point);
+        appendCommand(output, payload);
+        return true;
+    }
+
 private:
     void appendVectorPoint(std::string &payload, unsigned opcode, Gpoint point) const
     {
-        const Gipoint address = geometry.vectorAddress(point);
         appendGroup(payload, opcode);
+        appendPosition(payload, point);
+    }
+
+    void appendPosition(std::string &payload, Gpoint point) const
+    {
+        const Gipoint address = geometry.vectorAddress(point);
         appendCoordinate(payload, static_cast<unsigned>(address.x));
         appendCoordinate(payload, static_cast<unsigned>(address.y));
     }
@@ -141,6 +173,7 @@ private:
     mutable gks::TerminalAttribute<bool> dashEnabled;
     mutable gks::TerminalAttribute<std::uint16_t> pattern;
     gks::TerminalAttribute<Gint> background;
+    gks::TerminalAttribute<char> markerGlyph;
 };
 }
 

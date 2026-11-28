@@ -97,6 +97,40 @@ TEST_F(TestWhizzard, encodesAHardwareDashPattern)
     EXPECT_NE(std::string::npos, stream->output.find("KiLoCp"));
 }
 
+TEST_F(TestWhizzard, placesAPlusUsingTheNativeMarkerCommand)
+{
+    stream->output.clear();
+
+    const bool drawn = workstation->drawMarker({0.5f, 0.5f}, transform, nullptr,
+        GMK_PLUS, 1, 1, 3);
+    ASSERT_TRUE(workstation->update());
+
+    ASSERT_TRUE(drawn);
+    EXPECT_EQ("\x1dKAKh~J@+\\@cHeH\x1f", stream->output);
+}
+
+TEST_F(TestWhizzard, reusesTheSelectedMarker)
+{
+    ASSERT_TRUE(workstation->drawMarker({0.5f, 0.5f}, transform, nullptr, GMK_STAR, 1, 1, 3));
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({0.5f, 0.5f}, transform, nullptr, GMK_STAR, 1, 1, 3));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1d\\@cHeH\x1f", stream->output);
+}
+
+TEST_F(TestWhizzard, leavesClippedMarkersForTheVectorFallback)
+{
+    const Glimit clip{0.5f, 1, 0, 1};
+
+    const bool drawn = workstation->drawMarker({0.5f, 0.5f}, transform, &clip,
+        GMK_PLUS, 1, 1, 3);
+
+    EXPECT_FALSE(drawn);
+}
+
 TEST_F(TestWhizzard, realizesRequestedRedAsMonochromeBackground)
 {
     const Gcobundl requested{1, 0, 0};
