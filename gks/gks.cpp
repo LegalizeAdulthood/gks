@@ -5829,6 +5829,11 @@ static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
             0.0f, 1.0f);
         measure = static_cast<Gfloat>((1.0 - fraction) * setup.low + fraction * setup.high);
     }
+    if (event.kind == gks::InputEventKind::Valuator)
+    {
+        const Gfloat fraction = std::clamp(event.fraction, 0.0f, 1.0f);
+        measure = (1.0f - fraction) * setup.low + fraction * setup.high;
+    }
     return event.kind == gks::InputEventKind::Trigger;
 }
 
@@ -5891,9 +5896,9 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
 
 static void updateChoiceMeasure(Gint &measure, Gint maxChoices, const gks::InputEvent &event)
 {
-    if (event.kind == gks::InputEventKind::Key)
+    if (event.kind == gks::InputEventKind::Key || event.kind == gks::InputEventKind::Choice)
     {
-        const Gint choice = event.key - '0';
+        const Gint choice = event.kind == gks::InputEventKind::Choice ? event.choice : event.key - '0';
         measure = choice >= 1 && choice <= maxChoices ? choice : 0;
     }
 }

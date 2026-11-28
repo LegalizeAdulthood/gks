@@ -11,7 +11,10 @@
 
 namespace gks
 {
-enum class InputEventKind { Position, Key, CursorLeft, CursorRight, Trigger, Break, Closed, Failed, Idle };
+enum class InputEventKind
+{
+    Position, Key, Choice, Valuator, CursorLeft, CursorRight, Trigger, Break, Closed, Failed, Idle
+};
 enum class RequestResult { Completed, Break, Closed, Failed };
 
 struct InputPrompt
@@ -29,6 +32,8 @@ struct InputEvent
     Gpoint position;
     Gchar key{};
     std::optional<GFunction> target;
+    Gint choice{};
+    Gfloat fraction{};
 };
 
 class StringMeasure

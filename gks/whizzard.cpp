@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <deque>
 #include <initializer_list>
 
 namespace
@@ -42,11 +43,241 @@ std::uint16_t dashPattern(Gint lineType)
     }
 }
 
+enum class Peripheral : unsigned { Keyboard = 0, Joystick = 2, Pick = 4, Valuator = 5, FunctionKeys = 6 };
+
+Peripheral peripheralFor(GFunction function)
+{
+    switch (function)
+    {
+    case GFN_REQUEST_VALUATOR: return Peripheral::Valuator;
+    case GFN_REQUEST_CHOICE: return Peripheral::FunctionKeys;
+    case GFN_REQUEST_PICK: return Peripheral::Pick;
+    case GFN_REQUEST_STRING: return Peripheral::Keyboard;
+    default: return Peripheral::Joystick;
+    }
+}
+
+Gint signedAddress(std::string_view bytes)
+{
+    const unsigned packed = (decodeGroup(bytes[0]) << 6) | decodeGroup(bytes[1]);
+    return packed >= 2048 ? static_cast<Gint>(packed) - 4096 : static_cast<Gint>(packed);
+}
+
+class WhizzardInput
+{
+public:
+    WhizzardInput(gks::WhizzardGeometry geometry, ReplyTerminator terminator)
+        : geometry(geometry), terminator(terminator) {}
+
+    void begin(const gks::InputPrompt &prompt, std::string &output)
+    {
+        function = prompt.function;
+        device = peripheralFor(function);
+        echo = prompt.echo == GECHO ? 1u : 0u;
+        queued.clear();
+        request(output);
+    }
+
+    void end(std::string &output)
+    {
+        if (device == Peripheral::Valuator)
+        {
+            command(output, {0x31, static_cast<unsigned>(device), 0});
+        }
+        else
+        {
+            command(output, {0x31, static_cast<unsigned>(device)});
+        }
+        queued.clear();
+    }
+
+    std::optional<gks::InputEvent> decode(std::string &bytes, std::string &output)
+    {
+        using gks::InputEvent;
+        using gks::InputEventKind;
+        if (!queued.empty())
+        {
+            const InputEvent event = queued.front();
+            queued.pop_front();
+            return event;
+        }
+        if (!bytes.empty() && (bytes.front() == '\x03' || bytes.front() == '\x1b'))
+        {
+            return gks::decodeTerminalKey(bytes);
+        }
+        std::string reply;
+        const ReplyState status = takeReply(bytes, terminator, reply);
+        if (status == ReplyState::Incomplete)
+        {
+            return std::nullopt;
+        }
+        if (status == ReplyState::Invalid)
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+        if (reply.empty())
+        {
+            return InputEvent{function == GFN_REQUEST_STROKE ? InputEventKind::Trigger
+                : InputEventKind::Break, {}};
+        }
+        if (device == Peripheral::Pick && reply.size() == 1 && decodeGroup(reply[0]) == 0x20)
+        {
+            // With the optional pick module disabled, use joystick position and host picking.
+            device = Peripheral::Joystick;
+            request(output);
+            return InputEvent{InputEventKind::Idle, {}};
+        }
+        if (!decodeMeasure(reply))
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+        if (function == GFN_REQUEST_STROKE)
+        {
+            request(output);
+        }
+        else
+        {
+            queued.push_back({InputEventKind::Trigger, {}});
+        }
+        const InputEvent event = queued.front();
+        queued.pop_front();
+        return event;
+    }
+
+private:
+    void request(std::string &output) const
+    {
+        const unsigned kind = static_cast<unsigned>(device);
+        if (device == Peripheral::Pick)
+        {
+            command(output, {0x33, kind, echo, 1});
+        }
+        else
+        {
+            const unsigned flag = device == Peripheral::Keyboard || device == Peripheral::Joystick ? echo : 0;
+            command(output, {0x33, kind, flag});
+        }
+    }
+
+    bool decodeMeasure(std::string_view reply)
+    {
+        using gks::InputEventKind;
+        if (!isGroup(reply.front()))
+        {
+            return false;
+        }
+        if (device == Peripheral::Keyboard)
+        {
+            if (reply.size() < 2 || !isGroup(reply[1]) || (decodeGroup(reply[0]) & 0x20) != 0)
+            {
+                return false;
+            }
+            const std::size_t count = ((decodeGroup(reply[0]) & 3) << 6) | decodeGroup(reply[1]);
+            if (reply.size() != count + 2)
+            {
+                return false;
+            }
+            for (char ch : reply.substr(2))
+            {
+                if (ch < ' ' || ch > '~')
+                {
+                    return false;
+                }
+            }
+            for (char ch : reply.substr(2))
+            {
+                queued.push_back({InputEventKind::Key, {}, ch});
+            }
+            return true;
+        }
+        if (!std::all_of(reply.begin(), reply.end(), isGroup))
+        {
+            return false;
+        }
+        switch (device)
+        {
+        case Peripheral::Joystick:
+        case Peripheral::Pick:
+            return decodePosition(reply);
+        case Peripheral::Valuator:
+            return decodeValuator(reply);
+        case Peripheral::FunctionKeys:
+            if (reply.size() != 10 || (decodeGroup(reply[0]) & 0x20) != 0)
+            {
+                return false;
+            }
+            queued.push_back({InputEventKind::Choice, {}, {}, {},
+                static_cast<Gint>((decodeGroup(reply[0]) & 15) + 1)});
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    bool decodePosition(std::string_view reply)
+    {
+        const bool pick = device == Peripheral::Pick;
+        const std::size_t offset = pick ? 3 : 1;
+        if (reply.size() != (pick ? 7 : 6) || (pick && (decodeGroup(reply[0]) & 0x20) != 0))
+        {
+            return false;
+        }
+        const Gpoint position{
+            static_cast<Gfloat>(signedAddress(reply.substr(offset, 2))) / geometry.pitch + geometry.width / 2.0f,
+            static_cast<Gfloat>(signedAddress(reply.substr(offset + 2, 2))) / geometry.pitch + geometry.height / 2.0f};
+        if (position.x < 0 || position.y < 0 || position.x >= geometry.width || position.y >= geometry.height)
+        {
+            return false;
+        }
+        queued.push_back({gks::InputEventKind::Position, position});
+        return true;
+    }
+
+    bool decodeValuator(std::string_view reply)
+    {
+        if (reply.size() != 3 || (decodeGroup(reply[0]) & 0x20) != 0)
+        {
+            return false;
+        }
+        const unsigned packed = ((decodeGroup(reply[0]) & 15) << 12)
+            | (decodeGroup(reply[1]) << 6) | decodeGroup(reply[2]);
+        const unsigned biased = packed ^ 0x8000;
+        queued.push_back({gks::InputEventKind::Valuator, {}, {}, {}, 0,
+            static_cast<Gfloat>(biased) / 65535.0f});
+        return true;
+    }
+
+    const gks::WhizzardGeometry geometry;
+    const ReplyTerminator terminator;
+    GFunction function = GFN_REQUEST_LOCATOR;
+    Peripheral device = Peripheral::Joystick;
+    unsigned echo = 0;
+    std::deque<gks::InputEvent> queued;
+};
+
 class WhizzardProtocol : public gks::TerminalProtocol
 {
 public:
     WhizzardProtocol(gks::WhizzardGeometry geometry, ReplyTerminator terminator)
-        : geometry(geometry), terminator(terminator), raster(geometry.width, geometry.height) {}
+        : geometry(geometry), terminator(terminator), raster(geometry.width, geometry.height),
+          input(geometry, terminator) {}
+
+    bool supportsRequests() const override { return true; }
+
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        input.begin(prompt, output);
+    }
+
+    std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
+    {
+        return input.decode(bytes, output);
+    }
+
+    void endInput(std::string &output) override
+    {
+        input.end(output);
+    }
 
     void open(std::string &output) override
     {
@@ -537,6 +768,7 @@ private:
     const gks::WhizzardGeometry geometry;
     const ReplyTerminator terminator;
     mutable gks::TerminalRasterShadow raster;
+    WhizzardInput input;
     std::array<Gint, 2> colors{0, 1};
     mutable gks::TerminalAttribute<Gint> drawColor;
     mutable gks::TerminalAttribute<bool> dashEnabled;

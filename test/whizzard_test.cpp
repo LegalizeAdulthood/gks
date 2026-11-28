@@ -270,6 +270,115 @@ TEST_F(TestWhizzardPixels, doesNotPublishPixelsAfterAnIncompleteRecord)
     EXPECT_EQ(-1, color);
 }
 
+class TestWhizzardRequest : public TestWhizzardPixels
+{
+protected:
+    gks::RequestInput *begin(GFunction function, Gesw echo = GECHO)
+    {
+        gks::RequestInput *input = workstation->requestInput();
+        if (!input || !input->begin({echo, {0, 100, 0, 100}, {}, function}))
+        {
+            ADD_FAILURE() << "Could not begin the device request";
+            return nullptr;
+        }
+        return input;
+    }
+};
+
+TEST_F(TestWhizzardRequest, decodesACenteredJoystickLocator)
+{
+    stream->replies = {"@@@", "@@@\r"};
+    gks::RequestInput *input = begin(GFN_REQUEST_LOCATOR);
+    ASSERT_NE(nullptr, input);
+
+    const gks::InputEvent position = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_FLOAT_EQ(512, position.position.x);
+    EXPECT_FLOAT_EQ(480, position.position.y);
+    input->end();
+}
+
+TEST_F(TestWhizzardRequest, finishesAStrokeOnReturn)
+{
+    stream->replies = {"@@@@@@\r", "@@@@D@\r", "\r"};
+    gks::RequestInput *input = begin(GFN_REQUEST_STROKE);
+    ASSERT_NE(nullptr, input);
+    ASSERT_EQ(gks::InputEventKind::Position, input->read().kind);
+    ASSERT_EQ(gks::InputEventKind::Position, input->read().kind);
+
+    const gks::InputEvent event = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Trigger, event.kind);
+    input->end();
+}
+
+TEST_F(TestWhizzardRequest, decodesTheSignedValuatorMeasure)
+{
+    stream->replies = {"H@@\r"};
+    gks::RequestInput *input = begin(GFN_REQUEST_VALUATOR);
+    ASSERT_NE(nullptr, input);
+
+    const gks::InputEvent event = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Valuator, event.kind);
+    EXPECT_FLOAT_EQ(0, event.fraction);
+    input->end();
+}
+
+TEST_F(TestWhizzardRequest, decodesNativeFunctionKeysAsChoices)
+{
+    stream->replies = {"O@@@@@@@@@\r"};
+    gks::RequestInput *input = begin(GFN_REQUEST_CHOICE);
+    ASSERT_NE(nullptr, input);
+
+    const gks::InputEvent event = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Choice, event.kind);
+    EXPECT_EQ(16, event.choice);
+    input->end();
+}
+
+TEST_F(TestWhizzardRequest, decodesCrosshairsFromTheNativePickReply)
+{
+    stream->replies = {"@@@@D@H\r"};
+    gks::RequestInput *input = begin(GFN_REQUEST_PICK);
+    ASSERT_NE(nullptr, input);
+
+    const gks::InputEvent event = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, event.kind);
+    EXPECT_FLOAT_EQ(513, event.position.x);
+    EXPECT_FLOAT_EQ(482, event.position.y);
+    input->end();
+}
+
+TEST_F(TestWhizzardRequest, assemblesANativeKeyboardString)
+{
+    stream->replies = {"PA", "Z\r"};
+    gks::RequestInput *input = begin(GFN_REQUEST_STRING, GNOECHO);
+    ASSERT_NE(nullptr, input);
+
+    const gks::InputEvent event = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Key, event.kind);
+    EXPECT_EQ('Z', event.key);
+    input->end();
+}
+
+TEST_F(TestWhizzardRequest, releasesTheDeviceAfterACancellation)
+{
+    stream->replies = {"\x03"};
+    gks::RequestInput *input = begin(GFN_REQUEST_LOCATOR);
+    ASSERT_NE(nullptr, input);
+    ASSERT_EQ(gks::InputEventKind::Break, input->read().kind);
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_EQ("\x1d" "qB\x1f", stream->output);
+}
+
 class TestWhizzardFill : public TestWhizzard
 {
 protected:
