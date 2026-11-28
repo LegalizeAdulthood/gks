@@ -336,6 +336,53 @@ TEST_F(TestAed1024, fillsRectanglesNativelyAtTheRightEdge)
     EXPECT_EQ(std::string("C\x06Q\x32\xe8\xe4o\x32\xff\xfe", 10), stream->output);
 }
 
+class TestAed1024Stipple : public TestAed1024
+{
+protected:
+    std::shared_ptr<gks::IndexedPattern> tile = std::make_shared<gks::IndexedPattern>(
+        gks::IndexedPattern{{8, 1}, {4, 0, 0, 0, 0, 0, 0, 0}});
+    gks::FillArea area{{{766, 600}, {779, 600}, {779, 611}, {766, 611}}, std::nullopt,
+        GPATTERN, 1, 4, {8, 0}, {0, 8}, {3, 0}, tile};
+};
+
+TEST_F(TestAed1024Stipple, realizesAUniformZeroTileWithOneRectangle)
+{
+    std::fill(tile->colors.begin(), tile->colors.end(), 0);
+    stream->output.clear();
+
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("C\0Q\x22\xfe\x58o\x32\x0b\x62", 10), stream->output);
+}
+
+TEST_F(TestAed1024Stipple, appliesTheRequestedPhaseAcrossTheQuadrant)
+{
+    stream->duplex = false;
+    Gint indices[2]{};
+
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+    ASSERT_TRUE(workstation->readPixels({771, 605}, {2, 1}, indices, 2));
+
+    EXPECT_EQ(4, indices[0]);
+    EXPECT_EQ(0, indices[1]);
+}
+
+TEST_F(TestAed1024Stipple, reusesThePatternDefinitionAndRestoresSolid)
+{
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find('\x7f'));
+    ASSERT_GE(stream->output.size(), 2u);
+    EXPECT_EQ(std::string("\"\0", 2), stream->output.substr(stream->output.size() - 2));
+}
+
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

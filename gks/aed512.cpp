@@ -946,6 +946,14 @@ private:
                 rows[y] |= static_cast<unsigned char>(0x80 >> x);
             }
         }
+        if (profile.model == gks::aed::Model::Aed1024
+            && (foreground == 0 || std::all_of(rows.begin(), rows.end(),
+                [](unsigned char row) { return row == 0xff; })))
+        {
+            fillRectangle(lower, upper, foreground, output);
+            return true;
+        }
+
         // Equal rows have the same phase in either direction of the firmware's row scan.
         if (foreground == 0 || !std::all_of(rows.begin(), rows.end(),
                 [&](unsigned char row) { return row == rows.front(); }))
