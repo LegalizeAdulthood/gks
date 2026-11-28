@@ -235,4 +235,30 @@ TEST_F(TestCalcomp81, requestsSharedGeometryForAnOutlineMarker)
     EXPECT_FALSE(drawn);
 }
 
+TEST_F(TestCalcomp81, rendersStrokeTextWithTheSelectedInk)
+{
+    open();
+    stream->output.clear();
+    const gks::Text label{{20, 20}, {12, 0}, {0, 12}, "A", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STROKE}, 4, 1, 0};
+
+    workstation->drawText(label, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(0, stream->output.find("F4 "));
+    EXPECT_NE(std::string::npos, stream->output.find("K I "));
+}
+
+TEST_F(TestCalcomp81, reportsTheSharedStrokeExtent)
+{
+    open();
+    const gks::Text label{{20, 20}, {12, 0}, {0, 12}, "AA", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STROKE}, 1, 1, 0};
+    Gextent extent{};
+
+    ASSERT_TRUE(workstation->textExtent(label, units, extent));
+
+    EXPECT_GT(extent.concat.x, label.anchor.x);
+}
+
 } // namespace
