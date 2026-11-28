@@ -3,6 +3,7 @@
 #include <gks/hp2397a.h>
 
 #include <TestGKSOpen.h>
+#include <error.h>
 
 #include <gtest/gtest.h>
 
@@ -864,7 +865,12 @@ protected:
 
 TEST_F(TestHp2397a, enablesTheNativeGraphicsDisplay)
 {
-    EXPECT_EQ("\x1b*dC", stream->output);
+    EXPECT_EQ(0u, stream->output.find("\x1b*dC"));
+}
+
+TEST_F(TestHp2397a, initializesTheSystemPalette)
+{
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*v0pR"));
 }
 
 class TestHp2397aType : public TestGKSOpen {};
@@ -960,4 +966,132 @@ TEST_F(TestHp2397aType, allowsTheReportedHighRasterViewport)
 
     EXPECT_EQ(0, gclosews(1));
 }
+}
+
+namespace
+{
+class TestHp2397aOpen : public TestHp2397aType
+{
+protected:
+    static constexpr Gint wsId = 17;
+    Hp2393aStream *stream = nullptr;
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2397aType::SetUp());
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection)
+        {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            return gks::openHp2397aWithSink(std::move(sink));
+        });
+        const Gint opened = gopenws(wsId, nullptr, GWSTYPE_HP2397A);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, opened);
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestHp2397aType::TearDown();
+    }
+};
+
+TEST_F(TestHp2397a, writesOneQuantizedSystemPaletteEntry)
+{
+    stream->output.clear();
+
+    workstation->setColor(3, {0.2f, 0.7f, 1.0f});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*v0m.33a.66b1c3I", stream->output);
+}
+
+TEST_F(TestHp2397a, suppressesAnUnchangedRealizedPaletteEntry)
+{
+    workstation->setColor(3, {0.2f, 0.7f, 1.0f});
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    workstation->setColor(3, {0.25f, 0.69f, 0.95f});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestHp2397a, recoversTheDesiredPaletteAfterAPartialWrite)
+{
+    stream->failNextWrite = true;
+    workstation->setColor(3, {0.2f, 0.7f, 1.0f});
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*v0m.33a.66b1c3I"));
+}
+
+TEST_F(TestHp2397a, keepsPaletteWritesIndependentForOpenWorkstations)
+{
+    workstation->setColor(3, {0.2f, 0.7f, 1.0f});
+    ASSERT_TRUE(workstation->update());
+    std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+    Hp2393aStream *secondStream = sink.get();
+    std::unique_ptr<gks::Workstation> second = gks::openHp2397aWithSink(std::move(sink));
+    ASSERT_TRUE(second);
+    secondStream->output.clear();
+
+    second->setColor(3, {0.2f, 0.7f, 1.0f});
+    ASSERT_TRUE(second->update());
+
+    EXPECT_EQ("\x1b*v0m.33a.66b1c3I", secondStream->output);
+}
+
+TEST_F(TestHp2397aType, reportsTheFactoryPaletteIndexOrder)
+{
+    const std::array<Gcobundl, 8> expected{{
+        {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0},
+        {0, 0, 1}, {1, 0, 1}, {0, 1, 1}, {1, 1, 1}
+    }};
+    std::array<Gcobundl, 8> result{};
+
+    for (Gint index = 0; index < static_cast<Gint>(result.size()); ++index)
+    {
+        ASSERT_EQ(GERROR_NONE, ginqpredcolorrep(GWSTYPE_HP2397A, index, &result[index]));
+    }
+
+    for (std::size_t index = 0; index < result.size(); ++index)
+    {
+        EXPECT_FLOAT_EQ(expected[index].red, result[index].red) << index;
+        EXPECT_FLOAT_EQ(expected[index].green, result[index].green) << index;
+        EXPECT_FLOAT_EQ(expected[index].blue, result[index].blue) << index;
+    }
+}
+
+class TestHp2397aColorInquiry : public TestHp2397aOpen,
+    public testing::WithParamInterface<bool> {};
+
+TEST_P(TestHp2397aColorInquiry, reportsTheRequestedRepresentation)
+{
+    Gcobundl requested{0.2f, 0.7f, 1.0f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &requested));
+    const bool realized = GetParam();
+    Gcobundl result{};
+
+    const Gint status = ginqcolorrepvalue(wsId, 3, realized ? GREALIZED : GSET, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(realized ? 1.0f / 3 : requested.red, result.red);
+    EXPECT_FLOAT_EQ(realized ? 2.0f / 3 : requested.green, result.green);
+    EXPECT_FLOAT_EQ(requested.blue, result.blue);
+}
+
+INSTANTIATE_TEST_SUITE_P(Representations, TestHp2397aColorInquiry, testing::Bool());
 }

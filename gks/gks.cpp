@@ -518,9 +518,11 @@ WorkstationType hp2393aWorkstationType()
 WorkstationType hp2397aWorkstationType()
 {
     constexpr Gint colors = static_cast<Gint>(gks::hp2397aColors.size());
-    return polylineWorkstation(GWSTYPE_HP2397A, gks::hp2393aWidth,
+    WorkstationType type = polylineWorkstation(GWSTYPE_HP2397A, gks::hp2393aWidth,
         gks::hp2393aHeight, gks::openHp2397a, {colors, GCOLOR, colors},
         gks::hp2397aColors.data());
+    type.realizeColor = gks::realizeHp2397aColor;
+    return type;
 }
 
 WorkstationType hp2648aWorkstationType()

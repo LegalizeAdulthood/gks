@@ -541,10 +541,56 @@ private:
     gks::TerminalAttribute<std::array<unsigned, 8>> patternRows;
 };
 
+using ColorLevels = std::array<int, 3>;
+
+ColorLevels hp2397aColorLevels(const Gcobundl &color)
+{
+    const auto level = [](Gfloat component) { return static_cast<int>(std::lround(component * 3)); };
+    return {level(color.red), level(color.green), level(color.blue)};
+}
+
 class Hp2397aProtocol : public Hp239xProtocol
 {
 public:
     using Hp239xProtocol::Hp239xProtocol;
+
+    void open(std::string &output) override
+    {
+        Hp239xProtocol::open(output);
+        output.append("\x1b*v0pR");
+        for (std::size_t index = 0; index < palette.size(); ++index)
+        {
+            palette[index].select(hp2397aColorLevels(gks::hp2397aColors[index]));
+        }
+    }
+
+    void setColor(Gint index, const Gcobundl &color, std::string &output) override
+    {
+        if (index >= 0 && static_cast<std::size_t>(index) < palette.size())
+        {
+            desiredPalette[index] = color;
+            appendPaletteEntry(index, hp2397aColorLevels(color), output);
+        }
+    }
+
+    void outputCompleted(bool written) override
+    {
+        Hp239xProtocol::outputCompleted(written);
+        for (gks::TerminalAttribute<ColorLevels> &entry : palette)
+        {
+            entry.outputCompleted(written);
+        }
+    }
+
+    void resynchronize(std::string &output) override
+    {
+        Hp239xProtocol::open(output);
+        output.append("\x1b*v0P");
+        for (std::size_t index = 0; index < palette.size(); ++index)
+        {
+            appendPaletteEntry(index, hp2397aColorLevels(desiredPalette[index]), output);
+        }
+    }
 
     bool supportsRequests() const override { return false; }
     bool supportsContinuousInput() const override { return false; }
@@ -568,6 +614,22 @@ public:
 
     void drawCellArray([[maybe_unused]] const gks::CellArray &array,
         [[maybe_unused]] const Gtran &transform, [[maybe_unused]] std::string &output) override {}
+
+private:
+    void appendPaletteEntry(std::size_t index, const ColorLevels &levels, std::string &output)
+    {
+        static constexpr std::string_view intensity[]{"0", ".33", ".66", "1"};
+        if (palette[index].select(levels))
+        {
+            output.append("\x1b*v0m").append(intensity[levels[0]]).push_back('a');
+            output.append(intensity[levels[1]]).push_back('b');
+            output.append(intensity[levels[2]]).push_back('c');
+            output.append(std::to_string(index)).push_back('I');
+        }
+    }
+
+    std::array<Gcobundl, gks::hp2397aColors.size()> desiredPalette = gks::hp2397aColors;
+    std::array<gks::TerminalAttribute<ColorLevels>, gks::hp2397aColors.size()> palette;
 };
 }
 
@@ -751,6 +813,12 @@ std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(
     const bool hasPositioningDevice = sink->supportsRead() && readStatus(*sink, 32, format) == "1";
     return openCharacterTerminal(std::move(sink),
         std::make_unique<Hp239xProtocol>(raster, format, hasPositioningDevice), raster);
+}
+
+Gcobundl gks::realizeHp2397aColor(const Gcobundl &color)
+{
+    const ColorLevels levels = hp2397aColorLevels(color);
+    return {levels[0] / 3.0f, levels[1] / 3.0f, levels[2] / 3.0f};
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2397a(const Gconn *connection)
