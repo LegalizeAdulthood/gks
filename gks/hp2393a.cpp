@@ -100,10 +100,19 @@ std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &tran
 class Hp2393aProtocol : public gks::TerminalProtocol
 {
 public:
-    Hp2393aProtocol(Gipoint dimensions, gks::hp2393a::StatusFormat statusFormat)
-        : dimensions(dimensions), statusFormat(statusFormat), raster(dimensions.x, dimensions.y) {}
+    Hp2393aProtocol(Gipoint dimensions, gks::hp2393a::StatusFormat statusFormat,
+        bool hasPositioningDevice)
+        : dimensions(dimensions), statusFormat(statusFormat), hasPositioningDevice(hasPositioningDevice),
+          raster(dimensions.x, dimensions.y) {}
 
-    void open(std::string &output) override { output.append(gks::hp::showGraphics); }
+    void open(std::string &output) override
+    {
+        output.append(gks::hp::showGraphics);
+        if (hasPositioningDevice)
+        {
+            output.append("\x1b*j0E");
+        }
+    }
     void clear(std::string &output) override
     {
         raster.clear();
@@ -169,7 +178,7 @@ public:
             return gks::InputEvent{InputEventKind::Failed, {}};
         }
 
-        const Gchar key = keyDrivenCursor ? *std::exchange(keyForPosition, std::nullopt) : cursor->key;
+        const Gint key = keyDrivenCursor ? *std::exchange(keyForPosition, std::nullopt) : cursor->key;
         queuedTrigger = !strokeInput || key == '.';
         if (!queuedTrigger && !keyDrivenCursor)
         {
@@ -465,6 +474,7 @@ private:
 
     const Gipoint dimensions;
     const gks::hp2393a::StatusFormat statusFormat;
+    const bool hasPositioningDevice;
     bool graphicsInput = false;
     bool strokeInput = false;
     bool keyDrivenCursor = false;
@@ -524,13 +534,15 @@ std::optional<gks::hp2393a::CursorStatus> gks::hp2393a::decodeCursorStatus(
     int x = 0;
     int y = 0;
     int key = 0;
+    constexpr Gint peripheralSelect = 128; // Also used by the keyboard Select chord.
     if (!isCoordinate(reply.substr(0, 6)) || !isCoordinate(reply.substr(7, 6))
         || !hp::readDecimal(reply, x) || !hp::readDecimal(reply, y)
-        || (withKey && (!hp::readDecimal(reply, key) || key < 32 || key > 126)))
+        || (withKey && (!hp::readDecimal(reply, key)
+            || (key != peripheralSelect && (key < 32 || key > 126)))))
     {
         return std::nullopt;
     }
-    return CursorStatus{{static_cast<Gfloat>(x), static_cast<Gfloat>(y)}, static_cast<Gchar>(key)};
+    return CursorStatus{{static_cast<Gfloat>(x), static_cast<Gfloat>(y)}, key};
 }
 
 namespace
@@ -647,5 +659,7 @@ std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(
         return nullptr;
     }
     const Gipoint raster = readRaster(*sink, format);
-    return openCharacterTerminal(std::move(sink), std::make_unique<Hp2393aProtocol>(raster, format), raster);
+    const bool hasPositioningDevice = sink->supportsRead() && readStatus(*sink, 32, format) == "1";
+    return openCharacterTerminal(std::move(sink),
+        std::make_unique<Hp2393aProtocol>(raster, format, hasPositioningDevice), raster);
 }

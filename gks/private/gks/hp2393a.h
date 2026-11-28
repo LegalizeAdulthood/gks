@@ -23,7 +23,7 @@ struct StatusFormat
 struct CursorStatus
 {
     Gpoint position;
-    Gchar key;
+    Gint key;
 };
 
 void appendStatusRequest(int parameter, StatusFormat format, std::string &output);

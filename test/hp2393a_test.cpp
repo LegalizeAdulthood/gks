@@ -611,12 +611,13 @@ protected:
     gks::RequestInput *input = nullptr;
     const Glimit area{0, 511, 0, 389};
 
-    void open()
+    void open(bool hil = false)
     {
         std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
         stream = sink.get();
         stream->duplex = true;
-        stream->replies = {"+00000,+00000,+00511,+00389,00002.,00002.\r"};
+        stream->replies = {"+00000,+00000,+00511,+00389,00002.,00002.\r",
+            hil ? "1\r" : "0\r"};
         workstation = gks::openHp2393aWithSink(std::move(sink));
         ASSERT_TRUE(workstation);
         input = workstation->requestInput();
@@ -699,5 +700,54 @@ TEST_F(TestHp2393aRequest, leavesChoiceKeysForSharedInputDecoding)
 
     EXPECT_EQ(gks::InputEventKind::Key, event.kind);
     EXPECT_EQ('2', event.key);
+}
+}
+
+namespace
+{
+class TestHp2393aHil : public TestHp2393aRequest
+{
+protected:
+    void SetUp() override { ASSERT_NO_FATAL_FAILURE(open(true)); }
+};
+
+TEST_F(TestHp2393aHil, receivesTheDocumentedPeripheralPick)
+{
+    stream->replies = {"+00105,+00040,128\r"};
+    ASSERT_TRUE(input->begin({GECHO, area, {}, GFN_REQUEST_PICK}));
+
+    const gks::InputEvent position = input->read();
+    const gks::InputEvent trigger = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_EQ(105, position.position.x);
+    EXPECT_EQ(40, position.position.y);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+}
+
+TEST(TestHp2393aHilProbe, selectsAsciiForAnAttachedPositioningDevice)
+{
+    std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+    const Hp2393aStream *stream = sink.get();
+    sink->duplex = true;
+    sink->replies = {"+00000,+00000,+00511,+00389,00002.,00002.\r", "1\r"};
+
+    const std::unique_ptr<gks::Workstation> workstation = gks::openHp2393aWithSink(std::move(sink));
+
+    ASSERT_TRUE(workstation);
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*s32^\x11\r"));
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*j0E"));
+}
+
+TEST_F(TestHp2393aRequest, retainsKeyboardSelectWithoutAPeripheral)
+{
+    stream->replies = {"+00012,+00034,128\r"};
+    ASSERT_TRUE(input->begin({GECHO, area}));
+
+    const gks::InputEvent position = input->read();
+    const gks::InputEvent trigger = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
 }
 }
