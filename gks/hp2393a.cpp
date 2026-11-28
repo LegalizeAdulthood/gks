@@ -599,12 +599,6 @@ public:
     bool supportsStrokeText() const override { return false; }
     bool supportsVectorFill() const override { return false; }
 
-    bool drawMarker([[maybe_unused]] const Gpoint &deviceCenter, [[maybe_unused]] Gint type,
-        [[maybe_unused]] Gint colorIndex, [[maybe_unused]] std::string &output) override
-    {
-        return false;
-    }
-
     bool graphicText([[maybe_unused]] const gks::Text &text,
         [[maybe_unused]] const Gtran &transform, [[maybe_unused]] Gextent &extent,
         [[maybe_unused]] std::string *output) const override { return false; }

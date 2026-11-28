@@ -1235,3 +1235,41 @@ TEST_F(TestHp2397aVectors, reselectsThePenAndPatternAfterAPartialWrite)
     EXPECT_NE(std::string::npos, stream->output.find("\x1b*m2a3x4B\x1b*pfa0,50 100,50Z"));
 }
 }
+
+namespace
+{
+TEST_F(TestHp2397aVectors, plotsTheDotWithTheIndexedPen)
+{
+    stream->output.clear();
+
+    const bool drawn = workstation->drawMarker({0.5f, 0.5f}, transform,
+        nullptr, GMK_DOT, 1, 6, 0);
+    ASSERT_TRUE(workstation->update());
+
+    ASSERT_TRUE(drawn);
+    EXPECT_EQ("\x1b*m2a6x11B\x1b*pfb50,50Z", stream->output);
+}
+
+TEST_F(TestHp2397aVectors, restoresOnlyTheLinePatternAfterAPoint)
+{
+    ASSERT_TRUE(workstation->drawMarker({0.5f, 0.5f}, transform,
+        nullptr, GMK_DOT, 1, 6, 0));
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    drawLine(6);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m4B\x1b*pfa0,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2397aVectors, omitsAPointOutsideTheClipRectangle)
+{
+    const Glimit clip{0.6f, 1, 0, 1};
+
+    const bool drawn = workstation->drawMarker({0.5f, 0.5f}, transform,
+        &clip, GMK_DOT, 1, 6, 0);
+
+    EXPECT_FALSE(drawn);
+}
+}
