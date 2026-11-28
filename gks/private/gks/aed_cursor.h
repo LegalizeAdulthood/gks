@@ -30,9 +30,9 @@ public:
         }
         if (tablet)
         {
-            if (tabletMode && tabletSettings.select(tabletMode->multipleHits ? 1u : 0u))
+            if (tabletMode && tabletSettings.select(tabletSetting()))
             {
-                appendByte(output, 0x86); // STP selects the bitpad and hit policy.
+                appendByte(output, 0x86); // STP selects the accessory and hit policy.
                 appendByte(output, *tabletSettings.current());
             }
             if (tabletCalibration.select(true))
@@ -122,6 +122,7 @@ public:
         graphics = false;
         echo = false;
         key.reset();
+        pointerPressed = false;
         trigger = false;
         waiting = false;
         sampling = false;
@@ -188,7 +189,17 @@ private:
         {
             return InputEvent{InputEventKind::Idle, {}};
         }
-        trigger = !sampling && !stroke && (status & 15) != 0;
+        const bool pressed = (status & 15) != 0;
+        if (tabletMode && tabletMode->multipleHits)
+        {
+            trigger = !sampling && (stroke ? pointerPressed && !pressed
+                : !pointerPressed && pressed);
+            pointerPressed = pressed;
+        }
+        else
+        {
+            trigger = !sampling && !stroke && pressed;
+        }
         if (echo)
         {
             output.push_back('p');
@@ -196,6 +207,12 @@ private:
             tracking = true;
         }
         return InputEvent{InputEventKind::Position, point};
+    }
+
+    unsigned int tabletSetting() const
+    {
+        const unsigned int source = tabletMode->source == TabletSource::Mouse ? 2 : 0;
+        return source | (tabletMode->multipleHits ? 1u : 0u);
     }
 
     void requestPosition(std::string &output)
@@ -247,6 +264,7 @@ private:
     bool stroke = false;
     bool echo = false;
     bool tracking = false;
+    bool pointerPressed = false;
     bool trigger = false;
     std::optional<Gchar> key;
 };

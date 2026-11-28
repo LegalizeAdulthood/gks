@@ -553,6 +553,66 @@ TEST_F(TestAed1024Bitpad, selectsPolledReportingForSamples)
     input->stopContinuousInput();
 }
 
+class TestAed1024Mouse : public TestAed1024
+{
+protected:
+    std::unique_ptr<gks::Workstation> open(std::unique_ptr<gks::TerminalByteSink> sink) override
+    {
+        return gks::openAed1024WithSink(std::move(sink), gks::aed1024StandardRaster.y, false,
+            gks::aed::TabletMapping{100, 200, 7, 8},
+            gks::aed::TabletMode{true, gks::aed::TabletSource::Mouse});
+    }
+};
+
+TEST_F(TestAed1024Mouse, selectsMouseAndMultipleHitsUsingSeparateBits)
+{
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    stream->output.clear();
+
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+
+    EXPECT_EQ(std::string("\x86\x03", 2), stream->output.substr(0, 2));
+
+    input->end();
+}
+
+TEST_F(TestAed1024Mouse, reportsThePositionBeforeTheButtonTrigger)
+{
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    stream->replies = {std::string("\x1d\x01\x03", 3), std::string("\xb6\x02\x99", 3)};
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+
+    const gks::InputEvent position = input->read();
+    const gks::InputEvent trigger = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_FLOAT_EQ(950, position.position.x);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+
+    input->end();
+}
+
+TEST_F(TestAed1024Mouse, completesAStrokeOnTheButtonRelease)
+{
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    stream->replies = {std::string("\x1d\x01\x03\xb6\x02\x99", 6),
+        std::string("\x1d\0\x03\xb7\x02\x9a", 6)};
+    ASSERT_TRUE(input->begin({GNOECHO, {}, {}, GFN_REQUEST_STROKE}));
+
+    const gks::InputEvent first = input->read();
+    const gks::InputEvent last = input->read();
+    const gks::InputEvent trigger = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, first.kind);
+    EXPECT_EQ(gks::InputEventKind::Position, last.kind);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+
+    input->end();
+}
+
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

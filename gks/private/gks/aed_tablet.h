@@ -10,8 +10,11 @@ struct TabletMapping
     unsigned int yScale;
 };
 
+enum class TabletSource { Bitpad, Mouse };
+
 struct TabletMode
 {
     bool multipleHits = false;
+    TabletSource source = TabletSource::Bitpad;
 };
 }

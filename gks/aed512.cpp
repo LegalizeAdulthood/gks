@@ -1360,18 +1360,20 @@ std::unique_ptr<gks::Workstation> gks::openAed1024(const Gconn *connection)
         return nullptr;
     }
     const bool legacyDfp = consumePrefix(address, "dfp=legacy:");
+    const bool mouse = consumePrefix(address, "pointer=mouse:");
     std::optional<aed::TabletMapping> tablet;
     if (!consumeTablet(address, tablet))
     {
         return nullptr;
     }
     const bool multipleHits = consumePrefix(address, "hits=both:");
-    if (multipleHits && !tablet)
+    if ((mouse || multipleHits) && !tablet)
     {
         return nullptr;
     }
     return openAed1024WithSink(openTerminalByteStream(address.data()), raster.y, legacyDfp,
-        tablet, aed::TabletMode{multipleHits});
+        tablet, aed::TabletMode{multipleHits,
+            mouse ? aed::TabletSource::Mouse : aed::TabletSource::Bitpad});
 }
 
 std::unique_ptr<gks::Workstation> gks::openAed1024WithSink(
