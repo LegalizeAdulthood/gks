@@ -829,6 +829,54 @@ INSTANTIATE_TEST_SUITE_P(Classes, TestAed1024Input, testing::Values(
     AedInputCase{GISTRING, "String", gsetstringmode, "ab"}),
     [](const testing::TestParamInfo<AedInputCase> &info) { return info.param.name; });
 
+TEST_F(TestAed1024Mouse, rearmsTheNextPressAfterAnOutOfAreaRelease)
+{
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    stream->replies = {std::string("\x1d\x01\x03\xb6\x02\x99", 6),
+        std::string("\x1d\x10\0\0\0\0", 6), std::string("\x1d\x01\x03\xb7\x02\x99", 6)};
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+    ASSERT_EQ(gks::InputEventKind::Position, input->read().kind);
+    ASSERT_EQ(gks::InputEventKind::Trigger, input->read().kind);
+    ASSERT_EQ(gks::InputEventKind::Position, input->read().kind);
+
+    const gks::InputEvent trigger = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+
+    input->end();
+}
+
+TEST_F(TestAed1024Gks, replaysRetainedDotBatchesThroughTheWorkstation)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit viewport{760, 1023, 0, 263};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint dots[]{{0.02f, 0.5f}, {0.04f, 0.5f}, {0.06f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolymarker(3, dots));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    ASSERT_FALSE(stream->output.empty());
+    EXPECT_EQ('~', stream->output.front());
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("k\x06\0\x05\0\0\0", 7)));
+}
+
+TEST_F(TestAed1024Type, exposesAllEightPlaneColorIndices)
+{
+    Gcofac colors{};
+    Gint indices = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorfacil(GWSTYPE_AED1024, 0, &indices, &colors));
+
+    EXPECT_EQ(256, indices);
+    EXPECT_EQ(GCOLOR, colors.coavail);
+}
+
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

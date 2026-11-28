@@ -187,11 +187,20 @@ private:
             static_cast<Gfloat>(word(std::string_view(bytes).substr(4, 2)))};
         bytes.erase(0, 6);
         waiting = false;
+        const bool pressed = (status & 15) != 0;
         if ((status & 16) != 0 || !inRaster(point))
         {
+            // Preserve the hit policy without publishing an out-of-window position.
+            if (tabletMode && tabletMode->multipleHits && !pressed)
+            {
+                const bool released = std::exchange(pointerPressed, false);
+                if (released && stroke && !sampling)
+                {
+                    return InputEvent{InputEventKind::Trigger, {}};
+                }
+            }
             return InputEvent{InputEventKind::Idle, {}};
         }
-        const bool pressed = (status & 15) != 0;
         if (tabletMode && tabletMode->multipleHits)
         {
             trigger = !sampling && (stroke ? pointerPressed && !pressed
