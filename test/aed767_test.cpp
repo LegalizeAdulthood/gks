@@ -1,4 +1,5 @@
 #include <gks/aed767.h>
+#include <gks/aed_profile.h>
 #include <gks/aed_color.h>
 #include <gks/aed_wire.h>
 
@@ -14,6 +15,13 @@
 
 namespace
 {
+TEST(TestAed767Profile, providesTheSharedIndexedGraphicsCapabilities)
+{
+    const gks::aed::Profile profile = gks::aed::profile767(gks::aed767StandardRaster, false);
+
+    EXPECT_TRUE(profile.indexedExtensions);
+}
+
 class TestAed767Type : public TestGKSOpen {};
 
 TEST_F(TestAed767Type, advertisesTheStandardVisibleRaster)

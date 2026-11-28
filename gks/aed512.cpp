@@ -165,7 +165,7 @@ public:
         gks::aed::appendPoint(output, {0, profile.raster.y - 1});
         // Set background, write mask, and the four display read masks.
         output.append("[\0L\xffM\xff\xff\xff\xff", 9);
-        if (profile.model == gks::aed::Model::Aed767)
+        if (profile.indexedExtensions)
         {
             // AAV 0 and SPF 0 select solid indexed graphics.
             output.append("\x82\0", 2);
@@ -257,7 +257,7 @@ public:
     bool supportsRequests() const override { return true; }
     bool supportsContinuousInput() const override { return true; }
     bool pollsNativeEvents() const override { return true; }
-    bool staysArmedAfterTrigger() const override { return profile.model == gks::aed::Model::Aed767; }
+    bool staysArmedAfterTrigger() const override { return profile.indexedExtensions; }
 
     void pollInput(std::string &output) override
     {
@@ -285,7 +285,7 @@ public:
         Gcobundl *colors) const override
     {
         using gks::ColorRead;
-        if (profile.model != gks::aed::Model::Aed767)
+        if (!profile.indexedExtensions)
         {
             return ColorRead::Unavailable;
         }
@@ -322,7 +322,7 @@ public:
     bool canReadPixelsFromStream(bool inputActive, bool outputPending) const override
     {
         return (!inputActive || cursor.canReadPixels())
-            && (!outputPending || profile.model == gks::aed::Model::Aed512);
+            && (!outputPending || !profile.indexedExtensions);
     }
 
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *indices,
@@ -358,7 +358,7 @@ public:
         {
             cap.outputCompleted(false);
         }
-        if (profile.model == gks::aed::Model::Aed767 && !restoreReadPosition(sink, previous))
+        if (profile.indexedExtensions && !restoreReadPosition(sink, previous))
         {
             return false;
         }
@@ -379,7 +379,7 @@ public:
         {
             return fillSolidPolygon(area, transform, output);
         }
-        const bool patterned = profile.model == gks::aed::Model::Aed767
+        const bool patterned = profile.indexedExtensions
             && area.interior == GPATTERN && area.indexedPattern;
         if ((area.interior != GSOLID && !patterned) || !gks::isAxisAlignedRectangle(area.points))
         {
@@ -440,7 +440,7 @@ public:
         {
             const Gint *first = pixels.data() + row * width;
             const Gint *last = first + width;
-            if (profile.model == gks::aed::Model::Aed767)
+            if (profile.indexedExtensions)
             {
                 const Gint rows = writeUniformRows(first, profile.raster.y - row, output);
                 if (rows > 1)
