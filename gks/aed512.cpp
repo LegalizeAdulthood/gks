@@ -1199,3 +1199,31 @@ std::unique_ptr<gks::Workstation> gks::openAed767WithSink(
     return valid767Raster(raster)
         ? openAed(std::move(sink), aed::profile767(raster, legacyDfp), tablet) : nullptr;
 }
+
+std::unique_ptr<gks::Workstation> gks::openAed1024(const Gconn *connection)
+{
+    if (!connection)
+    {
+        return nullptr;
+    }
+    std::string_view address(connection);
+    Gipoint raster = aed1024StandardRaster;
+    if (consumePrefix(address, "raster=")
+        && (!consumeNumber(address, 'x', raster.x) || !consumeNumber(address, ':', raster.y)
+            || raster.x != aed1024StandardRaster.x))
+    {
+        return nullptr;
+    }
+    if (raster.y != aed1024StandardRaster.y && raster.y != aed1024AlternateHeight)
+    {
+        return nullptr;
+    }
+    return openAed1024WithSink(openTerminalByteStream(address.data()), raster.y);
+}
+
+std::unique_ptr<gks::Workstation> gks::openAed1024WithSink(
+    std::unique_ptr<TerminalByteSink> sink, Gint height)
+{
+    return height == aed1024StandardRaster.y || height == aed1024AlternateHeight
+        ? openAed(std::move(sink), aed::profile1024(height), std::nullopt) : nullptr;
+}

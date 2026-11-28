@@ -1,11 +1,12 @@
 #pragma once
 
+#include <gks/aed1024.h>
 #include <gks/aed512.h>
 #include <gks/aed767.h>
 
 namespace gks::aed
 {
-enum class Model { Aed512, Aed767 };
+enum class Model { Aed512, Aed767, Aed1024 };
 
 struct Profile
 {
@@ -24,5 +25,10 @@ inline constexpr Profile profile512(Gint height)
 inline constexpr Profile profile767(Gipoint raster, bool legacyDfp)
 {
     return {{1024, 1024}, raster, Model::Aed767, true, legacyDfp};
+}
+
+inline constexpr Profile profile1024(Gint height)
+{
+    return {{1024, 1024}, {aed1024StandardRaster.x, height}, Model::Aed1024, true};
 }
 }

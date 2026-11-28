@@ -2,6 +2,7 @@
 #include <gks/hp2397a.h>
 #include <gks/hp2623a.h>
 #include <gks/hp2627a.h>
+#include <gks/aed1024.h>
 #include <gks/aed512.h>
 #include <gks/aed_color.h>
 #include <gks/aed767.h>
@@ -668,6 +669,7 @@ static const WorkstationType g_workstationTypes[] =
     hp2627aWorkstationType(),
     aedWorkstationType(GWSTYPE_AED512, {gks::aed512Width, gks::aed512NtscHeight}, gks::openAed512),
     aedWorkstationType(GWSTYPE_AED767, gks::aed767StandardRaster, gks::openAed767),
+    aedWorkstationType(GWSTYPE_AED1024, gks::aed1024StandardRaster, gks::openAed1024),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
