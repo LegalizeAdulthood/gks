@@ -410,6 +410,54 @@ TEST_P(TestHp2627aPolygonCapacity, usesTheDocumentedEdgeLimit)
 
 INSTANTIATE_TEST_SUITE_P(Edges, TestHp2627aPolygonCapacity, testing::Values(148u, 149u));
 
+class TestHp2627aPattern : public TestHp2627aFill
+{
+protected:
+    void SetUp() override
+    {
+        TestHp2627aFill::SetUp();
+        area.interior = GPATTERN;
+        area.patternWidth = {0.02f, 0};
+        area.patternHeight = {0, 0.02f};
+        area.patternReference = {0.01f, 0};
+        setTile({2, 2}, {4, 2, 2, 2});
+        stream->output.clear();
+    }
+
+    void setTile(Gidim size, const std::vector<Gint> &colors)
+    {
+        area.indexedPattern = std::make_shared<gks::IndexedPattern>(
+            gks::IndexedPattern{size, colors});
+    }
+};
+
+TEST_F(TestHp2627aPattern, installsThePhaseCorrectTileWithBothRealizedPens)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m85 0 85 0 85 0 85 0D\x1b*m4a4x2y2g25,25 75,75E", stream->output);
+}
+
+TEST_F(TestHp2627aPattern, reusesTheDownloadedTileAndItsPens)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m25,25 75,75E", stream->output);
+}
+
+TEST_F(TestHp2627aPattern, usesHostSpansForAnUnrepresentableTile)
+{
+    setTile({2, 2}, {1, 2, 4, 7});
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("2y"));
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pf"));
+}
+
 TEST_F(TestHp2627a, hidesGraphicsOnClose)
 {
     stream->output.clear();

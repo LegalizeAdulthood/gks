@@ -11,27 +11,49 @@ namespace
 {
 using PatternRows = std::array<unsigned, 8>;
 
-std::optional<PatternRows> nativePattern(const gks::FillArea &area, const Gtran &transform,
-    Gfloat scale)
+template<int period>
+std::optional<std::array<Gint, period * period>> sampleTile(const gks::FillArea &area,
+    const Gtran &transform, Gfloat scale)
 {
     const gks::RasterPattern grid = gks::realizeIndexedPattern(area, transform, scale, 0);
-    constexpr int period = 8;
     if (period % grid.width != 0 || period % grid.height != 0)
     {
         return std::nullopt;
     }
-    PatternRows rows{};
+    std::array<Gint, period * period> colors{};
     const auto wrap = [](int value, int size) { return (value % size + size) % size; };
     for (int y = 0; y < period; ++y)
     {
         for (int x = 0; x < period; ++x)
         {
-            const Gint color = gks::indexedPatternColor(*area.indexedPattern, grid,
+            colors[y * period + x] = gks::indexedPatternColor(*area.indexedPattern, grid,
                 wrap(x - grid.xOrigin, grid.width), wrap(-y - grid.yOrigin, grid.height));
-            rows[y] |= static_cast<unsigned>(color != 0) << (period - 1 - x);
         }
     }
+    return colors;
+}
+
+template<typename IsForeground>
+PatternRows patternRows(const std::array<Gint, 64> &colors, const IsForeground &foreground)
+{
+    PatternRows rows{};
+    for (std::size_t i = 0; i < colors.size(); ++i)
+    {
+        rows[i / 8] |= static_cast<unsigned>(foreground(colors[i])) << (7 - i % 8);
+    }
     return rows;
+}
+
+void appendAreaPattern(const PatternRows &rows, std::string &output)
+{
+    output.append("\x1b*m");
+    const char *separator = "";
+    for (unsigned row : rows)
+    {
+        output.append(separator).append(std::to_string(row));
+        separator = " ";
+    }
+    output.push_back('D');
 }
 
 struct PixelRectangle
@@ -296,6 +318,8 @@ public:
         textPen.outputCompleted(written);
         areaSelector.outputCompleted(written);
         boundaryDisabled.outputCompleted(written);
+        secondary.outputCompleted(written);
+        areaPatterns.outputCompleted(written);
     }
 
     void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint color,
@@ -360,28 +384,93 @@ public:
         std::string &output) override
     {
         const Gfloat scale = gks::workstationScale(transform);
-        if (area.interior != GSOLID || area.indexedPattern || !(scale > 0) || !std::isfinite(scale))
+        if (!(scale > 0) || !std::isfinite(scale) || (!area.indexedPattern && area.interior != GSOLID))
         {
             return false;
         }
-        const Gint pen = pens[area.colorIndex];
-        if (isRectangle(area.points))
+        const bool rectangle = isRectangle(area.points);
+        const PixelRectangle pixels = rectangle ? clipRectangle(area, transform, scale)
+            : PixelRectangle{};
+        const std::size_t edges = rectangle ? 0 : polygonEdges(area, transform, scale);
+        if (!rectangle && edges == 0)
         {
-            appendSolidRectangle(clipRectangle(area, transform, scale), pen, output);
+            return false;
+        }
+        if (rectangle && (pixels.left > pixels.right || pixels.bottom > pixels.top))
+        {
             return true;
         }
-        const std::size_t edges = polygonEdges(area, transform, scale);
-        if (edges == 0)
+        if (area.indexedPattern)
         {
-            return false;
+            if (rectangle && (pixels.left == pixels.right || pixels.bottom == pixels.top))
+            {
+                return false;
+            }
+            std::string parameters;
+            if (!selectPatternFill(area, transform, scale, parameters, output))
+            {
+                return false;
+            }
+            if (rectangle)
+            {
+                appendNativeRectangle(pixels, parameters, output);
+            }
+            else
+            {
+                appendNativePolygon(area, transform, scale, edges, parameters, output);
+            }
+            return true;
         }
-        std::string parameters;
-        selectSolidFill(pen, parameters);
-        appendNativePolygon(area, transform, scale, edges, parameters, output);
+        const Gint pen = pens[area.colorIndex];
+        if (rectangle)
+        {
+            appendSolidRectangle(pixels, pen, output);
+        }
+        else
+        {
+            std::string parameters;
+            selectSolidFill(pen, parameters);
+            appendNativePolygon(area, transform, scale, edges, parameters, output);
+        }
         return true;
     }
 
 private:
+    bool selectPatternFill(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
+        std::string &parameters, std::string &output)
+    {
+        std::optional<std::array<Gint, 64>> tile = sampleTile<8>(area, transform, scale);
+        if (!tile)
+        {
+            return false;
+        }
+        for (Gint &color : *tile)
+        {
+            color = pens[color];
+        }
+        const auto [first, last] = std::minmax_element(tile->begin(), tile->end());
+        if (*first == *last)
+        {
+            selectSolidFill(*first, parameters);
+            return true;
+        }
+        if (std::any_of(tile->begin(), tile->end(),
+                [&](Gint pen) { return pen != *first && pen != *last; }))
+        {
+            return false;
+        }
+        const PatternRows rows = patternRows(*tile, [&](Gint pen) { return pen == *last; });
+        if (areaPatterns.select(rows))
+        {
+            appendAreaPattern(rows, output);
+        }
+        selectAttribute(mode, 4, 'a', parameters);
+        selectAttribute(primary, *last, 'x', parameters);
+        selectAttribute(secondary, *first, 'y', parameters);
+        selectAttribute(areaSelector, 2, 'g', parameters);
+        return true;
+    }
+
     std::size_t polygonEdges(const gks::FillArea &area, const Gtran &transform, Gfloat scale) const
     {
         std::size_t edges = area.points.size();
@@ -489,6 +578,8 @@ private:
     mutable gks::TerminalAttribute<Gint> textPen;
     gks::TerminalAttribute<Gint> areaSelector;
     gks::TerminalAttribute<bool> boundaryDisabled;
+    gks::TerminalAttribute<Gint> secondary;
+    gks::TerminalAttribute<PatternRows> areaPatterns;
     std::array<Gint, gks::hp2627a::colors.size()> pens{0, 1, 2, 3, 4, 5, 6, 7};
     gks::TerminalAttribute<Gint> background;
 };
@@ -594,28 +685,22 @@ public:
         }
         if (area.indexedPattern)
         {
-            const std::optional<PatternRows> rows = nativePattern(area, transform, scale);
-            if (!rows)
+            const std::optional<std::array<Gint, 64>> tile = sampleTile<8>(area, transform, scale);
+            if (!tile)
             {
                 return false;
             }
-            if (areaPattern.select(*rows))
+            const PatternRows rows = patternRows(*tile, [](Gint color) { return color != 0; });
+            if (areaPattern.select(rows))
             {
-                output.append("\x1b*m");
-                const char *separator = "";
-                for (unsigned row : *rows)
-                {
-                    output.append(separator).append(std::to_string(row));
-                    separator = " ";
-                }
-                output.push_back('D');
+                appendAreaPattern(rows, output);
             }
             appendFill(pixels, '4', 3, output);
             for (int y = pixels.bottom; y <= pixels.top; ++y)
             {
                 for (int x = pixels.left; x <= pixels.right; ++x)
                 {
-                    const Gint color = ((*rows)[y % 8] >> (7 - x % 8)) & 1u;
+                    const Gint color = (rows[y % 8] >> (7 - x % 8)) & 1u;
                     raster.fill(x, y, x + 1, y + 1, color);
                 }
             }

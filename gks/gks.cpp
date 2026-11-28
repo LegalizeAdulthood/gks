@@ -555,9 +555,9 @@ WorkstationType hp2627aWorkstationType()
     type.description.lineFacilities.widths = gks::hp2623aMaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::hp2623aMaxLineWidth);
     type.description.textFacilities = gks::terminalTextFacilities();
-    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GHATCH};
-    const gks::FillFacilities fill = tekColorFillFacilities();
-    describeFill(type, {numOf(interiors), interiors, fill.hatches, 1});
+    describeFill(type, tekColorFillFacilities());
+    type.predefinedPatterns = 1;
+    type.predefinedPattern = gks::hp2393aPredefinedPattern;
     type.realizeColor = gks::hp2627a::realizeColor;
     type.redrawOnColorChange = true;
     return type;
@@ -2372,7 +2372,8 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     state.connection = connId ? connId : "";
     state.type = wsType;
     state.deferral = type->defaultDeferral;
-    if (wsType == GWSTYPE_HP2393A || wsType == GWSTYPE_HP2397A || wsType == GWSTYPE_HP2623A)
+    if (wsType == GWSTYPE_HP2393A || wsType == GWSTYPE_HP2397A
+        || wsType == GWSTYPE_HP2623A || wsType == GWSTYPE_HP2627A)
     {
         state.patterns[1] = gks::hp2393aDefaultPattern();
     }
