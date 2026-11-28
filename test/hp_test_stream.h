@@ -12,6 +12,7 @@ struct Hp2393aStream : gks::TerminalByteSink
     std::deque<std::string> replies;
     bool duplex = false;
     bool failNextWrite = false;
+    std::size_t acceptedBeforeFailure = 3;
 
     bool supportsRead() const override { return duplex; }
 
@@ -42,7 +43,7 @@ struct Hp2393aStream : gks::TerminalByteSink
     {
         if (std::exchange(failNextWrite, false))
         {
-            const std::size_t accepted = std::min<std::size_t>(3, bytes.size());
+            const std::size_t accepted = std::min(acceptedBeforeFailure, bytes.size());
             output.append(bytes.substr(0, accepted));
             return {accepted, true};
         }

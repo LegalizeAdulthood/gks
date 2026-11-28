@@ -510,4 +510,54 @@ TEST_F(TestHpgl, rejectsADisconnectDuringACreditReply)
     EXPECT_FALSE(workstation);
 }
 
+TEST_F(TestHpgl, sendsNoMoreDrawingAfterAnInterruptedVector)
+{
+    open();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    workstation->polyline({{10, 20}, {30, 40}}, coordinates, GLN_SOLID, 1, 1, nullptr);
+    stream->failNextWrite = true;
+    stream->acceptedBeforeFailure = std::string_view("SP1;PA10,20;PD30").size();
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    const bool finished = workstation->update();
+
+    EXPECT_FALSE(finished);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestHpgl, sendsNoCommandsThatCouldBecomePartOfAnInterruptedLabel)
+{
+    open();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const gks::Text label{{20, 20}, {20, 0}, {0, 20}, "AB", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+    workstation->drawText(label, coordinates);
+    stream->failNextWrite = true;
+    stream->acceptedBeforeFailure = std::string_view("SP1;DI1,0;SI0.0300,0.0500;PA20,20;LBA").size();
+    ASSERT_FALSE(workstation->update());
+    ASSERT_EQ('A', stream->output.back());
+    stream->output.clear();
+
+    const bool closed = workstation->close();
+
+    EXPECT_FALSE(closed);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestHpgl, doesNotRepeatAnInterruptedMediaAdvance)
+{
+    open(gks::HpglPaper::A, true);
+    line({10, 20}, {30, 40});
+    stream->failNextWrite = true;
+    stream->acceptedBeforeFailure = std::string_view("PU;A").size();
+    ASSERT_FALSE(workstation->clear(GALWAYS));
+    stream->output.clear();
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
+    EXPECT_TRUE(stream->output.empty());
+}
+
 } // namespace

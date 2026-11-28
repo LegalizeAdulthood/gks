@@ -380,6 +380,7 @@ public:
         labelDirection.outputCompleted(written);
         labelSize.outputCompleted(written);
         solidFill.outputCompleted(written);
+        outputLost = !written;
         if (written)
         {
             hasInk = queuedInk || (hasInk && !queuedAdvance);
@@ -388,7 +389,8 @@ public:
         queuedAdvance = false;
     }
 
-    bool canClear() const override { return !hasInk || automaticFeed; }
+    bool canWrite() const override { return !outputLost; }
+    bool canClear() const override { return canWrite() && (!hasInk || automaticFeed); }
 
     void clear(std::string &output) override
     {
@@ -405,7 +407,8 @@ public:
         }
     }
     void close(std::string &output) override { output.append("PU;SP0;"); }
-    void resynchronize(std::string &output) override { open(output); }
+    // A truncated label has no safe in-band reset. Leave the stream alone.
+    void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
     void resetAttributes()
@@ -462,7 +465,7 @@ private:
 
     bool preparePen(Gint color, std::string &output) const
     {
-        if (color <= 0 || color >= static_cast<Gint>(inkSlots.size()))
+        if (!canWrite() || color <= 0 || color >= static_cast<Gint>(inkSlots.size()))
         {
             return false;
         }
@@ -497,6 +500,7 @@ private:
 
     const Gipoint size;
     const bool automaticFeed;
+    bool outputLost = false;
     bool hasInk = false;
     bool queuedAdvance = false;
     mutable bool queuedInk = false;
