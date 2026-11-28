@@ -301,6 +301,12 @@ public:
 
     void clear(std::string &output) override
     {
+        if (queuedInk)
+        {
+            output.clear();
+            resetAttributes();
+            open(output);
+        }
         if (hasInk)
         {
             output.append("PU;AF;");
@@ -311,6 +317,16 @@ public:
     void resynchronize(std::string &output) override { open(output); }
 
 private:
+    void resetAttributes()
+    {
+        selectedPen = {};
+        linePattern = {};
+        labelDirection = {};
+        labelSize = {};
+        solidFill = {};
+        queuedInk = false;
+    }
+
     void plotCell(const gks::CellPixelRect &cell, Gint color, std::string &output)
     {
         const Gint start = cell.top + std::min(gks::hpglNibUnits / 2, cell.height() / 2);
@@ -420,6 +436,12 @@ std::unique_ptr<gks::Workstation> gks::openHpgl(const Gconn *connection)
     {
         return nullptr;
     }
+    constexpr std::string_view feed = "feed=af:";
+    const bool automaticFeed = std::string_view(connection).substr(0, feed.size()) == feed;
+    if (automaticFeed)
+    {
+        connection += feed.size();
+    }
     constexpr std::string_view prefix = "paper=";
     const std::string_view selection(connection);
     HpglPaper paper = HpglPaper::A;
@@ -437,7 +459,7 @@ std::unique_ptr<gks::Workstation> gks::openHpgl(const Gconn *connection)
         else if (name != "A") { return nullptr; }
         connection += separator + 1;
     }
-    return openHpglWithSink(openTerminalByteStream(connection), paper);
+    return openHpglWithSink(openTerminalByteStream(connection), paper, automaticFeed);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHpglWithSink(

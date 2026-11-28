@@ -1,6 +1,7 @@
 #include <gks/hpgl.h>
 
 #include <TestGKSOpen.h>
+#include <error.h>
 #include <hp_test_stream.h>
 
 #include <gtest/gtest.h>
@@ -12,6 +13,38 @@
 namespace
 {
 class TestHpglType : public TestGKSOpen {};
+
+class TestHpglGks : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 25;
+    Hp2393aStream *stream = nullptr;
+
+    void openPlotter(bool automaticFeed)
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            return gks::openHpglWithSink(std::move(sink), gks::HpglPaper::A, automaticFeed);
+        });
+        const Gint opened = gopenws(wsId, nullptr, GWSTYPE_HPGL);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, opened);
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (stream)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+};
 
 TEST_F(TestHpglType, advertisesAnOutputOnlyWorkstation)
 {
@@ -372,6 +405,53 @@ TEST_F(TestHpgl, advancesAnInkedSheetOnlyWithTheExplicitFeedProfile)
     ASSERT_TRUE(workstation->clear(GALWAYS));
 
     EXPECT_EQ("PU;AF;", stream->output);
+}
+
+TEST_F(TestHpgl, discardsUntransmittedMarksWhenStartingOver)
+{
+    open();
+    stream->output.clear();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    workstation->polyline({{10, 20}, {30, 40}}, coordinates, GLN_SOLID, 1, 1, nullptr);
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ("IN;PU;PA;", stream->output);
+}
+
+TEST_F(TestHpgl, leavesAnAlreadyDrawnSheetIntactOnRegeneration)
+{
+    open();
+    line({10, 20}, {30, 40});
+    stream->output.clear();
+
+    const bool cleared = workstation->clear(GCONDITIONALLY);
+
+    EXPECT_FALSE(cleared);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestHpglGks, redrawsRetainedPrimitivesOnceAfterAFeed)
+{
+    openPlotter(true);
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GSUPPRESSED));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint first[]{{0.1f, 0.1f}, {0.2f, 0.2f}};
+    Gpoint second[]{{0.4f, 0.4f}, {0.5f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, first));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, second));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::size_t firstLine = stream->output.find("PA796,796");
+    ASSERT_NE(std::string::npos, firstLine);
+    EXPECT_LT(firstLine, stream->output.find("PA3185,3185"));
+    EXPECT_EQ(0, stream->output.find("PU;AF;"));
+    EXPECT_EQ(std::string::npos, stream->output.find("PA796,796", firstLine + 1));
 }
 
 } // namespace
