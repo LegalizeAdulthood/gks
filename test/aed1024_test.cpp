@@ -173,6 +173,35 @@ TEST_F(TestAed1024, continuesVectorsFromTheEndOfTheDotBatch)
     EXPECT_EQ(std::string("A\x32\x04\x0c", 4), stream->output);
 }
 
+TEST_F(TestAed1024, anchorsNativeTextAtTheSelectedMargin)
+{
+    const gks::Text label{{900, 550}, {8, 0}, {0, 8}, "AB", std::nullopt,
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 2, 1, 0};
+    stream->output.clear();
+    Gextent extent{};
+
+    workstation->drawText(label, pixels);
+    ASSERT_TRUE(workstation->update());
+    ASSERT_TRUE(workstation->textExtent(label, pixels, extent));
+
+    EXPECT_FLOAT_EQ(912, extent.concat.x);
+    EXPECT_NE(std::string::npos, stream->output.find("G3DDDNMAR900.1023.SEN1888N"));
+    EXPECT_NE(std::string::npos, stream->output.find("\rAB\x1bG3DDDNMAR0.0.SEN1888N"));
+}
+
+TEST_F(TestAed1024, usesStrokesWhenTheAnchorIsOutsideTheNativeMarginRange)
+{
+    const gks::Text label{{0, 550}, {8, 0}, {0, 8}, "AB", std::nullopt,
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 2, 1, 0};
+    stream->output.clear();
+
+    workstation->drawText(label, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("\rAB"));
+    EXPECT_FALSE(stream->output.empty());
+}
+
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

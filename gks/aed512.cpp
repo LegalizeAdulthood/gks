@@ -540,6 +540,13 @@ public:
         {
             return false;
         }
+        const bool usesMargins = profile.model == gks::aed::Model::Aed1024;
+        // CR moves to the left margin. The documented programmable range starts at 1.
+        // The two sources in the manual disagree on the height of the seven-column font.
+        if (usesMargins && (label->origin[0] == 0 || label->font->font != '5'))
+        {
+            return false;
+        }
         if (output)
         {
             suspendCursor(*output);
@@ -555,9 +562,17 @@ public:
                 gks::aed::appendByte(*output, font.cellHeight);
                 output->push_back('L');
             }
+            if (usesMargins)
+            {
+                appendMargins(label->origin[0], profile.raster.x - 1, *output);
+            }
             move(label->origin, *output);
             output->push_back('\r');
             output->append(text.string).push_back('\x1b');
+            if (usesMargins)
+            {
+                appendMargins(0, 0, *output);
+            }
             cap.select({label->finish, label->origin[1]});
             if (previous)
             {
@@ -855,6 +870,14 @@ private:
         cap.outputCompleted(false);
         shadow.forget(lower[0], lower[1], upper[0] + 1, upper[1] + 1);
         return true;
+    }
+
+    static void appendMargins(Gint left, Gint right, std::string &output)
+    {
+        output += "G3DDDNMAR";
+        appendDecimal(output, left);
+        appendDecimal(output, right);
+        output += "SEN1888N";
     }
 
     static void appendDecimal(std::string &output, Gint value)
