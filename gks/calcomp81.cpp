@@ -43,6 +43,21 @@ public:
         output.append("H ");
     }
 
+    bool drawMarker(const Gpoint &point, Gint marker, Gint color, std::string &output) override
+    {
+        if (marker != GMK_DOT)
+        {
+            return false;
+        }
+        if (selectPen(color, output))
+        {
+            selectPattern(GLN_SOLID, output);
+            move(point, output);
+            output.append("I H ");
+        }
+        return true;
+    }
+
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,

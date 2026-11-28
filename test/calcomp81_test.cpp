@@ -215,4 +215,24 @@ TEST_F(TestCalcomp81, sharesPenSpacedWideStrokes)
     EXPECT_EQ(0, stream->output.find("F1 10/45K I 80/K H "));
 }
 
+TEST_F(TestCalcomp81, marksADotWithoutMovingTheLoweredPen)
+{
+    open();
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({32, 40}, units, nullptr, GMK_DOT, 1, 2, 0));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("F2 32/40K I H ", stream->output);
+}
+
+TEST_F(TestCalcomp81, requestsSharedGeometryForAnOutlineMarker)
+{
+    open();
+
+    const bool drawn = workstation->drawMarker({32, 40}, units, nullptr, GMK_CIRCLE, 1, 2, 3);
+
+    EXPECT_FALSE(drawn);
+}
+
 } // namespace
