@@ -479,6 +479,50 @@ TEST_F(TestAed512Requests, cancelsAnEchoedRequest)
     EXPECT_NE(std::string::npos, stream->output.find("Ud5"));
 }
 
+TEST_F(TestAed512Requests, samplesAFragmentedJoystickPosition)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GECHO));
+    const std::string response = position({48, 48});
+    stream->replies = {response.substr(0, 1), response.substr(1)};
+    Gloc result{};
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &result));
+
+    EXPECT_FLOAT_EQ(0.5f, result.position.x);
+    EXPECT_FLOAT_EQ(0.5f, result.position.y);
+}
+
+TEST_F(TestAed512Requests, queuesLocatorPositionBeforePublishingTheTrigger)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GECHO));
+    stream->replies = {"a", position({48, 48})};
+    Gevent event{};
+    Gloc result{};
+
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+
+    ASSERT_EQ(GLOCATOR, event.inputClass);
+    ASSERT_EQ(GERROR_NONE, ggetloc(&result));
+    EXPECT_FLOAT_EQ(0.5f, result.position.x);
+}
+
+TEST_F(TestAed512Requests, rearmsContinuousInputAfterDrawing)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GECHO));
+    Gloc result{};
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &result));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gpoint path[]{{0, 0}, {1, 1}};
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, path));
+    stream->replies = {position({48, 48})};
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &result));
+
+    EXPECT_EQ(0u, stream->output.find("d5"));
+    EXPECT_NE(std::string::npos, stream->output.find('U'));
+}
+
 TEST(TestAedWire, packsTheManualMoveExample)
 {
     std::string bytes = "Q";

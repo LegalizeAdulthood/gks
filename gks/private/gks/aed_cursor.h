@@ -17,6 +17,7 @@ public:
     {
         graphics = usesGraphicsCursor(prompt.function);
         stroke = prompt.function == GFN_REQUEST_STROKE;
+        sampling = graphics && prompt.continuous && prompt.mode == GSAMPLE;
         echo = graphics && prompt.echo == GECHO;
         area = prompt.area;
         if (!graphics)
@@ -32,6 +33,15 @@ public:
         armEcho(output);
     }
 
+    void poll(std::string &output)
+    {
+        armEcho(output);
+        if (sampling && !waiting)
+        {
+            requestPosition(output);
+        }
+    }
+
     std::optional<InputEvent> decode(std::string &bytes, std::string &output)
     {
         if (!graphics)
@@ -42,7 +52,7 @@ public:
         {
             return InputEvent{InputEventKind::Trigger, {}};
         }
-        if (!key)
+        if (!waiting)
         {
             const std::optional<InputEvent> event = decodeTerminalKey(bytes);
             if (!event || (event->kind != InputEventKind::Trigger &&
@@ -51,7 +61,7 @@ public:
                 return event;
             }
             key = event->kind == InputEventKind::Trigger ? '.' : event->key;
-            output.push_back(echo ? 'j' : 'q');
+            requestPosition(output);
             return InputEvent{InputEventKind::Idle, {}};
         }
         if (bytes.size() < 3)
@@ -60,13 +70,14 @@ public:
         }
         const Gipoint device = *decodePoint(std::string_view(bytes).substr(0, 3));
         bytes.erase(0, 3);
-        const Gchar selected = *std::exchange(key, std::nullopt);
+        waiting = false;
+        const std::optional<Gchar> selected = std::exchange(key, std::nullopt);
         const std::optional<Gpoint> position = mapPosition(device);
         if (!position)
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
-        trigger = !stroke || selected == '.';
+        trigger = selected && (!stroke || *selected == '.');
         return InputEvent{InputEventKind::Position, *position};
     }
 
@@ -77,6 +88,8 @@ public:
         echo = false;
         key.reset();
         trigger = false;
+        waiting = false;
+        sampling = false;
     }
 
     bool armEcho(std::string &output)
@@ -101,6 +114,12 @@ public:
     }
 
 private:
+    void requestPosition(std::string &output)
+    {
+        output.push_back(echo ? 'j' : 'q');
+        waiting = true;
+    }
+
     bool inRaster(Gpoint point) const
     {
         return point.x >= 0 && point.x <= raster.x - 1.0f
@@ -127,6 +146,8 @@ private:
     Gipoint raster;
     Glimit area{};
     bool graphics = false;
+    bool waiting = false;
+    bool sampling = false;
     bool stroke = false;
     bool echo = false;
     bool tracking = false;

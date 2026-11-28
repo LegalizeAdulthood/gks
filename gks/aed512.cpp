@@ -158,6 +158,7 @@ public:
     void close(std::string &output) override { output.push_back('\r'); }
     void clear(std::string &output) override
     {
+        suspendCursor(output);
         output.push_back('~');
         shadow.clear();
     }
@@ -170,6 +171,7 @@ public:
         }
         const Glimit bounds{0, gks::aed512Width - 1.0f, 0, height - 1.0f};
         gks::forEachClippedPolyline(points, bounds, [&](const std::vector<Gpoint> &path) {
+            suspendCursor(output);
             selectColor(color, output);
             if (path.size() == 2 && lineType == GLN_DOTTED)
             {
@@ -204,6 +206,7 @@ public:
         {
             return false;
         }
+        suspendCursor(output);
         move(position, output);
         if (type == GMK_DOT)
         {
@@ -224,6 +227,13 @@ public:
     }
 
     bool supportsRequests() const override { return true; }
+    bool supportsContinuousInput() const override { return true; }
+    bool pollsNativeEvents() const override { return true; }
+
+    void pollInput(std::string &output) override
+    {
+        cursor.poll(output);
+    }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
@@ -357,6 +367,7 @@ public:
         }
         if (output)
         {
+            suspendCursor(*output);
             const std::optional<Position> previous = cap.current();
             const LabelFont &font = *label->font;
             selectColor(text.colorIndex, *output);
@@ -398,6 +409,14 @@ public:
     }
 
 private:
+    void suspendCursor(std::string &output) const
+    {
+        if (cursor.disarmEcho(output))
+        {
+            cap.outputCompleted(false);
+        }
+    }
+
     bool readArea(gks::TerminalByteSink &sink, Gipoint upperLeft, Gipoint dimensions,
         Gint *indices, std::size_t stride) const
     {
@@ -500,6 +519,7 @@ private:
 
     void writeRow(Position start, const Gint *first, const Gint *last, std::string &output)
     {
+        suspendCursor(output);
         move(start, output);
         const unsigned int count = static_cast<unsigned int>(last - first);
         std::string runs;
@@ -534,6 +554,7 @@ private:
 
     void fillRectangle(Position lower, Position upper, Gint color, std::string &output)
     {
+        suspendCursor(output);
         selectColor(color, output);
         move(lower, output);
         output.push_back('o');
@@ -649,7 +670,7 @@ private:
     mutable gks::TerminalAttribute<Gint> graphicsColor;
     mutable gks::TerminalAttribute<const LabelFont *> alphaFont;
     gks::TerminalAttribute<std::array<unsigned int, 2>> lineStyle;
-    gks::aed::CursorInput cursor;
+    mutable gks::aed::CursorInput cursor;
     std::array<Rgb, 256> desired{};
     std::array<Rgb, 256> sent{};
     std::array<bool, 256> dirty{};
