@@ -354,9 +354,13 @@ public:
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
         std::string &output) override
     {
-        if (area.interior != GSOLID || !gks::isAxisAlignedRectangle(area.points))
+        if (area.interior != GSOLID)
         {
             return false;
+        }
+        if (!gks::isAxisAlignedRectangle(area.points))
+        {
+            return fillSolidPolygon(area, transform, output);
         }
         const Gfloat scale = gks::workstationScale(transform);
         if (!(scale > 0) || !std::isfinite(scale))
@@ -611,6 +615,103 @@ private:
         }
         // The next transfer sets its start explicitly.
         cap.outputCompleted(false);
+    }
+
+    bool fillSolidPolygon(const gks::FillArea &area, const Gtran &transform, std::string &output)
+    {
+        if (!profile.legacyDfp || area.points.size() < 3 || area.points.size() > 32767)
+        {
+            return false;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return false;
+        }
+        const auto contains = [](const Glimit &bounds, const Gpoint &pt) {
+            return pt.x >= bounds.xmin && pt.x <= bounds.xmax
+                && pt.y >= bounds.ymin && pt.y <= bounds.ymax;
+        };
+        const Glimit raster{0, profile.raster.x - 1.0f, 0, profile.raster.y - 1.0f};
+        Position lower{profile.raster.x, profile.raster.y};
+        Position upper{};
+        std::vector<Position> vertices;
+        vertices.reserve(area.points.size());
+        for (const Gpoint &source : area.points)
+        {
+            const Gpoint device = gks::mapWorkstationPoint(source, transform, scale);
+            if (!contains(transform.w, source) || (area.clip && !contains(*area.clip, source))
+                || !contains(raster, device) || std::round(device.x) != device.x
+                || std::round(device.y) != device.y)
+            {
+                return false;
+            }
+            const Position destination = point(device);
+            if (vertices.empty() || vertices.back() != destination)
+            {
+                vertices.push_back(destination);
+                lower = {std::min(lower[0], destination[0]), std::min(lower[1], destination[1])};
+                upper = {std::max(upper[0], destination[0]), std::max(upper[1], destination[1])};
+            }
+        }
+        if (vertices.front() == vertices.back())
+        {
+            vertices.pop_back();
+        }
+        if (vertices.size() < 3 || lower[0] == upper[0] || lower[1] == upper[1])
+        {
+            return false;
+        }
+        const std::optional<Gint> scratch = polygonScratch(lower, upper, area.colorIndex);
+        if (!scratch)
+        {
+            return false;
+        }
+
+        suspendCursor(output);
+        selectColor(area.colorIndex, output);
+        selectLineStyle({255, 255}, output);
+        // The legacy manual specifies the complete DFP command in 3DDDN.
+        output += "G3DDDNDFP";
+        appendDecimal(output, *scratch);
+        appendDecimal(output, static_cast<Gint>(vertices.size()));
+        for (const Position &vertex : vertices)
+        {
+            appendDecimal(output, vertex[0]);
+            appendDecimal(output, vertex[1]);
+        }
+        output += "SEN1888N";
+        cap.outputCompleted(false);
+        shadow.forget(lower[0], lower[1], upper[0] + 1, upper[1] + 1);
+        return true;
+    }
+
+    static void appendDecimal(std::string &output, Gint value)
+    {
+        output += std::to_string(value);
+        output.push_back('.');
+    }
+
+    std::optional<Gint> polygonScratch(Position lower, Position upper, Gint color) const
+    {
+        const Gipoint size{upper[0] - lower[0] + 1, upper[1] - lower[1] + 1};
+        std::vector<Gint> pixels(static_cast<std::size_t>(size.x) * size.y);
+        if (!shadow.readQueued({lower[0], upper[1]}, size, pixels.data(), size.x))
+        {
+            return std::nullopt;
+        }
+        std::array<bool, 256> used{};
+        used[static_cast<std::size_t>(color)] = true;
+        for (Gint pixel : pixels)
+        {
+            used[static_cast<std::size_t>(pixel)] = true;
+        }
+        const auto free = std::find(used.rbegin(), used.rend(), false);
+        if (free == used.rend())
+        {
+            return std::nullopt;
+        }
+        return static_cast<Gint>(used.rend() - free - 1);
     }
 
     void fillRectangle(Position lower, Position upper, Gint color, std::string &output)
@@ -907,12 +1008,13 @@ std::unique_ptr<gks::Workstation> gks::openAed767(const Gconn *connection)
     {
         return nullptr;
     }
-    return openAed767WithSink(openTerminalByteStream(address.data()), raster);
+    const bool legacyDfp = consumePrefix(address, "dfp=legacy:");
+    return openAed767WithSink(openTerminalByteStream(address.data()), raster, legacyDfp);
 }
 
 std::unique_ptr<gks::Workstation> gks::openAed767WithSink(
-    std::unique_ptr<TerminalByteSink> sink, Gipoint raster)
+    std::unique_ptr<TerminalByteSink> sink, Gipoint raster, bool legacyDfp)
 {
     return valid767Raster(raster)
-        ? openAed(std::move(sink), aed::profile767(raster), std::nullopt) : nullptr;
+        ? openAed(std::move(sink), aed::profile767(raster, legacyDfp), std::nullopt) : nullptr;
 }

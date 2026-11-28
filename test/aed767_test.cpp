@@ -68,9 +68,12 @@ protected:
         std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
         sink->duplex = true;
         stream = sink.get();
-        workstation = gks::openAed767WithSink(std::move(sink));
+        workstation = gks::openAed767WithSink(std::move(sink), gks::aed767StandardRaster,
+            usesLegacyDfp());
         ASSERT_TRUE(workstation);
     }
+
+    virtual bool usesLegacyDfp() const { return false; }
 };
 
 TEST_F(TestAed767, establishesItsOwnDisplayAndGraphicsState)
@@ -263,6 +266,63 @@ TEST_F(TestAed767, splitsNativePaletteReadsAtOneByteCounts)
 
     EXPECT_EQ(std::string("\x81\0\xff\x81\xff\x01", 6), stream->output);
     EXPECT_FLOAT_EQ(64.0f / 255, values.back().blue);
+}
+
+class TestAed767LegacyDfp : public TestAed767
+{
+protected:
+    bool usesLegacyDfp() const override { return true; }
+
+    gks::FillArea polygon{{{510, 510}, {520, 510}, {515, 515}, {520, 520}, {510, 520}},
+        std::nullopt, GSOLID, 1, 7, {}, {}, {}, {}};
+};
+
+TEST_F(TestAed767LegacyDfp, closesAConcavePolygonInTheTerminal)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    stream->output.clear();
+
+    workstation->fillArea(polygon, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("C\x07G3DDDNDFP255.5.510.510.520.510.515.515."
+        "520.520.510.520.SEN1888N"), stream->output);
+}
+
+TEST_F(TestAed767LegacyDfp, choosesAnUnusedScratchIndex)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    ASSERT_TRUE(workstation->drawMarker({511, 511}, pixels, nullptr, GMK_DOT, 1, 255, 0));
+    stream->output.clear();
+
+    workstation->fillArea(polygon, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("DFP254."));
+}
+
+TEST_F(TestAed767LegacyDfp, usesScanlinesWhenThePixelCoverageIsUnknown)
+{
+    stream->output.clear();
+
+    workstation->fillArea(polygon, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("DFP"));
+    EXPECT_NE(std::string::npos, stream->output.find('A'));
+}
+
+TEST_F(TestAed767LegacyDfp, usesScanlinesWhenThePolygonIsClipped)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    polygon.clip = Glimit{512, 520, 510, 520};
+    stream->output.clear();
+
+    workstation->fillArea(polygon, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("DFP"));
+    EXPECT_NE(std::string::npos, stream->output.find('A'));
 }
 
 TEST_F(TestAed767, returnsTheVisibleRasterForADuplexConnection)

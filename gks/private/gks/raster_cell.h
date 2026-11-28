@@ -122,6 +122,18 @@ public:
     bool read(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
         std::size_t stride) const
     {
+        return readFrom(transmitted, upperLeft, dimensions, colors, stride);
+    }
+
+    bool readQueued(Gipoint upperLeft, Gipoint dimensions, Gint *colors, std::size_t stride) const
+    {
+        return readFrom(queued, upperLeft, dimensions, colors, stride);
+    }
+
+private:
+    bool readFrom(const std::vector<Gint> &pixels, Gipoint upperLeft, Gipoint dimensions,
+        Gint *colors, std::size_t stride) const
+    {
         if (upperLeft.x < 0 || dimensions.x <= 0 || dimensions.y <= 0
             || dimensions.x > width - upperLeft.x || upperLeft.y >= height
             || upperLeft.y < dimensions.y - 1)
@@ -130,7 +142,7 @@ public:
         }
         for (Gint row = 0; row < dimensions.y; ++row)
         {
-            const Gint *first = transmitted.data() + offset(upperLeft.x, upperLeft.y - row);
+            const Gint *first = pixels.data() + offset(upperLeft.x, upperLeft.y - row);
             if (std::find(first, first + dimensions.x, unknown) != first + dimensions.x)
             {
                 return false;
@@ -138,13 +150,12 @@ public:
         }
         for (Gint row = 0; row < dimensions.y; ++row)
         {
-            std::copy_n(transmitted.data() + offset(upperLeft.x, upperLeft.y - row),
+            std::copy_n(pixels.data() + offset(upperLeft.x, upperLeft.y - row),
                 dimensions.x, colors + row * stride);
         }
         return true;
     }
 
-private:
     std::size_t offset(Gint x, Gint y) const
     {
         return static_cast<std::size_t>(y) * width + x;

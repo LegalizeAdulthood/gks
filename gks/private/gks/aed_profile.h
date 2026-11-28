@@ -12,6 +12,7 @@ struct Profile
     Gipoint memory;
     Gipoint raster;
     Model model;
+    bool legacyDfp = false;
 };
 
 inline constexpr Profile profile512(Gint height)
@@ -19,8 +20,8 @@ inline constexpr Profile profile512(Gint height)
     return {{aed512Width, aed512CcirHeight}, {aed512Width, height}, Model::Aed512};
 }
 
-inline constexpr Profile profile767(Gipoint raster)
+inline constexpr Profile profile767(Gipoint raster, bool legacyDfp)
 {
-    return {{1024, 1024}, raster, Model::Aed767};
+    return {{1024, 1024}, raster, Model::Aed767, legacyDfp};
 }
 }
