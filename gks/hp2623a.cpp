@@ -81,6 +81,81 @@ PixelRectangle clipRectangle(const gks::FillArea &area, const Gtran &transform, 
         static_cast<int>(std::floor(std::min(upper.y, gks::hp2623aHeight - 1.0f)))};
 }
 
+template<typename DrawSpan>
+void stroke262xSegment(const Gpoint &start, const Gpoint &end, Gfloat radius,
+    const Glimit &bounds, Gipoint dimensions, const DrawSpan &drawSpan)
+{
+    const Gfloat dx = end.x - start.x;
+    const Gfloat dy = end.y - start.y;
+    const Gfloat length = std::hypot(dx, dy);
+    if (length == 0)
+    {
+        return;
+    }
+    const Gfloat nx = -dy * radius / length;
+    const Gfloat ny = dx * radius / length;
+    const std::vector<Gpoint> contour{{start.x + nx, start.y + ny}, {end.x + nx, end.y + ny},
+        {end.x - nx, end.y - ny}, {start.x - nx, start.y - ny}};
+    const Gtran identity{bounds, bounds};
+    gks::forEachFillSpan(contour, identity, &bounds, [&](const std::vector<Gpoint> &span) {
+        const Gint left = static_cast<Gint>(std::ceil(std::max(span.front().x, bounds.xmin)));
+        const Gint right = static_cast<Gint>(std::floor(std::min(span.back().x, bounds.xmax)));
+        const Gint y = std::lround(span.front().y);
+        if (left <= right)
+        {
+            drawSpan(gks::CellPixelRect{left, dimensions.y - 1 - y,
+                right + 1, dimensions.y - y});
+        }
+    });
+}
+
+template<typename DrawSpan>
+bool stroke262xPolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+    Gint lineType, Gfloat width, const Glimit *clip, Gipoint dimensions,
+    const DrawSpan &drawSpan)
+{
+    const Gfloat scale = gks::workstationScale(transform);
+    if (!(scale > 0) || !std::isfinite(scale) || !std::isfinite(width))
+    {
+        return false;
+    }
+    Glimit window = transform.w;
+    if (clip)
+    {
+        window = {std::max(window.xmin, clip->xmin), std::min(window.xmax, clip->xmax),
+            std::max(window.ymin, clip->ymin), std::min(window.ymax, clip->ymax)};
+    }
+    const Gpoint lower = gks::mapWorkstationPoint({window.xmin, window.ymin}, transform, scale);
+    const Gpoint upper = gks::mapWorkstationPoint({window.xmax, window.ymax}, transform, scale);
+    const Glimit bounds{std::max(0.0f, lower.x), std::min(dimensions.x - 1.0f, upper.x),
+        std::max(0.0f, lower.y), std::min(dimensions.y - 1.0f, upper.y)};
+    if (bounds.xmin >= bounds.xmax || bounds.ymin >= bounds.ymax)
+    {
+        return true;
+    }
+
+    const Gfloat radius = std::round(std::min(width,
+        static_cast<Gfloat>(gks::hp2623aMaxLineWidth))) / 2;
+    gks::forEachDevicePolyline(points, transform, [&](const std::vector<Gpoint> &devicePoints) {
+        gks::forEachDashedPolyline(devicePoints, lineType, [&](const std::vector<Gpoint> &run) {
+            for (std::size_t i = 1; i < run.size(); ++i)
+            {
+                stroke262xSegment(run[i - 1], run[i], radius, bounds, dimensions, drawSpan);
+            }
+        });
+    });
+    return true;
+}
+
+void selectAttribute(gks::TerminalAttribute<Gint> &current, Gint value, char command,
+    std::string &parameters)
+{
+    if (current.select(value))
+    {
+        parameters.append(std::to_string(value)).push_back(command);
+    }
+}
+
 class Hp262xProtocol : public gks::hp::CursorProtocol
 {
 public:
@@ -122,13 +197,53 @@ public:
         }
     }
 
-    void outputCompleted(bool written) override { background.outputCompleted(written); }
+    void outputCompleted(bool written) override
+    {
+        background.outputCompleted(written);
+        mode.outputCompleted(written);
+        primary.outputCompleted(written);
+        linePattern.outputCompleted(written);
+    }
 
-    void polyline([[maybe_unused]] const std::vector<Gpoint> &points,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint color,
-        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override {}
+    void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint color,
+        std::string &output, [[maybe_unused]] Gfloat widthScale) override
+    {
+        appendPenVector(points, pens[color], gks::hp::linePattern(lineType) - '0', output);
+    }
+
+    bool usesSoftwareLineWidths() const override { return true; }
+
+    bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
+    {
+        return stroke262xPolyline(points, transform, lineType, width, clip, dimensions,
+            [&](const gks::CellPixelRect &span) {
+                const Gfloat y = static_cast<Gfloat>(dimensions.y - 1 - span.top);
+                appendPenVector({{static_cast<Gfloat>(span.left), y},
+                    {static_cast<Gfloat>(span.right - 1), y}}, pens[color], 1, output);
+            });
+    }
 
 private:
+    void selectDrawing(Gint pen, Gint pattern, std::string &output) const
+    {
+        std::string parameters;
+        selectAttribute(mode, 2, 'a', parameters);
+        selectAttribute(primary, pen, 'x', parameters);
+        selectAttribute(linePattern, pattern, 'b', parameters);
+        gks::hp::appendModeCommand(parameters, output);
+    }
+
+    void appendPenVector(const std::vector<Gpoint> &points, Gint pen, Gint pattern, std::string &output)
+    {
+        interruptCursorRead();
+        selectDrawing(pen, pattern, output);
+        gks::hp::appendVector(points, output);
+    }
+
+    mutable gks::TerminalAttribute<Gint> mode;
+    mutable gks::TerminalAttribute<Gint> primary;
+    mutable gks::TerminalAttribute<Gint> linePattern;
     std::array<Gint, gks::hp2627a::colors.size()> pens{0, 1, 2, 3, 4, 5, 6, 7};
     gks::TerminalAttribute<Gint> background;
 };
@@ -182,37 +297,8 @@ public:
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
     {
-        const Gfloat scale = gks::workstationScale(transform);
-        if (!(scale > 0) || !std::isfinite(scale) || !std::isfinite(width))
-        {
-            return false;
-        }
-        Glimit window = transform.w;
-        if (clip)
-        {
-            window = {std::max(window.xmin, clip->xmin), std::min(window.xmax, clip->xmax),
-                std::max(window.ymin, clip->ymin), std::min(window.ymax, clip->ymax)};
-        }
-        const Gpoint lower = gks::mapWorkstationPoint({window.xmin, window.ymin}, transform, scale);
-        const Gpoint upper = gks::mapWorkstationPoint({window.xmax, window.ymax}, transform, scale);
-        const Glimit bounds{std::max(0.0f, lower.x), std::min(dimensions.x - 1.0f, upper.x),
-            std::max(0.0f, lower.y), std::min(dimensions.y - 1.0f, upper.y)};
-        if (bounds.xmin >= bounds.xmax || bounds.ymin >= bounds.ymax)
-        {
-            return true;
-        }
-
-        const Gfloat radius = std::round(std::min(width,
-            static_cast<Gfloat>(gks::hp2623aMaxLineWidth))) / 2;
-        gks::forEachDevicePolyline(points, transform, [&](const std::vector<Gpoint> &devicePoints) {
-            gks::forEachDashedPolyline(devicePoints, lineType, [&](const std::vector<Gpoint> &run) {
-                for (std::size_t i = 1; i < run.size(); ++i)
-                {
-                    strokeSegment(run[i - 1], run[i], radius, bounds, color, output);
-                }
-            });
-        });
-        return true;
+        return stroke262xPolyline(points, transform, lineType, width, clip, dimensions,
+            [&](const gks::CellPixelRect &span) { appendCell(span, color, output); });
     }
 
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
@@ -333,33 +419,6 @@ public:
 
 private:
     bool supportsExtendedSelect() const override { return false; }
-
-    void strokeSegment(const Gpoint &start, const Gpoint &end, Gfloat radius,
-        const Glimit &bounds, Gint color, std::string &output)
-    {
-        const Gfloat dx = end.x - start.x;
-        const Gfloat dy = end.y - start.y;
-        const Gfloat length = std::hypot(dx, dy);
-        if (length == 0)
-        {
-            return;
-        }
-        const Gfloat nx = -dy * radius / length;
-        const Gfloat ny = dx * radius / length;
-        const std::vector<Gpoint> contour{{start.x + nx, start.y + ny}, {end.x + nx, end.y + ny},
-            {end.x - nx, end.y - ny}, {start.x - nx, start.y - ny}};
-        const Gtran identity{bounds, bounds};
-        gks::forEachFillSpan(contour, identity, &bounds, [&](const std::vector<Gpoint> &span) {
-            const Gint left = static_cast<Gint>(std::ceil(std::max(span.front().x, bounds.xmin)));
-            const Gint right = static_cast<Gint>(std::floor(std::min(span.back().x, bounds.xmax)));
-            const Gint y = std::lround(span.front().y);
-            if (left <= right)
-            {
-                appendCell({left, dimensions.y - 1 - y, right + 1, dimensions.y - y},
-                    color, output);
-            }
-        });
-    }
 
     void recordRectangle(const PixelRectangle &pixels, Gint color)
     {

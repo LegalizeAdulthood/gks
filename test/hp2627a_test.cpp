@@ -208,6 +208,60 @@ TEST_F(TestHp2627a, reselectsTheBackgroundAfterAFailedClear)
     EXPECT_EQ("\x1b*dC\x1b*e4B", stream->output);
 }
 
+class TestHp2627aVectors : public TestHp2627a
+{
+protected:
+    void drawLine(Gint color = 4, Gint style = GLN_DASHED)
+    {
+        workstation->polyline({{-0.5f, 0.5f}, {1.5f, 0.5f}}, transform, style, color, 1, nullptr);
+        ASSERT_TRUE(workstation->update());
+    }
+};
+
+TEST_F(TestHp2627aVectors, drawsClippedVectorsWithThePrimaryPen)
+{
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    EXPECT_EQ("\x1b*m2a4x4B\x1b*pfa0,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2627aVectors, retainsTheRealizedPenAcrossAliasedLogicalColors)
+{
+    workstation->setColor(2, {0, 0, 1});
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawLine(2));
+
+    EXPECT_EQ("\x1b*pfa0,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2627aVectors, usesTheSharedClippedWideLineSpans)
+{
+    const Glimit clip{0, 1, 0.5f, 1};
+    stream->output.clear();
+
+    workstation->polyline({{0, 0.5f}, {1, 0.5f}}, transform, GLN_SOLID, 4, 3, &clip);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m2a4x1B\x1b*pfa0,50 100,50Z\x1b*pfa0,51 100,51Z", stream->output);
+}
+
+TEST_F(TestHp2627aVectors, reselectsNativeDrawingStateAfterAShortWrite)
+{
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    stream->failNextWrite = true;
+    workstation->polyline({{0, 0}, {1, 1}}, transform, GLN_SOLID, 2, 1, nullptr);
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    EXPECT_EQ("\x1b*dC\x1b*m2a4x4B\x1b*pfa0,50 100,50Z", stream->output);
+}
+
 TEST_F(TestHp2627a, hidesGraphicsOnClose)
 {
     stream->output.clear();
