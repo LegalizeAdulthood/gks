@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <ostream>
 #include <utility>
 
 namespace
@@ -126,16 +127,21 @@ using gks::hp2393a::StatusFormat;
 
 struct StatusCase
 {
+    const char *name;
     std::string_view terminator;
-    std::string_view ending;
 };
+
+void PrintTo(const StatusCase &framing, std::ostream *output)
+{
+    *output << framing.name;
+}
 
 class TestHp2393aStatusFrame : public testing::TestWithParam<StatusCase> {};
 
 TEST_P(TestHp2393aStatusFrame, consumesOneConfiguredFrame)
 {
     const StatusCase framing = GetParam();
-    std::string bytes = std::string("+00000,+00000,065").append(framing.ending);
+    std::string bytes = std::string("+00000,+00000,065").append(framing.terminator);
     bytes.append("next reply");
     const StatusFormat format{framing.terminator, true};
 
@@ -147,7 +153,7 @@ TEST_P(TestHp2393aStatusFrame, consumesOneConfiguredFrame)
 }
 
 INSTANTIATE_TEST_SUITE_P(Terminators, TestHp2393aStatusFrame, testing::Values(
-    StatusCase{"\r", "\r"}, StatusCase{"\r\n", "\r\n"}, StatusCase{"\x1e", "\x1e"}));
+    StatusCase{"CR", "\r"}, StatusCase{"CR LF", "\r\n"}, StatusCase{"RS", "\x1e"}));
 
 TEST(TestHp2393aStatus, waitsForTheSecondByteOfTheTerminator)
 {
@@ -789,5 +795,45 @@ TEST_F(TestHp2393aRequest, sendsOnePositionQueryPerPendingSample)
 
     EXPECT_EQ(gks::InputEventKind::Idle, event.kind);
     EXPECT_TRUE(stream->output.empty());
+}
+}
+
+namespace
+{
+TEST_F(TestHp2393aText, usesStrokesPastTheTerminalLabelLimit)
+{
+    std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+    stream = sink.get();
+    sink->duplex = true;
+    sink->replies = {"+00000,+00000,+00639,+00399,00003.,00003.,\r", "0\r"};
+    workstation = gks::openHp2393aWithSink(std::move(sink));
+    ASSERT_TRUE(workstation);
+    const Gtran wide{{0, 1, 0, 0.5f}, {0, 639, 0, 399}};
+    label.string.assign(74, 'A');
+    label.anchor = {0.01f, 0.25f};
+    label.base = {7.0f / 639, 0};
+    label.up = {0, 7.0f / 639};
+    stream->output.clear();
+
+    workstation->drawText(label, wide);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*l"));
+}
+
+TEST_F(TestHp2393aType, reportsTheSupportedFillInteriors)
+{
+    Gflinter supported[4]{};
+    Gflfac facilities{};
+    facilities.interiors = supported;
+    Gint count = 0;
+
+    const Gint status = ginqfillfacil(GWSTYPE_HP2393A, 0, &count, &facilities);
+
+    ASSERT_EQ(0, status);
+    ASSERT_EQ(4, facilities.n_interiors);
+    Gflinter *const end = facilities.interiors + facilities.n_interiors;
+    EXPECT_NE(end, std::find(facilities.interiors, end, GSOLID));
+    EXPECT_NE(end, std::find(facilities.interiors, end, GPATTERN));
 }
 }

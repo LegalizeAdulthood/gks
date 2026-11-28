@@ -279,29 +279,30 @@ TEST_F(TestGKSOpen, gksLevel)
 
 TEST_F(TestGKSOpen, availableWorkstationTypes)
 {
-    const Gint numWsTypes{32};
-    Gint start{};
-    int wsTypeValues[numWsTypes];
-    for (int &wsTypeValue : wsTypeValues)
-    {
-        wsTypeValue = -1;
-    }
-    Gintlist wsTypes{0, wsTypeValues};
-    Gint numAvailTypes{};
-
-    const Gint status = ginqavailwstypes(numWsTypes, start, &wsTypes, &numAvailTypes);
-
-    ASSERT_EQ(GERROR_NONE, status);
     std::vector<Gwstype> expected{GWSTYPE_TEK4105, GWSTYPE_TEK4014,
         GWSTYPE_TEK4205, GWSTYPE_TEK4014_ENHANCED, GWSTYPE_TEK4010, GWSTYPE_HP2648A,
-        GWSTYPE_TEK4107, GWSTYPE_TEK4207, GWSTYPE_TEK4208, GWSTYPE_TEK4209, GWSTYPE_TEK4224, GWSTYPE_TEK4225, GWSTYPE_TEK4235, GWSTYPE_TEK4235_8PLANE, GWSTYPE_TEK4236, GWSTYPE_TEK4237, GWSTYPE_TEK4237_8PLANE, GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241, GWSTYPE_VT330, GWSTYPE_VT340, GWSTYPE_GIGI, GWSTYPE_WHIZZARD1645, GWSTYPE_WHIZZARD1645_1280, GWSTYPE_WHIZZARD1645_TEK4014, GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED,
-        GWSTYPE_GKSM_INPUT, GWSTYPE_GKSM_OUTPUT, GWSTYPE_WISS};
+        GWSTYPE_HP2393A, GWSTYPE_TEK4107, GWSTYPE_TEK4207, GWSTYPE_TEK4208,
+        GWSTYPE_TEK4209, GWSTYPE_TEK4224, GWSTYPE_TEK4225, GWSTYPE_TEK4235,
+        GWSTYPE_TEK4235_8PLANE, GWSTYPE_TEK4236, GWSTYPE_TEK4237,
+        GWSTYPE_TEK4237_8PLANE, GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241,
+        GWSTYPE_VT330, GWSTYPE_VT340, GWSTYPE_GIGI, GWSTYPE_WHIZZARD1645,
+        GWSTYPE_WHIZZARD1645_1280, GWSTYPE_WHIZZARD1645_TEK4014,
+        GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED, GWSTYPE_GKSM_INPUT,
+        GWSTYPE_GKSM_OUTPUT, GWSTYPE_WISS};
 #ifdef GKS_HAVE_X11
     expected.push_back(GWSTYPE_X11);
 #endif
 #ifdef GKS_HAVE_WIN32
     expected.push_back(GWSTYPE_WIN32);
 #endif
+    std::vector<Gint> wsTypeValues(expected.size(), -1);
+    Gintlist wsTypes{0, wsTypeValues.data()};
+    Gint numAvailTypes = 0;
+
+    const Gint status = ginqavailwstypes(static_cast<Gint>(wsTypeValues.size()),
+        0, &wsTypes, &numAvailTypes);
+
+    ASSERT_EQ(GERROR_NONE, status);
     ASSERT_EQ(expected.size(), numAvailTypes);
     ASSERT_EQ(numAvailTypes, wsTypes.number);
     EXPECT_EQ(expected, std::vector<Gwstype>(wsTypes.integers,

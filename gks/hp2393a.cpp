@@ -38,7 +38,7 @@ std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &tran
 {
     if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
         || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
-        || text.string.empty()
+        || text.string.empty() || text.string.size() > 73
         || !std::all_of(text.string.begin(), text.string.end(),
             [](char ch) { return ch >= ' ' && ch <= '~'; }))
     {

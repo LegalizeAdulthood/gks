@@ -1033,6 +1033,8 @@ INSTANTIATE_TEST_SUITE_P(VT340, TestVT330ReportFraming, testing::Values(GWSTYPE_
 
 INSTANTIATE_TEST_SUITE_P(Gigi, TestNativeTerminalRequests, testing::Values(GWSTYPE_GIGI));
 
+INSTANTIATE_TEST_SUITE_P(Hp2393a, TestNativeTerminalRequests, testing::Values(GWSTYPE_HP2393A));
+
 class TestGigiReportFraming : public TestNativeTerminalRequests {};
 
 TEST_P(TestGigiReportFraming, requestsTheInteractivePosition)
@@ -1492,6 +1494,53 @@ protected:
 private:
     Gwstype type;
 };
+
+class TestHp2393aCapture : public TestTerminalCapture
+{
+protected:
+    TestHp2393aCapture() : TestTerminalCapture(GWSTYPE_HP2393A) {}
+};
+
+TEST_F(TestHp2393aCapture, replaysMixedPrimitivesInRetainedOrder)
+{
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint line[]{{0, 0.5f}, {1, 0.5f}};
+    Gpoint polygon[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(line), line));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(polygon), polygon));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t offset = readOutput().bytes.size();
+    viewport = {0, 50, 0, 50};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ("\x1b*dA\x1b*pfa0,25 50,25Z\x1b*pfas13,13 38,13 38,38T",
+        readOutput().bytes.substr(offset));
+}
+
+TEST_F(TestHp2393aCapture, reportsTheReplacedPatternRepresentation)
+{
+    Gint initial[4]{1, 0, 0, 1};
+    Gptbundl pattern{{2, 2}, initial};
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 1, 4, &pattern));
+    Gint output[4]{};
+    Gptbundl realized{{}, output};
+
+    const Gint status = ginqpatrep(wsId, 1, GREALIZED, 4, &realized);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(2, realized.dimensions.x_dim);
+    EXPECT_EQ(2, realized.dimensions.y_dim);
+    EXPECT_EQ((std::vector<Gint>{1, 0, 0, 1}),
+        (std::vector<Gint>{std::begin(output), std::end(output)}));
+}
 
 class TestTek420xOutput : public TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
