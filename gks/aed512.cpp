@@ -338,6 +338,7 @@ public:
         }
         std::string command;
         suspendCursor(command);
+        const std::optional<Position> previous = cap.current();
         move({upperLeft.x, upperLeft.y}, command);
         command.push_back('Y');
         if (!writeQuery(sink, command))
@@ -345,9 +346,17 @@ public:
             return false;
         }
         char pixel = 0;
-        if (!readExact(sink, &pixel, 1))
+        const bool received = readExact(sink, &pixel, 1);
+        if (!received)
         {
             cap.outputCompleted(false);
+        }
+        if (profile.model == gks::aed::Model::Aed767 && !restoreReadPosition(sink, previous))
+        {
+            return false;
+        }
+        if (!received)
+        {
             return false;
         }
         *indices = static_cast<unsigned char>(pixel);
@@ -532,16 +541,7 @@ private:
         const bool received = useRuns ? readRuns(sink, pixels)
             : readExact(sink, pixels.data(), pixels.size());
         cap.outputCompleted(false);
-        command.clear();
-        if (previous)
-        {
-            move(*previous, command);
-            if (!writeQuery(sink, command))
-            {
-                return false;
-            }
-        }
-        if (!received)
+        if (!restoreReadPosition(sink, previous) || !received)
         {
             return false;
         }
@@ -554,10 +554,23 @@ private:
         return true;
     }
 
+    bool restoreReadPosition(gks::TerminalByteSink &sink, const std::optional<Position> &previous) const
+    {
+        if (!previous)
+        {
+            return true;
+        }
+        std::string command;
+        move(*previous, command);
+        return writeQuery(sink, command);
+    }
+
     static bool readRuns(gks::TerminalByteSink &sink, std::string &pixels)
     {
         std::size_t offset = 0;
-        for (;;)
+        bool fits = true;
+        // Even a worst-case valid image contains at most one run per pixel.
+        for (std::size_t run = 0; run <= pixels.size(); ++run)
         {
             char length = 0;
             if (!readExact(sink, &length, 1))
@@ -566,17 +579,22 @@ private:
             }
             if (length == 0)
             {
-                return offset == pixels.size();
+                return fits && offset == pixels.size();
             }
             const unsigned count = static_cast<unsigned char>(length);
             char pixel = 0;
-            if (!readExact(sink, &pixel, 1) || count > pixels.size() - offset)
+            if (!readExact(sink, &pixel, 1))
             {
                 return false;
             }
-            pixels.replace(offset, count, count, pixel);
-            offset += count;
+            fits = fits && count <= pixels.size() - offset;
+            if (fits)
+            {
+                std::fill_n(pixels.data() + offset, count, pixel);
+                offset += count;
+            }
         }
+        return false;
     }
 
     bool validRead(Gipoint upperLeft, Gipoint dimensions, const Gint *indices,

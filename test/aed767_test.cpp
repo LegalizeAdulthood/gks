@@ -416,6 +416,49 @@ TEST_F(TestAed767, retainsExactCellCoverageOnWriteOnlyConnections)
     EXPECT_EQ((std::array<Gint, 4>{0, 255, 27, 128}), indices);
 }
 
+TEST_F(TestAed767, discardsMalformedRunsThroughTheTerminator)
+{
+    std::array<Gint, 10> indices{};
+    indices.fill(-1);
+    stream->replies = {std::string("\x0b\xff\0K", 4)};
+
+    EXPECT_FALSE(workstation->readPixels({510, 512}, {10, 1}, indices.data(), indices.size()));
+
+    EXPECT_TRUE(std::all_of(indices.begin(), indices.end(), [](Gint pixel) { return pixel == -1; }));
+    ASSERT_FALSE(stream->replies.empty());
+    EXPECT_EQ("K", stream->replies.front());
+}
+
+TEST_F(TestAed767, restoresKnownCapAfterReadingTheOppositeRasterEdge)
+{
+    ASSERT_TRUE(workstation->drawMarker({0, 0}, pixels, nullptr, GMK_DOT, 1, 1, 0));
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+    stream->replies = {std::string("\xffK", 2)};
+    Gint index = -1;
+
+    ASSERT_TRUE(workstation->readPixels({767, 574}, {1, 1}, &index, 1));
+
+    EXPECT_EQ(255, index);
+    EXPECT_EQ(std::string("Q\x22\xff\x3eYQ\0\0\0", 9), stream->output);
+    ASSERT_FALSE(stream->replies.empty());
+    EXPECT_EQ("K", stream->replies.front());
+}
+
+TEST_F(TestAed767, readsFragmentedScanRowsAcrossBothQuadrantBoundaries)
+{
+    std::array<Gint, 4> indices{};
+    stream->replies = {std::string("\0\xff", 2), std::string("\x1b\x80K", 3)};
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->readPixels({511, 512}, {2, 2}, indices.data(), 2));
+
+    EXPECT_EQ((std::array<Gint, 4>{0, 255, 27, 128}), indices);
+    EXPECT_EQ(std::string("Q\x12\xff\0r\x21\0\xfft", 9), stream->output);
+    ASSERT_FALSE(stream->replies.empty());
+    EXPECT_EQ("K", stream->replies.front());
+}
+
 TEST_F(TestAed767, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();
