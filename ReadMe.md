@@ -24,6 +24,37 @@ directory, configure, build, and test:
 cmake --workflow --preset win32
 ```
 
+## Classic HP-GL plotter workstation
+
+Open `GWSTYPE_HPGL` with a filename to capture raw HP-GL, or
+`duplex:<device>` for an already configured serial port. Set the port
+and plotter to matching baud rate, framing, and flow control. Use the
+optional `buffer:` prefix before `duplex:` for HP 7475A-compatible
+software buffer checking with the standard CR reply terminator.
+
+A paper is the default. Select A4, B, or A3 by adding `paper=A4:`,
+`paper=B:`, or `paper=A3:` before the endpoint or buffer prefix.
+Match the plotter's physical paper setting. GKS device coordinates
+use 0.025 mm plotter units. Install black, red, green, blue, magenta,
+and cyan pens in slots 1 through 6 to match the nominal palette.
+Index zero represents unmarked paper.
+
+The baseline capture or serial job uses one sheet. Update sends
+pending drawing. Clear can discard pending marks. After the
+plotter has received marks, use a fresh sheet and a new job before
+clearing or replaying them. Close raises and parks the pen.
+An optional leading `feed=af:` enables automatic clear and replay
+on a plotter whose selected media path implements `AF`, such as
+a suitably configured HP 7550A. The HP 7475A treats `AF` as a no-op.
+
+If output is interrupted, the job fails closed. Establish a known
+command boundary and sheet state on the plotter before reopening.
+Native labels use the horizontal ASCII layout. Label bounds and
+software fill density use nominal glyph and nib measurements.
+Physical validation is tracked in slice 20.34.
+
+[HP 7475A Interfacing and Programming Manual](https://archive.org/details/HP7475AInterfacingandProgrammingManual)
+
 ## Wyse WY-370 workstation
 
 Open `GWSTYPE_WY370` with a capture filename or a byte-transparent

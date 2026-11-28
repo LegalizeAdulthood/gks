@@ -203,9 +203,8 @@ public:
             return;
         }
         selectPattern(lineType, output);
-        output.append("PA");
-        appendPoint(devicePoints.front(), output);
-        output.append(";PD");
+        movePen(devicePoints.front(), output);
+        output.append("PD");
         appendPoint(devicePoints[1], output);
         for (std::size_t index = 2; index < devicePoints.size(); ++index)
         {
@@ -214,6 +213,7 @@ public:
             appendPoint(devicePoints[index], output);
         }
         output.append(";PU;");
+        penPosition.select(encodedPoint(devicePoints.back()));
     }
 
     void setColor(Gint index, const Gcobundl &color,
@@ -242,15 +242,14 @@ public:
             return true;
         }
         selectPattern(GLN_SOLID, output);
-        output.append("PA");
-        appendPoint(point, output);
+        movePen(point, output);
         if (marker == GMK_DOT)
         {
-            output.append(";PD;PU;");
+            output.append("PD;PU;");
         }
         else
         {
-            output.append(";CI").append(std::to_string(std::lround(radius))).push_back(';');
+            output.append("CI").append(std::to_string(std::lround(radius))).push_back(';');
         }
         return true;
     }
@@ -279,10 +278,10 @@ public:
                 appendDecimal(label->size[1] / 400.0f, *output);
                 output->push_back(';');
             }
-            output->append("PA");
-            appendPoint(label->origin, *output);
-            output->append(";LB").append(text.string).push_back('\x03');
+            movePen(label->origin, *output);
+            output->append("LB").append(text.string).push_back('\x03');
             output->append("PU;");
+            penPosition = {};
         }
         return true;
     }
@@ -370,7 +369,7 @@ public:
                     polyline({{static_cast<Gfloat>(span.left), y},
                         {static_cast<Gfloat>(span.right - 1), y}}, GLN_SOLID, color, output, 1);
                 }
-            });
+            }, nib);
     }
 
     void outputCompleted(bool written) override
@@ -380,6 +379,7 @@ public:
         labelDirection.outputCompleted(written);
         labelSize.outputCompleted(written);
         solidFill.outputCompleted(written);
+        penPosition.outputCompleted(written);
         outputLost = !written;
         if (written)
         {
@@ -403,6 +403,7 @@ public:
         if (hasInk)
         {
             output.append("PU;AF;");
+            resetAttributes();
             queuedAdvance = true;
         }
     }
@@ -414,6 +415,7 @@ private:
     void resetAttributes()
     {
         selectedPen = {};
+        penPosition = {};
         linePattern = {};
         labelDirection = {};
         labelSize = {};
@@ -456,9 +458,8 @@ private:
         }
         const Gpoint a = gks::mapWorkstationPoint(area.points[0], transform, scale);
         const Gpoint b = gks::mapWorkstationPoint(area.points[2], transform, scale);
-        output.append("PA");
-        appendPoint({std::min(a.x, b.x), std::min(a.y, b.y)}, output);
-        output.append(";RA");
+        movePen({std::min(a.x, b.x), std::min(a.y, b.y)}, output);
+        output.append("RA");
         appendPoint({std::max(a.x, b.x), std::max(a.y, b.y)}, output);
         output.push_back(';');
     }
@@ -511,12 +512,30 @@ private:
     std::array<Gint, gks::hpglColors.size()> inkSlots{0, 1, 2, 3, 4, 5, 6};
     mutable gks::TerminalAttribute<Gint> selectedPen;
 
+    static std::array<Gint, 2> encodedPoint(Gpoint point)
+    {
+        return {static_cast<Gint>(std::lround(point.x)), static_cast<Gint>(std::lround(point.y))};
+    }
+
     static void appendPoint(Gpoint point, std::string &output)
     {
-        output.append(std::to_string(std::lround(point.x)));
+        const std::array<Gint, 2> coordinates = encodedPoint(point);
+        output.append(std::to_string(coordinates[0]));
         output.push_back(',');
-        output.append(std::to_string(std::lround(point.y)));
+        output.append(std::to_string(coordinates[1]));
     }
+
+    void movePen(Gpoint point, std::string &output) const
+    {
+        if (penPosition.select(encodedPoint(point)))
+        {
+            output.append("PA");
+            appendPoint(point, output);
+            output.push_back(';');
+        }
+    }
+
+    mutable gks::TerminalAttribute<std::array<Gint, 2>> penPosition;
 };
 } // namespace
 

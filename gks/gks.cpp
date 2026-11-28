@@ -2748,7 +2748,7 @@ void drawRetainedPrimitive(gks::Workstation &backend, const RetainedPrimitive &p
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform);
 void drawSegmentHighlights(GWSState &state, const Gtran &transform);
 
-bool regenerateWorkstation(GWSState &state)
+bool regenerateWorkstation(GWSState &state, bool segmentsOnly)
 {
     if (isMetafileOutput(state) || isWiss(state))
     {
@@ -2785,7 +2785,7 @@ bool regenerateWorkstation(GWSState &state)
         {
             ordered.push_back(&entry);
         }
-        else
+        else if (!segmentsOnly)
         {
             drawPictureEntry(state, entry, state.transform.request);
         }
@@ -2802,9 +2802,10 @@ bool regenerateWorkstation(GWSState &state)
     return true;
 }
 
-Gint updateWorkstation(GWSState &state, bool perform, GFunction function)
+Gint updateWorkstation(GWSState &state, bool perform, GFunction function,
+    bool segmentsOnly = false)
 {
-    if ((perform && !regenerateWorkstation(state)) || !state.backend->update())
+    if ((perform && !regenerateWorkstation(state, segmentsOnly)) || !state.backend->update())
     {
         return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
     }
@@ -3308,10 +3309,14 @@ Gint gredrawsegws(Gint wsId)
     {
         return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
     }
-    state->primitives.erase(std::remove_if(state->primitives.begin(), state->primitives.end(),
-        [](const PictureEntry &entry) { return !entry.segment; }), state->primitives.end());
     state->redrawNeeded = true;
-    return updateWorkstation(*state, true, function);
+    const Gint result = updateWorkstation(*state, true, function, true);
+    if (result == GERROR_NONE)
+    {
+        state->primitives.erase(std::remove_if(state->primitives.begin(), state->primitives.end(),
+            [](const PictureEntry &entry) { return !entry.segment; }), state->primitives.end());
+    }
+    return result;
 }
 
 template<typename Result>

@@ -35,7 +35,7 @@ void strokeTerminalSegment(const Gpoint &start, const Gpoint &end, Gfloat radius
 template<typename DrawSpan>
 bool strokeTerminalPolyline(const std::vector<Gpoint> &points, const Gtran &transform,
     Gint lineType, Gfloat width, const Glimit *clip, Gipoint dimensions, Gint maxWidth,
-    const DrawSpan &drawSpan)
+    const DrawSpan &drawSpan, Gfloat dashScale = 1)
 {
     const Gfloat scale = gks::workstationScale(transform);
     if (!(scale > 0) || !std::isfinite(scale) || !std::isfinite(width))
@@ -65,7 +65,7 @@ bool strokeTerminalPolyline(const std::vector<Gpoint> &points, const Gtran &tran
             {
                 strokeTerminalSegment(run[i - 1], run[i], radius, bounds, dimensions, drawSpan);
             }
-        });
+        }, dashScale);
     });
     return true;
 }

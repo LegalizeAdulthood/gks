@@ -150,7 +150,7 @@ void gks::forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit
 }
 
 void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType,
-    const PolylineVisitor &visit)
+    const PolylineVisitor &visit, Gfloat dashScale)
 {
     // GR nominal widths and the Tektronix long-dash extension, in device coordinates.
     static constexpr double dashed[]{8, 5};
@@ -168,9 +168,13 @@ void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType
     default: visit(points); return;
     }
 
+    if (!(dashScale > 0) || !std::isfinite(dashScale))
+    {
+        return;
+    }
     std::vector<Gpoint> run;
     std::size_t phase = 0;
-    double remaining = pattern[phase];
+    double remaining = pattern[phase] * dashScale;
     for (std::size_t i = 1; i < points.size(); ++i)
     {
         const Gpoint &start = points[i - 1];
@@ -207,7 +211,7 @@ void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType
                     run.clear();
                 }
                 phase = (phase + 1) % count;
-                remaining = pattern[phase];
+                remaining = pattern[phase] * dashScale;
             }
         }
     }
@@ -271,7 +275,7 @@ void gks::forEachDevicePolyline(const std::vector<Gpoint> &points, const Gtran &
 void gks::forEachFillSpan(const std::vector<Gpoint> &contour, const Gtran &transform,
     const Glimit *clip, const gks::PolylineVisitor &visit, Gint rowSpacing)
 {
-    if (contour.size() < 3)
+    if (contour.size() < 3 || rowSpacing < 1)
     {
         return;
     }

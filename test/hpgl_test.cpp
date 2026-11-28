@@ -560,4 +560,64 @@ TEST_F(TestHpgl, doesNotRepeatAnInterruptedMediaAdvance)
     EXPECT_TRUE(stream->output.empty());
 }
 
+TEST_F(TestHpgl, reusesTheCurrentPenPositionAcrossContinuousPaths)
+{
+    open();
+    line({10, 20}, {30, 40});
+    stream->output.clear();
+
+    line({30, 40}, {50, 60});
+
+    EXPECT_EQ("PD50,60;PU;", stream->output);
+}
+
+TEST_F(TestHpgl, givesWideDashesEnoughLengthForTheInstalledNib)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 48}, {80, 48}, GLN_DASHED, 1, 2);
+
+    EXPECT_NE(std::string::npos, stream->output.find("PA10,36;PD80,36;"));
+}
+
+TEST_F(TestHpglGks, reportsRealizedInkSeparatelyFromTheRequestedColor)
+{
+    openPlotter(false);
+    Gcobundl requested{0.99f, 0.01f, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &requested));
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 3, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(1, realized.red);
+    EXPECT_FLOAT_EQ(0, realized.green);
+    EXPECT_FLOAT_EQ(0, realized.blue);
+}
+
+TEST_F(TestHpglGks, keepsUnsegmentedOutputWhenReplayCannotClearTheSheet)
+{
+    openPlotter(false);
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gpoint points[]{{0.1f, 0.1f}, {0.2f, 0.2f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    Gwsdus update{};
+
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, ginqwsdeferupdatest(wsId, &update));
+
+    EXPECT_EQ(GNOTEMPTY, update.dspsurf);
+}
+
+TEST_F(TestHpglGks, rejectsRasterReadback)
+{
+    openPlotter(false);
+    const Gpoint point{10, 10};
+    Gint color = -1;
+
+    const Gint result = ginqpixel(wsId, &point, &color);
+
+    EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, result);
+}
 } // namespace

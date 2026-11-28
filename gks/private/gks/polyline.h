@@ -14,7 +14,7 @@ void forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit &cli
 
 // Split a device polyline into visible runs for the standard GKS line types.
 void forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType,
-    const PolylineVisitor &visit);
+    const PolylineVisitor &visit, Gfloat dashScale = 1);
 
 std::vector<Gpoint> clipFillContour(const std::vector<Gpoint> &points, const Glimit &clip);
 
