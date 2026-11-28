@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/hp2393a.h>
+#include <gks/hp2397a.h>
 
 #include <TestGKSOpen.h>
 
@@ -835,5 +836,69 @@ TEST_F(TestHp2393aType, reportsTheSupportedFillInteriors)
     Gflinter *const end = facilities.interiors + facilities.n_interiors;
     EXPECT_NE(end, std::find(facilities.interiors, end, GSOLID));
     EXPECT_NE(end, std::find(facilities.interiors, end, GPATTERN));
+}
+}
+
+namespace
+{
+class TestHp2397a : public testing::Test
+{
+protected:
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+
+    void open(std::deque<std::string> replies = {}, bool duplex = false,
+        gks::hp2393a::StatusFormat format = {})
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        stream->duplex = duplex;
+        stream->replies = std::move(replies);
+        workstation = gks::openHp2397aWithSink(std::move(sink), format);
+        ASSERT_TRUE(workstation);
+    }
+
+    void SetUp() override { ASSERT_NO_FATAL_FAILURE(open()); }
+};
+
+TEST_F(TestHp2397a, enablesTheNativeGraphicsDisplay)
+{
+    EXPECT_EQ("\x1b*dC", stream->output);
+}
+
+class TestHp2397aType : public TestGKSOpen {};
+
+TEST_F(TestHp2397aType, registersAnOutputInputWorkstation)
+{
+    Gwscat category{};
+
+    const Gint status = ginqwscategory(GWSTYPE_HP2397A, &category);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GOUTIN, category);
+}
+
+TEST_F(TestHp2397aType, advertisesEightColorMixes)
+{
+    Gcofac facilities{};
+    Gint count = 0;
+
+    const Gint status = ginqcolorfacil(GWSTYPE_HP2397A, 0, &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GCOLOR, facilities.coavail);
+    EXPECT_EQ(8, facilities.colors);
+}
+
+TEST_F(TestHp2397aType, advertisesTheNativeDefaultRaster)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(GWSTYPE_HP2397A, &size);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(512, size.raster.x);
+    EXPECT_EQ(390, size.raster.y);
 }
 }

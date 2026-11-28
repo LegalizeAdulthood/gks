@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/hp2393a.h>
+#include <gks/hp2397a.h>
 #include <gks/hp_graphics.h>
 #include <gks/polyline.h>
 #include <gks/raster_pattern.h>
@@ -97,10 +98,10 @@ std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &tran
     return NativeLabel{origin, static_cast<int>(size), static_cast<int>(axes - labelAxes) + 1};
 }
 
-class Hp2393aProtocol : public gks::TerminalProtocol
+class Hp239xProtocol : public gks::TerminalProtocol
 {
 public:
-    Hp2393aProtocol(Gipoint dimensions, gks::hp2393a::StatusFormat statusFormat,
+    Hp239xProtocol(Gipoint dimensions, gks::hp2393a::StatusFormat statusFormat,
         bool hasPositioningDevice)
         : dimensions(dimensions), statusFormat(statusFormat), hasPositioningDevice(hasPositioningDevice),
           raster(dimensions.x, dimensions.y) {}
@@ -539,6 +540,35 @@ private:
     gks::TerminalAttribute<Gint> areaPattern;
     gks::TerminalAttribute<std::array<unsigned, 8>> patternRows;
 };
+
+class Hp2397aProtocol : public Hp239xProtocol
+{
+public:
+    using Hp239xProtocol::Hp239xProtocol;
+
+    bool supportsRequests() const override { return false; }
+    bool supportsContinuousInput() const override { return false; }
+    bool supportsPixelReadback() const override { return false; }
+    bool supportsStrokeText() const override { return false; }
+    bool supportsVectorFill() const override { return false; }
+
+    void polyline([[maybe_unused]] const std::vector<Gpoint> &devicePoints,
+        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
+        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override {}
+
+    bool drawMarker([[maybe_unused]] const Gpoint &deviceCenter, [[maybe_unused]] Gint type,
+        [[maybe_unused]] Gint colorIndex, [[maybe_unused]] std::string &output) override
+    {
+        return false;
+    }
+
+    bool graphicText([[maybe_unused]] const gks::Text &text,
+        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] Gextent &extent,
+        [[maybe_unused]] std::string *output) const override { return false; }
+
+    void drawCellArray([[maybe_unused]] const gks::CellArray &array,
+        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] std::string &output) override {}
+};
 }
 
 void gks::hp2393a::appendStatusRequest(int parameter, StatusFormat format, std::string &output)
@@ -711,5 +741,18 @@ std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(
     const Gipoint raster = readRaster(*sink, format);
     const bool hasPositioningDevice = sink->supportsRead() && readStatus(*sink, 32, format) == "1";
     return openCharacterTerminal(std::move(sink),
-        std::make_unique<Hp2393aProtocol>(raster, format, hasPositioningDevice), raster);
+        std::make_unique<Hp239xProtocol>(raster, format, hasPositioningDevice), raster);
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2397a(const Gconn *connection)
+{
+    return openHp2397aWithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2397aWithSink(
+    std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format)
+{
+    const Gipoint raster{hp2393aWidth, hp2393aHeight};
+    return openCharacterTerminal(std::move(sink),
+        std::make_unique<Hp2397aProtocol>(raster, format, false), raster);
 }
