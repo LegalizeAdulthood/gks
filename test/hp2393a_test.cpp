@@ -472,3 +472,70 @@ TEST_F(TestHp2393aFill, drawsAHollowBoundaryWithoutFilling)
     EXPECT_EQ("\x1b*m2a1B\x1b*pfa25,25 75,25 75,75 25,25Z", stream->output);
 }
 }
+
+namespace
+{
+class TestHp2393aPattern : public TestHp2393aFill
+{
+protected:
+    void SetUp() override
+    {
+        TestHp2393aFill::SetUp();
+        std::vector<Gint> colors(64);
+        for (std::size_t row = 0; row < 8; ++row)
+        {
+            colors[row * 8] = 1;
+        }
+        area.interior = GPATTERN;
+        area.patternWidth = {0.08f, 0};
+        area.patternHeight = {0, 0.08f};
+        area.patternReference = {0.02f, 0};
+        area.indexedPattern = std::make_shared<gks::IndexedPattern>(
+            gks::IndexedPattern{{8, 8}, std::move(colors)});
+        stream->output.clear();
+    }
+};
+
+TEST_F(TestHp2393aPattern, encodesThePhaseShiftAsMostSignificantBitFirst)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m32 32 32 32 32 32 32 32D\x1b*m4a2G"
+        "\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+
+TEST_F(TestHp2393aPattern, retainsTheDownloadedPattern)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+
+TEST_F(TestHp2393aPattern, usesHostSpansForNonNativeTileSizes)
+{
+    area.patternWidth = {0.04f, 0};
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
+}
+
+TEST_F(TestHp2393aType, reportsTheDocumentedCheckerboard)
+{
+    Gint colors[64]{};
+    Gptbundl pattern{{}, colors};
+
+    const Gint status = ginqpredpatrep(GWSTYPE_HP2393A, 1, 64, &pattern);
+
+    ASSERT_EQ(0, status);
+    EXPECT_EQ(8, pattern.dimensions.x_dim);
+    EXPECT_EQ(8, pattern.dimensions.y_dim);
+    EXPECT_EQ(1, colors[0]);
+    EXPECT_EQ(0, colors[1]);
+    EXPECT_EQ(0, colors[8]);
+}
+}

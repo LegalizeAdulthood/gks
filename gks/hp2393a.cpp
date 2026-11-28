@@ -2,8 +2,10 @@
 #include <gks/hp2393a.h>
 #include <gks/hp_graphics.h>
 #include <gks/polyline.h>
+#include <gks/raster_pattern.h>
 
 #include <algorithm>
+#include <array>
 
 namespace
 {
@@ -110,6 +112,7 @@ public:
         labelOrientation.outputCompleted(written);
         labelDefaults.outputCompleted(written);
         areaPattern.outputCompleted(written);
+        patternRows.outputCompleted(written);
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
@@ -173,7 +176,15 @@ public:
         std::string &output) override
     {
         const Gfloat scale = gks::workstationScale(transform);
-        if (area.interior != GSOLID || !canFillPolygon(area, transform, scale))
+        if (!canFillPolygon(area, transform, scale))
+        {
+            return false;
+        }
+        if (area.indexedPattern)
+        {
+            return fillIndexedPolygon(area, transform, scale, output);
+        }
+        if (area.interior != GSOLID)
         {
             return false;
         }
@@ -183,6 +194,46 @@ public:
     }
 
 private:
+    bool fillIndexedPolygon(const gks::FillArea &area, const Gtran &transform,
+        Gfloat scale, std::string &output)
+    {
+        static constexpr int period = 8;
+        const gks::RasterPattern grid = gks::realizeIndexedPattern(area, transform, scale, 0);
+        if (grid.width != period || grid.height != period)
+        {
+            return false;
+        }
+        std::array<unsigned, period> rows{};
+        const auto wrap = [](int value) { return (value % period + period) % period; };
+        // HP row zero is at the bottom, with the most significant bit on the left.
+        for (int y = 0; y < period; ++y)
+        {
+            for (int x = 0; x < period; ++x)
+            {
+                const Gint color = gks::indexedPatternColor(*area.indexedPattern, grid,
+                    wrap(x - grid.xOrigin), wrap(-y - grid.yOrigin));
+                rows[y] |= static_cast<unsigned>(color != 0) << (period - 1 - x);
+            }
+        }
+        if (patternRows.select(rows))
+        {
+            output.append("\x1b*m");
+            const char *separator = "";
+            for (unsigned row : rows)
+            {
+                output.append(separator).append(std::to_string(row));
+                separator = " ";
+            }
+            output.push_back('D');
+        }
+        std::string parameters;
+        selectMode('4', parameters); // Jam writes the foreground and background bits.
+        selectAreaPattern(2, parameters);
+        gks::hp::appendModeCommand(parameters, output);
+        appendPolygon(area.points, transform, scale, output);
+        return true;
+    }
+
     static bool canFillPolygon(const gks::FillArea &area, const Gtran &transform,
         Gfloat scale)
     {
@@ -226,7 +277,11 @@ private:
 
     void selectDrawingMode(Gint colorIndex, std::string &parameters) const
     {
-        const char mode = colorIndex == 0 ? '1' : '2';
+        selectMode(colorIndex == 0 ? '1' : '2', parameters);
+    }
+
+    void selectMode(char mode, std::string &parameters) const
+    {
         if (drawingMode.select(mode))
         {
             parameters.push_back(mode);
@@ -256,6 +311,7 @@ private:
     mutable gks::TerminalAttribute<int> labelOrientation;
     mutable gks::TerminalAttribute<bool> labelDefaults;
     gks::TerminalAttribute<Gint> areaPattern;
+    gks::TerminalAttribute<std::array<unsigned, 8>> patternRows;
 };
 }
 
@@ -360,6 +416,31 @@ Gipoint readRaster(gks::TerminalByteSink &sink, gks::hp2393a::StatusFormat forma
     }
     return {gks::hp2393aWidth, gks::hp2393aHeight};
 }
+}
+
+std::shared_ptr<const gks::IndexedPattern> gks::hp2393aDefaultPattern()
+{
+    static const std::shared_ptr<const IndexedPattern> pattern = []
+    {
+        std::vector<Gint> colors(64);
+        for (std::size_t i = 0; i < colors.size(); ++i)
+        {
+            colors[i] = (i / 8 + i % 8) % 2 == 0 ? 1 : 0;
+        }
+        return std::make_shared<IndexedPattern>(IndexedPattern{{8, 8}, std::move(colors)});
+    }();
+    return pattern;
+}
+
+void gks::hp2393aPredefinedPattern([[maybe_unused]] Gint index, Gint capacity, Gptbundl &value)
+{
+    const std::shared_ptr<const IndexedPattern> pattern = hp2393aDefaultPattern();
+    value.dimensions = pattern->dimensions;
+    if (value.colors && capacity > 0)
+    {
+        std::copy_n(pattern->colors.begin(),
+            std::min<std::size_t>(capacity, pattern->colors.size()), value.colors);
+    }
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2393a(const Gconn *connection)

@@ -337,14 +337,14 @@ public:
 
         prepareOutput();
         const std::size_t initialSize = pending.size();
-        if (area.indexedPattern)
+        if (protocol->nativeFillArea(area, transform, pending))
         {
-            encodeIndexedPattern(area, transform);
             hasDrawing = hasDrawing || pending.size() > initialSize;
             return;
         }
-        if (protocol->nativeFillArea(area, transform, pending))
+        if (area.indexedPattern)
         {
+            encodeIndexedPattern(area, transform);
             hasDrawing = hasDrawing || pending.size() > initialSize;
             return;
         }

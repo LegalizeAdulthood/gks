@@ -459,7 +459,8 @@ public:
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
         std::string &output) override
     {
-        if (!profile.polygonFill || area.interior != GSOLID || area.points.size() < 3)
+        if (area.indexedPattern || !profile.polygonFill || area.interior != GSOLID
+            || area.points.size() < 3)
         {
             return false;
         }

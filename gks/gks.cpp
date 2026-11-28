@@ -508,8 +508,9 @@ WorkstationType hp2393aWorkstationType()
         gks::hp2393aHeight, gks::openHp2393a);
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
-    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID};
-    describeFill(type, {numOf(interiors), interiors, {0, nullptr}, 1});
+    describeFill(type, tekColorFillFacilities());
+    type.predefinedPatterns = 1;
+    type.predefinedPattern = gks::hp2393aPredefinedPattern;
     return type;
 }
 
@@ -2319,6 +2320,10 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     state.connection = connId ? connId : "";
     state.type = wsType;
     state.deferral = type->defaultDeferral;
+    if (wsType == GWSTYPE_HP2393A)
+    {
+        state.patterns[1] = gks::hp2393aDefaultPattern();
+    }
     for (Gint index = 1; index <= numOf(g_fillBundles); ++index)
     {
         state.fillBundles[index] = fillBundle(*type, index);

@@ -591,7 +591,7 @@ public:
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
         std::string &output) override
     {
-        if (realizeFillColor(area.colorIndex) != area.colorIndex)
+        if (area.indexedPattern || realizeFillColor(area.colorIndex) != area.colorIndex)
         {
             return false;
         }

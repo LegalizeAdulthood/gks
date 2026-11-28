@@ -719,7 +719,7 @@ public:
 
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform, std::string &output) override
     {
-        if (area.interior != GSOLID || area.points.size() < 3
+        if (area.indexedPattern || area.interior != GSOLID || area.points.size() < 3
             || !std::all_of(area.points.begin(), area.points.end(), [&](Gpoint point) {
                 return contains(transform.w, point) && (!area.clip || contains(*area.clip, point));
             }) || !isConvex(area.points))
