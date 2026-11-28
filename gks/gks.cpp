@@ -581,6 +581,8 @@ WorkstationType wy370WorkstationType()
     describeFill(type, gks::tek4014FillFacilities());
     type.realizeColor = gks::wyse::realizeColor;
     type.redrawOnColorChange = true;
+    type.description.lineFacilities.widths = gks::wy370MaxLineWidth;
+    type.description.lineFacilities.max_width = gks::wy370MaxLineWidth;
     return type;
 }
 

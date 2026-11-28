@@ -3,6 +3,7 @@
 #include <gks/raster_cell.h>
 #include <gks/tek4014.h>
 #include <gks/tek_profile.h>
+#include <gks/terminal_stroke.h>
 #include <gks/wy370.h>
 #include <gks/wy370_palette.h>
 
@@ -127,6 +128,19 @@ public:
         }
         gks::forEachDashedPolyline(devicePoints, lineType,
             [&](const std::vector<Gpoint> &run) { appendGraph(run, output); });
+    }
+
+    bool usesSoftwareLineWidths() const override { return wyse.has_value(); }
+
+    bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
+    {
+        return gks::strokeTerminalPolyline(points, transform, lineType, width, clip,
+            profile.raster, gks::wy370MaxLineWidth, [&](const gks::CellPixelRect &span) {
+                selectColors(color, output);
+                selectVectorMode(solidVectors, output);
+                appendCellSpans(span, profile.raster.y - 1, output);
+            });
     }
 
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,

@@ -60,7 +60,7 @@ TEST_F(TestWy370, entersAndRestoresTheAnsiPersonality)
 
     ASSERT_TRUE(workstation->close());
 
-    EXPECT_EQ("\x1b[?38h\x1f\x1f\x1b[?38l", stream->output);
+    EXPECT_EQ("\x1b[?38h\x1f\x1b\x60\x1f\x1b[?38l", stream->output);
 }
 
 TEST_F(TestWy370, entersTekFromTheAsciiPersonality)
@@ -70,7 +70,7 @@ TEST_F(TestWy370, entersTekFromTheAsciiPersonality)
 
     open(options);
 
-    EXPECT_EQ("\x1b->\x1f", stream->output);
+    EXPECT_EQ("\x1b->\x1f\x1b\x60", stream->output);
 }
 
 TEST_F(TestWy370, restoresAlphaAfterAnInterruptedClear)
@@ -82,7 +82,8 @@ TEST_F(TestWy370, restoresAlphaAfterAnInterruptedClear)
     ASSERT_FALSE(workstation->clear(GALWAYS));
     ASSERT_TRUE(workstation->clear(GALWAYS));
 
-    EXPECT_EQ("\x1b[6\x1f\x1f\x1b[64;1x\x1b\x0c", stream->output);
+    EXPECT_EQ("\x1b[6\x1f\x1f\x1b\x60\x1b[64;1x\x1b\x0c\x1b\x60",
+        stream->output);
 }
 
 class TestWy370AddressWidth : public TestWy370, public testing::WithParamInterface<bool> {};
@@ -152,7 +153,7 @@ TEST_F(TestWy370, keepsTheForegroundWhileSelectingTheClearBackground)
 
     ASSERT_TRUE(workstation->clear(GALWAYS));
 
-    EXPECT_EQ("\x1b[64;4x\x1b\x0c", stream->output);
+    EXPECT_EQ("\x1b[64;4x\x1b\x0c\x1b\x60", stream->output);
 }
 
 TEST_F(TestWy370Type, reportsTheNominalColorOfTheNearestSelector)
@@ -169,6 +170,27 @@ TEST_F(TestWy370Type, reportsTheNominalColorOfTheNearestSelector)
     EXPECT_EQ(0, realized.blue);
 
     EXPECT_EQ(GERROR_NONE, gclosews(1));
+}
+
+TEST_F(TestWy370, usesNativeDashCommandsForSinglePixelVectors)
+{
+    open();
+    stream->output.clear();
+
+    line({0, 0}, {40, 30}, GLN_DASHED);
+
+    EXPECT_EQ(1, std::count(stream->output.begin(), stream->output.end(), '\x1d'));
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b" "c"));
+}
+
+TEST_F(TestWy370, rasterizesWideLinesUsingSolidSpans)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 20}, {20, 20}, GLN_SOLID, 1, 3);
+
+    EXPECT_EQ(3, std::count(stream->output.begin(), stream->output.end(), '\x1d'));
 }
 
 INSTANTIATE_TEST_SUITE_P(TekCoordinates, TestWy370AddressWidth, testing::Bool());

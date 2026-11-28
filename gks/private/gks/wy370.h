@@ -4,6 +4,8 @@
 
 namespace gks
 {
+inline constexpr Gint wy370MaxLineWidth = 64;
+
 enum class Wy370Personality { Tek, Ansi, Ascii };
 
 struct Wy370Options
@@ -16,7 +18,7 @@ struct Wy370Options
 constexpr tek::Profile wy370Profile(bool twelveBit)
 {
     return {{640, 480}, twelveBit ? Gipoint{4095, 3127} : Gipoint{1023, 780},
-        twelveBit, false, false};
+        twelveBit, true, false};
 }
 
 std::unique_ptr<Workstation> openWy370(const Gconn *connection);
