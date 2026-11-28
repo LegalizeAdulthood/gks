@@ -2,6 +2,7 @@
 #include <gks/whizzard.h>
 #include <gks/whizzard_wire.h>
 
+#include <array>
 #include <cmath>
 #include <initializer_list>
 
@@ -19,6 +20,25 @@ void command(std::string &output, std::initializer_list<unsigned> groups)
     appendCommand(output, payload);
 }
 
+void appendGroups(std::string &payload, std::initializer_list<unsigned> groups)
+{
+    for (unsigned group : groups)
+    {
+        appendGroup(payload, group);
+    }
+}
+
+std::uint16_t dashPattern(Gint lineType)
+{
+    switch (lineType)
+    {
+    case GLN_DASHED: return 0xf0f0;
+    case GLN_DOTTED: return 0x8888;
+    case GLN_DASHDOT: return 0xe8e8;
+    default: return 0xffff;
+    }
+}
+
 class WhizzardProtocol : public gks::TerminalProtocol
 {
 public:
@@ -33,13 +53,23 @@ public:
     void resynchronize(std::string &output) override
     {
         output += terminalMode;
-        command(output, {4, 0x3e, 0x1f, 2, 0x3e, 1, 1});
+        command(output, {4, 0x3e, 0x1f, 2, 0x3e, 1, 1, 0x3e, 0x1d, 0});
     }
 
     void clear(std::string &output) override
     {
-        // Delete the display lists, then erase and repaint the now empty screen.
-        command(output, {7, 0x3e, 0x18});
+        // Deleting the display list also discards inserted drawing attributes.
+        drawColor = {};
+        dashEnabled = {};
+        pattern = {};
+        std::string payload;
+        appendGroup(payload, 7);
+        if (background.select(colors[0]))
+        {
+            appendGroups(payload, {0x3e, 0x1a, static_cast<unsigned>(colors[0])});
+        }
+        appendGroups(payload, {0x3e, 0x18});
+        appendCommand(output, payload);
     }
 
     void close(std::string &output) override
@@ -47,15 +77,78 @@ public:
         command(output, {4});
     }
 
-    void polyline([[maybe_unused]] const std::vector<Gpoint> &points,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
-        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override
+    void outputCompleted(bool written) override
     {
+        drawColor.outputCompleted(written);
+        dashEnabled.outputCompleted(written);
+        pattern.outputCompleted(written);
+        background.outputCompleted(written);
+    }
+
+    void setColor(Gint index, const Gcobundl &color, [[maybe_unused]] std::string &output) override
+    {
+        colors[index] = static_cast<Gint>(gks::realizeWhizzardColor(color).green);
+    }
+
+    void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint colorIndex,
+        std::string &output, [[maybe_unused]] Gfloat widthScale) override
+    {
+        std::string payload;
+        selectAttributes(payload, lineType, colorIndex);
+        appendVectorPoint(payload, 0x10, points.front());
+        for (std::size_t i = 1; i < points.size(); ++i)
+        {
+            appendVectorPoint(payload, 0x11, points[i]);
+        }
+        appendCommand(output, payload);
     }
 
 private:
+    void appendVectorPoint(std::string &payload, unsigned opcode, Gpoint point) const
+    {
+        const Gipoint address = geometry.vectorAddress(point);
+        appendGroup(payload, opcode);
+        appendCoordinate(payload, static_cast<unsigned>(address.x));
+        appendCoordinate(payload, static_cast<unsigned>(address.y));
+    }
+
+    void selectAttributes(std::string &payload, Gint lineType, Gint colorIndex) const
+    {
+        const Gint intensity = colors[colorIndex];
+        if (drawColor.select(intensity))
+        {
+            appendGroups(payload, {0x0b, static_cast<unsigned>(intensity)});
+        }
+        const bool dashed = lineType != GLN_SOLID;
+        if (dashEnabled.select(dashed))
+        {
+            appendGroups(payload, {0x0b, dashed ? 0x29u : 0x28u});
+        }
+        if (dashed)
+        {
+            const std::uint16_t desired = dashPattern(lineType);
+            if (pattern.select(desired))
+            {
+                appendGroups(payload, {0x0c, 0x20u | (desired >> 12)});
+                appendCoordinate(payload, desired);
+            }
+        }
+    }
+
     const gks::WhizzardGeometry geometry;
+    std::array<Gint, 2> colors{0, 1};
+    mutable gks::TerminalAttribute<Gint> drawColor;
+    mutable gks::TerminalAttribute<bool> dashEnabled;
+    mutable gks::TerminalAttribute<std::uint16_t> pattern;
+    gks::TerminalAttribute<Gint> background;
 };
+}
+
+Gcobundl gks::realizeWhizzardColor(const Gcobundl &color)
+{
+    const Gfloat luminance = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue;
+    const Gfloat level = luminance >= 0.5f ? 1.0f : 0.0f;
+    return {level, level, level};
 }
 
 Gipoint gks::WhizzardGeometry::vectorAddress(Gpoint point) const

@@ -39,7 +39,7 @@ protected:
 
 TEST_F(TestWhizzard, startsWithAnEmptyNativeDisplayList)
 {
-    EXPECT_EQ("\x1f\x1d" "D~_B~AA\x1f\x1dG~X\x1f", stream->output);
+    EXPECT_EQ("\x1f\x1d" "D~_B~AA~]@\x1f\x1dG~Z@~X\x1f", stream->output);
 }
 
 TEST_F(TestWhizzard, clearsTheDisplayListAndRepaints)
@@ -60,6 +60,52 @@ TEST_F(TestWhizzard, closesTheActiveSegmentAndRestoresTerminalMode)
 
     ASSERT_TRUE(closed);
     EXPECT_EQ("\x1d" "D\x1f", stream->output);
+}
+
+TEST_F(TestWhizzard, clipsPolylinesBeforeEncodingVirtualCoordinates)
+{
+    stream->output.clear();
+    const std::vector<Gpoint> points{{-0.5f, 0.5f}, {1.5f, 0.5f}};
+
+    workstation->polyline(points, transform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1dKAKh" "P" "`" "@" "eHQfPeH\x1f", stream->output);
+}
+
+TEST_F(TestWhizzard, reusesDashAndColorStateForTheNextPolyline)
+{
+    const std::vector<Gpoint> points{{0, 0.5f}, {1, 0.5f}};
+    workstation->polyline(points, transform, GLN_DASHED, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    workstation->polyline(points, transform, GLN_DASHED, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1dP" "`" "@eHQfPeH\x1f", stream->output);
+}
+
+TEST_F(TestWhizzard, encodesAHardwareDashPattern)
+{
+    const std::vector<Gpoint> points{{0, 0.5f}, {1, 0.5f}};
+    stream->output.clear();
+
+    workstation->polyline(points, transform, GLN_DASHED, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("KiLoCp"));
+}
+
+TEST_F(TestWhizzard, realizesRequestedRedAsMonochromeBackground)
+{
+    const Gcobundl requested{1, 0, 0};
+
+    const Gcobundl realized = gks::realizeWhizzardColor(requested);
+
+    EXPECT_FLOAT_EQ(0, realized.red);
+    EXPECT_FLOAT_EQ(0, realized.green);
+    EXPECT_FLOAT_EQ(0, realized.blue);
 }
 
 class TestWhizzardGeometry : public TestGKSOpen,

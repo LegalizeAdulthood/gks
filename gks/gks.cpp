@@ -552,6 +552,16 @@ WorkstationType regisWorkstationType(Gwstype id, Gint width, Gint height,
     return type;
 }
 
+WorkstationType whizzardWorkstationType(Gwstype id, gks::WhizzardGeometry geometry,
+    gks::WorkstationFactory open)
+{
+    WorkstationType type = polylineWorkstation(id, geometry.width, geometry.height, std::move(open));
+    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.realizeColor = gks::realizeWhizzardColor;
+    type.redrawOnColorChange = true;
+    return type;
+}
+
 static const WorkstationType g_workstationTypes[] =
 {
     tekColorWorkstationType(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
@@ -618,10 +628,8 @@ static const WorkstationType g_workstationTypes[] =
     regisWorkstationType(GWSTYPE_GIGI, gks::gigiWidth, gks::gigiHeight,
         gks::openGigi, gks::realizeGigiColor, gks::gigiColors.data(),
         static_cast<Gint>(gks::gigiColors.size()), true),
-    polylineWorkstation(GWSTYPE_WHIZZARD1645, gks::whizzard1024.width,
-        gks::whizzard1024.height, gks::openWhizzard),
-    polylineWorkstation(GWSTYPE_WHIZZARD1645_1280, gks::whizzard1280.width,
-        gks::whizzard1280.height, gks::openWhizzard1280),
+    whizzardWorkstationType(GWSTYPE_WHIZZARD1645, gks::whizzard1024, gks::openWhizzard),
+    whizzardWorkstationType(GWSTYPE_WHIZZARD1645_1280, gks::whizzard1280, gks::openWhizzard1280),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),
