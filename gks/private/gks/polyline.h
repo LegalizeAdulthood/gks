@@ -23,7 +23,7 @@ Gpoint mapWorkstationPoint(const Gpoint &point, const Gtran &transform, Gfloat s
 
 // Scan a polygon at device-row spacing. Visitors receive NDC spans.
 void forEachFillSpan(const std::vector<Gpoint> &contour, const Gtran &transform,
-    const Glimit *clip, const PolylineVisitor &visit);
+    const Glimit *clip, const PolylineVisitor &visit, Gint rowSpacing = 1);
 
 // Simulate the GLI hatch families with clipped NDC vectors.
 void forEachGliHatchSpan(const std::vector<Gpoint> &contour, const Glimit &window,

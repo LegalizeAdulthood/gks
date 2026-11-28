@@ -196,6 +196,48 @@ public:
         return true;
     }
 
+    bool supportsVectorFill() const override { return true; }
+
+    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
+        std::string &output) override
+    {
+        if (area.interior != GSOLID)
+        {
+            return false;
+        }
+        if (area.colorIndex <= 0)
+        {
+            return true;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return true;
+        }
+        if (gks::isAxisAlignedRectangle(area.points)
+            && std::all_of(area.points.begin(), area.points.end(), [&](Gpoint point) {
+                return inside(point, transform.w) && (!area.clip || inside(point, *area.clip));
+            }))
+        {
+            shadeRectangle(area, transform, scale, output);
+            return true;
+        }
+        Glimit clip = transform.w;
+        if (area.clip)
+        {
+            clip = {std::max(clip.xmin, area.clip->xmin), std::min(clip.xmax, area.clip->xmax),
+                std::max(clip.ymin, area.clip->ymin), std::min(clip.ymax, area.clip->ymax)};
+        }
+        gks::forEachFillSpan(area.points, transform, &clip, [&](const std::vector<Gpoint> &span) {
+            gks::forEachClippedPolyline(span, clip, [&](const std::vector<Gpoint> &clipped) {
+                polyline({gks::mapWorkstationPoint(clipped.front(), transform, scale),
+                    gks::mapWorkstationPoint(clipped.back(), transform, scale)},
+                    GLN_SOLID, area.colorIndex, output, 1);
+            });
+        }, gks::hpglNibUnits);
+        return true;
+    }
+
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
@@ -220,6 +262,7 @@ public:
         linePattern.outputCompleted(written);
         labelDirection.outputCompleted(written);
         labelSize.outputCompleted(written);
+        solidFill.outputCompleted(written);
     }
 
     void clear([[maybe_unused]] std::string &output) override {}
@@ -227,6 +270,29 @@ public:
     void resynchronize(std::string &output) override { open(output); }
 
 private:
+    void shadeRectangle(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
+        std::string &output)
+    {
+        if (!preparePen(area.colorIndex, output))
+        {
+            return;
+        }
+        selectPattern(GLN_SOLID, output);
+        if (solidFill.select(true))
+        {
+            output.append("FT1;PT");
+            appendDecimal(gks::hpglNibUnits / 40.0f, output);
+            output.push_back(';');
+        }
+        const Gpoint a = gks::mapWorkstationPoint(area.points[0], transform, scale);
+        const Gpoint b = gks::mapWorkstationPoint(area.points[2], transform, scale);
+        output.append("PA");
+        appendPoint({std::min(a.x, b.x), std::min(a.y, b.y)}, output);
+        output.append(";RA");
+        appendPoint({std::max(a.x, b.x), std::max(a.y, b.y)}, output);
+        output.push_back(';');
+    }
+
     bool preparePen(Gint color, std::string &output) const
     {
         if (color <= 0 || color >= static_cast<Gint>(inkSlots.size()))
@@ -263,6 +329,7 @@ private:
 
     const Gipoint size;
     gks::TerminalAttribute<Gint> linePattern;
+    gks::TerminalAttribute<bool> solidFill;
     mutable gks::TerminalAttribute<bool> labelDirection;
     mutable gks::TerminalAttribute<std::array<Gint, 2>> labelSize;
     std::array<Gint, gks::hpglColors.size()> inkSlots{0, 1, 2, 3, 4, 5, 6};

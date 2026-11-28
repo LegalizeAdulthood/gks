@@ -578,6 +578,7 @@ WorkstationType hpglWorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_HPGL, size.x, size.y, gks::openHpgl,
         {colors, GCOLOR, colors}, gks::hpglColors.data());
     type.realizeColor = gks::realizeHpglInk;
+    describeFill(type, gks::tek4014FillFacilities());
     type.description.textFacilities = gks::terminalTextFacilities();
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.lineFacilities.widths = gks::hpglMaxWidth;

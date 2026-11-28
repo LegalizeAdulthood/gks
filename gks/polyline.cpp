@@ -269,7 +269,7 @@ void gks::forEachDevicePolyline(const std::vector<Gpoint> &points, const Gtran &
 }
 
 void gks::forEachFillSpan(const std::vector<Gpoint> &contour, const Gtran &transform,
-    const Glimit *clip, const gks::PolylineVisitor &visit)
+    const Glimit *clip, const gks::PolylineVisitor &visit, Gint rowSpacing)
 {
     if (contour.size() < 3)
     {
@@ -292,7 +292,7 @@ void gks::forEachFillSpan(const std::vector<Gpoint> &contour, const Gtran &trans
     const int last = static_cast<int>(std::floor(originY + (top - window.ymin) * scale));
     PolygonScan scan(contour);
     // Scan at device-row spacing, with one intersection per shared vertex.
-    for (int row = first; row <= last; ++row)
+    for (int row = first; row <= last; row += rowSpacing)
     {
         const Gfloat y = window.ymin + (row - originY) / scale;
         const std::vector<Gfloat> &crossings = scan.intersections(y);

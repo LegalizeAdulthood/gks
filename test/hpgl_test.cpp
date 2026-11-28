@@ -286,4 +286,32 @@ TEST_F(TestHpgl, usesStrokesForClippedLabels)
     EXPECT_EQ(std::string::npos, stream->output.find("LB"));
 }
 
+TEST_F(TestHpgl, shadesAnUnclippedRectangleNatively)
+{
+    open();
+    stream->output.clear();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const gks::FillArea rectangle{{{10, 20}, {70, 20}, {70, 80}, {10, 80}}, {},
+        GSOLID, 1, 2, {}, {}, {}, {}};
+
+    workstation->fillArea(rectangle, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP2;FT1;PT0.3000;PA10,20;RA70,80;", stream->output);
+}
+
+TEST_F(TestHpgl, clipsSolidFillsWithSharedPenSpacedSpans)
+{
+    open();
+    stream->output.clear();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const gks::FillArea triangle{{{10, 20}, {70, 20}, {40, 80}}, Glimit{32, 60, 20, 70},
+        GSOLID, 1, 1, {}, {}, {}, {}};
+
+    workstation->fillArea(triangle, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(0, stream->output.find("SP1;PA32,20;PD60,20;PU;"));
+}
+
 } // namespace
