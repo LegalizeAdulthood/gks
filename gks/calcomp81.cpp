@@ -1,5 +1,6 @@
 #include <gks/calcomp81.h>
 
+#include <array>
 #include <utility>
 
 namespace
@@ -9,13 +10,50 @@ class Calcomp81Protocol : public gks::TerminalProtocol
 public:
     void open(std::string &output) override { output.append("L0,5 H F0 0/0K "); }
 
-    void polyline([[maybe_unused]] const std::vector<Gpoint> &devicePoints,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint color,
-        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat width) override {}
+    void polyline(const std::vector<Gpoint> &devicePoints, [[maybe_unused]] Gint lineType,
+        [[maybe_unused]] Gint color, std::string &output, [[maybe_unused]] Gfloat width) override
+    {
+        if (devicePoints.size() < 2)
+        {
+            return;
+        }
+        move(devicePoints.front(), output);
+        output.append("I ");
+        for (std::size_t index = 1; index < devicePoints.size(); ++index)
+        {
+            move(devicePoints[index], output);
+        }
+        output.append("H ");
+    }
+
+    void outputCompleted([[maybe_unused]] bool written) override { position.reset(); }
 
     void clear([[maybe_unused]] std::string &output) override {}
     void close(std::string &output) override { output.append("H F0 "); }
     void resynchronize(std::string &output) override { open(output); }
+
+private:
+    void move(Gpoint point, std::string &output) const
+    {
+        const std::array<Gint, 2> address{static_cast<Gint>(point.x), static_cast<Gint>(point.y)};
+        if (position == address)
+        {
+            return;
+        }
+        if (!position || (*position)[0] != address[0])
+        {
+            output.append(std::to_string(address[0]));
+        }
+        output.push_back('/');
+        if (!position || (*position)[1] != address[1])
+        {
+            output.append(std::to_string(address[1]));
+        }
+        output.append("K ");
+        position = address;
+    }
+
+    mutable std::optional<std::array<Gint, 2>> position;
 };
 } // namespace
 

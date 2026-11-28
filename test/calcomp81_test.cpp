@@ -134,4 +134,40 @@ TEST(TestCalcomp81File, rejectsAnUnrecognizedPaperSetting)
     EXPECT_FALSE(gks::openCalcomp81("paper=invalid:NUL"));
 }
 
+TEST_F(TestCalcomp81, omitsOnlyTheKnownUnchangedAxis)
+{
+    open();
+    stream->output.clear();
+    const std::vector<Gpoint> points{{10, 20}, {30, 20}, {30, 40}};
+
+    workstation->polyline(points, units, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("10/20K I 30/K /40K H ", stream->output);
+}
+
+TEST_F(TestCalcomp81, sendsCompleteAddressesAfterAFlush)
+{
+    open();
+    line({10, 20}, {30, 20});
+    stream->output.clear();
+
+    line({30, 20}, {50, 20});
+
+    EXPECT_EQ("30/20K I 50/K H ", stream->output);
+}
+
+TEST_F(TestCalcomp81, truncatesClippedViewportCoordinates)
+{
+    open();
+    stream->output.clear();
+    const Gtran transform{{0, 10, 0, 10}, {100, 110, 200, 210}};
+    const Glimit clip{1, 9, 0, 10};
+
+    workstation->polyline({{0, 2.9f}, {10, 2.9f}}, transform, GLN_SOLID, 1, 1, &clip);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("101/202K I 109/K H ", stream->output);
+}
+
 } // namespace
