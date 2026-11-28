@@ -200,6 +200,38 @@ TEST_F(TestHp2623a, hidesGraphicsOnClose)
     EXPECT_EQ("\x1b*dD", stream->output);
 }
 
+class TestHp2623aVectors : public TestHp2623a
+{
+protected:
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+
+    void drawLine(Gint style = GLN_DASHED, Gint color = 1)
+    {
+        workstation->polyline({{-0.5f, 0.501f}, {0.254f, 0.501f}, {1.5f, 0.501f}},
+            transform, style, color, 1, nullptr);
+    }
+};
+
+TEST_F(TestHp2623aVectors, encodesAConnectedClippedDashedLine)
+{
+    stream->output.clear();
+
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m2a4B\x1b*pfa0,50 25,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2623aVectors, selectsTheBackgroundDrawingMode)
+{
+    stream->output.clear();
+
+    drawLine(GLN_SOLID, 0);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m1a1B\x1b*pfa0,50 25,50 100,50Z", stream->output);
+}
+
 class TestHp2393a : public testing::Test
 {
 protected:

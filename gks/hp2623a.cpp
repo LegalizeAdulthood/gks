@@ -15,11 +15,20 @@ public:
 
     void resynchronize(std::string &output) override { open(output); }
 
-    void polyline([[maybe_unused]] const std::vector<Gpoint> &devicePoints,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
-        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override {}
+    void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType, Gint colorIndex,
+        std::string &output, [[maybe_unused]] Gfloat widthScale) override
+    {
+        selectDrawing(colorIndex, gks::hp::linePattern(lineType), output);
+        gks::hp::appendVector(devicePoints, output);
+    }
 
 private:
+    void selectDrawing(Gint colorIndex, char pattern, std::string &output) const
+    {
+        std::string parameters{colorIndex == 0 ? '1' : '2', 'a', pattern, 'b'};
+        gks::hp::appendModeCommand(parameters, output);
+    }
+
     const gks::hp2393a::StatusFormat statusFormat;
 };
 }

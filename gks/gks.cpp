@@ -533,8 +533,10 @@ WorkstationType hp2397aWorkstationType()
 
 WorkstationType hp2623aWorkstationType()
 {
-    return polylineWorkstation(GWSTYPE_HP2623A, gks::hp2623aWidth,
+    WorkstationType type = polylineWorkstation(GWSTYPE_HP2623A, gks::hp2623aWidth,
         gks::hp2623aHeight, gks::openHp2623a);
+    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    return type;
 }
 
 WorkstationType hp2648aWorkstationType()
