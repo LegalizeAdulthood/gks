@@ -1168,3 +1168,70 @@ TEST(TestHp2397aColorStatus, skipsTheExchangeOnAnOutputOnlyStream)
     EXPECT_TRUE(stream.output.empty());
 }
 }
+
+namespace
+{
+class TestHp2397aVectors : public TestHp2397a
+{
+protected:
+    void drawLine(Gint color)
+    {
+        workstation->polyline({{-0.5f, 0.5f}, {1.5f, 0.5f}}, transform,
+            GLN_DASHED, color, 1, nullptr);
+    }
+};
+
+class TestHp2397aPrimaryPen : public TestHp2397aVectors,
+    public testing::WithParamInterface<Gint> {};
+
+TEST_P(TestHp2397aPrimaryPen, selectsTheIndexedPenForAClippedLine)
+{
+    const Gint index = GetParam();
+    stream->output.clear();
+
+    drawLine(index);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m2a" + std::to_string(index) + "x4B\x1b*pfa0,50 100,50Z",
+        stream->output);
+}
+
+INSTANTIATE_TEST_SUITE_P(PaletteIndices, TestHp2397aPrimaryPen, testing::Range(0, 8));
+
+TEST_F(TestHp2397aVectors, changesOnlyThePenWhenTheMixChanges)
+{
+    drawLine(3);
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    drawLine(4);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m4X\x1b*pfa0,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2397aVectors, retainsThePenAndPatternForAnotherLine)
+{
+    drawLine(3);
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    drawLine(3);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*pfa0,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2397aVectors, reselectsThePenAndPatternAfterAPartialWrite)
+{
+    stream->failNextWrite = true;
+    drawLine(3);
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    drawLine(3);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*m2a3x4B\x1b*pfa0,50 100,50Z"));
+}
+}

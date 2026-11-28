@@ -521,6 +521,7 @@ WorkstationType hp2397aWorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2397A, gks::hp2393aWidth,
         gks::hp2393aHeight, gks::openHp2397a, {colors, GCOLOR, colors},
         gks::hp2397aColors.data());
+    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.realizeColor = gks::realizeHp2397aColor;
     return type;
 }

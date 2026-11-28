@@ -336,7 +336,7 @@ public:
             [&](const gks::CellPixelRect &cell, Gint color) { appendCell(cell, color, output); });
     }
 
-private:
+protected:
     void requestCursor(int parameter, std::string &output)
     {
         gks::hp2393a::appendStatusRequest(parameter, statusFormat, output);
@@ -490,7 +490,7 @@ private:
         }
     }
 
-    void selectDrawingMode(Gint colorIndex, std::string &parameters) const
+    virtual void selectDrawingMode(Gint colorIndex, std::string &parameters) const
     {
         selectMode(colorIndex == 0 ? '1' : '2', parameters);
     }
@@ -576,6 +576,7 @@ public:
     void outputCompleted(bool written) override
     {
         Hp239xProtocol::outputCompleted(written);
+        primaryPen.outputCompleted(written);
         for (gks::TerminalAttribute<ColorLevels> &entry : palette)
         {
             entry.outputCompleted(written);
@@ -598,10 +599,6 @@ public:
     bool supportsStrokeText() const override { return false; }
     bool supportsVectorFill() const override { return false; }
 
-    void polyline([[maybe_unused]] const std::vector<Gpoint> &devicePoints,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
-        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override {}
-
     bool drawMarker([[maybe_unused]] const Gpoint &deviceCenter, [[maybe_unused]] Gint type,
         [[maybe_unused]] Gint colorIndex, [[maybe_unused]] std::string &output) override
     {
@@ -616,6 +613,22 @@ public:
         [[maybe_unused]] const Gtran &transform, [[maybe_unused]] std::string &output) override {}
 
 private:
+    void selectDrawingMode(Gint colorIndex, std::string &parameters) const override
+    {
+        selectMode('2', parameters); // Jam1 writes enabled bits with the selected pen.
+        selectPrimaryPen(colorIndex, parameters);
+    }
+
+    void selectPrimaryPen(Gint index, std::string &parameters) const
+    {
+        if (primaryPen.select(index))
+        {
+            parameters.append(std::to_string(index)).push_back('x');
+        }
+    }
+
+    mutable gks::TerminalAttribute<Gint> primaryPen;
+
     void appendPaletteEntry(std::size_t index, const ColorLevels &levels, std::string &output)
     {
         static constexpr std::string_view intensity[]{"0", ".33", ".66", "1"};
