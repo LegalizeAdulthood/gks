@@ -150,13 +150,19 @@ public:
     void open(std::string &output) override
     {
         output += "\x1bG1888NHS";
-        if (profile.superoam)
+        if (profile.model == gks::aed::Model::Aed512)
         {
             output.append("-\0", 2);
         }
         output.append("&E\x01\x01g", 5);
         gks::aed::appendPoint(output, {0, profile.raster.y - 1});
+        // Set background, write mask, and the four display read masks.
         output.append("[\0L\xffM\xff\xff\xff\xff", 9);
+        if (profile.model == gks::aed::Model::Aed767)
+        {
+            // AAV 0 and SPF 0 select solid indexed graphics.
+            output.append("\x82\0\"\0", 4);
+        }
         selectLineStyle({255, 255}, output);
     }
 

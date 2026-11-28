@@ -5,20 +5,22 @@
 
 namespace gks::aed
 {
+enum class Model { Aed512, Aed767 };
+
 struct Profile
 {
     Gipoint memory;
     Gipoint raster;
-    bool superoam;
+    Model model;
 };
 
 inline constexpr Profile profile512(Gint height)
 {
-    return {{aed512Width, aed512CcirHeight}, {aed512Width, height}, true};
+    return {{aed512Width, aed512CcirHeight}, {aed512Width, height}, Model::Aed512};
 }
 
 inline constexpr Profile profile767(Gipoint raster)
 {
-    return {{1024, 1024}, raster, false};
+    return {{1024, 1024}, raster, Model::Aed767};
 }
 }
