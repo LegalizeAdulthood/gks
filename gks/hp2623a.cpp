@@ -20,6 +20,9 @@ public:
         pointBatch.reset();
         drawingMode.outputCompleted(written);
         linePattern.outputCompleted(written);
+        labelSize.outputCompleted(written);
+        labelDirection.outputCompleted(written);
+        labelDefaults.outputCompleted(written);
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType, Gint colorIndex,
@@ -38,6 +41,39 @@ public:
             return false;
         }
         appendDot(deviceCenter, colorIndex, output);
+        return true;
+    }
+
+    bool supportsStrokeText() const override { return true; }
+
+    bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
+        std::string *output) const override
+    {
+        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(text, transform, extent);
+        if (!label)
+        {
+            return false;
+        }
+        if (output)
+        {
+            std::string parameters;
+            selectMode(text.colorIndex == 0 ? '1' : '2', parameters);
+            selectPattern(1, parameters);
+            if (labelSize.select(label->size))
+            {
+                parameters.append(std::to_string(label->size)).push_back('m');
+            }
+            if (labelDirection.select(label->orientation))
+            {
+                parameters.append(std::to_string(label->orientation)).push_back('n');
+            }
+            if (labelDefaults.select(true))
+            {
+                parameters.append("p1q");
+            }
+            gks::hp::appendModeCommand(parameters, *output);
+            gks::hp::appendLabel(label->origin, text.string, *output);
+        }
         return true;
     }
 
@@ -101,6 +137,9 @@ private:
     const gks::hp2393a::StatusFormat statusFormat;
     mutable gks::TerminalAttribute<char> drawingMode;
     mutable gks::TerminalAttribute<int> linePattern;
+    mutable gks::TerminalAttribute<int> labelSize;
+    mutable gks::TerminalAttribute<int> labelDirection;
+    mutable gks::TerminalAttribute<bool> labelDefaults;
     struct PointBatch
     {
         Gpoint first;

@@ -59,6 +59,16 @@ inline constexpr Gfloat labelGlyphHeight = 7;
 inline constexpr Gfloat labelCellWidth = 7;
 inline constexpr Gfloat labelCellHeight = 10;
 
+struct NativeLabel
+{
+    Gpoint origin;
+    int size;
+    int orientation;
+};
+
+std::optional<NativeLabel> realizeLabel(const Text &text, const Gtran &transform,
+    Gextent &extent);
+
 inline void appendLabel(const Gpoint &origin, std::string_view text, std::string &output)
 {
     output.append("\x1b*pfa");

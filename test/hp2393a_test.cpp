@@ -301,6 +301,49 @@ TEST_F(TestHp2623aVectors, leavesCrossesForTheSharedMarkerRenderer)
     EXPECT_FALSE(drawn);
 }
 
+class TestHp2623aText : public TestHp2623a
+{
+protected:
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    gks::Text label{{0.5f, 0.5f}, {0.07f, 0}, {0, 0.07f}, "AB", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+};
+
+TEST_F(TestHp2623aText, rendersQuarterTurnGraphicsLabels)
+{
+    label.base = {0, 0.07f};
+    label.up = {-0.07f, 0};
+    stream->output.clear();
+
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m2a1b1m2np1Q\x1b*pfa50,50Z\x1b*lAB\r", stream->output);
+}
+
+TEST_F(TestHp2623aText, reportsTheNativeTextExtent)
+{
+    Gextent extent{};
+
+    const bool measured = workstation->textExtent(label, transform, extent);
+
+    ASSERT_TRUE(measured);
+    EXPECT_FLOAT_EQ(0.64f, extent.concat.x);
+    EXPECT_FLOAT_EQ(0.6f, extent.corner_3.y);
+}
+
+TEST_F(TestHp2623aText, fallsBackForRecordsBeyondTheNativeLimit)
+{
+    label.string.assign(74, 'A');
+    stream->output.clear();
+
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*l"));
+}
+
 class TestHp2393a : public testing::Test
 {
 protected:

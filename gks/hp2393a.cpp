@@ -27,14 +27,9 @@ constexpr LabelAxes labelAxes[]{
     {{1, 0}, {0, 1}}, {{0, 1}, {-1, 0}}, {{-1, 0}, {0, -1}}, {{0, -1}, {1, 0}}
 };
 
-struct NativeLabel
-{
-    Gpoint origin;
-    int size;
-    int orientation;
-};
+}
 
-std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &transform,
+std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, const Gtran &transform,
     Gextent &extent)
 {
     if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
@@ -98,6 +93,8 @@ std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &tran
     return NativeLabel{origin, static_cast<int>(size), static_cast<int>(axes - labelAxes) + 1};
 }
 
+namespace
+{
 template<int period>
 std::optional<std::array<Gint, period * period>> indexedTile(
     const gks::FillArea &area, const Gtran &transform, Gfloat scale)
@@ -304,7 +301,7 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const std::optional<NativeLabel> label = realizeLabel(text, transform, extent);
+        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(text, transform, extent);
         if (!label)
         {
             return false;
