@@ -74,6 +74,35 @@ protected:
     }
 };
 
+TEST_F(TestAed1024, establishesSolidIndexedGraphicsWithoutTheGreenGrid)
+{
+    const std::string expected("\x1bG1888NHS&E\x01\x01g\x02\0\xfe"
+        "[\0L\xffM\xff\xff\xff\xff\x82\0\"\0\x83\0" "1\xff\xff", 35);
+
+    EXPECT_EQ(expected, stream->output.substr(0, expected.size()));
+}
+
+TEST_F(TestAed1024, restoresGraphicsDefaultsAfterAnInterruptedWrite)
+{
+    stream->failNextWrite = true;
+    workstation->setColor(255, {1, 1, 1});
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("\x83\0" "1\xff\xff~", 6)));
+}
+
+TEST_F(TestAed1024, leavesTheFramebufferIntactOnClose)
+{
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_EQ("\r", stream->output);
+}
+
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

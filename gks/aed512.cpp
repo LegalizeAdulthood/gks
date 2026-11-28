@@ -171,6 +171,10 @@ public:
             output.append("\x82\0", 2);
             selectStipple(0, output);
         }
+        if (profile.model == gks::aed::Model::Aed1024)
+        {
+            output.append("\x83\0", 2); // BLG disables the green grid overlay.
+        }
         selectLineStyle({255, 255}, output);
     }
 
