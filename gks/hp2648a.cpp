@@ -127,18 +127,9 @@ public:
     void appendVector(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output)
     {
-        selectVectorSettings(colorIndex, linePattern(lineType), output);
+        selectVectorSettings(colorIndex, gks::hp::linePattern(lineType), output);
 
-        // ASCII absolute plotting. Lift the pen for the first position.
-        output.append("\x1b*pfa");
-        appendPosition(devicePoints.front(), output);
-        for (std::size_t i = 1; i < devicePoints.size(); ++i)
-        {
-            output.push_back(' ');
-            appendPosition(devicePoints[i], output);
-        }
-        output.push_back('Z');
-
+        gks::hp::appendVector(devicePoints, output);
     }
 
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
@@ -238,9 +229,9 @@ public:
                 parameters.push_back(labelSize);
                 parameters.append("m1np1q");
             }
-            appendModeCommand(parameters, *output);
+            gks::hp::appendModeCommand(parameters, *output);
             output->append("\x1b*pfa");
-            appendPosition(origin, *output);
+            gks::hp::appendPosition(origin, *output);
             output->append("Z\x1b*l");
             output->append(text.string);
             output->push_back('\r');
@@ -291,16 +282,6 @@ private:
         }
     }
 
-    static void appendModeCommand(std::string &parameters, std::string &output)
-    {
-        if (!parameters.empty())
-        {
-            parameters.back() = static_cast<char>(parameters.back() - 'a' + 'A');
-            output.append("\x1b*m");
-            output.append(parameters);
-        }
-    }
-
     void selectVectorSettings(Gint colorIndex, char pattern, std::string &output)
     {
         std::string parameters;
@@ -310,7 +291,7 @@ private:
             parameters.push_back(pattern);
             parameters.push_back('b');
         }
-        appendModeCommand(parameters, output);
+        gks::hp::appendModeCommand(parameters, output);
     }
 
     void appendCell(const gks::CellPixelRect &cell, Gint color, std::string &output)
@@ -326,9 +307,9 @@ private:
             output.append("\x1b*m");
             selectDrawingColor(color, output);
             selectSolidAreaPattern(output);
-            appendPosition(lower, output);
+            gks::hp::appendPosition(lower, output);
             output.push_back(' ');
-            appendPosition(upper, output);
+            gks::hp::appendPosition(upper, output);
             output.push_back('E');
         }
         else if (cell.width() > 1 || cell.height() > 1)
@@ -347,7 +328,7 @@ private:
     {
         selectVectorSettings(colorIndex, '1', output);
         output.append("\x1b*pfa");
-        appendPosition(point, output);
+        gks::hp::appendPosition(point, output);
         output.push_back('D');
     }
 
@@ -368,31 +349,12 @@ private:
             && lower.y >= bounds.ymin && upper.y <= bounds.ymax;
     }
 
-    static char linePattern(Gint lineType)
-    {
-        // The 2647A pattern chart labels the presets listed in the 2648A guide.
-        switch (lineType)
-        {
-        case GLN_DASHED: return '4';
-        case GLN_DOTTED: return '7';
-        case GLN_DASHDOT: return '8';
-        default: return '1';
-        }
-    }
-
     mutable gks::TerminalAttribute<char> drawingColor;
     mutable gks::TerminalAttribute<char> vectorPattern;
     mutable gks::TerminalAttribute<char> textSize;
     bool graphicsInput = false;
     bool stroke = false;
     bool trigger = false;
-
-    static void appendPosition(const Gpoint &point, std::string &output)
-    {
-        output.append(std::to_string(std::lround(point.x)));
-        output.push_back(',');
-        output.append(std::to_string(std::lround(point.y)));
-    }
 };
 }
 

@@ -1,13 +1,59 @@
 #pragma once
 
+#include <gks/gks.h>
+
 #include <charconv>
+#include <cmath>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace gks::hp
 {
 inline constexpr std::string_view showGraphics = "\x1b*dC";
 inline constexpr std::string_view hideGraphics = "\x1b*dD";
 inline constexpr std::string_view clearGraphics = "\x1b*dA";
+
+inline void appendModeCommand(std::string &parameters, std::string &output)
+{
+    if (!parameters.empty())
+    {
+        parameters.back() = static_cast<char>(parameters.back() - 'a' + 'A');
+        output.append("\x1b*m");
+        output.append(parameters);
+    }
+}
+
+inline char linePattern(Gint lineType)
+{
+    switch (lineType)
+    {
+    case GLN_DASHED: return '4';
+    case GLN_DOTTED: return '7';
+    case GLN_DASHDOT: return '8';
+    default: return '1';
+    }
+}
+
+inline void appendPosition(const Gpoint &point, std::string &output)
+{
+    output.append(std::to_string(std::lround(point.x)));
+    output.push_back(',');
+    output.append(std::to_string(std::lround(point.y)));
+}
+
+inline void appendVector(const std::vector<Gpoint> &devicePoints, std::string &output)
+{
+    // ASCII absolute plotting. Lift the pen for the first position.
+    output.append("\x1b*pfa");
+    appendPosition(devicePoints.front(), output);
+    for (std::size_t i = 1; i < devicePoints.size(); ++i)
+    {
+        output.push_back(' ');
+        appendPosition(devicePoints[i], output);
+    }
+    output.push_back('Z');
+}
 
 inline bool readDecimal(std::string_view &report, int &value)
 {

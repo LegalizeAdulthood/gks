@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <utility>
 
 namespace
 {
@@ -15,6 +16,7 @@ struct Hp2393aStream : gks::TerminalByteSink
     std::string output;
     std::deque<std::string> replies;
     bool duplex = false;
+    bool failNextWrite = false;
 
     bool supportsRead() const override { return duplex; }
 
@@ -37,6 +39,12 @@ struct Hp2393aStream : gks::TerminalByteSink
 
     gks::TerminalWriteResult writeSome(std::string_view bytes) override
     {
+        if (std::exchange(failNextWrite, false))
+        {
+            const std::size_t accepted = std::min<std::size_t>(3, bytes.size());
+            output.append(bytes.substr(0, accepted));
+            return {accepted, true};
+        }
         output.append(bytes);
         return {bytes.size(), false};
     }
@@ -242,5 +250,80 @@ TEST_F(TestHp2393aType, acceptsAViewportInTheReportedHighRaster)
     EXPECT_EQ(0, status);
 
     EXPECT_EQ(0, gclosews(1));
+}
+}
+
+namespace
+{
+class TestHp2393aVectors : public TestHp2393a
+{
+protected:
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+
+    void drawLine(Gint style = GLN_DASHED, Gint color = 1)
+    {
+        workstation->polyline({{-0.5f, 0.5f}, {1.5f, 0.5f}}, transform,
+            style, color, 1, nullptr);
+    }
+};
+
+TEST_F(TestHp2393aVectors, drawsClippedDashedVectors)
+{
+    stream->output.clear();
+
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m2a4B\x1b*pfa0,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2393aVectors, retainsSelectedModeAndPatternAcrossLines)
+{
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*pfa0,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2393aVectors, changesOnlyTheDrawingModeWhenErasing)
+{
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    drawLine(GLN_DASHED, 0);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m1A\x1b*pfa0,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2393aVectors, reselectsAttributesAfterAPartialWrite)
+{
+    stream->failNextWrite = true;
+    drawLine();
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*dC\x1b*m2a4B\x1b*pfa0,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2393aVectors, keepsAttributesAcrossGraphicsMemoryClear)
+{
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*dA\x1b*pfa0,50 100,50Z", stream->output);
 }
 }

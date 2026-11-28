@@ -12,9 +12,43 @@ public:
     void resynchronize(std::string &output) override { open(output); }
     void close(std::string &output) override { output.append(gks::hp::hideGraphics); }
 
-    void polyline([[maybe_unused]] const std::vector<Gpoint> &devicePoints,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
-        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override {}
+    void outputCompleted(bool written) override
+    {
+        drawingMode.outputCompleted(written);
+        linePattern.outputCompleted(written);
+    }
+
+    void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
+        Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
+    {
+        selectVector(colorIndex, gks::hp::linePattern(lineType) - '0', output);
+        gks::hp::appendVector(devicePoints, output);
+    }
+
+private:
+    void selectDrawingMode(Gint colorIndex, std::string &parameters) const
+    {
+        const char mode = colorIndex == 0 ? '1' : '2';
+        if (drawingMode.select(mode))
+        {
+            parameters.push_back(mode);
+            parameters.push_back('a');
+        }
+    }
+
+    void selectVector(Gint colorIndex, Gint pattern, std::string &output) const
+    {
+        std::string parameters;
+        selectDrawingMode(colorIndex, parameters);
+        if (linePattern.select(pattern))
+        {
+            parameters.append(std::to_string(pattern)).push_back('b');
+        }
+        gks::hp::appendModeCommand(parameters, output);
+    }
+
+    mutable gks::TerminalAttribute<char> drawingMode;
+    mutable gks::TerminalAttribute<Gint> linePattern;
 };
 }
 
