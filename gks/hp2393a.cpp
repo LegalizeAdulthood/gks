@@ -278,7 +278,7 @@ public:
         {
             invalidateGraphics();
             std::string parameters;
-            selectDrawingMode(text.colorIndex, parameters);
+            selectTextDrawingMode(text.colorIndex, parameters, *output);
             selectLinePattern(1, parameters);
             if (labelSize.select(label->size))
             {
@@ -495,6 +495,12 @@ protected:
         selectMode(colorIndex == 0 ? '1' : '2', parameters);
     }
 
+    virtual void selectTextDrawingMode(Gint colorIndex, std::string &parameters,
+        [[maybe_unused]] std::string &output) const
+    {
+        selectDrawingMode(colorIndex, parameters);
+    }
+
     void selectMode(char mode, std::string &parameters) const
     {
         if (drawingMode.select(mode))
@@ -577,6 +583,7 @@ public:
     {
         Hp239xProtocol::outputCompleted(written);
         primaryPen.outputCompleted(written);
+        textPen.outputCompleted(written);
         for (gks::TerminalAttribute<ColorLevels> &entry : palette)
         {
             entry.outputCompleted(written);
@@ -596,12 +603,7 @@ public:
     bool supportsRequests() const override { return false; }
     bool supportsContinuousInput() const override { return false; }
     bool supportsPixelReadback() const override { return false; }
-    bool supportsStrokeText() const override { return false; }
     bool supportsVectorFill() const override { return false; }
-
-    bool graphicText([[maybe_unused]] const gks::Text &text,
-        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] Gextent &extent,
-        [[maybe_unused]] std::string *output) const override { return false; }
 
     void drawCellArray([[maybe_unused]] const gks::CellArray &array,
         [[maybe_unused]] const Gtran &transform, [[maybe_unused]] std::string &output) override {}
@@ -621,7 +623,18 @@ private:
         }
     }
 
+    void selectTextDrawingMode(Gint index, std::string &parameters,
+        std::string &output) const override
+    {
+        selectMode('2', parameters);
+        if (textPen.select(index))
+        {
+            output.append("\x1b*n").append(std::to_string(index)).push_back('X');
+        }
+    }
+
     mutable gks::TerminalAttribute<Gint> primaryPen;
+    mutable gks::TerminalAttribute<Gint> textPen;
 
     void appendPaletteEntry(std::size_t index, const ColorLevels &levels, std::string &output)
     {

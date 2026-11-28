@@ -1273,3 +1273,63 @@ TEST_F(TestHp2397aVectors, omitsAPointOutsideTheClipRectangle)
     EXPECT_FALSE(drawn);
 }
 }
+
+namespace
+{
+class TestHp2397aText : public TestHp2397aVectors
+{
+protected:
+    gks::Text label{{0.5f, 0.5f}, {0.07f, 0}, {0, 0.07f}, "AB", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 6, 1, 0};
+};
+
+TEST_F(TestHp2397aText, sendsAColorLabelWithTheGraphicsTextPen)
+{
+    label.base = {0, 0.07f};
+    label.up = {-0.07f, 0};
+    stream->output.clear();
+
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*n6X\x1b*m2a1b1m2np1Q\x1b*pfa50,50Z\x1b*lAB\r", stream->output);
+}
+
+TEST_F(TestHp2397aText, preservesThePrimaryMixAcrossALabel)
+{
+    drawLine(3);
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    drawLine(3);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m4B\x1b*pfa0,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2397aText, reportsTheRotatedNativeExtent)
+{
+    label.base = {0, 0.07f};
+    label.up = {-0.07f, 0};
+    Gextent extent{};
+
+    const bool realized = workstation->textExtent(label, transform, extent);
+
+    ASSERT_TRUE(realized);
+    EXPECT_FLOAT_EQ(0.40f, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(0.64f, extent.corner_3.y);
+}
+
+TEST_F(TestHp2397aText, rendersClippedTextAsStrokesWithThePrimaryPen)
+{
+    label.clip = Glimit{0.5f, 0.56f, 0.5f, 0.6f};
+    stream->output.clear();
+
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("6x1B"));
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*l"));
+}
+}

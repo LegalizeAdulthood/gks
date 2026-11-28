@@ -522,6 +522,7 @@ WorkstationType hp2397aWorkstationType()
         gks::hp2393aHeight, gks::openHp2397a, {colors, GCOLOR, colors},
         gks::hp2397aColors.data());
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.textFacilities = gks::terminalTextFacilities();
     type.realizeColor = gks::realizeHp2397aColor;
     return type;
 }
