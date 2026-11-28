@@ -193,5 +193,38 @@ TEST_F(TestWy370, rasterizesWideLinesUsingSolidSpans)
     EXPECT_EQ(3, std::count(stream->output.begin(), stream->output.end(), '\x1d'));
 }
 
+TEST_F(TestWy370, pointPlotsADotInTenBitAddressing)
+{
+    open();
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({0, 0}, pixels, nullptr, GMK_DOT, 1, 49, 0));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b[49;1x\x1c\x20\x60\x20\x40\x1f", stream->output);
+}
+
+TEST_F(TestWy370, clipsDotsBeforeSendingPointPlot)
+{
+    open();
+    stream->output.clear();
+    const Glimit clip{1, 20, 1, 20};
+
+    const bool drawn = workstation->drawMarker({0, 0}, pixels, &clip, GMK_DOT, 1, 49, 0);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_FALSE(drawn);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestWy370, leavesNonDotMarkersToTheVectorRenderer)
+{
+    open();
+
+    const bool drawn = workstation->drawMarker({10, 10}, pixels, nullptr, GMK_PLUS, 1, 49, 2);
+
+    EXPECT_FALSE(drawn);
+}
+
 INSTANTIATE_TEST_SUITE_P(TekCoordinates, TestWy370AddressWidth, testing::Bool());
 } // namespace

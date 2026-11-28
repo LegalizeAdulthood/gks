@@ -146,12 +146,16 @@ public:
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
         std::string &output) override
     {
-        if (type != GMK_DOT || colorIndex != 1)
+        if (type != GMK_DOT || (!wyse && colorIndex != 1))
         {
             return false;
         }
 
-        if (isEnhanced())
+        if (wyse)
+        {
+            selectColors(colorIndex, output);
+        }
+        if (wyse || isEnhanced())
         {
             if (hasNativeLineStyles())
             {
