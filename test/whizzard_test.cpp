@@ -1,10 +1,102 @@
 #include <gks/whizzard_wire.h>
+#include <gks/character_terminal.h>
+#include <gks/whizzard.h>
+
+#include <TestGKSOpen.h>
 
 #include <gtest/gtest.h>
 
 namespace
 {
 using namespace gks::whizzard;
+
+struct WhizzardStream : gks::TerminalByteSink
+{
+    std::string output;
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        output.append(bytes);
+        return {bytes.size(), false};
+    }
+};
+
+class TestWhizzard : public testing::Test
+{
+protected:
+    WhizzardStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+
+    void SetUp() override
+    {
+        std::unique_ptr<WhizzardStream> sink = std::make_unique<WhizzardStream>();
+        stream = sink.get();
+        workstation = gks::openWhizzardWithSink(std::move(sink));
+        ASSERT_TRUE(workstation);
+    }
+};
+
+TEST_F(TestWhizzard, startsWithAnEmptyNativeDisplayList)
+{
+    EXPECT_EQ("\x1f\x1d" "D~_B~AA\x1f\x1dG~X\x1f", stream->output);
+}
+
+TEST_F(TestWhizzard, clearsTheDisplayListAndRepaints)
+{
+    stream->output.clear();
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    ASSERT_TRUE(cleared);
+    EXPECT_EQ("\x1dG~X\x1f", stream->output);
+}
+
+TEST_F(TestWhizzard, closesTheActiveSegmentAndRestoresTerminalMode)
+{
+    stream->output.clear();
+
+    const bool closed = workstation->close();
+
+    ASSERT_TRUE(closed);
+    EXPECT_EQ("\x1d" "D\x1f", stream->output);
+}
+
+class TestWhizzardGeometry : public TestGKSOpen,
+    public testing::WithParamInterface<std::pair<Gwstype, gks::WhizzardGeometry>>
+{
+};
+
+TEST_P(TestWhizzardGeometry, reportsThePhysicalRasterSize)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(GetParam().first, &size);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GetParam().second.width, size.raster.x);
+    EXPECT_EQ(GetParam().second.height, size.raster.y);
+}
+
+TEST_P(TestWhizzardGeometry, mapsCornersIntoCenteredVirtualCoordinates)
+{
+    const gks::WhizzardGeometry expected = GetParam().second;
+    const gks::WhizzardGeometry geometry = GetParam().first == GWSTYPE_WHIZZARD1645
+        ? gks::whizzard1024 : gks::whizzard1280;
+
+    const Gipoint lower = geometry.vectorAddress({0, 0});
+    const Gipoint upper = geometry.vectorAddress({static_cast<Gfloat>(expected.width - 1),
+        static_cast<Gfloat>(expected.height - 1)});
+
+    EXPECT_EQ(-expected.width * expected.pitch / 2, lower.x);
+    EXPECT_EQ(-expected.height * expected.pitch / 2, lower.y);
+    EXPECT_EQ(-lower.x - expected.pitch, upper.x);
+    EXPECT_EQ(-lower.y - expected.pitch, upper.y);
+}
+
+INSTANTIATE_TEST_SUITE_P(Native, TestWhizzardGeometry, testing::Values(
+    std::pair<Gwstype, gks::WhizzardGeometry>{GWSTYPE_WHIZZARD1645, {1024, 960, 4}},
+    std::pair<Gwstype, gks::WhizzardGeometry>{GWSTYPE_WHIZZARD1645_1280, {1280, 960, 2}}));
 
 TEST(TestWhizzardWire, framesACommandWithGraphicsAndTerminalControls)
 {

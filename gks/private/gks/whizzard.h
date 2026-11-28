@@ -1,0 +1,25 @@
+#pragma once
+
+#include <gks/workstation.h>
+
+namespace gks
+{
+class TerminalByteSink;
+
+struct WhizzardGeometry
+{
+    Gint width;
+    Gint height;
+    Gint pitch;
+
+    Gipoint vectorAddress(Gpoint point) const;
+};
+
+inline constexpr WhizzardGeometry whizzard1024{1024, 960, 4};
+inline constexpr WhizzardGeometry whizzard1280{1280, 960, 2};
+
+std::unique_ptr<Workstation> openWhizzard(const Gconn *connection);
+std::unique_ptr<Workstation> openWhizzard1280(const Gconn *connection);
+std::unique_ptr<Workstation> openWhizzardWithSink(std::unique_ptr<TerminalByteSink> sink,
+    WhizzardGeometry geometry = whizzard1024);
+}

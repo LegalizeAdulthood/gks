@@ -1,5 +1,6 @@
 #include <gks/hp2648a.h>
 #include <gks/regis.h>
+#include <gks/whizzard.h>
 #include <gks/input_queue.h>
 #include <gks/marker.h>
 #include <gks/metafile.h>
@@ -617,6 +618,10 @@ static const WorkstationType g_workstationTypes[] =
     regisWorkstationType(GWSTYPE_GIGI, gks::gigiWidth, gks::gigiHeight,
         gks::openGigi, gks::realizeGigiColor, gks::gigiColors.data(),
         static_cast<Gint>(gks::gigiColors.size()), true),
+    polylineWorkstation(GWSTYPE_WHIZZARD1645, gks::whizzard1024.width,
+        gks::whizzard1024.height, gks::openWhizzard),
+    polylineWorkstation(GWSTYPE_WHIZZARD1645_1280, gks::whizzard1280.width,
+        gks::whizzard1280.height, gks::openWhizzard1280),
     metafileWorkstationType(GWSTYPE_GKSM_INPUT, GMI, gks::openMetafileInput),
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),
