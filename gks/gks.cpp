@@ -537,6 +537,9 @@ WorkstationType hp2623aWorkstationType()
         gks::hp2623aHeight, gks::openHp2623a);
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GHATCH};
+    const gks::FillFacilities fill = tekColorFillFacilities();
+    describeFill(type, {numOf(interiors), interiors, fill.hatches, 1});
     return type;
 }
 

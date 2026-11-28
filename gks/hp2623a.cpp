@@ -4,6 +4,53 @@
 
 namespace
 {
+struct PixelRectangle
+{
+    int left;
+    int bottom;
+    int right;
+    int top;
+};
+
+bool isRectangle(const std::vector<Gpoint> &points)
+{
+    if (points.size() != 4 && (points.size() != 5 || points.front().x != points.back().x
+        || points.front().y != points.back().y))
+    {
+        return false;
+    }
+
+    const Gpoint &a = points[0];
+    const Gpoint &b = points[1];
+    const Gpoint &c = points[2];
+    const Gpoint &d = points[3];
+    return a.x != c.x && a.y != c.y
+        && ((a.x == b.x && b.y == c.y && c.x == d.x && d.y == a.y)
+            || (a.y == b.y && b.x == c.x && c.y == d.y && d.x == a.x));
+}
+
+PixelRectangle clipRectangle(const gks::FillArea &area, const Gtran &transform, Gfloat scale)
+{
+    const Gpoint &a = area.points[0];
+    const Gpoint &b = area.points[2];
+    const Glimit &clip = area.clip ? *area.clip : transform.w;
+    const Gpoint lower = gks::mapWorkstationPoint(
+        {std::max({std::min(a.x, b.x), clip.xmin, transform.w.xmin}),
+            std::max({std::min(a.y, b.y), clip.ymin, transform.w.ymin})}, transform, scale);
+    const Gpoint upper = gks::mapWorkstationPoint(
+        {std::min({std::max(a.x, b.x), clip.xmax, transform.w.xmax}),
+            std::min({std::max(a.y, b.y), clip.ymax, transform.w.ymax})}, transform, scale);
+    if (!(lower.x <= upper.x && lower.y <= upper.y))
+    {
+        return {1, 1, 0, 0};
+    }
+
+    return {static_cast<int>(std::ceil(std::max(0.0f, lower.x))),
+        static_cast<int>(std::ceil(std::max(0.0f, lower.y))),
+        static_cast<int>(std::floor(std::min(upper.x, gks::hp2623aWidth - 1.0f))),
+        static_cast<int>(std::floor(std::min(upper.y, gks::hp2623aHeight - 1.0f)))};
+}
+
 class Hp2623aProtocol : public gks::TerminalProtocol
 {
 public:
@@ -77,7 +124,37 @@ public:
         return true;
     }
 
+    bool supportsVectorFill() const override { return true; }
+
+    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
+        std::string &output) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (area.interior != GSOLID || !(scale > 0) || !std::isfinite(scale)
+            || !isRectangle(area.points))
+        {
+            return false;
+        }
+        const PixelRectangle pixels = clipRectangle(area, transform, scale);
+        if (pixels.left <= pixels.right && pixels.bottom <= pixels.top)
+        {
+            appendFill(pixels, area.colorIndex == 0 ? '1' : '2', 1, output);
+        }
+        return true;
+    }
+
 private:
+    void appendFill(const PixelRectangle &pixels, char mode, int pattern, std::string &output)
+    {
+        pointBatch.reset();
+        std::string parameters;
+        selectMode(mode, parameters);
+        selectPattern(pattern, parameters);
+        output.append("\x1b*m").append(parameters);
+        gks::hp::appendRectangle({static_cast<Gfloat>(pixels.left), static_cast<Gfloat>(pixels.bottom)},
+            {static_cast<Gfloat>(pixels.right), static_cast<Gfloat>(pixels.top)}, output);
+    }
+
     void appendDot(const Gpoint &point, Gint colorIndex, std::string &output)
     {
         if (pointBatch && pointBatch->end == output.size() && pointBatch->color == colorIndex)

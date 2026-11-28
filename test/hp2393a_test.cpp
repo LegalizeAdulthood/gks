@@ -344,6 +344,51 @@ TEST_F(TestHp2623aText, fallsBackForRecordsBeyondTheNativeLimit)
     EXPECT_EQ(std::string::npos, stream->output.find("\x1b*l"));
 }
 
+class TestHp2623aFill : public TestHp2623a
+{
+protected:
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    gks::FillArea area{{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}, {0.25f, 0.75f}},
+        {}, GSOLID, 1, 1};
+
+    void drawArea()
+    {
+        workstation->fillArea(area, transform);
+        ASSERT_TRUE(workstation->update());
+    }
+};
+
+TEST_F(TestHp2623aFill, clipsANativeRectangle)
+{
+    area.clip = Glimit{0.5f, 1, 0, 1};
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m2a1b50,25 75,75E", stream->output);
+}
+
+TEST_F(TestHp2623aFill, erasesABackgroundRectangle)
+{
+    area.colorIndex = 0;
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m1a1b25,25 75,75E", stream->output);
+}
+
+TEST_F(TestHp2623aFill, drawsNonrectangularSolidFillsWithSpans)
+{
+    area.points.pop_back();
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
+    EXPECT_EQ(std::string::npos, stream->output.find('E'));
+}
+
 class TestHp2393a : public testing::Test
 {
 protected:
