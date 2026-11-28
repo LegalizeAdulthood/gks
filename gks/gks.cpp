@@ -579,6 +579,8 @@ WorkstationType wy370WorkstationType()
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
     describeFill(type, gks::tek4014FillFacilities());
+    static Gint styles[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
+    type.description.lineFacilities.types = {numOf(styles), styles};
     type.realizeColor = gks::wyse::realizeColor;
     type.redrawOnColorChange = true;
     type.description.lineFacilities.widths = gks::wy370MaxLineWidth;

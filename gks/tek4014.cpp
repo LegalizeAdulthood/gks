@@ -33,6 +33,11 @@ std::optional<Wy370Label> realizeWy370Label(
 {
     const Gfloat scale = gks::workstationScale(transform);
     const Gfloat height = text.up.y * scale;
+    if (!(scale > 0) || !std::isfinite(scale) || !std::isfinite(text.anchor.x)
+        || !std::isfinite(text.anchor.y))
+    {
+        return std::nullopt;
+    }
     if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
         || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
         || text.up.x != 0 || text.base.y != 0 || text.base.x <= 0
@@ -216,7 +221,10 @@ public:
     void endInput(std::string &output) override
     {
         output.push_back(alphaMode);
-        vectorMode = {};
+        if (!wyse)
+        {
+            vectorMode = {};
+        }
         sampleGin = false;
         continuousGin = false;
         inquiriesOutstanding = false;
@@ -289,9 +297,7 @@ public:
             {
                 selectVectorMode(solidVectors, output);
             }
-            output.push_back(pointPlotMode);
-            appendAddress(deviceCenter, output);
-            output.push_back(alphaMode);
+            appendPointPlot(deviceCenter, output);
         }
         else
         {
@@ -405,7 +411,10 @@ public:
     {
         if (wyse)
         {
-            selectColors(1, output);
+            const std::optional<std::array<Gint, 2>> &selected = selectedColors.current();
+            selectColorPair(selected ? (*selected)[0] : selector(1), output);
+            output.append("\x1b\x0c");
+            return;
         }
         output.append("\x1b\x0c");
         resetEnhancedVectorMode(output);
@@ -429,12 +438,17 @@ private:
 
     void selectColors(Gint foreground, std::string &output) const
     {
+        selectColorPair(selector(foreground), output);
+    }
+
+    void selectColorPair(Gint foreground, std::string &output) const
+    {
         if (continuousGin && !needsGin)
         {
             output.push_back(alphaMode);
             needsGin = true;
         }
-        const std::array<Gint, 2> desired{selector(foreground), selector(0)};
+        const std::array<Gint, 2> desired{foreground, selector(0)};
         if (selectedColors.select(desired))
         {
             output.append("\x1b[");
@@ -477,8 +491,9 @@ private:
     static int wireCoordinate(Gfloat point, Gint pixels, Gint maximum)
     {
         const Gfloat lastPixel = static_cast<Gfloat>(pixels - 1);
-        const Gfloat fraction = std::clamp(point, 0.0f, lastPixel) / lastPixel;
-        return static_cast<int>(std::lround(fraction * maximum));
+        const Gfloat bounded = std::clamp(point, 0.0f, lastPixel);
+        return static_cast<int>(std::lround(lastPixel == maximum
+            ? bounded : bounded * maximum / lastPixel));
     }
 
     void appendAddress(const Gpoint &point, std::string &output) const
@@ -514,9 +529,24 @@ private:
         for (int row = cell.top; row < cell.bottom; ++row)
         {
             const Gfloat y = static_cast<Gfloat>(bottomRow - row);
-            beginGraph({static_cast<Gfloat>(cell.left), y}, output);
-            appendAddress({static_cast<Gfloat>(cell.right - 1), y}, output);
+            const Gpoint first{static_cast<Gfloat>(cell.left), y};
+            if (wyse && cell.right == cell.left + 1)
+            {
+                appendPointPlot(first, output);
+            }
+            else
+            {
+                beginGraph(first, output);
+                appendAddress({static_cast<Gfloat>(cell.right - 1), y}, output);
+            }
         }
+    }
+
+    void appendPointPlot(const Gpoint &point, std::string &output) const
+    {
+        output.push_back(pointPlotMode);
+        appendAddress(point, output);
+        output.push_back(alphaMode);
     }
 
     void beginGraph(const Gpoint &point, std::string &output) const

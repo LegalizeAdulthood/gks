@@ -152,8 +152,9 @@ void gks::forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit
 void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType,
     const PolylineVisitor &visit)
 {
-    // Standard nominal-width dash lengths from GR, in device coordinates.
+    // GR nominal widths and the Tektronix long-dash extension, in device coordinates.
     static constexpr double dashed[]{8, 5};
+    static constexpr double longDash[]{16, 8};
     static constexpr double dotted[]{1, 2};
     static constexpr double dashDot[]{8, 4, 1, 4};
     const double *pattern;
@@ -161,6 +162,7 @@ void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType
     switch (lineType)
     {
     case GLN_DASHED: pattern = dashed; count = std::size(dashed); break;
+    case GLN_LONG_DASHED: pattern = longDash; count = std::size(longDash); break;
     case GLN_DOTTED: pattern = dotted; count = std::size(dotted); break;
     case GLN_DASHDOT: pattern = dashDot; count = std::size(dashDot); break;
     default: visit(points); return;

@@ -7,6 +7,9 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <ostream>
 
 namespace
@@ -86,8 +89,7 @@ TEST_F(TestWy370, restoresAlphaAfterAnInterruptedClear)
     ASSERT_FALSE(workstation->clear(GALWAYS));
     ASSERT_TRUE(workstation->clear(GALWAYS));
 
-    EXPECT_EQ("\x1b[6\x1f\x1f\x1b\x60\x1b[64;1x\x1b\x0c\x1b\x60",
-        stream->output);
+    EXPECT_EQ("\x1b[6\x1f\x1f\x1b\x60\x1b[64;1x\x1b\x0c", stream->output);
 }
 
 class TestWy370AddressWidth : public TestWy370, public testing::WithParamInterface<bool> {};
@@ -157,23 +159,7 @@ TEST_F(TestWy370, keepsTheForegroundWhileSelectingTheClearBackground)
 
     ASSERT_TRUE(workstation->clear(GALWAYS));
 
-    EXPECT_EQ("\x1b[64;4x\x1b\x0c\x1b\x60", stream->output);
-}
-
-TEST_F(TestWy370Type, reportsTheNominalColorOfTheNearestSelector)
-{
-    ASSERT_EQ(GERROR_NONE, gopenws(1, "NUL", GWSTYPE_WY370));
-    Gcobundl requested{0.99f, 0.01f, 0};
-    ASSERT_EQ(GERROR_NONE, gsetcolorrep(1, 2, &requested));
-    Gcobundl realized{};
-
-    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(1, 2, GREALIZED, &realized));
-
-    EXPECT_EQ(1, realized.red);
-    EXPECT_EQ(0, realized.green);
-    EXPECT_EQ(0, realized.blue);
-
-    EXPECT_EQ(GERROR_NONE, gclosews(1));
+    EXPECT_EQ("\x1b[64;4x\x1b\x0c", stream->output);
 }
 
 TEST_F(TestWy370, usesNativeDashCommandsForSinglePixelVectors)
@@ -469,6 +455,19 @@ protected:
     }
 };
 
+TEST_F(TestWy370Gks, reportsTheNominalColorOfTheNearestSelector)
+{
+    Gcobundl requested{0.99f, 0.01f, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &requested));
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &realized));
+
+    EXPECT_EQ(1, realized.red);
+    EXPECT_EQ(0, realized.green);
+    EXPECT_EQ(0, realized.blue);
+}
+
 TEST_F(TestWy370Gks, echoesStringEditsWhenRequested)
 {
     ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GREQUEST, GECHO));
@@ -674,6 +673,81 @@ INSTANTIATE_TEST_SUITE_P(Classes, TestWy370Input, testing::Values(
     Wy370InputCase{GISTRING, "String", gsetstringmode, "ax\b" "b"}),
     [](const testing::TestParamInfo<Wy370InputCase> &info) { return info.param.name; });
 
+
+TEST_F(TestWy370Type, advertisesTheNativeLongDashStyle)
+{
+    Gint styles[8]{};
+    Glnfac facilities{};
+    facilities.types.integers = styles;
+    Gint count = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqlinefacil(GWSTYPE_WY370, 8, &count, &facilities));
+
+    EXPECT_NE(styles + count, std::find(styles, styles + count, GLN_LONG_DASHED));
+}
+
+TEST_F(TestWy370, keepsTheSelectedForegroundAcrossAPlainClear)
+{
+    open();
+    line({0, 0}, {20, 20}, GLN_SOLID, 49);
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ("\x1b\x0c", stream->output);
+}
+
+TEST_F(TestWy370, keepsTheSelectedLineStyleAcrossAKeyboardRequest)
+{
+    open();
+    line({0, 0}, {20, 20}, GLN_DASHED);
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input->begin({GNOECHO, {}, {}, GFN_REQUEST_STRING}));
+    input->end();
+    stream->output.clear();
+
+    line({20, 20}, {40, 40}, GLN_DASHED);
+
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b" "c"));
+}
+
+TEST_F(TestWy370, plotsOnePixelCellsWithoutDependingOnZeroLengthVectors)
+{
+    open();
+    stream->output.clear();
+    const gks::CellArray cell{{{0, 1}, {1, 0}}, {1, 1}, 1, {49}, {}};
+
+    workstation->cellArray(cell, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find('\x1c'));
+}
+
+TEST(TestWy370Connection, capturesConfiguredOutputInAFile)
+{
+    const std::filesystem::path path = "terminal-capture-wy370.bin";
+    struct Cleanup
+    {
+        const std::filesystem::path &path;
+        ~Cleanup()
+        {
+            std::error_code result;
+            std::filesystem::remove(path, result);
+        }
+    } cleanup{path};
+
+    std::unique_ptr<gks::Workstation> ws =
+        gks::openWy370("ansi:tek12:escape-del:terminal-capture-wy370.bin");
+    ASSERT_TRUE(ws);
+    EXPECT_FALSE(ws->supportsInteractiveInput());
+    ASSERT_TRUE(ws->close());
+    ws.reset();
+    std::ifstream capture(path, std::ios::binary);
+    const std::string bytes{std::istreambuf_iterator<char>(capture),
+        std::istreambuf_iterator<char>()};
+
+    EXPECT_EQ("\x1b[?38h\x1f\x1b\x60\x1f\x1b[?38l", bytes);
+}
 
 INSTANTIATE_TEST_SUITE_P(TekCoordinates, TestWy370AddressWidth, testing::Bool());
 } // namespace
