@@ -391,6 +391,7 @@ protected:
         {
             std::string parameters;
             selectDrawingMode(color, parameters);
+            prepareFill(parameters);
             selectAreaPattern(1, parameters);
             output.append("\x1b*m").append(parameters);
             gks::hp::appendRectangle(lower, upper, output);
@@ -474,10 +475,13 @@ protected:
         output.push_back('T');
     }
 
+    virtual void prepareFill([[maybe_unused]] std::string &parameters) {}
+
     void selectFill(Gint color, Gint pattern, std::string &output)
     {
         std::string parameters;
         selectDrawingMode(color, parameters);
+        prepareFill(parameters);
         selectAreaPattern(pattern, parameters);
         gks::hp::appendModeCommand(parameters, output);
     }
@@ -584,6 +588,8 @@ public:
         Hp239xProtocol::outputCompleted(written);
         primaryPen.outputCompleted(written);
         textPen.outputCompleted(written);
+        backgroundPen.outputCompleted(written);
+        boundaryPen.outputCompleted(written);
         for (gks::TerminalAttribute<ColorLevels> &entry : palette)
         {
             entry.outputCompleted(written);
@@ -603,7 +609,22 @@ public:
     bool supportsRequests() const override { return false; }
     bool supportsContinuousInput() const override { return false; }
     bool supportsPixelReadback() const override { return false; }
-    bool supportsVectorFill() const override { return false; }
+    bool supportsVectorFill() const override { return true; }
+
+    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
+        std::string &output) override
+    {
+        return !area.indexedPattern && Hp239xProtocol::nativeFillArea(area, transform, output);
+    }
+
+    void clear(std::string &output) override
+    {
+        if (backgroundPen.select(true))
+        {
+            output.append("\x1b*e0B");
+        }
+        Hp239xProtocol::clear(output);
+    }
 
     void drawCellArray([[maybe_unused]] const gks::CellArray &array,
         [[maybe_unused]] const Gtran &transform, [[maybe_unused]] std::string &output) override {}
@@ -635,6 +656,17 @@ private:
 
     mutable gks::TerminalAttribute<Gint> primaryPen;
     mutable gks::TerminalAttribute<Gint> textPen;
+
+    void prepareFill(std::string &parameters) override
+    {
+        if (boundaryPen.select(false))
+        {
+            parameters.push_back('h');
+        }
+    }
+
+    gks::TerminalAttribute<bool> backgroundPen;
+    gks::TerminalAttribute<bool> boundaryPen;
 
     void appendPaletteEntry(std::size_t index, const ColorLevels &levels, std::string &output)
     {

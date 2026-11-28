@@ -1333,3 +1333,58 @@ TEST_F(TestHp2397aText, rendersClippedTextAsStrokesWithThePrimaryPen)
     EXPECT_EQ(std::string::npos, stream->output.find("\x1b*l"));
 }
 }
+
+namespace
+{
+class TestHp2397aFill : public TestHp2397a
+{
+protected:
+    gks::FillArea area{{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}},
+        {}, GSOLID, 1, 5};
+
+    void drawArea()
+    {
+        workstation->fillArea(area, transform);
+        ASSERT_TRUE(workstation->update());
+    }
+};
+
+TEST_F(TestHp2397aFill, fillsAPolygonWithoutAnAreaBoundary)
+{
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m2a5xh1G\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+
+TEST_F(TestHp2397aFill, usesHostSpansWhenAColorPolygonCrossesTheClip)
+{
+    area.clip = Glimit{0.5f, 1, 0, 1};
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa50,"));
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
+}
+
+TEST_F(TestHp2397aFill, clearsWithTheBackgroundMix)
+{
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ("\x1b*e0B\x1b*dA", stream->output);
+}
+
+TEST_F(TestHp2397aFill, retainsTheBoundaryAndPrimaryPenStateBetweenFills)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+}
