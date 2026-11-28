@@ -574,7 +574,8 @@ WorkstationType hp2627aWorkstationType()
 
 WorkstationType calcomp81WorkstationType()
 {
-    WorkstationType type = polylineWorkstation(GWSTYPE_CALCOMP81, 1901, 2801, gks::openCalcomp81);
+    constexpr Gipoint size = gks::calcomp81Grid(gks::Calcomp81Media::SheetA4);
+    WorkstationType type = polylineWorkstation(GWSTYPE_CALCOMP81, size.x, size.y, gks::openCalcomp81);
     type.category = GOUTPUT;
     type.classification = GVECTOR;
     type.inputDevices = {};

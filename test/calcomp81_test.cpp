@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <ostream>
 
 namespace
 {
@@ -38,11 +39,11 @@ protected:
     std::unique_ptr<gks::Workstation> workstation;
     const Gtran units{{0, 100, 0, 100}, {0, 100, 0, 100}};
 
-    void open()
+    void open(gks::Calcomp81Media media = gks::Calcomp81Media::SheetA4)
     {
         std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
         stream = sink.get();
-        workstation = gks::openCalcomp81WithSink(std::move(sink));
+        workstation = gks::openCalcomp81WithSink(std::move(sink), media);
         ASSERT_TRUE(workstation);
     }
 
@@ -85,4 +86,52 @@ TEST(TestCalcomp81File, writesNativeCommandsToACapture)
 
     EXPECT_EQ("L0,5 H F0 0/0K ", bytes);
 }
+struct MediaCase
+{
+    gks::Calcomp81Media media;
+    Gipoint size;
+    const char *name;
+};
+
+void PrintTo(const MediaCase &media, std::ostream *output)
+{
+    *output << media.name;
+}
+
+class TestCalcomp81Media : public TestCalcomp81, public testing::WithParamInterface<MediaCase> {};
+
+TEST_P(TestCalcomp81Media, exposesTheSelectedMediaGrid)
+{
+    open(GetParam().media);
+
+    const std::optional<Gipoint> size = workstation->rasterSize();
+
+    ASSERT_TRUE(size);
+    EXPECT_EQ(GetParam().size.x, size->x);
+    EXPECT_EQ(GetParam().size.y, size->y);
+}
+
+INSTANTIATE_TEST_SUITE_P(StarlinkProfiles, TestCalcomp81Media, testing::Values(
+    MediaCase{gks::Calcomp81Media::SheetA4, {1901, 2801}, "SheetA4"},
+    MediaCase{gks::Calcomp81Media::SheetA3, {3381, 2801}, "SheetA3"},
+    MediaCase{gks::Calcomp81Media::RollA4, {1901, 2801}, "RollA4"},
+    MediaCase{gks::Calcomp81Media::RollA3, {3381, 2801}, "RollA3"},
+    MediaCase{gks::Calcomp81Media::RollViewport, {3381, 2801}, "RollViewport"}),
+    [](const testing::TestParamInfo<MediaCase> &info) { return info.param.name; });
+
+TEST_F(TestCalcomp81Type, inquiresTheDefaultA4Sheet)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_CALCOMP81, &size));
+
+    EXPECT_FLOAT_EQ(1900, size.device.x);
+    EXPECT_FLOAT_EQ(2800, size.device.y);
+}
+
+TEST(TestCalcomp81File, rejectsAnUnrecognizedPaperSetting)
+{
+    EXPECT_FALSE(gks::openCalcomp81("paper=invalid:NUL"));
+}
+
 } // namespace
