@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/marker.h>
+#include <gks/workstation.h>
 
 #include <algorithm>
 #include <cmath>
@@ -184,5 +185,34 @@ inline std::optional<CellPixelRect> mapCellToPixels(const Grect &cell,
 
     return CellPixelRect{static_cast<int>(left), static_cast<int>(top),
         static_cast<int>(right), static_cast<int>(bottom)};
+}
+
+template<typename Visit>
+void forEachRasterCell(const CellArray &array, const Gtran &transform, Gipoint raster,
+    const Visit &visit)
+{
+    const Gfloat scale = workstationScale(transform);
+    if (!(scale > 0) || !std::isfinite(scale))
+    {
+        return;
+    }
+    const Glimit *clip = array.clip ? &*array.clip : nullptr;
+    const MarkerPixelClip bounds = markerPixelClip(transform, clip, scale, raster.x, raster.y);
+    if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+    {
+        return;
+    }
+    for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+    {
+        for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+        {
+            const std::optional<CellPixelRect> cell = mapCellToPixels(
+                array.cellRectangle(column, row), transform, scale, raster.y - 1, bounds);
+            if (cell)
+            {
+                visit(*cell, array.colorAt(column, row));
+            }
+        }
+    }
 }
 }

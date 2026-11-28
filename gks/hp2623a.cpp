@@ -408,7 +408,7 @@ public:
     {
         std::optional<PixelRectangle> run;
         Gint runPen = 0;
-        gks::hp::forEachCell(array, transform, dimensions, [&](const gks::CellPixelRect &cell,
+        gks::forEachRasterCell(array, transform, dimensions, [&](const gks::CellPixelRect &cell,
                 Gint color) {
             const PixelRectangle pixels = cellRectangle(cell, dimensions.y);
             const Gint pen = pens[color];
@@ -793,7 +793,7 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
-        gks::hp::forEachCell(array, transform, {gks::hp2623aWidth, gks::hp2623aHeight},
+        gks::forEachRasterCell(array, transform, {gks::hp2623aWidth, gks::hp2623aHeight},
             [&](const gks::CellPixelRect &cell, Gint color) { appendCell(cell, color, output); });
     }
 

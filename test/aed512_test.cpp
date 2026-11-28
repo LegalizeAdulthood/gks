@@ -256,6 +256,30 @@ TEST_F(TestAed512, fillsOtherPolygonsWithSharedScanlines)
     EXPECT_NE(std::string::npos, stream->output.find('A'));
 }
 
+TEST_F(TestAed512, writesCountedRowsWithBinaryPaletteIndices)
+{
+    const Gtran pixels{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const gks::CellArray cells{{{0, 3}, {3, 2}}, {3, 1}, 3, {0, 27, 255}, {}};
+    stream->output.clear();
+
+    workstation->cellArray(cells, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("Q\0\0\x03u\0\x03\0\x1b\xff", 10), stream->output);
+}
+
+TEST_F(TestAed512, usesRunsForRepeatedPaletteIndices)
+{
+    const Gtran pixels{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const gks::CellArray cells{{{0, 3}, {40, 2}}, {1, 1}, 1, {200}, {}};
+    stream->output.clear();
+
+    workstation->cellArray(cells, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("Q\0\0\x03r\0\x27\x03\\\x28\xc8\0", 12), stream->output);
+}
+
 TEST(TestAedWire, packsTheManualMoveExample)
 {
     std::string bytes = "Q";

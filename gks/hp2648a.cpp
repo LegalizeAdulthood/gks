@@ -148,7 +148,7 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
-        gks::hp::forEachCell(array, transform, {gks::hp2648aWidth, gks::hp2648aHeight},
+        gks::forEachRasterCell(array, transform, {gks::hp2648aWidth, gks::hp2648aHeight},
             [&](const gks::CellPixelRect &cell, Gint color) { appendCell(cell, color, output); });
     }
 

@@ -255,6 +255,37 @@ public:
         return true;
     }
 
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform,
+        std::string &output) override
+    {
+        constexpr Gint width = gks::aed512Width;
+        std::vector<Gint> pixels(static_cast<std::size_t>(width) * height, -1);
+        gks::forEachRasterCell(array, transform, {width, height},
+            [&](const gks::CellPixelRect &cell, Gint color) {
+                for (Gint row = cell.top; row < cell.bottom; ++row)
+                {
+                    std::fill_n(pixels.data() + row * width + cell.left, cell.width(), color);
+                }
+                shadow.fill(cell.left, height - cell.bottom, cell.right, height - cell.top, color);
+            });
+        for (Gint row = 0; row < height; ++row)
+        {
+            const Gint *first = pixels.data() + row * width;
+            const Gint *last = first + width;
+            for (const Gint *pixel = first; pixel != last;)
+            {
+                const Gint *start = std::find_if(pixel, last, [](Gint color) { return color >= 0; });
+                if (start == last)
+                {
+                    break;
+                }
+                pixel = std::find(start, last, -1);
+                writeRow({static_cast<Gint>(start - first), height - 1 - row},
+                    start, pixel, output);
+            }
+        }
+    }
+
     bool supportsStrokeText() const override { return true; }
 
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
@@ -309,6 +340,40 @@ public:
     }
 
 private:
+    void writeRow(Position start, const Gint *first, const Gint *last, std::string &output)
+    {
+        move(start, output);
+        const unsigned int count = static_cast<unsigned int>(last - first);
+        std::string runs;
+        for (const Gint *pixel = first; pixel != last;)
+        {
+            const Gint *end = std::find_if(pixel, pixel + std::min<std::ptrdiff_t>(255, last - pixel),
+                [&](Gint color) { return color != *pixel; });
+            gks::aed::appendByte(runs, static_cast<unsigned int>(end - pixel));
+            gks::aed::appendByte(runs, static_cast<unsigned int>(*pixel));
+            pixel = end;
+        }
+        if (runs.size() + 6 < count + 3)
+        {
+            output.push_back('r');
+            gks::aed::appendPoint(output, {start[0] + static_cast<Gint>(count) - 1, start[1]});
+            output.push_back('\\');
+            output += runs;
+            output.push_back('\0');
+        }
+        else
+        {
+            output.push_back('u');
+            gks::aed::appendWord(output, count);
+            for (const Gint *pixel = first; pixel != last; ++pixel)
+            {
+                gks::aed::appendByte(output, static_cast<unsigned int>(*pixel));
+            }
+        }
+        // The next transfer sets its start explicitly.
+        cap.outputCompleted(false);
+    }
+
     void fillRectangle(Position lower, Position upper, Gint color, std::string &output)
     {
         selectColor(color, output);
