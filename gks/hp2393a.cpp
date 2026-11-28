@@ -1,9 +1,99 @@
 #include <gks/character_terminal.h>
 #include <gks/hp2393a.h>
 #include <gks/hp_graphics.h>
+#include <gks/polyline.h>
+
+#include <algorithm>
 
 namespace
 {
+bool inBounds(const Gpoint &point, const Glimit &bounds)
+{
+    return point.x >= bounds.xmin && point.x <= bounds.xmax
+        && point.y >= bounds.ymin && point.y <= bounds.ymax;
+}
+
+struct LabelAxes
+{
+    Gpoint right;
+    Gpoint up;
+};
+
+constexpr LabelAxes labelAxes[]{
+    {{1, 0}, {0, 1}}, {{0, 1}, {-1, 0}}, {{-1, 0}, {0, -1}}, {{0, -1}, {1, 0}}
+};
+
+struct NativeLabel
+{
+    Gpoint origin;
+    int size;
+    int orientation;
+};
+
+std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &transform,
+    Gextent &extent)
+{
+    if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+        || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
+        || text.string.empty()
+        || !std::all_of(text.string.begin(), text.string.end(),
+            [](char ch) { return ch >= ' ' && ch <= '~'; }))
+    {
+        return std::nullopt;
+    }
+
+    const Gfloat scale = gks::workstationScale(transform);
+    const Gfloat glyph = std::hypot(text.up.x, text.up.y) * scale;
+    const Gfloat size = std::round(glyph / gks::hp::labelGlyphHeight);
+    if (!(size >= 1 && size <= 8))
+    {
+        return std::nullopt;
+    }
+
+    const auto matches = [&](const Gpoint &actual, const Gpoint &axis)
+    {
+        const Gfloat height = size * gks::hp::labelGlyphHeight;
+        return std::abs(actual.x * scale - axis.x * height) < 0.0001f
+            && std::abs(actual.y * scale - axis.y * height) < 0.0001f;
+    };
+    const LabelAxes *axes = std::find_if(std::begin(labelAxes), std::end(labelAxes),
+        [&](const LabelAxes &candidate) {
+            return matches(text.base, candidate.right) && matches(text.up, candidate.up);
+        });
+    if (axes == std::end(labelAxes))
+    {
+        return std::nullopt;
+    }
+
+    const Gfloat width = gks::hp::labelCellWidth * size * static_cast<Gfloat>(text.string.size());
+    const Gfloat height = gks::hp::labelCellHeight * size;
+    const Gfloat along = text.alignment.hor == GAH_CENTER ? width / 2 :
+        text.alignment.hor == GAH_RIGHT ? width : 0;
+    const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
+    const Gpoint origin{std::round(anchor.x - along * axes->right.x),
+        std::round(anchor.y - along * axes->right.y)};
+    const auto fromDevice = [&](Gfloat x, Gfloat y)
+    {
+        return Gpoint{transform.w.xmin +
+                (origin.x + x * axes->right.x + y * axes->up.x - transform.v.xmin) / scale,
+            transform.w.ymin +
+                (origin.y + x * axes->right.y + y * axes->up.y - transform.v.ymin) / scale};
+    };
+    const Gpoint lower = fromDevice(0, 0);
+    const Gpoint right = fromDevice(width, 0);
+    const Gpoint upper = fromDevice(width, height);
+    const Gpoint left = fromDevice(0, height);
+    for (const Gpoint &corner : {lower, right, upper, left})
+    {
+        if (!inBounds(corner, transform.w) || (text.clip && !inBounds(corner, *text.clip)))
+        {
+            return std::nullopt;
+        }
+    }
+    extent = {right, lower, right, upper, left};
+    return NativeLabel{origin, static_cast<int>(size), static_cast<int>(axes - labelAxes) + 1};
+}
+
 class Hp2393aProtocol : public gks::TerminalProtocol
 {
 public:
@@ -16,6 +106,9 @@ public:
     {
         drawingMode.outputCompleted(written);
         linePattern.outputCompleted(written);
+        labelSize.outputCompleted(written);
+        labelOrientation.outputCompleted(written);
+        labelDefaults.outputCompleted(written);
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
@@ -40,6 +133,39 @@ public:
         return true;
     }
 
+    bool supportsStrokeText() const override { return true; }
+
+    bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
+        std::string *output) const override
+    {
+        const std::optional<NativeLabel> label = realizeLabel(text, transform, extent);
+        if (!label)
+        {
+            return false;
+        }
+        if (output)
+        {
+            std::string parameters;
+            selectDrawingMode(text.colorIndex, parameters);
+            selectLinePattern(1, parameters);
+            if (labelSize.select(label->size))
+            {
+                parameters.append(std::to_string(label->size)).push_back('m');
+            }
+            if (labelOrientation.select(label->orientation))
+            {
+                parameters.append(std::to_string(label->orientation)).push_back('n');
+            }
+            if (labelDefaults.select(true))
+            {
+                parameters.append("p1q");
+            }
+            gks::hp::appendModeCommand(parameters, *output);
+            gks::hp::appendLabel(label->origin, text.string, *output);
+        }
+        return true;
+    }
+
 private:
     void selectDrawingMode(Gint colorIndex, std::string &parameters) const
     {
@@ -55,15 +181,23 @@ private:
     {
         std::string parameters;
         selectDrawingMode(colorIndex, parameters);
+        selectLinePattern(pattern, parameters);
+        gks::hp::appendModeCommand(parameters, output);
+    }
+
+    void selectLinePattern(Gint pattern, std::string &parameters) const
+    {
         if (linePattern.select(pattern))
         {
             parameters.append(std::to_string(pattern)).push_back('b');
         }
-        gks::hp::appendModeCommand(parameters, output);
     }
 
     mutable gks::TerminalAttribute<char> drawingMode;
     mutable gks::TerminalAttribute<Gint> linePattern;
+    mutable gks::TerminalAttribute<int> labelSize;
+    mutable gks::TerminalAttribute<int> labelOrientation;
+    mutable gks::TerminalAttribute<bool> labelDefaults;
 };
 }
 

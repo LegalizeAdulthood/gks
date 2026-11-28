@@ -364,3 +364,64 @@ TEST_F(TestHp2393aVectors, leavesScaledCrossesForTheSharedRenderer)
     EXPECT_FALSE(drawn);
 }
 }
+
+namespace
+{
+class TestHp2393aText : public TestHp2393a
+{
+protected:
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    gks::Text label{{0.5f, 0.5f}, {0.07f, 0}, {0, 0.07f}, "AB", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+};
+
+TEST_F(TestHp2393aText, drawsAQuarterTurnLabelAtThePen)
+{
+    label.base = {0, 0.07f};
+    label.up = {-0.07f, 0};
+    stream->output.clear();
+
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m2a1b1m2np1Q\x1b*pfa50,50Z\x1b*lAB\r", stream->output);
+}
+
+TEST_F(TestHp2393aText, reusesThePreviouslySelectedLabelAttributes)
+{
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*pfa50,50Z\x1b*lAB\r", stream->output);
+}
+
+TEST_F(TestHp2393aText, reportsTheRotatedNativeCellExtent)
+{
+    label.base = {0, 0.07f};
+    label.up = {-0.07f, 0};
+    Gextent extent{};
+
+    const bool realized = workstation->textExtent(label, transform, extent);
+
+    ASSERT_TRUE(realized);
+    EXPECT_FLOAT_EQ(0.5f, extent.corner_2.x);
+    EXPECT_FLOAT_EQ(0.64f, extent.corner_2.y);
+    EXPECT_FLOAT_EQ(0.40f, extent.corner_3.x);
+}
+
+TEST_F(TestHp2393aText, rendersClippedLabelsAsStrokes)
+{
+    label.clip = Glimit{0.5f, 0.56f, 0.5f, 0.6f};
+    stream->output.clear();
+
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*l"));
+}
+}

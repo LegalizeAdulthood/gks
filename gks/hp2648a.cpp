@@ -179,11 +179,8 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        constexpr Gfloat glyphHeight = 7.0f;
-        constexpr Gfloat cellWidth = 7.0f;
-        constexpr Gfloat cellHeight = 10.0f;
         const Gfloat scale = gks::workstationScale(transform);
-        const Gfloat cellScale = text.up.y * scale / glyphHeight;
+        const Gfloat cellScale = text.up.y * scale / gks::hp::labelGlyphHeight;
         const Gfloat size = std::round(cellScale);
         if (!supportsLabel(text) || !(size >= 1 && size <= 8)
             || std::abs(cellScale - size) > 0.0001f)
@@ -191,8 +188,8 @@ public:
             return false;
         }
 
-        const Gfloat width = cellWidth * size * static_cast<Gfloat>(text.string.size());
-        const Gfloat height = cellHeight * size;
+        const Gfloat width = gks::hp::labelCellWidth * size * static_cast<Gfloat>(text.string.size());
+        const Gfloat height = gks::hp::labelCellHeight * size;
         Gpoint origin = gks::mapWorkstationPoint(text.anchor, transform, scale);
         if (text.alignment.hor == GAH_CENTER)
         {
@@ -230,11 +227,7 @@ public:
                 parameters.append("m1np1q");
             }
             gks::hp::appendModeCommand(parameters, *output);
-            output->append("\x1b*pfa");
-            gks::hp::appendPosition(origin, *output);
-            output->append("Z\x1b*l");
-            output->append(text.string);
-            output->push_back('\r');
+            gks::hp::appendLabel(origin, text.string, *output);
         }
         return true;
     }

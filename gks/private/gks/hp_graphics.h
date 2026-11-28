@@ -55,6 +55,17 @@ inline void appendVector(const std::vector<Gpoint> &devicePoints, std::string &o
     output.push_back('Z');
 }
 
+inline constexpr Gfloat labelGlyphHeight = 7;
+inline constexpr Gfloat labelCellWidth = 7;
+inline constexpr Gfloat labelCellHeight = 10;
+
+inline void appendLabel(const Gpoint &origin, std::string_view text, std::string &output)
+{
+    output.append("\x1b*pfa");
+    appendPosition(origin, output);
+    output.append("Z\x1b*l").append(text).push_back('\r');
+}
+
 inline bool readDecimal(std::string_view &report, int &value)
 {
     const std::size_t comma = report.find(',');
