@@ -1527,3 +1527,72 @@ TEST_F(TestHp2397aDither, restoresTheSolidAreaSelection)
     EXPECT_EQ("\x1b*m5x1G\x1b*pfas25,25 75,25 75,75T", stream->output);
 }
 }
+
+namespace
+{
+class TestHp2397aCells : public TestHp2397a
+{
+protected:
+    const Gtran cellTransform{{0, 1, 0, 1}, {0, 16, 0, 16}};
+    gks::CellArray cells{{{0.125f, 0.375f}, {0.375f, 0.125f}}, {1, 1}, 1, {7}, {}};
+
+    void drawCells()
+    {
+        workstation->cellArray(cells, cellTransform);
+        ASSERT_TRUE(workstation->update());
+    }
+};
+
+TEST_F(TestHp2397aCells, emitsAnInclusiveColorRectangle)
+{
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+
+    EXPECT_EQ("\x1b*m2a7xh1g2,3 5,6E", stream->output);
+}
+
+TEST_F(TestHp2397aCells, writesCellRowsFromTopToBottom)
+{
+    cells.dimensions = {1, 2};
+    cells.colors = {7, 2};
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+
+    EXPECT_EQ("\x1b*m2a7xh1g2,5 5,6E\x1b*m2x2,3 5,4E", stream->output);
+}
+
+TEST_F(TestHp2397aCells, writesMixZeroWithTheColorPen)
+{
+    cells.colors = {0};
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+
+    EXPECT_EQ("\x1b*m2a0xh1g2,3 5,6E", stream->output);
+}
+
+TEST_F(TestHp2397aCells, drawsASingleRowAsAVector)
+{
+    cells.rectangle.lr.y = 0.3125f;
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+
+    EXPECT_EQ("\x1b*m2a7x1B\x1b*pfa2,6 5,6Z", stream->output);
+}
+
+TEST_F(TestHp2397aCells, clipsAPointCellAtTheHighRasterEdge)
+{
+    ASSERT_NO_FATAL_FAILURE(open({"+00000,+00000,+00639,+00399,00003.,00003.,\r"}, true));
+    const Gtran raster{{0, 639, 0, 399}, {0, 639, 0, 399}};
+    cells.rectangle = {{639, 399}, {641, 398}};
+    stream->output.clear();
+
+    workstation->cellArray(cells, raster);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m2a7x11B\x1b*pfb639,399Z", stream->output);
+}
+}

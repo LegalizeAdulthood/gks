@@ -414,6 +414,8 @@ protected:
         output.push_back('Z');
     }
 
+    virtual Gint cellMix(Gint color) const { return color == 0 ? 0 : 1; }
+
     void appendCell(const gks::CellPixelRect &cell, Gint color, std::string &output)
     {
         cursorReadPending = false;
@@ -441,7 +443,7 @@ protected:
             appendPoint(lower, color, output);
         }
         raster.fill(cell.left, bottomRow - cell.bottom + 1, cell.right,
-            bottomRow - cell.top + 1, color == 0 ? 0 : 1);
+            bottomRow - cell.top + 1, cellMix(color));
     }
 
     virtual bool fillIndexedPolygon(const gks::FillArea &area, const Gtran &transform,
@@ -679,10 +681,9 @@ public:
         Hp239xProtocol::clear(output);
     }
 
-    void drawCellArray([[maybe_unused]] const gks::CellArray &array,
-        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] std::string &output) override {}
-
 private:
+    Gint cellMix(Gint color) const override { return color; }
+
     void selectDrawingMode(Gint colorIndex, std::string &parameters) const override
     {
         selectMode('2', parameters); // Jam1 writes enabled bits with the selected pen.
