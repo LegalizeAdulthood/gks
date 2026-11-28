@@ -192,4 +192,27 @@ TEST_F(TestCalcomp81, leavesPaperUnmarked)
     EXPECT_TRUE(stream->output.empty());
 }
 
+TEST_F(TestCalcomp81, emitsTheNativeLinePatternOnce)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 20}, {30, 20}, GLN_DASHED);
+    line({30, 20}, {50, 20}, GLN_DASHED);
+    line({50, 20}, {70, 20});
+
+    EXPECT_EQ("F1 L2,5 10/20K I 30/K H 30/20K I 50/K H "
+        "L0,5 50/20K I 70/K H ", stream->output);
+}
+
+TEST_F(TestCalcomp81, sharesPenSpacedWideStrokes)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 48}, {80, 48}, GLN_SOLID, 1, 2);
+
+    EXPECT_EQ(0, stream->output.find("F1 10/45K I 80/K H "));
+}
+
 } // namespace

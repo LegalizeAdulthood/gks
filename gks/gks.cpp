@@ -579,6 +579,10 @@ WorkstationType calcomp81WorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_CALCOMP81, size.x, size.y,
         gks::openCalcomp81, {colors, GCOLOR, colors}, gks::calcomp81Colors.data());
     type.realizeColor = gks::realizeCalcomp81Ink;
+    static Gint types[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
+    type.description.lineFacilities.types = {numOf(types), types};
+    type.description.lineFacilities.widths = gks::calcomp81MaxWidth;
+    type.description.lineFacilities.max_width = gks::calcomp81MaxWidth;
     type.category = GOUTPUT;
     type.classification = GVECTOR;
     type.inputDevices = {};

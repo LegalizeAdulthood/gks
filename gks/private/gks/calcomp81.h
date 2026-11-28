@@ -13,6 +13,9 @@ inline constexpr std::array<Gcobundl, 8> calcomp81Colors{{
 
 Gcobundl realizeCalcomp81Ink(const Gcobundl &color);
 
+inline constexpr Gint calcomp81NibUnits = 3;
+inline constexpr Gint calcomp81MaxWidth = 8;
+
 enum class Calcomp81Media { SheetA4, SheetA3, RollA4, RollA3, RollViewport };
 
 constexpr Gipoint calcomp81Grid(Calcomp81Media media)

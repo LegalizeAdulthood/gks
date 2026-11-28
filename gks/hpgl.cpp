@@ -1,6 +1,6 @@
 #include <gks/hpgl.h>
 #include <gks/plotter_pen.h>
-#include <gks/terminal_stroke.h>
+#include <gks/plotter_raster.h>
 
 #include <algorithm>
 #include <charconv>
@@ -345,17 +345,10 @@ public:
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
     {
-        constexpr Gint nib = gks::hpglNibUnits;
-        return gks::strokeTerminalPolyline(points, transform, lineType,
-            width * nib, clip, size, gks::hpglMaxWidth * nib, [&](const gks::CellPixelRect &span) {
-                const Gint row = size.y - 1 - span.top;
-                if (row % nib == 0)
-                {
-                    const Gfloat y = static_cast<Gfloat>(row);
-                    polyline({{static_cast<Gfloat>(span.left), y},
-                        {static_cast<Gfloat>(span.right - 1), y}}, GLN_SOLID, color, output, 1);
-                }
-            }, nib);
+        return gks::strokePlotterPolyline(points, transform, lineType, width, clip,
+            size, gks::hpglNibUnits, gks::hpglMaxWidth, [&](const std::vector<Gpoint> &span) {
+                polyline(span, GLN_SOLID, color, output, 1);
+            });
     }
 
     void outputCompleted(bool written) override
