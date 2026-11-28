@@ -141,6 +141,29 @@ TEST_F(TestAed512, clearsAllPlanesWithoutReselectingDisplayState)
     EXPECT_EQ("~~", stream->output);
 }
 
+TEST_F(TestAed512, reusesTheCurrentPositionAndColor)
+{
+    stream->output.clear();
+
+    workstation->polyline({{0, 0}, {1, 1}}, transform, GLN_SOLID, 200, 1, nullptr);
+    workstation->polyline({{1, 1}, {0, 0}}, transform, GLN_SOLID, 200, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("C\xc8Q\0\0\0A\0\x64\x64" "A\0\0\0", 14), stream->output);
+}
+
+TEST_F(TestAed512, batchesConnectedRelativeVectors)
+{
+    stream->output.clear();
+
+    workstation->polyline({{0, 0}, {1, 0}, {1, 1}, {0, 1}, {0, 0}},
+        transform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("C\x01Q\0\0\0m\x64\0\0\x64\x9c\0\0\x9c\0\0", 17),
+        stream->output);
+}
+
 TEST(TestAedWire, packsTheManualMoveExample)
 {
     std::string bytes = "Q";

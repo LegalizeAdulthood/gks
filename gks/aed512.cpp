@@ -9,6 +9,20 @@
 namespace
 {
 using Rgb = std::array<unsigned char, 3>;
+using Position = std::array<Gint, 2>;
+
+bool appendDelta(std::string &output, Position first, Position last)
+{
+    const Gint dx = last[0] - first[0];
+    const Gint dy = last[1] - first[1];
+    if (dx < -128 || dx > 127 || dy < -128 || dy > 127 || (dx == 0 && dy == 0))
+    {
+        return false;
+    }
+    gks::aed::appendByte(output, static_cast<unsigned int>(dx));
+    gks::aed::appendByte(output, static_cast<unsigned int>(dy));
+    return true;
+}
 
 Rgb encodeColor(const Gcobundl &color)
 {
@@ -43,6 +57,8 @@ public:
     void outputCompleted(bool written) override
     {
         shadow.outputCompleted(written);
+        cap.outputCompleted(written);
+        graphicsColor.outputCompleted(written);
         if (written)
         {
             sent = desired;
@@ -65,11 +81,83 @@ public:
         output.push_back('~');
         shadow.clear();
     }
-    void polyline([[maybe_unused]] const std::vector<Gpoint> &points,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint color,
-        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override {}
+    void polyline(const std::vector<Gpoint> &points, [[maybe_unused]] Gint lineType,
+        Gint color, std::string &output, [[maybe_unused]] Gfloat widthScale) override
+    {
+        if (points.size() < 2)
+        {
+            return;
+        }
+        const Glimit bounds{0, gks::aed512Width - 1.0f, 0, height - 1.0f};
+        gks::forEachClippedPolyline(points, bounds, [&](const std::vector<Gpoint> &path) {
+            selectColor(color, output);
+            drawPath(path, output);
+        });
+    }
 
 private:
+    static Position point(const Gpoint &position)
+    {
+        return {static_cast<Gint>(std::lround(position.x)),
+            static_cast<Gint>(std::lround(position.y))};
+    }
+
+    void selectColor(Gint color, std::string &output)
+    {
+        if (graphicsColor.select(color))
+        {
+            output.push_back('C');
+            gks::aed::appendByte(output, static_cast<unsigned int>(color));
+        }
+    }
+
+    void move(Position position, std::string &output)
+    {
+        if (cap.select(position))
+        {
+            output.push_back('Q');
+            gks::aed::appendPoint(output, {position[0], position[1]});
+        }
+    }
+
+    void drawPath(const std::vector<Gpoint> &path, std::string &output)
+    {
+        const Position start = point(path.front());
+        move(start, output);
+        std::string relative;
+        if (path.size() >= 3)
+        {
+            Position previous = start;
+            for (std::size_t index = 1; index < path.size(); ++index)
+            {
+                const Position next = point(path[index]);
+                if (!appendDelta(relative, previous, next))
+                {
+                    relative.clear();
+                    break;
+                }
+                previous = next;
+            }
+        }
+        if (relative.empty())
+        {
+            for (std::size_t index = 1; index < path.size(); ++index)
+            {
+                const Position next = point(path[index]);
+                output.push_back('A');
+                gks::aed::appendPoint(output, {next[0], next[1]});
+            }
+        }
+        else
+        {
+            output.push_back('m');
+            output += relative;
+            output.append(2, '\0');
+        }
+        cap.select(point(path.back()));
+        shadow.invalidate();
+    }
+
     void appendPalette(std::string &output)
     {
         std::size_t index = 0;
@@ -101,6 +189,8 @@ private:
 
     Gint height;
     gks::TerminalRasterShadow shadow;
+    gks::TerminalAttribute<Position> cap;
+    gks::TerminalAttribute<Gint> graphicsColor;
     std::array<Rgb, 256> desired{};
     std::array<Rgb, 256> sent{};
     std::array<bool, 256> dirty{};
