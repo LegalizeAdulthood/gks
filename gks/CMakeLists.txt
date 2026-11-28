@@ -9,6 +9,7 @@ add_library(gks
     private/gks/hp2393a.h
     private/gks/hp2397a.h
     private/gks/hp_graphics.h
+    private/gks/hp_cursor.h
     regis.cpp
     private/gks/regis.h
     gks.cpp

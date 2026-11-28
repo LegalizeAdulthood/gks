@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/hp2623a.h>
+#include <gks/hp_cursor.h>
 #include <gks/hp_graphics.h>
 #include <gks/raster_pattern.h>
 
@@ -77,10 +78,11 @@ PixelRectangle clipRectangle(const gks::FillArea &area, const Gtran &transform, 
         static_cast<int>(std::floor(std::min(upper.y, gks::hp2623aHeight - 1.0f)))};
 }
 
-class Hp2623aProtocol : public gks::TerminalProtocol
+class Hp2623aProtocol : public gks::hp::CursorProtocol
 {
 public:
-    explicit Hp2623aProtocol(gks::hp2393a::StatusFormat format) : statusFormat(format) {}
+    explicit Hp2623aProtocol(gks::hp2393a::StatusFormat format)
+        : CursorProtocol({gks::hp2623aWidth, gks::hp2623aHeight}, format) {}
 
     void open(std::string &output) override { output.append(gks::hp::showGraphics); }
     void clear(std::string &output) override
@@ -333,7 +335,6 @@ private:
         }
     }
 
-    const gks::hp2393a::StatusFormat statusFormat;
     mutable gks::TerminalRasterShadow raster{gks::hp2623aWidth, gks::hp2623aHeight};
     mutable gks::TerminalAttribute<char> drawingMode;
     mutable gks::TerminalAttribute<int> linePattern;

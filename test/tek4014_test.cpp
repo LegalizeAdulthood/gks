@@ -5,6 +5,7 @@
 #include <gks/gks.h>
 #include <gks/hp2393a.h>
 #include <gks/hp2397a.h>
+#include <gks/hp2623a.h>
 #include <gks/hp2648a.h>
 #include <gks/regis.h>
 #include <gks/request_input.h>
@@ -696,6 +697,7 @@ protected:
             case GWSTYPE_HP2648A: return gks::openHp2648aWithSink(std::move(sink));
             case GWSTYPE_HP2393A: return gks::openHp2393aWithSink(std::move(sink));
             case GWSTYPE_HP2397A: return gks::openHp2397aWithSink(std::move(sink));
+            case GWSTYPE_HP2623A: return gks::openHp2623aWithSink(std::move(sink));
             case GWSTYPE_TEK4105: return gks::openTek4105WithSink(std::move(sink));
             case GWSTYPE_TEK4107: return gks::openTek4107WithSink(std::move(sink));
             case GWSTYPE_TEK4205: return gks::openTek4205WithSink(std::move(sink));
@@ -735,9 +737,10 @@ protected:
             GetParam() == GWSTYPE_TEK4014_ENHANCED;
     }
 
-    bool hp239x() const
+    bool usesHpStatusCursor() const
     {
-        return GetParam() == GWSTYPE_HP2393A || GetParam() == GWSTYPE_HP2397A;
+        return GetParam() == GWSTYPE_HP2393A || GetParam() == GWSTYPE_HP2397A
+            || GetParam() == GWSTYPE_HP2623A;
     }
 
     std::string cursorReport(char key)
@@ -763,11 +766,11 @@ protected:
         {
             return std::string(1, key == '.' ? '\r' : ' ') + "[48,382]\r";
         }
-        if (hp239x() && !useInteractiveReports)
+        if (usesHpStatusCursor() && !useInteractiveReports)
         {
             return key + std::string("+00048,+00048\r");
         }
-        if (GetParam() == GWSTYPE_HP2648A || hp239x())
+        if (GetParam() == GWSTYPE_HP2648A || usesHpStatusCursor())
         {
             return "+00048,+00048,0" + std::to_string(static_cast<int>(key)) + "\r";
         }
@@ -1044,6 +1047,41 @@ INSTANTIATE_TEST_SUITE_P(Hp2393a, TestNativeTerminalRequests, testing::Values(GW
 
 INSTANTIATE_TEST_SUITE_P(Hp2397a, TestNativeTerminalRequests, testing::Values(GWSTYPE_HP2397A));
 
+INSTANTIATE_TEST_SUITE_P(Hp2623a, TestNativeTerminalRequests, testing::Values(GWSTYPE_HP2623A));
+
+class TestHp2623aCursorRequests : public TestNativeTerminalRequests {};
+
+TEST_P(TestHp2623aCursorRequests, releasesTheCursorAfterBreakingAWait)
+{
+    terminal->output.clear();
+    terminal->reads = {"\x03"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GNONE, result.status);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1b*dL"));
+}
+
+TEST_P(TestHp2623aCursorRequests, readsThePositionAfterASilentKey)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GREQUEST, GNOECHO));
+    terminal->output.clear();
+    terminal->reads = {"a", "+00048,", "+00096\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(1.0f, result.loc.position.y);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1b*s3^\x11\r"));
+    EXPECT_EQ(std::string::npos, terminal->output.find("\x1b*s4^"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp2623a, TestHp2623aCursorRequests, testing::Values(GWSTYPE_HP2623A));
+
 class TestGigiReportFraming : public TestNativeTerminalRequests {};
 
 TEST_P(TestGigiReportFraming, requestsTheInteractivePosition)
@@ -1101,7 +1139,7 @@ protected:
 
     std::string cursorSample()
     {
-        return hp239x() ? "+00048,+00048\r" : cursorReport('a');
+        return usesHpStatusCursor() ? "+00048,+00048\r" : cursorReport('a');
     }
 
     Gevent awaitReport()
