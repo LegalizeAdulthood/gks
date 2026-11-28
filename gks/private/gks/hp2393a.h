@@ -29,6 +29,9 @@ struct CursorStatus
 void appendStatusRequest(int parameter, StatusFormat format, std::string &output);
 std::optional<std::string> takeStatus(std::string &bytes, StatusFormat format);
 void releaseStatusEcho(std::string &output);
+StatusFormat parseStatusFormat(const Gconn *&connection);
+std::optional<std::string> readStatus(TerminalByteSink &sink, int parameter, StatusFormat format,
+    bool releaseOnFailure = false);
 std::optional<CursorStatus> decodeCursorStatus(std::string_view reply, bool withKey);
 }
 

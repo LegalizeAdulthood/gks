@@ -868,7 +868,7 @@ std::optional<gks::hp2393a::CursorStatus> gks::hp2393a::decodeCursorStatus(
 namespace
 {
 std::optional<std::string> exchangeStatus(gks::TerminalByteSink &sink, std::string_view command,
-    gks::hp2393a::StatusFormat format)
+    gks::hp2393a::StatusFormat format, bool releaseOnFailure = false)
 {
     if (!gks::writeTerminalBytes(sink, command))
     {
@@ -897,17 +897,26 @@ std::optional<std::string> exchangeStatus(gks::TerminalByteSink &sink, std::stri
         }
         idleReads = 0;
     }
+    if (releaseOnFailure)
+    {
+        bytes.clear();
+        gks::hp2393a::releaseStatusEcho(bytes);
+        gks::writeTerminalBytes(sink, bytes);
+    }
     return std::nullopt;
 }
-
-std::optional<std::string> readStatus(gks::TerminalByteSink &sink, int parameter,
-    gks::hp2393a::StatusFormat format)
-{
-    std::string command;
-    gks::hp2393a::appendStatusRequest(parameter, format, command);
-    return exchangeStatus(sink, command, format);
 }
 
+std::optional<std::string> gks::hp2393a::readStatus(TerminalByteSink &sink, int parameter,
+    StatusFormat format, bool releaseOnFailure)
+{
+    std::string command;
+    appendStatusRequest(parameter, format, command);
+    return exchangeStatus(sink, command, format, releaseOnFailure);
+}
+
+namespace
+{
 Gipoint readRaster(gks::TerminalByteSink &sink, gks::hp2393a::StatusFormat format)
 {
     if (sink.supportsRead())
@@ -948,9 +957,7 @@ void gks::hp2393aPredefinedPattern([[maybe_unused]] Gint index, Gint capacity, G
     }
 }
 
-namespace
-{
-gks::hp2393a::StatusFormat parseStatusFormat(const Gconn *&connection)
+gks::hp2393a::StatusFormat gks::hp2393a::parseStatusFormat(const Gconn *&connection)
 {
     gks::hp2393a::StatusFormat format;
     if (connection)
@@ -978,11 +985,10 @@ gks::hp2393a::StatusFormat parseStatusFormat(const Gconn *&connection)
     }
     return format;
 }
-}
 
 std::unique_ptr<gks::Workstation> gks::openHp2393a(const Gconn *connection)
 {
-    const hp2393a::StatusFormat format = parseStatusFormat(connection);
+    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
     return openHp2393aWithSink(openTerminalByteStream(connection), format);
 }
 
@@ -1108,7 +1114,7 @@ Gcobundl gks::realizeHp2397aColor(const Gcobundl &color)
 
 std::unique_ptr<gks::Workstation> gks::openHp2397a(const Gconn *connection)
 {
-    const hp2393a::StatusFormat format = parseStatusFormat(connection);
+    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
     return openHp2397aWithSink(openTerminalByteStream(connection), format);
 }
 

@@ -60,6 +60,74 @@ struct Hp2393aStream : gks::TerminalByteSink
     }
 };
 
+struct Hp2623aStatusCase
+{
+    gks::hp2623a::Report report;
+    const char *name;
+    const char *command;
+    const char *payload;
+};
+
+void PrintTo(const Hp2623aStatusCase &report, std::ostream *output)
+{
+    *output << report.name;
+}
+
+class TestHp2623aStatus : public testing::TestWithParam<Hp2623aStatusCase> {};
+
+TEST_P(TestHp2623aStatus, checksDocumentedReplies)
+{
+    Hp2393aStream stream;
+    stream.duplex = true;
+    const Hp2623aStatusCase report = GetParam();
+    stream.replies = {report.payload, "\r", "\n"};
+
+    const bool valid = gks::hp2623a::checkStatus(stream, report.report, {"\r\n", true});
+
+    EXPECT_TRUE(valid);
+    EXPECT_EQ(std::string(report.command) + "\x11\r", stream.output);
+}
+
+TEST_P(TestHp2623aStatus, rejectsExtraFields)
+{
+    Hp2393aStream stream;
+    stream.duplex = true;
+    const Hp2623aStatusCase report = GetParam();
+    stream.replies = {std::string(report.payload) + ",1\x1e"};
+
+    const bool valid = gks::hp2623a::checkStatus(stream, report.report, {"\x1e", false});
+
+    EXPECT_FALSE(valid);
+    EXPECT_EQ(std::string(report.command) + "\r", stream.output);
+}
+
+INSTANTIATE_TEST_SUITE_P(Reports, TestHp2623aStatus, testing::Values(
+    Hp2623aStatusCase{gks::hp2623a::Report::Identity, "ID", "\x1b*s1^", "2623A"},
+    Hp2623aStatusCase{gks::hp2623a::Report::Display, "Bounds", "\x1b*s5^",
+        "+00000,+00000,+00511,+00389,00002.,00002."},
+    Hp2623aStatusCase{gks::hp2623a::Report::Shading, "Shading", "\x1b*s11^", "1,8,8"}));
+
+TEST(TestHp2623aStatusRecovery, releasesStatusEchoAfterAReadTimeout)
+{
+    class TimedStatusStream : public Hp2393aStream
+    {
+        gks::TerminalReadResult readSome(char *bytes, std::size_t capacity) override
+        {
+            return replies.empty()
+                ? gks::TerminalReadResult{gks::TerminalReadStatus::Timeout, 0}
+                : Hp2393aStream::readSome(bytes, capacity);
+        }
+    };
+    TimedStatusStream stream;
+    stream.duplex = true;
+    stream.replies = {"262"};
+
+    const bool valid = gks::hp2623a::checkStatus(stream, gks::hp2623a::Report::Identity);
+
+    EXPECT_FALSE(valid);
+    EXPECT_EQ("\x1b*s1^\x11\r", stream.output);
+}
+
 class TestHp2623aType : public TestGKSOpen {};
 
 TEST_F(TestHp2623aType, registersAnOutputInputWorkstation)

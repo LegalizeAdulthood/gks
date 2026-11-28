@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gks/workstation.h>
+#include <gks/hp2393a.h>
 
 namespace gks
 {
@@ -10,5 +10,13 @@ inline constexpr Gint hp2623aWidth = 512;
 inline constexpr Gint hp2623aHeight = 390;
 
 std::unique_ptr<Workstation> openHp2623a(const Gconn *connection);
-std::unique_ptr<Workstation> openHp2623aWithSink(std::unique_ptr<TerminalByteSink> sink);
+std::unique_ptr<Workstation> openHp2623aWithSink(std::unique_ptr<TerminalByteSink> sink,
+    hp2393a::StatusFormat format = {});
+
+namespace hp2623a
+{
+enum class Report { Identity = 1, Display = 5, Shading = 11 };
+
+bool checkStatus(TerminalByteSink &sink, Report report, hp2393a::StatusFormat format = {});
+}
 }
