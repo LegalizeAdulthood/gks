@@ -1,4 +1,5 @@
 #include <gks/aed767.h>
+#include <gks/aed_wire.h>
 
 #include <TestGKSOpen.h>
 #include <error.h>
@@ -97,6 +98,43 @@ TEST_F(TestAed767, restoresSolidGraphicsAfterAnInterruptedWrite)
     ASSERT_TRUE(workstation->clear(GALWAYS));
 
     EXPECT_NE(std::string::npos, stream->output.find(std::string("\x82\0\"\0" "1\xff\xff~", 8)));
+}
+
+TEST_F(TestAed767, clipsAThinVectorAcrossTheQuadrantBoundary)
+{
+    const Glimit clip{510, 514, 0, 574};
+    stream->output.clear();
+
+    workstation->polyline({{508, 520}, {516, 520}}, pixels, GLN_SOLID, 4, 1, &clip);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("C\x04Q\x12\xfe\x08" "A\x22\x02\x08", 10), stream->output);
+}
+
+TEST_F(TestAed767, reusesThePositionForHighCoordinateDots)
+{
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({767, 574}, pixels, nullptr, GMK_DOT, 1, 255, 0));
+    ASSERT_TRUE(workstation->drawMarker({767, 574}, pixels, nullptr, GMK_DOT, 1, 7, 0));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("Q\x22\xff\x3eT\xffT\x07", 8), stream->output);
+}
+
+TEST_F(TestAed767, usesTheNativeTextAdvanceAcrossQuadrants)
+{
+    const gks::Text label{{510, 520}, {8, 0}, {0, 8}, "AB", std::nullopt,
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 2, 1, 0};
+    stream->output.clear();
+    Gextent extent{};
+
+    workstation->drawText(label, pixels);
+    ASSERT_TRUE(workstation->update());
+    ASSERT_TRUE(workstation->textExtent(label, pixels, extent));
+
+    EXPECT_FLOAT_EQ(522, extent.concat.x);
+    EXPECT_NE(std::string::npos, stream->output.find("\rAB\x1b"));
 }
 
 TEST_F(TestAed767, returnsTheVisibleRasterForADuplexConnection)

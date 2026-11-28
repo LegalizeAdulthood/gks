@@ -307,7 +307,7 @@ public:
                 return;
             }
         }
-        gks::forEachDevicePolyline(points, transform,
+        drawClippedVectors(points, clip, transform,
             [&](const std::vector<Gpoint> &devicePoints)
             {
                 prepareOutput();
