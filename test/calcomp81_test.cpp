@@ -261,4 +261,55 @@ TEST_F(TestCalcomp81, reportsTheSharedStrokeExtent)
     EXPECT_GT(extent.concat.x, label.anchor.x);
 }
 
+TEST_F(TestCalcomp81, plotsNativeCharactersWithQuantizedSize)
+{
+    open();
+    stream->output.clear();
+    const gks::Text label{{30, 40}, {24, 0}, {0, 24}, "AB", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    workstation->drawText(label, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("F1 #0 Z24,0,12 30/40K BA\r42/40K BB\r", stream->output);
+}
+
+TEST_F(TestCalcomp81, measuresTheRealizedNativeCharacterAdvance)
+{
+    open();
+    const gks::Text label{{30, 40}, {24, 0}, {0, 24}, "AB", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+    Gextent extent{};
+
+    ASSERT_TRUE(workstation->textExtent(label, units, extent));
+
+    EXPECT_FLOAT_EQ(54, extent.concat.x);
+}
+
+TEST_F(TestCalcomp81, realizesCompatibleNativeRotation)
+{
+    open();
+    stream->output.clear();
+    const gks::Text label{{40, 40}, {0, 24}, {-24, 0}, "A", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_CHAR}, 1, 1, 0};
+
+    workstation->drawText(label, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("F1 #0 Z24,90,12 40/40K BA\r", stream->output);
+}
+
+TEST_F(TestCalcomp81, fallsBackForAClippedNativeLabel)
+{
+    open();
+    stream->output.clear();
+    const gks::Text label{{30, 40}, {24, 0}, {0, 24}, "AB", Glimit{25, 40, 0, 100},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    workstation->drawText(label, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find(" BA\r"));
+}
+
 } // namespace

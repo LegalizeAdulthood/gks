@@ -2,11 +2,92 @@
 #include <gks/plotter_pen.h>
 #include <gks/plotter_raster.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 namespace
 {
+struct CalcompLabel
+{
+    Gpoint origin;
+    Gpoint advance;
+    std::array<Gint, 3> attributes;
+};
+
+bool inside(Gpoint point, const Glimit &bounds)
+{
+    return point.x >= bounds.xmin && point.x <= bounds.xmax
+        && point.y >= bounds.ymin && point.y <= bounds.ymax;
+}
+
+std::optional<CalcompLabel> realizeLabel(const gks::Text &text, const Gtran &transform,
+    Gipoint grid, Gextent &extent)
+{
+    if (text.font.font != 1 || (text.font.prec != GP_STRING && text.font.prec != GP_CHAR)
+        || text.path != GTP_RIGHT || text.spacing != 0
+        || (text.alignment.ver != GAV_BASE && text.alignment.ver != GAV_BOTTOM)
+        || text.string.empty() || text.string.size() > 128
+        || !std::all_of(text.string.begin(), text.string.end(),
+            [](char value) { return value >= ' ' && value <= '~'; }))
+    {
+        return std::nullopt;
+    }
+
+    constexpr Gfloat pi = 3.14159265358979323846f;
+    const Gfloat scale = gks::workstationScale(transform);
+    const Gfloat width = std::hypot(text.base.x, text.base.y) * scale * 0.6f * text.expansion;
+    const Gfloat height = std::hypot(text.up.x, text.up.y) * scale;
+    if (!(width >= 6 && width <= 1500 && height >= 6 && height <= 1500)
+        || !std::isfinite(text.base.x) || !std::isfinite(text.base.y))
+    {
+        return std::nullopt;
+    }
+    const Gint columns = static_cast<Gint>(width) / 6 * 6;
+    const Gint rows = static_cast<Gint>(height) / 6 * 6;
+    const Gfloat direction = std::atan2(text.base.y, text.base.x) * 180 / pi;
+    const Gint degrees = (static_cast<Gint>(std::lround(direction)) + 360) % 360;
+    const Gfloat theta = degrees * pi / 180;
+    const Gfloat cosine = std::abs(std::cos(theta)) < 0.00001f ? 0 : std::cos(theta);
+    const Gfloat sine = std::abs(std::sin(theta)) < 0.00001f ? 0 : std::sin(theta);
+    const Gfloat facing = text.up.y * cosine - text.up.x * sine;
+    const Gfloat shear = text.up.x * cosine + text.up.y * sine;
+    if (!(facing > 0 && std::abs(shear) <= facing * 0.01f))
+    {
+        return std::nullopt;
+    }
+
+    const Gfloat span = static_cast<Gfloat>(text.string.size()) * columns;
+    const Gfloat alignment = text.alignment.hor == GAH_CENTER ? span / 2
+        : (text.alignment.hor == GAH_RIGHT ? span : 0);
+    const Gfloat descent = rows / 3.0f;
+    const Gfloat lift = text.alignment.ver == GAV_BOTTOM ? descent : 0;
+    const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
+    const Gpoint origin{std::trunc(anchor.x - alignment * cosine - lift * sine),
+        std::trunc(anchor.y - alignment * sine + lift * cosine)};
+    const auto at = [&](Gfloat x, Gfloat y) {
+        return Gpoint{origin.x + x * cosine - y * sine, origin.y + x * sine + y * cosine};
+    };
+    const auto world = [&](Gpoint point) {
+        return Gpoint{transform.w.xmin + (point.x - transform.v.xmin) / scale,
+            transform.w.ymin + (point.y - transform.v.ymin) / scale};
+    };
+    const Glimit paper{0, grid.x - 1.0f, 0, grid.y - 1.0f};
+    const Gpoint corners[]{at(0, -descent), at(span, -descent), at(span, rows), at(0, rows)};
+    for (Gpoint corner : corners)
+    {
+        if (!inside(corner, paper) || !inside(world(corner), transform.w)
+            || (text.clip && !inside(world(corner), *text.clip)))
+        {
+            return std::nullopt;
+        }
+    }
+    extent = {world(at(span, 0)), world(corners[0]), world(corners[1]),
+        world(corners[2]), world(corners[3])};
+    return CalcompLabel{origin, {columns * cosine, columns * sine}, {rows, degrees, columns}};
+}
+
 class Calcomp81Protocol : public gks::TerminalProtocol
 {
 public:
@@ -60,6 +141,41 @@ public:
 
     bool supportsStrokeText() const override { return true; }
 
+    bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
+        std::string *output) const override
+    {
+        const std::optional<CalcompLabel> label = realizeLabel(text, transform, grid, extent);
+        if (!label)
+        {
+            return false;
+        }
+        if (output && selectPen(text.colorIndex, *output))
+        {
+            if (labelFont.select(0))
+            {
+                output->append("#0 ");
+            }
+            if (labelAttributes.select(label->attributes))
+            {
+                const std::array<Gint, 3> &size = label->attributes;
+                output->append("Z").append(std::to_string(size[0])).push_back(',');
+                output->append(std::to_string(size[1])).push_back(',');
+                output->append(std::to_string(size[2])).push_back(' ');
+            }
+            for (std::size_t index = 0; index < text.string.size(); ++index)
+            {
+                const Gfloat offset = static_cast<Gfloat>(index);
+                move({label->origin.x + offset * label->advance.x,
+                    label->origin.y + offset * label->advance.y}, *output);
+                output->push_back('B');
+                output->push_back(text.string[index]);
+                output->push_back('\r');
+                position.reset();
+            }
+        }
+        return true;
+    }
+
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
@@ -85,6 +201,8 @@ public:
         position.reset();
         pen.outputCompleted(written);
         pattern.outputCompleted(written);
+        labelFont.outputCompleted(written);
+        labelAttributes.outputCompleted(written);
     }
 
     void clear([[maybe_unused]] std::string &output) override {}
@@ -109,6 +227,8 @@ private:
 
     const Gipoint grid;
     gks::TerminalAttribute<Gint> pattern;
+    mutable gks::TerminalAttribute<Gint> labelFont;
+    mutable gks::TerminalAttribute<std::array<Gint, 3>> labelAttributes;
 
     bool selectPen(Gint color, std::string &output) const
     {
