@@ -84,3 +84,88 @@ TEST_F(TestHp2393aType, advertisesMonochromeColor)
     EXPECT_EQ(GMONOCHROME, facilities.coavail);
 }
 }
+
+namespace
+{
+using gks::hp2393a::StatusFormat;
+
+struct StatusCase
+{
+    std::string_view terminator;
+    std::string_view ending;
+};
+
+class TestHp2393aStatusFrame : public testing::TestWithParam<StatusCase> {};
+
+TEST_P(TestHp2393aStatusFrame, consumesOneConfiguredFrame)
+{
+    const StatusCase framing = GetParam();
+    std::string bytes = std::string("+00000,+00000,065").append(framing.ending);
+    bytes.append("next reply");
+    const StatusFormat format{framing.terminator, true};
+
+    const std::optional<std::string> reply = gks::hp2393a::takeStatus(bytes, format);
+
+    ASSERT_TRUE(reply);
+    EXPECT_EQ("+00000,+00000,065", *reply);
+    EXPECT_EQ("next reply", bytes);
+}
+
+INSTANTIATE_TEST_SUITE_P(Terminators, TestHp2393aStatusFrame, testing::Values(
+    StatusCase{"\r", "\r"}, StatusCase{"\r\n", "\r\n"}, StatusCase{"\x1e", "\x1e"}));
+
+TEST(TestHp2393aStatus, waitsForTheSecondByteOfTheTerminator)
+{
+    std::string bytes = "+00000,+00000,065\r";
+
+    const std::optional<std::string> reply = gks::hp2393a::takeStatus(bytes, {"\r\n", true});
+
+    EXPECT_FALSE(reply);
+    EXPECT_EQ("+00000,+00000,065\r", bytes);
+}
+
+class TestHp2393aHandshake : public testing::TestWithParam<bool> {};
+
+TEST_P(TestHp2393aHandshake, sendsDc1OnlyWhenConfigured)
+{
+    std::string output;
+
+    gks::hp2393a::appendStatusRequest(4, {"\r", GetParam()}, output);
+
+    EXPECT_EQ(GetParam() ? "\x1b*s4^\x11" : "\x1b*s4^", output);
+}
+
+INSTANTIATE_TEST_SUITE_P(Settings, TestHp2393aHandshake, testing::Bool());
+
+TEST(TestHp2393aStatus, releasesTerminalEchoWithoutEchoingReportData)
+{
+    std::string output;
+
+    gks::hp2393a::releaseStatusEcho(output);
+
+    EXPECT_EQ("\r", output);
+}
+
+TEST(TestHp2393aStatus, decodesTheKeyboardExample)
+{
+    const std::string_view reply = "+00000,+00000,065";
+
+    const std::optional<gks::hp2393a::CursorStatus> cursor =
+        gks::hp2393a::decodeCursorStatus(reply, true);
+
+    ASSERT_TRUE(cursor);
+    EXPECT_EQ(0, cursor->position.x);
+    EXPECT_EQ(0, cursor->position.y);
+    EXPECT_EQ('A', cursor->key);
+}
+
+TEST(TestHp2393aStatus, rejectsCoordinatesWithoutTheDocumentedWidth)
+{
+    const std::string_view reply = "+0,+00000,065";
+
+    const std::optional<gks::hp2393a::CursorStatus> cursor =
+        gks::hp2393a::decodeCursorStatus(reply, true);
+
+    EXPECT_FALSE(cursor);
+}
+}

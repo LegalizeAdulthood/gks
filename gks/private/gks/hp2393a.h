@@ -2,12 +2,35 @@
 
 #include <gks/workstation.h>
 
+#include <string>
+#include <string_view>
+
 namespace gks
 {
 class TerminalByteSink;
 
 inline constexpr Gint hp2393aWidth = 512;
 inline constexpr Gint hp2393aHeight = 390;
+
+namespace hp2393a
+{
+struct StatusFormat
+{
+    std::string_view terminator = "\r";
+    bool dc1 = true;
+};
+
+struct CursorStatus
+{
+    Gpoint position;
+    Gchar key;
+};
+
+void appendStatusRequest(int parameter, StatusFormat format, std::string &output);
+std::optional<std::string> takeStatus(std::string &bytes, StatusFormat format);
+void releaseStatusEcho(std::string &output);
+std::optional<CursorStatus> decodeCursorStatus(std::string_view reply, bool withKey);
+}
 
 std::unique_ptr<Workstation> openHp2393a(const Gconn *connection);
 std::unique_ptr<Workstation> openHp2393aWithSink(std::unique_ptr<TerminalByteSink> sink);
