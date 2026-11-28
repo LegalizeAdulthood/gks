@@ -700,7 +700,7 @@ public:
                 {
                     return {InputEventKind::Failed, {}};
                 }
-                if (!blocking || event->kind != InputEventKind::Idle)
+                if (event->kind != InputEventKind::Idle)
                 {
                     return *event;
                 }

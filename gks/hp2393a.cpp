@@ -115,6 +115,7 @@ public:
     }
     void clear(std::string &output) override
     {
+        cursorReadPending = false;
         raster.clear();
         output.append(gks::hp::clearGraphics);
     }
@@ -122,12 +123,33 @@ public:
     void close(std::string &output) override { output.append(gks::hp::hideGraphics); }
 
     bool supportsRequests() const override { return true; }
+    bool supportsContinuousInput() const override { return true; }
+    bool pollsNativeEvents() const override { return true; }
+
+    void pollInput(std::string &output) override
+    {
+        if (!graphicsInput || queuedTrigger || cursorReadPending)
+        {
+            return;
+        }
+        if (samplingCursor || keyForPosition)
+        {
+            requestCursor(3, output);
+        }
+        else if (!keyDrivenCursor)
+        {
+            requestCursor(4, output);
+        }
+    }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
         graphicsInput = gks::usesGraphicsCursor(prompt.function);
         strokeInput = prompt.function == GFN_REQUEST_STROKE;
-        keyDrivenCursor = prompt.echo == GNOECHO;
+        samplingCursor = prompt.continuous && prompt.mode == GSAMPLE;
+        cursorEcho = prompt.echo == GECHO;
+        keyDrivenCursor = !samplingCursor && !cursorEcho;
+        cursorReadPending = false;
         queuedTrigger = false;
         keyForPosition.reset();
         if (!graphicsInput)
@@ -140,13 +162,13 @@ public:
             gks::hp::appendPosition(*prompt.initialPosition, output);
             output.push_back('O');
         }
-        if (keyDrivenCursor)
+        if (samplingCursor || keyDrivenCursor)
         {
-            output.append("\x1b*dL");
+            output.append(cursorEcho ? "\x1b*dK" : "\x1b*dL");
         }
         else
         {
-            gks::hp2393a::appendStatusRequest(4, statusFormat, output);
+            requestCursor(4, output);
         }
     }
 
@@ -170,36 +192,47 @@ public:
         {
             return std::nullopt;
         }
+        cursorReadPending = false;
         gks::hp2393a::releaseStatusEcho(output);
         const std::optional<gks::hp2393a::CursorStatus> cursor =
-            gks::hp2393a::decodeCursorStatus(*frame, !keyDrivenCursor);
+            gks::hp2393a::decodeCursorStatus(*frame, !samplingCursor && !keyDrivenCursor);
         if (!cursor || !hasPosition(cursor->position))
         {
             return gks::InputEvent{InputEventKind::Failed, {}};
+        }
+
+        if (samplingCursor)
+        {
+            return gks::InputEvent{InputEventKind::Position, cursor->position};
         }
 
         const Gint key = keyDrivenCursor ? *std::exchange(keyForPosition, std::nullopt) : cursor->key;
         queuedTrigger = !strokeInput || key == '.';
         if (!queuedTrigger && !keyDrivenCursor)
         {
-            gks::hp2393a::appendStatusRequest(4, statusFormat, output);
+            requestCursor(4, output);
         }
         return gks::InputEvent{InputEventKind::Position, cursor->position};
     }
 
     void endInput(std::string &output) override
     {
-        if (graphicsInput && (!keyDrivenCursor || keyForPosition))
+        if (graphicsInput && (cursorEcho || cursorReadPending))
         {
             output.append("\x1b*dL");
         }
         graphicsInput = false;
+        cursorReadPending = false;
         keyForPosition.reset();
         queuedTrigger = false;
     }
 
     void outputCompleted(bool written) override
     {
+        if (!written)
+        {
+            cursorReadPending = false;
+        }
         raster.outputCompleted(written);
         drawingMode.outputCompleted(written);
         linePattern.outputCompleted(written);
@@ -213,7 +246,7 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
-        raster.invalidate();
+        invalidateGraphics();
         selectVector(colorIndex, gks::hp::linePattern(lineType) - '0', output);
         gks::hp::appendVector(devicePoints, output);
     }
@@ -225,7 +258,7 @@ public:
         {
             return false;
         }
-        raster.invalidate();
+        invalidateGraphics();
         appendPoint(deviceCenter, colorIndex, output);
         return true;
     }
@@ -242,7 +275,7 @@ public:
         }
         if (output)
         {
-            raster.invalidate();
+            invalidateGraphics();
             std::string parameters;
             selectDrawingMode(text.colorIndex, parameters);
             selectLinePattern(1, parameters);
@@ -282,7 +315,7 @@ public:
         {
             return false;
         }
-        raster.invalidate();
+        invalidateGraphics();
         selectFill(area.colorIndex, 1, output);
         appendPolygon(area.points, transform, scale, output);
         return true;
@@ -303,6 +336,19 @@ public:
     }
 
 private:
+    void requestCursor(int parameter, std::string &output)
+    {
+        gks::hp2393a::appendStatusRequest(parameter, statusFormat, output);
+        cursorReadPending = true;
+    }
+
+    void invalidateGraphics() const
+    {
+        // Graphics escape sequences cancel an armed cursor wait.
+        cursorReadPending = false;
+        raster.invalidate();
+    }
+
     bool hasPosition(const Gpoint &position) const
     {
         return inBounds(position,
@@ -319,7 +365,7 @@ private:
             return event;
         }
         keyForPosition = event->kind == InputEventKind::Trigger ? '.' : event->key;
-        gks::hp2393a::appendStatusRequest(3, statusFormat, output);
+        requestCursor(3, output);
         return gks::InputEvent{InputEventKind::Idle, {}};
     }
 
@@ -334,6 +380,7 @@ private:
 
     void appendCell(const gks::CellPixelRect &cell, Gint color, std::string &output)
     {
+        cursorReadPending = false;
         const Gint bottomRow = dimensions.y - 1;
         const Gpoint lower{static_cast<Gfloat>(cell.left),
             static_cast<Gfloat>(bottomRow - (cell.bottom - 1))};
@@ -381,7 +428,7 @@ private:
                 rows[y] |= static_cast<unsigned>(color != 0) << (period - 1 - x);
             }
         }
-        raster.invalidate();
+        invalidateGraphics();
         if (patternRows.select(rows))
         {
             output.append("\x1b*m");
@@ -478,7 +525,10 @@ private:
     bool graphicsInput = false;
     bool strokeInput = false;
     bool keyDrivenCursor = false;
+    bool samplingCursor = false;
+    bool cursorEcho = false;
     bool queuedTrigger = false;
+    mutable bool cursorReadPending = false;
     std::optional<Gchar> keyForPosition;
     mutable gks::TerminalRasterShadow raster;
     mutable gks::TerminalAttribute<char> drawingMode;

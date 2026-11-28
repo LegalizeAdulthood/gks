@@ -3,6 +3,7 @@
 
 #include <gks/character_terminal.h>
 #include <gks/gks.h>
+#include <gks/hp2393a.h>
 #include <gks/hp2648a.h>
 #include <gks/regis.h>
 #include <gks/request_input.h>
@@ -692,6 +693,7 @@ protected:
             case GWSTYPE_VT340: return gks::openVT340WithSink(std::move(sink));
             case GWSTYPE_GIGI: return gks::openGigiWithSink(std::move(sink));
             case GWSTYPE_HP2648A: return gks::openHp2648aWithSink(std::move(sink));
+            case GWSTYPE_HP2393A: return gks::openHp2393aWithSink(std::move(sink));
             case GWSTYPE_TEK4105: return gks::openTek4105WithSink(std::move(sink));
             case GWSTYPE_TEK4107: return gks::openTek4107WithSink(std::move(sink));
             case GWSTYPE_TEK4205: return gks::openTek4205WithSink(std::move(sink));
@@ -754,7 +756,11 @@ protected:
         {
             return std::string(1, key == '.' ? '\r' : ' ') + "[48,382]\r";
         }
-        if (GetParam() == GWSTYPE_HP2648A)
+        if (GetParam() == GWSTYPE_HP2393A && !useInteractiveReports)
+        {
+            return key + std::string("+00048,+00048\r");
+        }
+        if (GetParam() == GWSTYPE_HP2648A || GetParam() == GWSTYPE_HP2393A)
         {
             return "+00048,+00048,0" + std::to_string(static_cast<int>(key)) + "\r";
         }
@@ -1082,6 +1088,11 @@ class TestNativeTerminalContinuousInput : public TestNativeTerminalRequests
 protected:
     TestNativeTerminalContinuousInput() { useInteractiveReports = false; }
 
+    std::string cursorSample()
+    {
+        return GetParam() == GWSTYPE_HP2393A ? "+00048,+00048\r" : cursorReport('a');
+    }
+
     Gevent awaitReport()
     {
         Gevent event{};
@@ -1093,7 +1104,7 @@ protected:
 TEST_P(TestNativeTerminalContinuousInput, samplesTheCursorWithoutBlocking)
 {
     ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
-    terminal->reads = {cursorReport('a')};
+    terminal->reads = {cursorSample()};
     Gloc measure{};
 
     const Gint status = gsampleloc(wsId, 1, &measure);
@@ -1105,7 +1116,7 @@ TEST_P(TestNativeTerminalContinuousInput, samplesTheCursorWithoutBlocking)
 TEST_P(TestNativeTerminalContinuousInput, samplesTheCurrentStroke)
 {
     ASSERT_EQ(GERROR_NONE, gsetstrokemode(wsId, 1, GSAMPLE, GNOECHO));
-    terminal->reads = {cursorReport('a')};
+    terminal->reads = {cursorSample()};
     Gpoint point{};
     Gqstroke measure{};
 
@@ -1148,7 +1159,7 @@ TEST_P(TestNativeTerminalContinuousInput, samplesTheCurrentPick)
     ASSERT_EQ(GERROR_NONE, gcloseseg());
     ASSERT_EQ(GERROR_NONE, gsetdet(1, GDETECTABLE));
     ASSERT_EQ(GERROR_NONE, gsetpickmode(wsId, 1, GSAMPLE, GNOECHO));
-    terminal->reads = {cursorReport('a')};
+    terminal->reads = {cursorSample()};
     Gqpick measure{};
 
     const Gint status = gsamplepick(wsId, 1, &measure);
@@ -1412,6 +1423,9 @@ TEST_P(TestGigiContinuousInput, restoresOneShotLocatorAfterSwitchingToRequest)
 }
 
 INSTANTIATE_TEST_SUITE_P(Gigi, TestGigiContinuousInput, testing::Values(GWSTYPE_GIGI));
+
+INSTANTIATE_TEST_SUITE_P(Hp2393a, TestNativeTerminalContinuousInput,
+    testing::Values(GWSTYPE_HP2393A));
 
 INSTANTIATE_TEST_SUITE_P(Hp2648a, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_HP2648A));

@@ -20,6 +20,12 @@ struct Hp2393aStream : gks::TerminalByteSink
 
     bool supportsRead() const override { return duplex; }
 
+    gks::TerminalReadResult pollSome(char *bytes, std::size_t capacity) override
+    {
+        return replies.empty() ? gks::TerminalReadResult{gks::TerminalReadStatus::Timeout, 0}
+            : readSome(bytes, capacity);
+    }
+
     gks::TerminalReadResult readSome(char *bytes, std::size_t capacity) override
     {
         if (replies.empty())
@@ -749,5 +755,39 @@ TEST_F(TestHp2393aRequest, retainsKeyboardSelectWithoutAPeripheral)
 
     EXPECT_EQ(gks::InputEventKind::Position, position.kind);
     EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+}
+}
+
+namespace
+{
+TEST_F(TestHp2393aRequest, rearmsAnEchoedEventAfterGraphicsOutput)
+{
+    ASSERT_EQ(0, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GEVENT, GECHO));
+    ASSERT_EQ(gks::InputEventKind::Idle, input->poll().kind);
+    const std::vector<Gpoint> line{{0, 0}, {1, 1}};
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    workstation->polyline(line, transform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    const gks::InputEvent event = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Idle, event.kind);
+    EXPECT_EQ("\x1b*s4^\x11", stream->output);
+}
+
+TEST_F(TestHp2393aRequest, sendsOnePositionQueryPerPendingSample)
+{
+    ASSERT_EQ(0, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GSAMPLE, GNOECHO));
+    input->selectPollDevice(GFN_REQUEST_LOCATOR);
+    ASSERT_EQ(gks::InputEventKind::Idle, input->poll().kind);
+    ASSERT_NE(std::string::npos, stream->output.find("\x1b*s3^\x11"));
+    stream->output.clear();
+    input->selectPollDevice(GFN_REQUEST_LOCATOR);
+
+    const gks::InputEvent event = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Idle, event.kind);
+    EXPECT_TRUE(stream->output.empty());
 }
 }
