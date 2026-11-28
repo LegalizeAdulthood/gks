@@ -569,6 +569,7 @@ WorkstationType aed512WorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_AED512, gks::aed512Width,
         gks::aed512NtscHeight, gks::openAed512, {256, GCOLOR, 256}, gks::aed512Palette.data());
     type.realizeColor = gks::realizeAed512Color;
+    type.description.textFacilities = gks::terminalTextFacilities();
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.lineFacilities.widths = gks::aed512MaxLineWidth;
     type.description.lineFacilities.max_width = gks::aed512MaxLineWidth;

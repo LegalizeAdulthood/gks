@@ -11,6 +11,81 @@ namespace
 using Rgb = std::array<unsigned char, 3>;
 using Position = std::array<Gint, 2>;
 
+struct LabelFont
+{
+    char size;
+    char font;
+    Gint glyphHeight;
+    Gint advance;
+    Gint cellHeight;
+};
+
+constexpr LabelFont labelFonts[]{{'1', '5', 8, 6, 9}, {'1', '7', 9, 8, 13},
+    {'2', '5', 16, 12, 18}, {'2', '7', 18, 16, 26}};
+
+struct Label
+{
+    Position origin;
+    const LabelFont *font;
+    Gint finish;
+};
+
+std::optional<Label> realizeLabel(const gks::Text &text, const Gtran &transform,
+    Gipoint raster, Gextent &extent)
+{
+    if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+        || (text.alignment.ver != GAV_BOTTOM && text.alignment.ver != GAV_BASE)
+        || text.expansion != 1 || text.spacing != 0 || text.string.empty()
+        || text.string.size() >= static_cast<std::size_t>(raster.x)
+        || !std::all_of(text.string.begin(), text.string.end(),
+            [](char value) { return value >= ' ' && value <= '~'; }))
+    {
+        return std::nullopt;
+    }
+    const Gfloat scale = gks::workstationScale(transform);
+    const LabelFont *font = std::find_if(std::begin(labelFonts), std::end(labelFonts),
+        [&](const LabelFont &candidate) {
+            return std::abs(text.up.y * scale - candidate.glyphHeight) < 0.001f;
+        });
+    if (font == std::end(labelFonts) || text.up.x != 0 || text.base.y != 0 || text.base.x <= 0)
+    {
+        return std::nullopt;
+    }
+
+    const Gint width = font->advance * static_cast<Gint>(text.string.size());
+    const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
+    const Gfloat offset = text.alignment.hor == GAH_CENTER ? width / 2.0f
+        : text.alignment.hor == GAH_RIGHT ? static_cast<Gfloat>(width) : 0.0f;
+    const Gfloat x = std::round(anchor.x - offset);
+    const Gfloat y = std::round(anchor.y);
+    if (!(x >= 0 && x + width < raster.x && y >= 0 && y + font->cellHeight < raster.y))
+    {
+        return std::nullopt;
+    }
+    const auto fromDevice = [&](Gfloat deviceX, Gfloat deviceY) {
+        return Gpoint{transform.w.xmin + (deviceX - transform.v.xmin) / scale,
+            transform.w.ymin + (deviceY - transform.v.ymin) / scale};
+    };
+    const Gpoint lower = fromDevice(x, y);
+    const Gpoint right = fromDevice(x + width, y);
+    const Gpoint upper = fromDevice(x + width, y + font->cellHeight);
+    const Gpoint left = fromDevice(x, y + font->cellHeight);
+    for (const Gpoint &corner : {lower, right, upper, left})
+    {
+        const auto contains = [&](const Glimit &bounds) {
+            return corner.x >= bounds.xmin && corner.x <= bounds.xmax
+                && corner.y >= bounds.ymin && corner.y <= bounds.ymax;
+        };
+        if (!contains(transform.w) || (text.clip && !contains(*text.clip)))
+        {
+            return std::nullopt;
+        }
+    }
+    extent = {right, lower, right, upper, left};
+    return Label{{static_cast<Gint>(x), static_cast<Gint>(y)}, font,
+        static_cast<Gint>(x) + width};
+}
+
 bool appendDelta(std::string &output, Position first, Position last)
 {
     const Gint dx = last[0] - first[0];
@@ -60,6 +135,7 @@ public:
         cap.outputCompleted(written);
         graphicsColor.outputCompleted(written);
         lineStyle.outputCompleted(written);
+        alphaFont.outputCompleted(written);
         if (written)
         {
             sent = desired;
@@ -145,6 +221,45 @@ public:
         return true;
     }
 
+    bool supportsStrokeText() const override { return true; }
+
+    bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
+        std::string *output) const override
+    {
+        const std::optional<Label> label = realizeLabel(text, transform,
+            {gks::aed512Width, height}, extent);
+        if (!label)
+        {
+            return false;
+        }
+        if (output)
+        {
+            const std::optional<Position> previous = cap.current();
+            const LabelFont &font = *label->font;
+            selectColor(text.colorIndex, *output);
+            if (alphaFont.select(label->font))
+            {
+                output->push_back('^');
+                output->push_back(font.size);
+                output->push_back(font.font);
+                gks::aed::appendByte(*output, font.advance);
+                gks::aed::appendByte(*output, font.cellHeight);
+                output->push_back('L');
+            }
+            move(label->origin, *output);
+            output->push_back('\r');
+            output->append(text.string).push_back('\x1b');
+            cap.select({label->finish, label->origin[1]});
+            if (previous)
+            {
+                move(*previous, *output);
+            }
+            shadow.forget(label->origin[0], label->origin[1], label->finish,
+                label->origin[1] + font.cellHeight);
+        }
+        return true;
+    }
+
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
@@ -176,7 +291,7 @@ private:
             static_cast<Gint>(std::lround(position.y))};
     }
 
-    void selectColor(Gint color, std::string &output)
+    void selectColor(Gint color, std::string &output) const
     {
         if (graphicsColor.select(color))
         {
@@ -185,7 +300,7 @@ private:
         }
     }
 
-    void move(Position position, std::string &output)
+    void move(Position position, std::string &output) const
     {
         if (cap.select(position))
         {
@@ -262,9 +377,10 @@ private:
     }
 
     Gint height;
-    gks::TerminalRasterShadow shadow;
-    gks::TerminalAttribute<Position> cap;
-    gks::TerminalAttribute<Gint> graphicsColor;
+    mutable gks::TerminalRasterShadow shadow;
+    mutable gks::TerminalAttribute<Position> cap;
+    mutable gks::TerminalAttribute<Gint> graphicsColor;
+    mutable gks::TerminalAttribute<const LabelFont *> alphaFont;
     gks::TerminalAttribute<std::array<unsigned int, 2>> lineStyle;
     std::array<Rgb, 256> desired{};
     std::array<Rgb, 256> sent{};

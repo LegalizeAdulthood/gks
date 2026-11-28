@@ -209,6 +209,29 @@ TEST_F(TestAed512, drawsANativeCircleAtTheMarkerCenter)
     EXPECT_EQ(std::string("Q\0\x32\x32" "C\x02O\x03", 8), stream->output);
 }
 
+TEST_F(TestAed512, writesNativePrintableLabels)
+{
+    const gks::Text label{{0.2f, 0.2f}, {0.08f, 0}, {0, 0.08f}, "A",
+        std::nullopt, {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 2, 1, 0};
+    stream->output.clear();
+
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("C\x02^15\x06\x09LQ\0\x14\x14\rA\x1b", 15), stream->output);
+}
+
+TEST_F(TestAed512, reportsTheNativeLabelAdvance)
+{
+    const gks::Text label{{0.2f, 0.2f}, {0.08f, 0}, {0, 0.08f}, "AB",
+        std::nullopt, {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 2, 1, 0};
+    Gextent extent{};
+
+    ASSERT_TRUE(workstation->textExtent(label, transform, extent));
+
+    EXPECT_FLOAT_EQ(0.32f, extent.concat.x);
+}
+
 TEST(TestAedWire, packsTheManualMoveExample)
 {
     std::string bytes = "Q";
