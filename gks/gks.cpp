@@ -508,6 +508,8 @@ WorkstationType hp2393aWorkstationType()
         gks::hp2393aHeight, gks::openHp2393a);
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID};
+    describeFill(type, {numOf(interiors), interiors, {0, nullptr}, 1});
     return type;
 }
 

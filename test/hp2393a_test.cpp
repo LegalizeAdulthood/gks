@@ -425,3 +425,50 @@ TEST_F(TestHp2393aText, rendersClippedLabelsAsStrokes)
     EXPECT_EQ(std::string::npos, stream->output.find("\x1b*l"));
 }
 }
+
+namespace
+{
+class TestHp2393aFill : public TestHp2393a
+{
+protected:
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    gks::FillArea area{{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}},
+        {}, GSOLID, 1, 1};
+
+    void drawArea()
+    {
+        workstation->fillArea(area, transform);
+        ASSERT_TRUE(workstation->update());
+    }
+};
+
+TEST_F(TestHp2393aFill, fillsContainedPolygonsWithNativeClosure)
+{
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m2a1G\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+
+TEST_F(TestHp2393aFill, rendersClippedFillsWithHostSpans)
+{
+    area.clip = Glimit{0.5f, 1, 0, 1};
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa50,"));
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
+}
+
+TEST_F(TestHp2393aFill, drawsAHollowBoundaryWithoutFilling)
+{
+    area.interior = GHOLLOW;
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m2a1B\x1b*pfa25,25 75,25 75,75 25,25Z", stream->output);
+}
+}

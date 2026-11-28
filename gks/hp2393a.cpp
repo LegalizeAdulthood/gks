@@ -109,6 +109,7 @@ public:
         labelSize.outputCompleted(written);
         labelOrientation.outputCompleted(written);
         labelDefaults.outputCompleted(written);
+        areaPattern.outputCompleted(written);
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
@@ -166,7 +167,63 @@ public:
         return true;
     }
 
+    bool supportsVectorFill() const override { return true; }
+
+    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
+        std::string &output) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (area.interior != GSOLID || !canFillPolygon(area, transform, scale))
+        {
+            return false;
+        }
+        selectFill(area.colorIndex, 1, output);
+        appendPolygon(area.points, transform, scale, output);
+        return true;
+    }
+
 private:
+    static bool canFillPolygon(const gks::FillArea &area, const Gtran &transform,
+        Gfloat scale)
+    {
+        constexpr std::size_t safePointLimit = 105;
+        return scale > 0 && std::isfinite(scale)
+            && area.points.size() >= 3 && area.points.size() <= safePointLimit
+            && std::all_of(area.points.begin(), area.points.end(), [&](const Gpoint &point) {
+                return inBounds(point, transform.w) && (!area.clip || inBounds(point, *area.clip));
+            });
+    }
+
+    static void appendPolygon(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gfloat scale, std::string &output)
+    {
+        output.append("\x1b*pfas");
+        const char *separator = "";
+        for (const Gpoint &point : points)
+        {
+            output.append(separator);
+            gks::hp::appendPosition(gks::mapWorkstationPoint(point, transform, scale), output);
+            separator = " ";
+        }
+        output.push_back('T');
+    }
+
+    void selectFill(Gint color, Gint pattern, std::string &output)
+    {
+        std::string parameters;
+        selectDrawingMode(color, parameters);
+        selectAreaPattern(pattern, parameters);
+        gks::hp::appendModeCommand(parameters, output);
+    }
+
+    void selectAreaPattern(Gint pattern, std::string &parameters)
+    {
+        if (areaPattern.select(pattern))
+        {
+            parameters.append(std::to_string(pattern)).push_back('g');
+        }
+    }
+
     void selectDrawingMode(Gint colorIndex, std::string &parameters) const
     {
         const char mode = colorIndex == 0 ? '1' : '2';
@@ -198,6 +255,7 @@ private:
     mutable gks::TerminalAttribute<int> labelSize;
     mutable gks::TerminalAttribute<int> labelOrientation;
     mutable gks::TerminalAttribute<bool> labelDefaults;
+    gks::TerminalAttribute<Gint> areaPattern;
 };
 }
 
