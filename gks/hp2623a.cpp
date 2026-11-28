@@ -119,6 +119,16 @@ PixelRectangle clipRectangle(const gks::FillArea &area, const Gtran &transform, 
         static_cast<int>(std::floor(std::min(upper.y, gks::hp2623aHeight - 1.0f)))};
 }
 
+void forgetPath(gks::TerminalRasterShadow &raster, const std::vector<Gpoint> &points)
+{
+    const auto horizontal = std::minmax_element(points.begin(), points.end(),
+        [](const Gpoint &a, const Gpoint &b) { return a.x < b.x; });
+    const auto vertical = std::minmax_element(points.begin(), points.end(),
+        [](const Gpoint &a, const Gpoint &b) { return a.y < b.y; });
+    raster.forget(std::lround(horizontal.first->x), std::lround(vertical.first->y),
+        std::lround(horizontal.second->x) + 1, std::lround(vertical.second->y) + 1);
+}
+
 template<typename DrawSpan>
 void stroke262xSegment(const Gpoint &start, const Gpoint &end, Gfloat radius,
     const Glimit &bounds, Gipoint dimensions, const DrawSpan &drawSpan)
@@ -300,6 +310,7 @@ public:
         interruptCursorRead();
         pointBatch.reset();
         const Gint pen = pens[0];
+        raster.clear(pen);
         if (background.select(pen))
         {
             output.append("\x1b*e").append(std::to_string(pen)).push_back('B');
@@ -317,6 +328,7 @@ public:
     void outputCompleted(bool written) override
     {
         Hp262xProtocol::outputCompleted(written);
+        raster.outputCompleted(written);
         background.outputCompleted(written);
         mode.outputCompleted(written);
         primary.outputCompleted(written);
@@ -333,7 +345,20 @@ public:
     void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint color,
         std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
-        appendPenVector(points, pens[color], gks::hp::linePattern(lineType) - '0', output);
+        const Gint pen = pens[color];
+        if (lineType == GLN_SOLID && points.size() == 2
+            && (points[0].x == points[1].x || points[0].y == points[1].y))
+        {
+            raster.fill(std::lround(std::min(points[0].x, points[1].x)),
+                std::lround(std::min(points[0].y, points[1].y)),
+                std::lround(std::max(points[0].x, points[1].x)) + 1,
+                std::lround(std::max(points[0].y, points[1].y)) + 1, pen);
+        }
+        else
+        {
+            forgetPath(raster, points);
+        }
+        appendPenVector(points, pen, gks::hp::linePattern(lineType) - '0', output);
     }
 
     bool usesSoftwareLineWidths() const override { return true; }
@@ -343,9 +368,7 @@ public:
     {
         return stroke262xPolyline(points, transform, lineType, width, clip, dimensions,
             [&](const gks::CellPixelRect &span) {
-                const Gfloat y = static_cast<Gfloat>(dimensions.y - 1 - span.top);
-                appendPenVector({{static_cast<Gfloat>(span.left), y},
-                    {static_cast<Gfloat>(span.right - 1), y}}, pens[color], 1, output);
+                appendSolidRectangle(cellRectangle(span, dimensions.y), pens[color], output);
             });
     }
 
@@ -355,7 +378,11 @@ public:
         {
             return false;
         }
-        appendDot(point, pens[color], output);
+        const Gint pen = pens[color];
+        const Gint x = std::lround(point.x);
+        const Gint y = std::lround(point.y);
+        raster.fill(x, y, x + 1, y + 1, pen);
+        appendDot(point, pen, output);
         return true;
     }
 
@@ -372,6 +399,7 @@ public:
         if (output)
         {
             interruptCursorRead();
+            raster.invalidate();
             if (textPen.select(pens[text.colorIndex]))
             {
                 output->append("\x1b*n").append(std::to_string(pens[text.colorIndex])).push_back('X');
@@ -422,6 +450,7 @@ public:
             }
             if (rectangle)
             {
+                recordPatternRectangle(pixels, *sampleTile<8>(area, transform, scale));
                 appendNativeRectangle(pixels, parameters, output);
             }
             else
@@ -472,7 +501,51 @@ public:
         }
     }
 
+    bool supportsPixelReadback() const override { return true; }
+
+    bool readPixels(Gipoint upperLeft, Gipoint size, Gint *colors, std::size_t stride) const override
+    {
+        if (size.x <= 0 || size.y <= 0 || size.x > dimensions.x || size.y > dimensions.y)
+        {
+            return false;
+        }
+        std::vector<Gint> codes(static_cast<std::size_t>(size.x) * size.y);
+        if (!raster.read(upperLeft, size, codes.data(), static_cast<std::size_t>(size.x)))
+        {
+            return false;
+        }
+        std::array<Gint, gks::hp2627a::colors.size()> logical;
+        logical.fill(-1);
+        for (Gint index = static_cast<Gint>(pens.size()) - 1; index >= 0; --index)
+        {
+            logical[pens[index]] = index;
+        }
+        if (std::any_of(codes.begin(), codes.end(), [&](Gint pen) { return logical[pen] < 0; }))
+        {
+            return false;
+        }
+        for (Gint y = 0; y < size.y; ++y)
+        {
+            for (Gint x = 0; x < size.x; ++x)
+            {
+                colors[y * stride + x] = logical[codes[y * static_cast<std::size_t>(size.x) + x]];
+            }
+        }
+        return true;
+    }
+
 private:
+    void recordPatternRectangle(const PixelRectangle &pixels, const std::array<Gint, 64> &tile)
+    {
+        for (Gint y = pixels.bottom; y <= pixels.top; ++y)
+        {
+            for (Gint x = pixels.left; x <= pixels.right; ++x)
+            {
+                raster.fill(x, y, x + 1, y + 1, pens[tile[(y % 8) * 8 + x % 8]]);
+            }
+        }
+    }
+
     bool selectPatternFill(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
         std::string &parameters, std::string &output)
     {
@@ -578,15 +651,19 @@ private:
         }
         gks::hp::appendModeCommand(parameters, output);
         output.append("\x1b*pfas");
+        std::vector<Gpoint> vertices;
+        vertices.reserve(edges);
         for (std::size_t i = 0; i < edges; ++i)
         {
             if (i != 0)
             {
                 output.push_back(' ');
             }
-            gks::hp::appendPosition(gks::mapWorkstationPoint(area.points[i], transform, scale), output);
+            vertices.push_back(gks::mapWorkstationPoint(area.points[i], transform, scale));
+            gks::hp::appendPosition(vertices.back(), output);
         }
         output.push_back('T');
+        forgetPath(raster, vertices);
     }
 
     void appendSolidRectangle(const PixelRectangle &pixels, Gint pen, std::string &output)
@@ -595,6 +672,7 @@ private:
         {
             return;
         }
+        raster.fill(pixels.left, pixels.bottom, pixels.right + 1, pixels.top + 1, pen);
         if (pixels.left == pixels.right && pixels.bottom == pixels.top)
         {
             appendDot(lowerLeft(pixels), pen, output);
@@ -643,6 +721,7 @@ private:
         gks::hp::appendVector(points, output);
     }
 
+    mutable gks::TerminalRasterShadow raster{gks::hp2623aWidth, gks::hp2623aHeight};
     mutable gks::TerminalAttribute<Gint> mode;
     mutable gks::TerminalAttribute<Gint> primary;
     mutable gks::TerminalAttribute<Gint> linePattern;
@@ -684,12 +763,7 @@ public:
     {
         pointBatch.reset();
         interruptCursorRead();
-        const auto horizontal = std::minmax_element(devicePoints.begin(), devicePoints.end(),
-            [](const Gpoint &a, const Gpoint &b) { return a.x < b.x; });
-        const auto vertical = std::minmax_element(devicePoints.begin(), devicePoints.end(),
-            [](const Gpoint &a, const Gpoint &b) { return a.y < b.y; });
-        raster.forget(std::lround(horizontal.first->x), std::lround(vertical.first->y),
-            std::lround(horizontal.second->x) + 1, std::lround(vertical.second->y) + 1);
+        forgetPath(raster, devicePoints);
         selectDrawing(colorIndex, gks::hp::linePattern(lineType) - '0', output);
         gks::hp::appendVector(devicePoints, output);
     }

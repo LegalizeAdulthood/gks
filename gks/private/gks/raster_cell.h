@@ -61,9 +61,9 @@ public:
         changed = true;
     }
 
-    void clear()
+    void clear(Gint color = 0)
     {
-        std::fill(queued.begin(), queued.end(), 0);
+        std::fill(queued.begin(), queued.end(), color);
         allUnknown = false;
         changed = true;
     }

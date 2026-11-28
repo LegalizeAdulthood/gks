@@ -546,6 +546,68 @@ TEST_F(TestHp2627aCells, emitsAPointForASinglePixelCell)
     EXPECT_EQ("\x1b*m2a4x1B\x1b*pfa2,6D", stream->output);
 }
 
+TEST_F(TestHp2627aCells, reportsTheLowestLogicalIndexForAnAliasedPen)
+{
+    workstation->setColor(2, {0, 0, 1});
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+    Gint color = -1;
+
+    const bool read = workstation->readPixels({2, 6}, {1, 1}, &color, 1);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(2, color);
+}
+
+TEST_F(TestHp2627aCells, leavesShadowUnknownAfterAPartialWrite)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+    stream->failNextWrite = true;
+    workstation->cellArray(cells, cellTransform);
+    ASSERT_FALSE(workstation->update());
+    Gint color = -1;
+
+    const bool read = workstation->readPixels({2, 6}, {1, 1}, &color, 1);
+
+    EXPECT_FALSE(read);
+    EXPECT_EQ(-1, color);
+}
+
+TEST_F(TestHp2627a, readsTheClearedBackgroundAtTheRasterEdge)
+{
+    workstation->setColor(0, {0, 0, 1});
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    Gint color = -1;
+
+    const bool read = workstation->readPixels({511, 389}, {1, 1}, &color, 1);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(0, color);
+}
+
+TEST_F(TestHp2627aDither, reportsTheIndividualPensInADitheredFill)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    Gint colors[2]{-1, -1};
+
+    const bool read = workstation->readPixels({25, 26}, {2, 1}, colors, 2);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(3, colors[0]);
+    EXPECT_EQ(0, colors[1]);
+}
+
+TEST_F(TestHp2627aPattern, reportsThePensInADownloadedTile)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    Gint colors[2]{-1, -1};
+
+    const bool read = workstation->readPixels({25, 26}, {2, 1}, colors, 2);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(4, colors[0]);
+    EXPECT_EQ(2, colors[1]);
+}
+
 TEST_F(TestHp2627a, hidesGraphicsOnClose)
 {
     stream->output.clear();
