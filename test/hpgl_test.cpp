@@ -37,11 +37,11 @@ protected:
     Hp2393aStream *stream = nullptr;
     std::unique_ptr<gks::Workstation> workstation;
 
-    void open()
+    void open(gks::HpglPaper paper = gks::HpglPaper::A)
     {
         std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
         stream = sink.get();
-        workstation = gks::openHpglWithSink(std::move(sink));
+        workstation = gks::openHpglWithSink(std::move(sink), paper);
         ASSERT_TRUE(workstation);
     }
 };
@@ -78,4 +78,30 @@ TEST(TestHpglConnection, initializesAPlainCaptureFile)
 
     EXPECT_EQ("IN;PU;PA;", bytes);
 }
+TEST_F(TestHpgl, usesTheSelectedA4Bounds)
+{
+    open(gks::HpglPaper::A4);
+
+    const std::optional<Gipoint> size = workstation->rasterSize();
+
+    ASSERT_TRUE(size);
+    EXPECT_EQ(11041, size->x);
+    EXPECT_EQ(7722, size->y);
+}
+
+TEST_F(TestHpglType, reportsTheDefaultPaperBounds)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_HPGL, &size));
+
+    EXPECT_FLOAT_EQ(10365, size.device.x);
+    EXPECT_FLOAT_EQ(7962, size.device.y);
+}
+
+TEST(TestHpglConnection, rejectsAnUnrecognizedPaperSetting)
+{
+    EXPECT_FALSE(gks::openHpgl("paper=invalid:NUL"));
+}
+
 } // namespace

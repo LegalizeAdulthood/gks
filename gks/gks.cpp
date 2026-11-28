@@ -573,7 +573,8 @@ WorkstationType hp2627aWorkstationType()
 
 WorkstationType hpglWorkstationType()
 {
-    WorkstationType type = polylineWorkstation(GWSTYPE_HPGL, 10366, 7963, gks::openHpgl);
+    constexpr Gipoint size = gks::hpglRaster(gks::HpglPaper::A);
+    WorkstationType type = polylineWorkstation(GWSTYPE_HPGL, size.x, size.y, gks::openHpgl);
     type.category = GOUTPUT;
     type.classification = GVECTOR;
     type.inputDevices = {};
