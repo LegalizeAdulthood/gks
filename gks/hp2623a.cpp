@@ -81,23 +81,6 @@ Gpoint upperRight(const PixelRectangle &pixels)
     return {static_cast<Gfloat>(pixels.right), static_cast<Gfloat>(pixels.top)};
 }
 
-bool isRectangle(const std::vector<Gpoint> &points)
-{
-    if (points.size() != 4 && (points.size() != 5 || points.front().x != points.back().x
-        || points.front().y != points.back().y))
-    {
-        return false;
-    }
-
-    const Gpoint &a = points[0];
-    const Gpoint &b = points[1];
-    const Gpoint &c = points[2];
-    const Gpoint &d = points[3];
-    return a.x != c.x && a.y != c.y
-        && ((a.x == b.x && b.y == c.y && c.x == d.x && d.y == a.y)
-            || (a.y == b.y && b.x == c.x && c.y == d.y && d.x == a.x));
-}
-
 PixelRectangle clipRectangle(const gks::FillArea &area, const Gtran &transform, Gfloat scale)
 {
     const Gpoint &a = area.points[0];
@@ -371,7 +354,7 @@ public:
         {
             return false;
         }
-        const bool rectangle = isRectangle(area.points);
+        const bool rectangle = gks::isAxisAlignedRectangle(area.points);
         const PixelRectangle pixels = rectangle ? clipRectangle(area, transform, scale)
             : PixelRectangle{};
         const std::size_t edges = rectangle ? 0 : polygonEdges(area, transform, scale);
@@ -766,7 +749,7 @@ public:
         std::string &output) override
     {
         const Gfloat scale = gks::workstationScale(transform);
-        if (!(scale > 0) || !std::isfinite(scale) || !isRectangle(area.points))
+        if (!(scale > 0) || !std::isfinite(scale) || !gks::isAxisAlignedRectangle(area.points))
         {
             return false;
         }

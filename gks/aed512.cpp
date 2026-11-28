@@ -221,6 +221,40 @@ public:
         return true;
     }
 
+    bool supportsVectorFill() const override { return true; }
+
+    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
+        std::string &output) override
+    {
+        if (area.interior != GSOLID || !gks::isAxisAlignedRectangle(area.points))
+        {
+            return false;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return false;
+        }
+        const Gpoint &a = area.points[0];
+        const Gpoint &b = area.points[2];
+        const Glimit &clip = area.clip ? *area.clip : transform.w;
+        const Gpoint lower = gks::mapWorkstationPoint({
+            std::max({std::min(a.x, b.x), clip.xmin, transform.w.xmin}),
+            std::max({std::min(a.y, b.y), clip.ymin, transform.w.ymin})}, transform, scale);
+        const Gpoint upper = gks::mapWorkstationPoint({
+            std::min({std::max(a.x, b.x), clip.xmax, transform.w.xmax}),
+            std::min({std::max(a.y, b.y), clip.ymax, transform.w.ymax})}, transform, scale);
+        const Gfloat left = std::ceil(std::max(0.0f, lower.x));
+        const Gfloat bottom = std::ceil(std::max(0.0f, lower.y));
+        const Gfloat right = std::floor(std::min(gks::aed512Width - 1.0f, upper.x));
+        const Gfloat top = std::floor(std::min(height - 1.0f, upper.y));
+        if (left <= right && bottom <= top)
+        {
+            fillRectangle(point({left, bottom}), point({right, top}), area.colorIndex, output);
+        }
+        return true;
+    }
+
     bool supportsStrokeText() const override { return true; }
 
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
@@ -275,6 +309,16 @@ public:
     }
 
 private:
+    void fillRectangle(Position lower, Position upper, Gint color, std::string &output)
+    {
+        selectColor(color, output);
+        move(lower, output);
+        output.push_back('o');
+        gks::aed::appendPoint(output, {upper[0], upper[1]});
+        cap.select(upper);
+        shadow.fill(lower[0], lower[1], upper[0] + 1, upper[1] + 1, color);
+    }
+
     void selectLineStyle(std::array<unsigned int, 2> style, std::string &output)
     {
         if (lineStyle.select(style))

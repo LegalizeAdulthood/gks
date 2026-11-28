@@ -573,6 +573,7 @@ WorkstationType aed512WorkstationType()
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.lineFacilities.widths = gks::aed512MaxLineWidth;
     type.description.lineFacilities.max_width = gks::aed512MaxLineWidth;
+    describeFill(type, tekColorFillFacilities());
     return type;
 }
 

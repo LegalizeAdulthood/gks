@@ -9,6 +9,23 @@
 
 namespace gks
 {
+inline bool isAxisAlignedRectangle(const std::vector<Gpoint> &points)
+{
+    if (points.size() != 4 && (points.size() != 5 || points.front().x != points.back().x
+        || points.front().y != points.back().y))
+    {
+        return false;
+    }
+
+    const Gpoint &a = points[0];
+    const Gpoint &b = points[1];
+    const Gpoint &c = points[2];
+    const Gpoint &d = points[3];
+    return a.x != c.x && a.y != c.y
+        && ((a.x == b.x && b.y == c.y && c.x == d.x && d.y == a.y)
+            || (a.y == b.y && b.x == c.x && c.y == d.y && d.x == a.x));
+}
+
 struct CellPixelRect
 {
     int left;

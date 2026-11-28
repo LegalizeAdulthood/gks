@@ -232,6 +232,30 @@ TEST_F(TestAed512, reportsTheNativeLabelAdvance)
     EXPECT_FLOAT_EQ(0.32f, extent.concat.x);
 }
 
+TEST_F(TestAed512, fillsAnInclusiveNativeRectangle)
+{
+    const gks::FillArea area{{{0.25f, 0.25f}, {0.50f, 0.25f}, {0.50f, 0.50f}, {0.25f, 0.50f}},
+        std::nullopt, GSOLID, 1, 255, {}, {}, {}, {}};
+    stream->output.clear();
+
+    workstation->fillArea(area, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("C\xffQ\0\x19\x19o\0\x32\x32", 10), stream->output);
+}
+
+TEST_F(TestAed512, fillsOtherPolygonsWithSharedScanlines)
+{
+    const gks::FillArea area{{{0.25f, 0.25f}, {0.50f, 0.25f}, {0.50f, 0.50f}},
+        std::nullopt, GSOLID, 1, 2, {}, {}, {}, {}};
+    stream->output.clear();
+
+    workstation->fillArea(area, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find('A'));
+}
+
 TEST(TestAedWire, packsTheManualMoveExample)
 {
     std::string bytes = "Q";
