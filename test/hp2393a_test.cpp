@@ -272,6 +272,35 @@ TEST_F(TestHp2623aVectors, keepsDrawingSettingsAcrossGraphicsClear)
     EXPECT_EQ("\x1b*dA\x1b*pfa0,50 25,50 100,50Z", stream->output);
 }
 
+TEST_F(TestHp2623aVectors, plotsANativeDot)
+{
+    stream->output.clear();
+
+    const bool drawn = workstation->drawMarker({0.5f, 0.5f}, transform, nullptr, GMK_DOT, 1, 1, 0);
+    ASSERT_TRUE(workstation->update());
+
+    ASSERT_TRUE(drawn);
+    EXPECT_EQ("\x1b*m2a1B\x1b*pfa50,50D", stream->output);
+}
+
+TEST_F(TestHp2623aVectors, plotsConsecutiveDotsWithPointPlot)
+{
+    ASSERT_TRUE(workstation->drawMarker({0, 0}, transform, nullptr, GMK_DOT, 1, 0, 0));
+
+    ASSERT_TRUE(workstation->drawMarker({1, 1}, transform, nullptr, GMK_DOT, 1, 0, 0));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*dC\x1b*m1a1B\x1b*m11B\x1b*pfb0,0 100,100Z", stream->output);
+}
+
+TEST_F(TestHp2623aVectors, leavesCrossesForTheSharedMarkerRenderer)
+{
+    const bool drawn = workstation->drawMarker({0.5f, 0.5f}, transform,
+        nullptr, GMK_DIAGONAL_CROSS, 1, 1, 4);
+
+    EXPECT_FALSE(drawn);
+}
+
 class TestHp2393a : public testing::Test
 {
 protected:
