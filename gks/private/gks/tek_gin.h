@@ -9,8 +9,8 @@ enum class TekGinTerminator { Optional, None, Cr, EotCr };
 class TekGin
 {
 public:
-    explicit TekGin(TekGinTerminator terminator = TekGinTerminator::Optional)
-        : terminator(terminator) {}
+    explicit TekGin(TekGinTerminator terminator = TekGinTerminator::Optional,
+        bool wyseReports = false) : terminator(terminator), wyseReports(wyseReports) {}
     void begin(GFunction function, const Gpoint &scale, std::string &output,
         bool cursorValuator = true)
     {
@@ -71,8 +71,13 @@ public:
             static_cast<Gfloat>(address(bytes[1], bytes[2])) * coordinateScale.x,
             static_cast<Gfloat>(address(bytes[3], bytes[4])) * coordinateScale.y};
         // A printable terminator is unambiguous even with a CR report suffix.
-        trigger = !stroke || bytes.front() == '.';
+        const unsigned char key = bytes.front();
+        trigger = !stroke || key == '.' || (wyseReports && key == 0xf1);
         bytes.erase(0, size);
+        if (wyseReports)
+        {
+            output.push_back('\x1f');
+        }
         if (!trigger)
         {
             separatorExpected = terminator == TekGinTerminator::Optional;
@@ -98,6 +103,7 @@ private:
     }
 
     const TekGinTerminator terminator;
+    const bool wyseReports;
     Gpoint coordinateScale{};
     bool active = false;
     bool stroke = false;

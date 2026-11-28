@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/tek_profile.h>
+#include <gks/tek_gin.h>
 
 namespace gks
 {
@@ -12,6 +13,7 @@ struct Wy370Options
 {
     bool twelveBit = false;
     bool escapeDel = false;
+    TekGinTerminator terminator = TekGinTerminator::None;
     Wy370Personality personality = Wy370Personality::Tek;
 };
 

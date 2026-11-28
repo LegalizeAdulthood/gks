@@ -94,7 +94,7 @@ class TekStorageProtocol : public gks::TerminalProtocol
 public:
     TekStorageProtocol(gks::tek::Profile profile, gks::TekGinTerminator terminator,
         std::optional<gks::Wy370Options> wyse = std::nullopt)
-        : gin(terminator), profile(profile), wyse(wyse) {}
+        : gin(terminator, wyse.has_value()), profile(profile), wyse(wyse) {}
 
     void open(std::string &output) override
     {
@@ -132,12 +132,15 @@ public:
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
-        if (!gks::usesGraphicsCursor(prompt.function) && prompt.function != GFN_REQUEST_VALUATOR)
+        if (!gks::usesGraphicsCursor(prompt.function)
+            && (wyse || prompt.function != GFN_REQUEST_VALUATOR))
         {
             output.push_back(alphaMode);
         }
         const Gfloat scale = isEnhanced() ? 4.0f : 1.0f;
-        gin.begin(prompt.function, {scale, scale}, output);
+        const Gpoint coordinateScale = wyse ? Gpoint{639.0f / 1023, 479.0f / 780}
+            : Gpoint{scale, scale};
+        gin.begin(prompt.function, coordinateScale, output, !wyse);
     }
 
     std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
@@ -540,6 +543,16 @@ std::unique_ptr<gks::Workstation> gks::openWy370(const Gconn *connection)
             options.escapeDel = true;
             connection += 11;
         }
+        else if (remaining.substr(0, 6) == "eotcr:")
+        {
+            options.terminator = TekGinTerminator::EotCr;
+            connection += 6;
+        }
+        else if (remaining.substr(0, 3) == "cr:")
+        {
+            options.terminator = TekGinTerminator::Cr;
+            connection += 3;
+        }
         else if (remaining.substr(0, 5) == "ansi:")
         {
             options.personality = Wy370Personality::Ansi;
@@ -563,5 +576,5 @@ std::unique_ptr<gks::Workstation> gks::openWy370WithSink(
 {
     const tek::Profile profile = wy370Profile(options.twelveBit);
     return openCharacterTerminal(std::move(sink),
-        std::make_unique<TekStorageProtocol>(profile, TekGinTerminator::None, options), profile.raster);
+        std::make_unique<TekStorageProtocol>(profile, options.terminator, options), profile.raster);
 }

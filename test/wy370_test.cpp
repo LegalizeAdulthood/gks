@@ -1,4 +1,5 @@
 #include <gks/wy370.h>
+#include <gks/request_input.h>
 
 #include <TestGKSOpen.h>
 #include <hp_test_stream.h>
@@ -307,6 +308,57 @@ TEST_F(TestWy370, doesNotChangeColorForCellsOutsideTheClip)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestWy370, mapsFragmentedGinFromTenBitAddressesInTwelveBitMode)
+{
+    open({true});
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input->begin({GECHO, {}, {}, GFN_REQUEST_LOCATOR}));
+    stream->replies = {"q?", "?8", ","};
+
+    const gks::InputEvent result = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, result.kind);
+    EXPECT_FLOAT_EQ(639, result.position.x);
+    EXPECT_FLOAT_EQ(479, result.position.y);
+
+    input->end();
+}
+
+TEST_F(TestWy370, usesTheRightMouseButtonToFinishAStroke)
+{
+    gks::Wy370Options options;
+    options.terminator = gks::TekGinTerminator::Cr;
+    open(options);
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input->begin({GECHO, {}, {}, GFN_REQUEST_STROKE}));
+    stream->output.clear();
+    stream->replies = {"\xf0    \r", "\xf1!!  \r"};
+    ASSERT_EQ(gks::InputEventKind::Position, input->read().kind);
+    ASSERT_EQ(gks::InputEventKind::Position, input->read().kind);
+
+    const gks::InputEvent result = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Trigger, result.kind);
+    EXPECT_EQ("\x1f\x1b\x1a\x1f", stream->output);
+
+    input->end();
+}
+
+TEST_F(TestWy370, clearsGinBypassAfterCtrlC)
+{
+    open();
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input->begin({GECHO, {}, {}, GFN_REQUEST_LOCATOR}));
+    stream->output.clear();
+    stream->replies = {"\x03"};
+
+    const gks::InputEvent result = input->read();
+    input->end();
+
+    EXPECT_EQ(gks::InputEventKind::Break, result.kind);
+    EXPECT_EQ("\x1f", stream->output);
 }
 
 INSTANTIATE_TEST_SUITE_P(TekCoordinates, TestWy370AddressWidth, testing::Bool());
