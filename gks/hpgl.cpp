@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 
+#include <thread>
 #include <utility>
 
 namespace
@@ -92,6 +94,95 @@ Gint closestPen(const Gcobundl &color)
     }
     return best;
 }
+
+// ESC . B reports free space on the RS-232 transport, outside HP-GL.
+class BufferedHpglSink : public gks::TerminalByteSink
+{
+public:
+    explicit BufferedHpglSink(std::unique_ptr<gks::TerminalByteSink> sink)
+        : sink(std::move(sink)) {}
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        if (credit == 0 && !waitForCredit())
+        {
+            return {0, true};
+        }
+        const std::size_t count = std::min(credit, bytes.size());
+        const gks::TerminalWriteResult result = sink->writeSome(bytes.substr(0, count));
+        if (result.count > count)
+        {
+            return {0, true};
+        }
+        credit -= result.count;
+        return result;
+    }
+
+private:
+    using Clock = std::chrono::steady_clock;
+
+    bool waitForCredit()
+    {
+        const Clock::time_point deadline = Clock::now() + std::chrono::seconds(3);
+        while (Clock::now() < deadline)
+        {
+            if (!gks::writeTerminalBytes(*sink, "\x1b.B"))
+            {
+                return false;
+            }
+            const std::optional<std::size_t> available = readCredit(deadline);
+            if (!available)
+            {
+                return false;
+            }
+            if (*available != 0)
+            {
+                credit = *available;
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return false;
+    }
+
+    std::optional<std::size_t> readCredit(Clock::time_point deadline)
+    {
+        char digits[4]{};
+        std::size_t count = 0;
+        while (Clock::now() < deadline)
+        {
+            char value = 0;
+            const gks::TerminalReadResult result = sink->readSome(&value, 1);
+            if (result.status == gks::TerminalReadStatus::Timeout)
+            {
+                continue;
+            }
+            if (result.status != gks::TerminalReadStatus::Data || result.count != 1)
+            {
+                return std::nullopt;
+            }
+            if (value == '\r')
+            {
+                std::size_t available = 0;
+                const std::from_chars_result parsed = std::from_chars(digits, digits + count, available);
+                if (parsed.ec == std::errc{} && parsed.ptr == digits + count && available <= 1024)
+                {
+                    return available;
+                }
+                return std::nullopt;
+            }
+            if (value < '0' || value > '9' || count == sizeof(digits))
+            {
+                return std::nullopt;
+            }
+            digits[count++] = value;
+        }
+        return std::nullopt;
+    }
+
+    std::unique_ptr<gks::TerminalByteSink> sink;
+    std::size_t credit = 0;
+};
 
 class HpglProtocol : public gks::TerminalProtocol
 {
@@ -459,12 +550,31 @@ std::unique_ptr<gks::Workstation> gks::openHpgl(const Gconn *connection)
         else if (name != "A") { return nullptr; }
         connection += separator + 1;
     }
-    return openHpglWithSink(openTerminalByteStream(connection), paper, automaticFeed);
+    constexpr std::string_view buffer = "buffer:";
+    const bool checkBuffer = std::string_view(connection).substr(0, buffer.size()) == buffer;
+    if (checkBuffer)
+    {
+        connection += buffer.size();
+        constexpr std::string_view duplex = "duplex:";
+        if (std::string_view(connection).substr(0, duplex.size()) != duplex)
+        {
+            return nullptr;
+        }
+    }
+    return openHpglWithSink(openTerminalByteStream(connection), paper, automaticFeed, checkBuffer);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHpglWithSink(
-    std::unique_ptr<TerminalByteSink> sink, HpglPaper paper, bool automaticFeed)
+    std::unique_ptr<TerminalByteSink> sink, HpglPaper paper, bool automaticFeed, bool checkBuffer)
 {
+    if (checkBuffer)
+    {
+        if (!sink || !sink->supportsRead())
+        {
+            return nullptr;
+        }
+        sink = std::make_unique<BufferedHpglSink>(std::move(sink));
+    }
     const Gipoint size = hpglRaster(paper);
     return openCharacterTerminal(std::move(sink), std::make_unique<HpglProtocol>(size, automaticFeed), size);
 }

@@ -30,5 +30,5 @@ constexpr Gipoint hpglRaster(HpglPaper paper)
 
 std::unique_ptr<Workstation> openHpgl(const Gconn *connection);
 std::unique_ptr<Workstation> openHpglWithSink(std::unique_ptr<TerminalByteSink> sink,
-    HpglPaper paper = HpglPaper::A, bool automaticFeed = false);
+    HpglPaper paper = HpglPaper::A, bool automaticFeed = false, bool checkBuffer = false);
 } // namespace gks

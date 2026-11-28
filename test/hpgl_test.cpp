@@ -6,9 +6,11 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <thread>
 
 namespace
 {
@@ -76,6 +78,15 @@ protected:
         const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
         workstation->polyline({first, last}, coordinates, pattern, color, width, nullptr);
         ASSERT_TRUE(workstation->update());
+    }
+
+    void openBuffered(std::deque<std::string> replies)
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        stream->duplex = true;
+        stream->replies = std::move(replies);
+        workstation = gks::openHpglWithSink(std::move(sink), gks::HpglPaper::A, false, true);
     }
 
     void open(gks::HpglPaper paper = gks::HpglPaper::A, bool automaticFeed = false)
@@ -452,6 +463,51 @@ TEST_F(TestHpglGks, redrawsRetainedPrimitivesOnceAfterAFeed)
     EXPECT_LT(firstLine, stream->output.find("PA3185,3185"));
     EXPECT_EQ(0, stream->output.find("PU;AF;"));
     EXPECT_EQ(std::string::npos, stream->output.find("PA796,796", firstLine + 1));
+}
+
+TEST_F(TestHpgl, keepsPlotterCreditQueriesOutsideTheDrawingStream)
+{
+    openBuffered({"0\r", "4", "\r", "1024\r"});
+    ASSERT_TRUE(workstation);
+
+    EXPECT_EQ("\x1b.B\x1b.B" "IN;P" "\x1b.B" "U;PA;", stream->output);
+}
+
+TEST_F(TestHpgl, rejectsMalformedBufferCredit)
+{
+    openBuffered({"1025\r"});
+
+    EXPECT_FALSE(workstation);
+}
+
+class UnresponsiveHpglSink : public Hp2393aStream
+{
+public:
+    bool supportsRead() const override { return true; }
+
+    gks::TerminalReadResult readSome([[maybe_unused]] char *bytes,
+        [[maybe_unused]] std::size_t capacity) override
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        return {gks::TerminalReadStatus::Timeout, 0};
+    }
+};
+
+TEST(TestHpglConnection, timesOutAnUnansweredCreditRequest)
+{
+    std::unique_ptr<UnresponsiveHpglSink> sink = std::make_unique<UnresponsiveHpglSink>();
+
+    std::unique_ptr<gks::Workstation> workstation =
+        gks::openHpglWithSink(std::move(sink), gks::HpglPaper::A, false, true);
+
+    EXPECT_FALSE(workstation);
+}
+
+TEST_F(TestHpgl, rejectsADisconnectDuringACreditReply)
+{
+    openBuffered({"10"});
+
+    EXPECT_FALSE(workstation);
 }
 
 } // namespace
