@@ -96,7 +96,10 @@ public:
         return ColorRead::Unavailable;
     }
     virtual bool supportsPixelReadback() const { return false; }
-    virtual bool canReadPixelsDuringInput() const { return false; }
+    virtual bool canReadPixelsFromStream(bool inputActive, [[maybe_unused]] bool outputPending) const
+    {
+        return !inputActive;
+    }
     virtual bool readPixels([[maybe_unused]] Gipoint upperLeft,
         [[maybe_unused]] Gipoint dimensions, [[maybe_unused]] Gint *colors,
         [[maybe_unused]] std::size_t stride) const { return false; }

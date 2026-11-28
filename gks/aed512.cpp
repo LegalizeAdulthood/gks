@@ -319,7 +319,11 @@ public:
     }
 
     bool supportsPixelReadback() const override { return true; }
-    bool canReadPixelsDuringInput() const override { return cursor.canReadPixels(); }
+    bool canReadPixelsFromStream(bool inputActive, bool outputPending) const override
+    {
+        return (!inputActive || cursor.canReadPixels())
+            && (!outputPending || profile.model == gks::aed::Model::Aed512);
+    }
 
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *indices,
         std::size_t stride) const override

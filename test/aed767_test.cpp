@@ -756,6 +756,64 @@ TEST_F(TestAed767Tablet, requestsTabletReportsOnDemandInSampleMode)
     EXPECT_NE(std::string::npos, stream->output.find('|'));
 }
 
+TEST_F(TestAed767, keepsUntransmittedCapOutOfNativePixelQueries)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    ASSERT_TRUE(workstation->drawMarker({520, 520}, pixels, nullptr, GMK_DOT, 1, 255, 0));
+    stream->replies = {std::string(1, '\xff')};
+    stream->output.clear();
+    Gint index = -1;
+
+    ASSERT_TRUE(workstation->readPixels({520, 520}, {1, 1}, &index, 1));
+
+    EXPECT_EQ(0, index);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestAed767Gks, updatesAnAsapPaletteWithoutReplayingRetainedGeometry)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint points[]{{0.89f, 0.89f}, {0.99f, 0.99f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    stream->output.clear();
+    Gcobundl color{1, 0.5f, 0};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 255, &color));
+
+    EXPECT_EQ(std::string("K\xff\x01\xff\x80\0", 6), stream->output);
+}
+
+TEST_F(TestAed767Gks, replaysRetainedIndexedCellArrays)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Grect rect{{510.25f / 574, 520.25f / 574}, {512.25f / 574, 519.25f / 574}};
+    Gidim dimensions{2, 1};
+    Gint indices[]{27, 255};
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rect, &dimensions, indices));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    ASSERT_FALSE(stream->output.empty());
+    EXPECT_EQ('~', stream->output.front());
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("\x1b\xff", 2)));
+}
+
+TEST_F(TestAed767Type, advertisesTheEightPlaneColorTable)
+{
+    Gcofac colors{};
+    Gint count = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorfacil(GWSTYPE_AED767, 0, &count, &colors));
+
+    EXPECT_EQ(256, count);
+    EXPECT_EQ(GCOLOR, colors.coavail);
+}
+
 TEST_F(TestAed767, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

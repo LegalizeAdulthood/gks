@@ -580,8 +580,8 @@ public:
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
         std::size_t stride) const override
     {
-        if ((!inputActive || protocol->canReadPixelsDuringInput())
-            && !needsRecovery && sink->supportsRead())
+        if (!needsRecovery && sink->supportsRead()
+            && protocol->canReadPixelsFromStream(inputActive, !pending.empty()))
         {
             return protocol->readPixelsFromStream(*sink, upperLeft, dimensions, colors, stride);
         }

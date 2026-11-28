@@ -393,6 +393,7 @@ struct WorkstationType
     Gnumdev inputDevices{};
     bool usesTekPanelPatterns = false;
     bool redrawOnColorChange = false;
+    bool presentsColorChanges = false;
     Gint maxChoices = 9;
 };
 
@@ -571,6 +572,7 @@ WorkstationType aedWorkstationType(Gwstype id, Gipoint raster, gks::WorkstationF
     WorkstationType type = polylineWorkstation(id, raster.x, raster.y, std::move(open),
         {256, GCOLOR, 256}, gks::aedPalette.data());
     type.realizeColor = gks::realizeAedColor;
+    type.presentsColorChanges = id == GWSTYPE_AED767;
     type.description.textFacilities = gks::terminalTextFacilities();
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.lineFacilities.widths = gks::aed512MaxLineWidth;
@@ -4515,6 +4517,10 @@ Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
                 state.redrawNeeded = true;
                 return presentWorkstationOutput(state, GFN_SET_COLOR_REPRESENTATION);
             }
+        }
+        if (type.presentsColorChanges)
+        {
+            return presentWorkstationOutput(state, GFN_SET_COLOR_REPRESENTATION);
         }
     }
     return status;
