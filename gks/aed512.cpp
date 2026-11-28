@@ -611,7 +611,7 @@ private:
         Gint *indices, std::size_t stride) const
     {
         const std::size_t count = static_cast<std::size_t>(dimensions.x) * dimensions.y;
-        const bool useRuns = count > 8;
+        const bool useRuns = shouldReadRuns(upperLeft, dimensions, count);
         std::string command;
         suspendCursor(command);
         const std::optional<Position> previous = cap.current();
@@ -640,6 +640,25 @@ private:
                 [](char pixel) { return static_cast<unsigned char>(pixel); });
         }
         return true;
+    }
+
+    bool shouldReadRuns(Gipoint upperLeft, Gipoint dimensions, std::size_t count) const
+    {
+        if (count <= 8)
+        {
+            return false;
+        }
+        if (profile.model != gks::aed::Model::Aed1024)
+        {
+            return true;
+        }
+        // The shadow estimates wire size only. Replies always come from the device.
+        std::vector<Gint> pixels(count);
+        if (!shadow.read(upperLeft, dimensions, pixels.data(), dimensions.x))
+        {
+            return true;
+        }
+        return encodePixelRuns(pixels.data(), pixels.data() + count).size() + 1 < count;
     }
 
     bool restoreReadPosition(gks::TerminalByteSink &sink, const std::optional<Position> &previous) const

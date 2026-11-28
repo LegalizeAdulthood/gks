@@ -416,6 +416,51 @@ TEST_F(TestAed1024, emitsARawCountedRowOf1024Pixels)
     EXPECT_EQ('\xff', stream->output.back());
 }
 
+TEST_F(TestAed1024, readsKnownVariedRegionsAsRawScans)
+{
+    const gks::CellArray cells{{{1000, 760}, {1010, 759}}, {10, 1}, 10,
+        {0, 255, 0, 255, 0, 255, 0, 255, 0, 255}, {}};
+    workstation->cellArray(cells, pixels);
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+    stream->replies = {std::string("\0\xff\0\xff", 4), std::string("\0\xff\0\xff\0\xffK", 7)};
+    std::array<Gint, 10> indices{};
+
+    ASSERT_TRUE(workstation->readPixels({1000, 760}, {10, 1}, indices.data(), indices.size()));
+
+    EXPECT_EQ((std::array<Gint, 10>{0, 255, 0, 255, 0, 255, 0, 255, 0, 255}), indices);
+    EXPECT_EQ(std::string("Q\x32\xe8\xf8r\x32\xf1\xf8t", 9), stream->output);
+    ASSERT_FALSE(stream->replies.empty());
+    EXPECT_EQ("K", stream->replies.front());
+}
+
+TEST_F(TestAed1024, readsTheRightEdgeOfTheAlternateWindow)
+{
+    std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+    Hp2393aStream *alternate = sink.get();
+    alternate->duplex = true;
+    const std::unique_ptr<gks::Workstation> ws = gks::openAed1024WithSink(std::move(sink), 768);
+    ASSERT_TRUE(ws);
+    alternate->output.clear();
+    alternate->replies = {std::string(1, '\xff')};
+    Gint color = -1;
+
+    ASSERT_TRUE(ws->readPixels({1023, 767}, {1, 1}, &color, 1));
+
+    EXPECT_EQ(255, color);
+    EXPECT_EQ(std::string("Q\x32\xff\xffY", 5), alternate->output);
+}
+
+TEST_F(TestAed1024, rejectsRowsOutsideTheVisibleWindow)
+{
+    Gint color = -1;
+    stream->output.clear();
+
+    EXPECT_FALSE(workstation->readPixels({1023, 767}, {1, 1}, &color, 1));
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();
