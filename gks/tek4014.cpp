@@ -33,7 +33,8 @@ enum class TekStorageModel { tek4010, tek4014, enhanced4014, whizzard4014, enhan
 class TekStorageProtocol : public gks::TerminalProtocol
 {
 public:
-    explicit TekStorageProtocol(TekStorageModel model) : model(model) {}
+    TekStorageProtocol(TekStorageModel model, gks::TekGinTerminator terminator)
+        : gin(terminator), model(model) {}
 
     void open(std::string &output) override
     {
@@ -43,7 +44,7 @@ public:
 
     void outputCompleted(bool written) override { vectorMode.outputCompleted(written); }
 
-    bool supportsRequests() const override { return !whizzardEmulation(); }
+    bool supportsRequests() const override { return true; }
     bool supportsContinuousInput() const override { return supportsRequests(); }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
@@ -210,10 +211,6 @@ private:
         return model == TekStorageModel::enhanced4014 || model == TekStorageModel::enhancedWhizzard4014;
     }
 
-    bool whizzardEmulation() const
-    {
-        return model == TekStorageModel::whizzard4014 || model == TekStorageModel::enhancedWhizzard4014;
-    }
 
     bool hasNativeLineStyles() const { return model == TekStorageModel::enhanced4014; }
 
@@ -336,18 +333,34 @@ std::unique_ptr<gks::Workstation> gks::openTek4014Enhanced(const Gconn *connecti
     return openTek4014WithSink(openTerminalByteStream(connection), GWSTYPE_TEK4014_ENHANCED);
 }
 
+static std::unique_ptr<gks::Workstation> openWhizzardEmulation(const Gconn *connection, Gwstype type)
+{
+    if (connection && std::string_view(connection).substr(0, 6) == "eotcr:")
+    {
+        return gks::openTek4014WithSink(gks::openTerminalByteStream(connection + 6), type,
+            gks::TekGinTerminator::EotCr);
+    }
+    if (connection && std::string_view(connection).substr(0, 3) == "cr:")
+    {
+        return gks::openTek4014WithSink(gks::openTerminalByteStream(connection + 3), type,
+            gks::TekGinTerminator::Cr);
+    }
+    return gks::openTek4014WithSink(gks::openTerminalByteStream(connection), type,
+        gks::TekGinTerminator::None);
+}
+
 std::unique_ptr<gks::Workstation> gks::openWhizzardTek4014(const Gconn *connection)
 {
-    return openTek4014WithSink(openTerminalByteStream(connection), GWSTYPE_WHIZZARD1645_TEK4014);
+    return openWhizzardEmulation(connection, GWSTYPE_WHIZZARD1645_TEK4014);
 }
 
 std::unique_ptr<gks::Workstation> gks::openWhizzardTek4014Enhanced(const Gconn *connection)
 {
-    return openTek4014WithSink(openTerminalByteStream(connection), GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED);
+    return openWhizzardEmulation(connection, GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
-    std::unique_ptr<TerminalByteSink> sink, Gwstype type)
+    std::unique_ptr<gks::TerminalByteSink> sink, Gwstype type, TekGinTerminator terminator)
 {
     TekStorageModel model = TekStorageModel::tek4014;
     if (type == GWSTYPE_TEK4010)
@@ -366,5 +379,5 @@ std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
     {
         model = TekStorageModel::enhancedWhizzard4014;
     }
-    return openCharacterTerminal(std::move(sink), std::make_unique<TekStorageProtocol>(model));
+    return openCharacterTerminal(std::move(sink), std::make_unique<TekStorageProtocol>(model, terminator));
 }

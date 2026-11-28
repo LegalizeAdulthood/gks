@@ -1071,14 +1071,36 @@ Gipoint gks::WhizzardGeometry::vectorAddress(Gpoint point) const
         (static_cast<Gint>(std::lround(point.y)) - height / 2) * pitch};
 }
 
+static std::unique_ptr<gks::Workstation> openNativeWhizzard(const Gconn *connection,
+    gks::WhizzardGeometry geometry)
+{
+    constexpr std::array<std::pair<std::string_view, ReplyTerminator>, 3> options{{
+        {"crlf:", ReplyTerminator::CrLf},
+        {"creot:", ReplyTerminator::CrEot},
+        {"cretx:", ReplyTerminator::CrEtx}
+    }};
+    if (connection)
+    {
+        for (const std::pair<std::string_view, ReplyTerminator> &option : options)
+        {
+            if (std::string_view(connection).substr(0, option.first.size()) == option.first)
+            {
+                return gks::openWhizzardWithSink(gks::openTerminalByteStream(connection + option.first.size()),
+                    geometry, option.second);
+            }
+        }
+    }
+    return gks::openWhizzardWithSink(gks::openTerminalByteStream(connection), geometry);
+}
+
 std::unique_ptr<gks::Workstation> gks::openWhizzard(const Gconn *connection)
 {
-    return openWhizzardWithSink(openTerminalByteStream(connection));
+    return openNativeWhizzard(connection, whizzard1024);
 }
 
 std::unique_ptr<gks::Workstation> gks::openWhizzard1280(const Gconn *connection)
 {
-    return openWhizzardWithSink(openTerminalByteStream(connection), whizzard1280);
+    return openNativeWhizzard(connection, whizzard1280);
 }
 
 std::unique_ptr<gks::Workstation> gks::openWhizzardWithSink(

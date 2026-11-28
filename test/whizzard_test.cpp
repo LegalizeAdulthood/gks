@@ -10,6 +10,51 @@
 
 #include <algorithm>
 #include <deque>
+#include <ostream>
+
+namespace gks
+{
+void PrintTo(const WhizzardGeometry &geometry, std::ostream *output)
+{
+    *output << geometry.width << " by " << geometry.height
+        << " pixels, pitch " << geometry.pitch;
+}
+
+void PrintTo(InputEventKind kind, std::ostream *output)
+{
+    const char *name = "";
+    switch (kind)
+    {
+    case InputEventKind::Position: name = "Position"; break;
+    case InputEventKind::Key: name = "Key"; break;
+    case InputEventKind::Choice: name = "Choice"; break;
+    case InputEventKind::Valuator: name = "Valuator"; break;
+    case InputEventKind::CursorLeft: name = "CursorLeft"; break;
+    case InputEventKind::CursorRight: name = "CursorRight"; break;
+    case InputEventKind::Trigger: name = "Trigger"; break;
+    case InputEventKind::Break: name = "Break"; break;
+    case InputEventKind::Closed: name = "Closed"; break;
+    case InputEventKind::Failed: name = "Failed"; break;
+    case InputEventKind::Idle: name = "Idle"; break;
+    }
+    *output << name;
+}
+
+namespace whizzard
+{
+void PrintTo(ReplyTerminator terminator, std::ostream *output)
+{
+    constexpr const char *names[]{"CR", "CR LF", "CR EOT", "CR ETX"};
+    *output << names[static_cast<unsigned>(terminator)];
+}
+
+void PrintTo(ReplyState state, std::ostream *output)
+{
+    constexpr const char *names[]{"Incomplete", "Ready", "Invalid"};
+    *output << names[static_cast<unsigned>(state)];
+}
+}
+}
 
 namespace
 {
@@ -682,6 +727,70 @@ TEST_P(TestWhizzardTek, leavesUnsupportedBackgroundVectorsOutOfTheStream)
 
 INSTANTIATE_TEST_SUITE_P(Compatibility, TestWhizzardTek,
     testing::Values(GWSTYPE_WHIZZARD1645_TEK4014, GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED));
+
+struct WhizzardGinCase
+{
+    gks::TekGinTerminator terminator;
+    std::string suffix;
+};
+
+class TestWhizzardGin : public testing::TestWithParam<WhizzardGinCase>
+{
+};
+
+TEST_P(TestWhizzardGin, decodesAnEnhancedReportAndItsConfiguredSuffix)
+{
+    std::unique_ptr<WhizzardStream> sink = std::make_unique<WhizzardStream>();
+    WhizzardStream *stream = sink.get();
+    stream->duplex = true;
+    stream->replies = {"a!0!0"};
+    if (!GetParam().suffix.empty())
+    {
+        stream->replies.push_back(GetParam().suffix);
+    }
+    std::unique_ptr<gks::Workstation> workstation = gks::openTek4014WithSink(std::move(sink),
+        GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED, GetParam().terminator);
+    ASSERT_TRUE(workstation);
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GECHO, {0, 1000, 0, 1000}}));
+
+    const gks::InputEvent event = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, event.kind);
+    EXPECT_FLOAT_EQ(192, event.position.x);
+    EXPECT_TRUE(stream->replies.empty());
+    input->end();
+}
+
+INSTANTIATE_TEST_SUITE_P(EmulationTerminators, TestWhizzardGin, testing::Values(
+    WhizzardGinCase{gks::TekGinTerminator::None, ""},
+    WhizzardGinCase{gks::TekGinTerminator::Cr, "\r"},
+    WhizzardGinCase{gks::TekGinTerminator::EotCr, "\x04\r"}),
+    ([](const testing::TestParamInfo<WhizzardGinCase> &info) {
+        constexpr const char *names[]{"None", "Cr", "EotCr"};
+        return names[info.index];
+    }));
+
+TEST(TestWhizzardGin, restoresAlphaAfterCancelledGin)
+{
+    std::unique_ptr<WhizzardStream> sink = std::make_unique<WhizzardStream>();
+    WhizzardStream *stream = sink.get();
+    stream->duplex = true;
+    stream->replies = {"\x1b"};
+    std::unique_ptr<gks::Workstation> workstation = gks::openTek4014WithSink(std::move(sink),
+        GWSTYPE_WHIZZARD1645_TEK4014);
+    ASSERT_TRUE(workstation);
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GECHO, {0, 100, 0, 100}}));
+    ASSERT_EQ(gks::InputEventKind::Break, input->read().kind);
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_EQ("\x1f", stream->output);
+}
 
 class TestWhizzardFill : public TestWhizzard
 {

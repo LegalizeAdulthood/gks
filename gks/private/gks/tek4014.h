@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/workstation.h>
+#include <gks/tek_gin.h>
 
 namespace gks
 {
@@ -21,5 +22,5 @@ std::unique_ptr<Workstation> openTek4014Enhanced(const Gconn *connection);
 std::unique_ptr<Workstation> openWhizzardTek4014(const Gconn *connection);
 std::unique_ptr<Workstation> openWhizzardTek4014Enhanced(const Gconn *connection);
 std::unique_ptr<Workstation> openTek4014WithSink(std::unique_ptr<TerminalByteSink> sink,
-    Gwstype type = GWSTYPE_TEK4014);
+    Gwstype type = GWSTYPE_TEK4014, TekGinTerminator terminator = TekGinTerminator::Optional);
 }
