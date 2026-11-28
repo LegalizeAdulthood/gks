@@ -571,6 +571,10 @@ public:
         {
             return true;
         }
+        if (!protocol->canClear())
+        {
+            return false;
+        }
         prepareOutput();
         protocol->clear(pending);
         if (!update())

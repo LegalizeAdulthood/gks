@@ -45,11 +45,11 @@ protected:
         ASSERT_TRUE(workstation->update());
     }
 
-    void open(gks::HpglPaper paper = gks::HpglPaper::A)
+    void open(gks::HpglPaper paper = gks::HpglPaper::A, bool automaticFeed = false)
     {
         std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
         stream = sink.get();
-        workstation = gks::openHpglWithSink(std::move(sink), paper);
+        workstation = gks::openHpglWithSink(std::move(sink), paper, automaticFeed);
         ASSERT_TRUE(workstation);
     }
 };
@@ -339,6 +339,39 @@ TEST_F(TestHpgl, clipsCellsWithoutRepositioningTheIndexedGrid)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_EQ("SP3;PA30,54;PD49,54;PU;", stream->output);
+}
+
+TEST_F(TestHpgl, refusesToClearAnInkedSingleSheet)
+{
+    open();
+    line({10, 20}, {30, 40});
+    stream->output.clear();
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestHpgl, clearsAnEmptySheetWithoutMovingIt)
+{
+    open();
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestHpgl, advancesAnInkedSheetOnlyWithTheExplicitFeedProfile)
+{
+    open(gks::HpglPaper::A, true);
+    line({10, 20}, {30, 40});
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ("PU;AF;", stream->output);
 }
 
 } // namespace

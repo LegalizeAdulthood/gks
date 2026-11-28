@@ -96,7 +96,7 @@ Gint closestPen(const Gcobundl &color)
 class HpglProtocol : public gks::TerminalProtocol
 {
 public:
-    explicit HpglProtocol(Gipoint size) : size(size) {}
+    HpglProtocol(Gipoint size, bool automaticFeed) : size(size), automaticFeed(automaticFeed) {}
 
     void open(std::string &output) override
     {
@@ -289,9 +289,24 @@ public:
         labelDirection.outputCompleted(written);
         labelSize.outputCompleted(written);
         solidFill.outputCompleted(written);
+        if (written)
+        {
+            hasInk = queuedInk || (hasInk && !queuedAdvance);
+        }
+        queuedInk = false;
+        queuedAdvance = false;
     }
 
-    void clear([[maybe_unused]] std::string &output) override {}
+    bool canClear() const override { return !hasInk || automaticFeed; }
+
+    void clear(std::string &output) override
+    {
+        if (hasInk)
+        {
+            output.append("PU;AF;");
+            queuedAdvance = true;
+        }
+    }
     void close(std::string &output) override { output.append("PU;SP0;"); }
     void resynchronize(std::string &output) override { open(output); }
 
@@ -344,6 +359,7 @@ private:
         {
             return false;
         }
+        queuedInk = true;
         const Gint slot = inkSlots[color];
         if (selectedPen.select(slot))
         {
@@ -373,6 +389,10 @@ private:
     }
 
     const Gipoint size;
+    const bool automaticFeed;
+    bool hasInk = false;
+    bool queuedAdvance = false;
+    mutable bool queuedInk = false;
     gks::TerminalAttribute<Gint> linePattern;
     gks::TerminalAttribute<bool> solidFill;
     mutable gks::TerminalAttribute<bool> labelDirection;
@@ -421,8 +441,8 @@ std::unique_ptr<gks::Workstation> gks::openHpgl(const Gconn *connection)
 }
 
 std::unique_ptr<gks::Workstation> gks::openHpglWithSink(
-    std::unique_ptr<TerminalByteSink> sink, HpglPaper paper)
+    std::unique_ptr<TerminalByteSink> sink, HpglPaper paper, bool automaticFeed)
 {
     const Gipoint size = hpglRaster(paper);
-    return openCharacterTerminal(std::move(sink), std::make_unique<HpglProtocol>(size), size);
+    return openCharacterTerminal(std::move(sink), std::make_unique<HpglProtocol>(size, automaticFeed), size);
 }
