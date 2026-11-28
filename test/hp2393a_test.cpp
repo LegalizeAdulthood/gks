@@ -1596,3 +1596,92 @@ TEST_F(TestHp2397aCells, clipsAPointCellAtTheHighRasterEdge)
     EXPECT_EQ("\x1b*m2a7x11B\x1b*pfb639,399Z", stream->output);
 }
 }
+
+namespace
+{
+TEST_F(TestHp2397aCells, exposesDeterministicPixelInquiries)
+{
+    const bool supported = workstation->supportsPixelReadback();
+
+    EXPECT_TRUE(supported);
+}
+
+TEST_F(TestHp2397aCells, readsClippedRowsInIndexOrder)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    cells.dimensions = {1, 2};
+    cells.colors = {7, 2};
+    cells.clip = Glimit{0.1875f, 1, 0, 1};
+    Gint indices[2]{-1, -1};
+
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+    const bool read = workstation->readPixels({3, 5}, {1, 2}, indices, 1);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(7, indices[0]);
+    EXPECT_EQ(2, indices[1]);
+}
+
+TEST_F(TestHp2397aCells, retainsWrittenIndicesAfterPaletteChanges)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+    workstation->setColor(7, {0.2f, 0.7f, 1});
+    Gint index = -1;
+
+    ASSERT_TRUE(workstation->update());
+    const bool read = workstation->readPixels({2, 6}, {1, 1}, &index, 1);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(7, index);
+}
+
+TEST_F(TestHp2397aCells, marksCoverageUnknownAfterAPartialWrite)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+    stream->failNextWrite = true;
+    cells.colors = {2};
+    Gint index = -1;
+
+    workstation->cellArray(cells, cellTransform);
+    ASSERT_FALSE(workstation->update());
+    const bool read = workstation->readPixels({2, 6}, {1, 1}, &index, 1);
+
+    EXPECT_FALSE(read);
+}
+
+TEST_F(TestHp2397aOpen, readsTheClearedBackgroundIndexThroughGks)
+{
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    const Gpoint point{0.5f, 0.5f};
+    Gint index = -1;
+
+    const Gint status = ginqpixel(wsId, &point, &index);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(0, index);
+}
+}
+
+namespace
+{
+TEST_F(TestHp2397aOpen, readsTheReplayedCellAtTheNewViewport)
+{
+    Glimit viewport{0, 16, 0, 16};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Grect rectangle{{0.25f, 0.75f}, {0.75f, 0.25f}};
+    Gidim size{1, 1};
+    Gint mix = 5;
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &size, &mix));
+    viewport = {0, 8, 0, 8};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const Gpoint point{0.5f, 0.5f};
+    Gint index = -1;
+
+    const Gint status = ginqpixel(wsId, &point, &index);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(5, index);
+}
+}

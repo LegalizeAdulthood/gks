@@ -671,7 +671,6 @@ public:
 
     bool supportsRequests() const override { return false; }
     bool supportsContinuousInput() const override { return false; }
-    bool supportsPixelReadback() const override { return false; }
     void clear(std::string &output) override
     {
         if (backgroundPen.select(true))
