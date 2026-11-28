@@ -586,6 +586,37 @@ ColorLevels hp2397aColorLevels(const Gcobundl &color)
     return {level(color.red), level(color.green), level(color.blue)};
 }
 
+using DitherDensities = std::array<int, 3>;
+
+std::optional<DitherDensities> realizeDither(const std::array<Gint, 16> &tile)
+{
+    // Section 3-62 gives the screen order. Device coordinates start at the bottom.
+    static constexpr int priority[]{11, 7, 10, 6, 3, 15, 2, 14, 9, 5, 12, 8, 1, 13, 4, 16};
+    DitherDensities densities{};
+    for (std::size_t plane = 0; plane < densities.size(); ++plane)
+    {
+        const int weight = 1 << plane;
+        densities[plane] = static_cast<int>(std::count_if(tile.begin(), tile.end(),
+            [weight](Gint index) { return (index & weight) != 0; }));
+    }
+    for (std::size_t cell = 0; cell < tile.size(); ++cell)
+    {
+        int index = 0;
+        for (std::size_t plane = 0; plane < densities.size(); ++plane)
+        {
+            if (priority[cell] <= densities[plane])
+            {
+                index |= 1 << plane;
+            }
+        }
+        if (index != tile[cell])
+        {
+            return std::nullopt;
+        }
+    }
+    return densities;
+}
+
 class Hp2397aProtocol : public Hp239xProtocol
 {
 public:
@@ -618,6 +649,8 @@ public:
         backgroundPen.outputCompleted(written);
         boundaryPen.outputCompleted(written);
         secondaryPen.outputCompleted(written);
+        ditherDefinition.outputCompleted(written);
+        userDither.outputCompleted(written);
         for (gks::TerminalAttribute<ColorLevels> &entry : palette)
         {
             entry.outputCompleted(written);
@@ -683,7 +716,7 @@ private:
         const std::optional<std::array<Gint, 64>> tile = indexedTile<8>(area, transform, scale);
         if (!tile)
         {
-            return false;
+            return fillDitheredPolygon(area, transform, scale, output);
         }
         const auto [low, high] = std::minmax_element(tile->begin(), tile->end());
         if (std::any_of(tile->begin(), tile->end(),
@@ -708,6 +741,41 @@ private:
         return true;
     }
 
+    bool fillDitheredPolygon(const gks::FillArea &area, const Gtran &transform,
+        Gfloat scale, std::string &output)
+    {
+        const std::optional<std::array<Gint, 16>> tile = indexedTile<4>(area, transform, scale);
+        const std::optional<DitherDensities> densities = tile ? realizeDither(*tile) : std::nullopt;
+        if (!densities)
+        {
+            return false;
+        }
+
+        invalidateGraphics();
+        std::string parameters;
+        selectMode('2', parameters);
+        if (ditherDefinition.select(*densities))
+        {
+            static constexpr std::string_view fraction[]{
+                "0", ".0625", ".125", ".1875", ".25", ".3125", ".375", ".4375",
+                ".5", ".5625", ".625", ".6875", ".75", ".8125", ".875", ".9375", "1"
+            };
+            const DitherDensities &levels = *densities;
+            parameters.append(fraction[levels[0]]).push_back(',');
+            parameters.append(fraction[levels[1]]).push_back(',');
+            parameters.append(fraction[levels[2]]).push_back('v');
+        }
+        if (userDither.select(true))
+        {
+            parameters.append("1w");
+        }
+        prepareFill(parameters);
+        selectAreaPattern(0, parameters);
+        gks::hp::appendModeCommand(parameters, output);
+        appendPolygon(area.points, transform, scale, output);
+        return true;
+    }
+
     void prepareFill(std::string &parameters) override
     {
         if (boundaryPen.select(false))
@@ -719,6 +787,8 @@ private:
     gks::TerminalAttribute<bool> backgroundPen;
     gks::TerminalAttribute<bool> boundaryPen;
     gks::TerminalAttribute<Gint> secondaryPen;
+    gks::TerminalAttribute<DitherDensities> ditherDefinition;
+    gks::TerminalAttribute<bool> userDither;
 
     void appendPaletteEntry(std::size_t index, const ColorLevels &levels, std::string &output)
     {

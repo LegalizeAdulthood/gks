@@ -1470,3 +1470,60 @@ TEST_F(TestHp2397aType, exposesThePredefinedCheckerboard)
     EXPECT_EQ(0, colors[1]);
 }
 }
+
+namespace
+{
+class TestHp2397aDither : public TestHp2397aFill
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2397aFill::SetUp());
+        area.interior = GPATTERN;
+        area.patternWidth = {0.04f, 0};
+        area.patternHeight = {0, 0.04f};
+        area.indexedPattern = std::make_shared<gks::IndexedPattern>(gks::IndexedPattern{{4, 4},
+            {0, 1, 0, 1, 3, 0, 3, 0, 0, 1, 0, 1, 3, 0, 3, 0}});
+        stream->output.clear();
+    }
+};
+
+TEST_F(TestHp2397aDither, usesNativeDensitiesForMatchingIndices)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m2a.5,.25,0v1wh0G\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+
+TEST_F(TestHp2397aDither, preservesTheDitherDefinitionBetweenFills)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+
+TEST_F(TestHp2397aDither, usesHostSpansForAMismatchedPhase)
+{
+    area.patternReference = {0.01f, 0};
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfb"));
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
+}
+
+TEST_F(TestHp2397aDither, restoresTheSolidAreaSelection)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    area.indexedPattern.reset();
+    area.interior = GSOLID;
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m5x1G\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+}
