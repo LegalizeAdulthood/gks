@@ -75,7 +75,35 @@ public:
         device = peripheralFor(function);
         echo = prompt.echo == GECHO ? 1u : 0u;
         queued.clear();
-        request(output);
+        mode = prompt.mode;
+        queryPending = false;
+        strokeButton = false;
+        if (mode == GSAMPLE)
+        {
+            enableSample(output);
+        }
+        else
+        {
+            request(output);
+        }
+    }
+
+    void poll(std::string &output)
+    {
+        if (mode != GSAMPLE || queryPending || !queued.empty())
+        {
+            return;
+        }
+        const unsigned kind = static_cast<unsigned>(device);
+        if (device == Peripheral::Valuator || device == Peripheral::Pick)
+        {
+            command(output, {0x32, kind, 0});
+        }
+        else
+        {
+            command(output, {0x32, kind});
+        }
+        queryPending = true;
     }
 
     void end(std::string &output)
@@ -115,6 +143,21 @@ public:
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
+        if (mode == GSAMPLE)
+        {
+            queryPending = false;
+            if (!decodeSample(reply, output))
+            {
+                return InputEvent{InputEventKind::Failed, {}};
+            }
+            if (queued.empty())
+            {
+                return InputEvent{InputEventKind::Idle, {}};
+            }
+            const InputEvent event = queued.front();
+            queued.pop_front();
+            return event;
+        }
         if (reply.empty())
         {
             return InputEvent{function == GFN_REQUEST_STROKE ? InputEventKind::Trigger
@@ -145,6 +188,73 @@ public:
     }
 
 private:
+    void enableSample(std::string &output) const
+    {
+        const unsigned kind = static_cast<unsigned>(device);
+        switch (device)
+        {
+        case Peripheral::Valuator:
+            command(output, {0x30, kind, 0, 0});
+            break;
+        case Peripheral::Keyboard:
+            command(output, {0x30, kind, 2u | echo});
+            break;
+        case Peripheral::FunctionKeys:
+            command(output, {0x30, kind, 0});
+            break;
+        default:
+            command(output, {0x30, kind, echo});
+            break;
+        }
+    }
+
+    bool decodeSample(std::string_view reply, std::string &output)
+    {
+        if (reply.empty() || !isGroup(reply.front()))
+        {
+            return false;
+        }
+        const unsigned status = decodeGroup(reply.front());
+        if (device != Peripheral::Joystick && reply.size() == 1 && (status & 0x20) != 0)
+        {
+            if (device == Peripheral::Pick)
+            {
+                device = Peripheral::Joystick;
+                enableSample(output);
+            }
+            return true;
+        }
+        if (device == Peripheral::Joystick && function == GFN_REQUEST_STROKE)
+        {
+            const bool pressed = (status & 1) != 0;
+            const bool capture = pressed && !strokeButton;
+            strokeButton = pressed;
+            return capture ? decodeMeasure(reply) : reply.size() == 6
+                && std::all_of(reply.begin(), reply.end(), isGroup);
+        }
+        if (device != Peripheral::FunctionKeys)
+        {
+            return decodeMeasure(reply);
+        }
+        if (reply.size() != 10 || !std::all_of(reply.begin(), reply.end(), isGroup))
+        {
+            return false;
+        }
+        const unsigned pressed = ((decodeGroup(reply[1]) & 15) << 12)
+            | (decodeGroup(reply[2]) << 6) | decodeGroup(reply[3]);
+        Gint choice = 0;
+        for (unsigned index = 0; index < 16; ++index)
+        {
+            if ((pressed & (1u << index)) != 0)
+            {
+                choice = static_cast<Gint>(index) + 1;
+                break;
+            }
+        }
+        queued.push_back({gks::InputEventKind::Choice, {}, {}, {}, choice});
+        return true;
+    }
+
     void request(std::string &output) const
     {
         const unsigned kind = static_cast<unsigned>(device);
@@ -252,6 +362,9 @@ private:
     GFunction function = GFN_REQUEST_LOCATOR;
     Peripheral device = Peripheral::Joystick;
     unsigned echo = 0;
+    Gimode mode = GREQUEST;
+    bool queryPending = false;
+    bool strokeButton = false;
     std::deque<gks::InputEvent> queued;
 };
 
@@ -263,6 +376,10 @@ public:
           input(geometry, terminator) {}
 
     bool supportsRequests() const override { return true; }
+    bool supportsContinuousInput() const override { return true; }
+    bool supportsEventInput() const override { return false; }
+
+    void pollInput(std::string &output) override { input.poll(output); }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {

@@ -386,6 +386,7 @@ struct WorkstationType
     Gnumdev inputDevices{};
     bool usesTekPanelPatterns = false;
     bool redrawOnColorChange = false;
+    Gint maxChoices = 9;
 };
 
 static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
@@ -560,6 +561,7 @@ WorkstationType whizzardWorkstationType(Gwstype id, gks::WhizzardGeometry geomet
     type.description.textFacilities = gks::terminalTextFacilities();
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.realizeColor = gks::realizeWhizzardColor;
+    type.maxChoices = 16;
     type.redrawOnColorChange = true;
     return type;
 }
@@ -3343,7 +3345,7 @@ Gint ginqdefval(Gwstype wsType, Gint device, Gdefval *value)
 Gint ginqdefchoice(Gwstype wsType, Gint device, Gdefchoice *value)
 {
     return inquireDefaultInput(wsType, device, value, &Gnumdev::choice,
-        [](const WorkstationType &type) -> Gdefchoice { return {1, type.defaultViewport, 9}; });
+        [](const WorkstationType &type) -> Gdefchoice { return {1, type.defaultViewport, type.maxChoices}; });
 }
 
 Gint ginqdefpick(Gwstype wsType, Gint device, Gdefpick *value)
@@ -3632,8 +3634,9 @@ Gint ginitchoice(Gint wsId, Gint device, Gint initial, const Gdefchoice *setup)
 {
     return initializeInput(wsId, device, setup, &Gnumdev::choice, &LogicalInput::choice,
         GFN_INITIALIZE_CHOICE, [&](Gint &measure) -> GError {
-            if (!(setup->maxChoices > 0 && setup->maxChoices <= 9
-        && initial >= 0 && initial <= setup->maxChoices))
+            const Gint capacity = findWorkstationType(findWorkstation(wsId)->type)->maxChoices;
+            if (setup->maxChoices <= 0 || setup->maxChoices > capacity
+                || initial < 0 || initial > setup->maxChoices)
             {
                 return GERROR_INVALID_INITIAL_VALUE;
             }
@@ -3645,7 +3648,9 @@ Gint ginitchoice(Gint wsId, Gint device, Gint initial, const Gdefchoice *setup)
 Gint ginqchoicest(Gint wsId, Gint device, Gint *initial, Gdefchoice *setup)
 {
     return inquireInput(wsId, device, setup, &Gnumdev::choice, &LogicalInput::choice,
-        [](const Glimit &area) -> InputDevice<Gdefchoice, Gint> { return {{1, area, 9}, 0}; },
+        [&](const Glimit &area) -> InputDevice<Gdefchoice, Gint> {
+            return {{1, area, findWorkstationType(findWorkstation(wsId)->type)->maxChoices}, 0};
+        },
         [&](const Gint &measure) -> GError {
             if (!initial)
             {
@@ -6433,7 +6438,7 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         {
             input.currentChoice = input.choice ? input.choice->initial : 0;
         }
-        const Gint limit = input.choice ? input.choice->setup.maxChoices : 9;
+        const Gint limit = input.choice ? input.choice->setup.maxChoices : findWorkstationType(state.type)->maxChoices;
         updateChoiceMeasure(*input.currentChoice, limit, event);
     }
     if (receivesInput(input, &Gnumdev::pick, event)

@@ -379,6 +379,109 @@ TEST_F(TestWhizzardRequest, releasesTheDeviceAfterACancellation)
     EXPECT_EQ("\x1d" "qB\x1f", stream->output);
 }
 
+class TestWhizzardSample : public TestWhizzardPixels
+{
+protected:
+    gks::RequestInput *sample(GFunction request)
+    {
+        gks::RequestInput *input = workstation->requestInput();
+        if (!input)
+        {
+            ADD_FAILURE() << "Missing native input adapter";
+            return nullptr;
+        }
+        const auto found = std::find(gks::inputRequests.begin(), gks::inputRequests.end(), request);
+        const GFunction setMode = static_cast<GFunction>(GFN_SET_LOCATOR_MODE
+            + (found - gks::inputRequests.begin()));
+        EXPECT_EQ(GERROR_NONE, input->changeMode(setMode, 1, GSAMPLE, GNOECHO));
+        input->selectPollDevice(request);
+        return input;
+    }
+};
+
+TEST_F(TestWhizzardSample, samplesTheLocatorWithoutBlocking)
+{
+    stream->replies = {"@@@@@@\r"};
+    gks::RequestInput *input = sample(GFN_REQUEST_LOCATOR);
+    ASSERT_NE(nullptr, input);
+
+    const gks::InputEvent event = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Position, event.kind);
+    EXPECT_NE(std::string::npos, stream->output.find("\x1drB\x1f"));
+}
+
+TEST_F(TestWhizzardSample, capturesAStrokePointWhenTheButtonIsPressed)
+{
+    stream->replies = {"A@@@@@\r"};
+    gks::RequestInput *input = sample(GFN_REQUEST_STROKE);
+    ASSERT_NE(nullptr, input);
+
+    const gks::InputEvent event = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Position, event.kind);
+}
+
+TEST_F(TestWhizzardSample, samplesAnEnabledValuator)
+{
+    stream->replies = {"H@@\r"};
+    gks::RequestInput *input = sample(GFN_REQUEST_VALUATOR);
+    ASSERT_NE(nullptr, input);
+
+    const gks::InputEvent event = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Valuator, event.kind);
+}
+
+TEST_F(TestWhizzardSample, resolvesTheFunctionKeyBitmap)
+{
+    stream->replies = {"@@@D@@@@@@\r"};
+    gks::RequestInput *input = sample(GFN_REQUEST_CHOICE);
+    ASSERT_NE(nullptr, input);
+
+    const gks::InputEvent event = input->poll();
+
+    ASSERT_EQ(gks::InputEventKind::Choice, event.kind);
+    EXPECT_EQ(3, event.choice);
+}
+
+TEST_F(TestWhizzardSample, samplesTheNativePickPosition)
+{
+    stream->replies = {"@@@@D@H\r"};
+    gks::RequestInput *input = sample(GFN_REQUEST_PICK);
+    ASSERT_NE(nullptr, input);
+
+    const gks::InputEvent event = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Position, event.kind);
+}
+
+TEST_F(TestWhizzardSample, samplesKeyboardCharactersWithoutReturn)
+{
+    stream->replies = {"@Ax\r"};
+    gks::RequestInput *input = sample(GFN_REQUEST_STRING);
+    ASSERT_NE(nullptr, input);
+
+    const gks::InputEvent event = input->poll();
+
+    ASSERT_EQ(gks::InputEventKind::Key, event.kind);
+    EXPECT_EQ('x', event.key);
+}
+
+TEST_F(TestWhizzardSample, disablesTheNativeDeviceWhenReturningToRequest)
+{
+    stream->replies = {"@@@@@@\r"};
+    gks::RequestInput *input = sample(GFN_REQUEST_LOCATOR);
+    ASSERT_NE(nullptr, input);
+    ASSERT_EQ(gks::InputEventKind::Position, input->poll().kind);
+    stream->output.clear();
+
+    const GError status = input->changeMode(GFN_SET_LOCATOR_MODE, 1, GREQUEST, GNOECHO);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ("\x1dqB\x1f", stream->output);
+}
+
 class TestWhizzardFill : public TestWhizzard
 {
 protected:

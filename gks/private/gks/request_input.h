@@ -24,6 +24,7 @@ struct InputPrompt
     std::string_view initialText{};
     GFunction function = GFN_REQUEST_LOCATOR;
     bool continuous = false;
+    Gimode mode = GREQUEST;
 };
 
 struct InputEvent

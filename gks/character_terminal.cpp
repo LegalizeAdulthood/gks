@@ -580,7 +580,8 @@ public:
     GError changeMode(GFunction function, [[maybe_unused]] Gint device,
         Gimode mode, Gesw echo) override
     {
-        if (!supportsInteractiveInput() || !protocol->supportsContinuousInput())
+        if (!supportsInteractiveInput() || !protocol->supportsContinuousInput()
+            || (mode == GEVENT && !protocol->supportsEventInput()))
         {
             return GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE;
         }
@@ -591,12 +592,13 @@ public:
         }
         subscriptions[index] = mode == GREQUEST ? std::nullopt
             : std::optional<Subscription>{
-                Subscription{mode, {echo, {}, {}, gks::inputRequests[index], true}}};
+                Subscription{mode, {echo, {}, {}, gks::inputRequests[index], true, mode}}};
         return GERROR_NONE;
     }
 
     void selectPollDevice(std::optional<GFunction> request) override
     {
+        pollRequested = true;
         const auto found = std::find(gks::inputRequests.begin(), gks::inputRequests.end(), request);
         preferredDevice = found == gks::inputRequests.end() ? std::nullopt
             : std::optional<std::size_t>(found - gks::inputRequests.begin());
@@ -646,6 +648,14 @@ public:
             }
             activeDevice = selected;
             if (!startInput(subscriptions[*selected]->prompt))
+            {
+                return {InputEventKind::Failed, {}};
+            }
+        }
+        if (std::exchange(pollRequested, false))
+        {
+            protocol->pollInput(pending);
+            if (!pending.empty() && !update())
             {
                 return {InputEventKind::Failed, {}};
             }
@@ -794,6 +804,7 @@ private:
     std::optional<std::size_t> activeDevice;
     std::optional<std::size_t> preferredDevice;
     std::size_t nextDevice = 0;
+    bool pollRequested = false;
     bool inputActive = false;
     bool inputFailed = false;
 };
