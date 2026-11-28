@@ -47,7 +47,7 @@ TEST_F(TestAed512Type, opensAFileConnection)
     {
         std::ifstream input(path, std::ios::binary);
         const std::string bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-        EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2[\0L\xffM\xff\xff\xff\xff\r", 29), bytes);
+        EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2[\0L\xffM\xff\xff\xff\xff" "1\xff\xff\r", 32), bytes);
     }
 
     std::filesystem::remove(path);
@@ -72,7 +72,7 @@ protected:
 
 TEST_F(TestAed512, entersTheInterpreterOnADuplexConnection)
 {
-    EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2[\0L\xffM\xff\xff\xff\xff", 28), stream->output);
+    EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2[\0L\xffM\xff\xff\xff\xff" "1\xff\xff", 31), stream->output);
 }
 
 TEST(TestAedWire, selectsTheCcirRaster)
@@ -128,7 +128,7 @@ TEST_F(TestAed512, recoversPaletteChangesAfterAnInterruptedWrite)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_EQ(update, stream->output.substr(0, update.size()));
-    EXPECT_EQ(update, stream->output.substr(34));
+    EXPECT_EQ(update, stream->output.substr(37));
 }
 
 TEST_F(TestAed512, clearsAllPlanesWithoutReselectingDisplayState)
@@ -162,6 +162,29 @@ TEST_F(TestAed512, batchesConnectedRelativeVectors)
 
     EXPECT_EQ(std::string("C\x01Q\0\0\0m\x64\0\0\x64\x9c\0\0\x9c\0\0", 17),
         stream->output);
+}
+
+TEST_F(TestAed512, sendsTheManualAlternatingDotPatternOnlyOnce)
+{
+    stream->output.clear();
+
+    workstation->polyline({{0, 0}, {1, 0}}, transform, GLN_DOTTED, 1, 1, nullptr);
+    workstation->polyline({{1, 0}, {0, 0}}, transform, GLN_DOTTED, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("C\x01" "1\xaa\xffQ\0\0\0A\0\x64\0A\0\0\0", 17),
+        stream->output);
+}
+
+TEST_F(TestAed512, usesSolidStrokesForUnsupportedNativeWidths)
+{
+    stream->output.clear();
+
+    workstation->polyline({{0.1f, 0.5f}, {0.9f, 0.5f}}, transform,
+        GLN_SOLID, 1, 3, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("A\0\x5a\x31", 4)));
 }
 
 TEST(TestAedWire, packsTheManualMoveExample)

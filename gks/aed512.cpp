@@ -1,7 +1,7 @@
 #include <gks/aed512.h>
 #include <gks/aed_wire.h>
 #include <gks/character_terminal.h>
-#include <gks/raster_cell.h>
+#include <gks/terminal_stroke.h>
 
 #include <algorithm>
 #include <cmath>
@@ -59,6 +59,7 @@ public:
         shadow.outputCompleted(written);
         cap.outputCompleted(written);
         graphicsColor.outputCompleted(written);
+        lineStyle.outputCompleted(written);
         if (written)
         {
             sent = desired;
@@ -72,6 +73,7 @@ public:
         output.append("-\0&E\x01\x01g", 7);
         gks::aed::appendPoint(output, {0, height - 1});
         output.append("[\0L\xffM\xff\xff\xff\xff", 9);
+        selectLineStyle({255, 255}, output);
     }
 
     void resynchronize(std::string &output) override { open(output); }
@@ -81,7 +83,7 @@ public:
         output.push_back('~');
         shadow.clear();
     }
-    void polyline(const std::vector<Gpoint> &points, [[maybe_unused]] Gint lineType,
+    void polyline(const std::vector<Gpoint> &points, Gint lineType,
         Gint color, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
         if (points.size() < 2)
@@ -91,11 +93,50 @@ public:
         const Glimit bounds{0, gks::aed512Width - 1.0f, 0, height - 1.0f};
         gks::forEachClippedPolyline(points, bounds, [&](const std::vector<Gpoint> &path) {
             selectColor(color, output);
-            drawPath(path, output);
+            if (path.size() == 2 && lineType == GLN_DOTTED)
+            {
+                selectLineStyle({0xaa, 255}, output);
+                drawPath(path, output);
+            }
+            else if (path.size() == 2 && lineType == GLN_DASHED)
+            {
+                selectLineStyle({0x0f, 85}, output);
+                drawPath(path, output);
+            }
+            else
+            {
+                selectLineStyle({255, 255}, output);
+                gks::forEachDashedPolyline(path, lineType,
+                    [&](const std::vector<Gpoint> &run) { drawPath(run, output); });
+            }
         });
     }
 
+    bool usesSoftwareLineWidths() const override { return true; }
+
+    bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
+    {
+        return gks::strokeTerminalPolyline(points, transform, lineType, width, clip,
+            {gks::aed512Width, height}, gks::aed512MaxLineWidth,
+            [&](const gks::CellPixelRect &span) {
+                const Gfloat y = static_cast<Gfloat>(height - 1 - span.top);
+                polyline({{static_cast<Gfloat>(span.left), y},
+                    {static_cast<Gfloat>(span.right - 1), y}}, GLN_SOLID, color, output, 1.0f);
+            });
+    }
+
 private:
+    void selectLineStyle(std::array<unsigned int, 2> style, std::string &output)
+    {
+        if (lineStyle.select(style))
+        {
+            output.push_back('1');
+            gks::aed::appendByte(output, style[0]);
+            gks::aed::appendByte(output, style[1]);
+        }
+    }
+
     static Position point(const Gpoint &position)
     {
         return {static_cast<Gint>(std::lround(position.x)),
@@ -191,6 +232,7 @@ private:
     gks::TerminalRasterShadow shadow;
     gks::TerminalAttribute<Position> cap;
     gks::TerminalAttribute<Gint> graphicsColor;
+    gks::TerminalAttribute<std::array<unsigned int, 2>> lineStyle;
     std::array<Rgb, 256> desired{};
     std::array<Rgb, 256> sent{};
     std::array<bool, 256> dirty{};

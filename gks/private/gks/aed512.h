@@ -9,6 +9,7 @@ namespace gks
 class TerminalByteSink;
 
 inline constexpr Gint aed512Width = 512;
+inline constexpr Gint aed512MaxLineWidth = 16;
 inline constexpr Gint aed512NtscHeight = 483;
 inline constexpr Gint aed512CcirHeight = 512;
 
