@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/workstation.h>
+#include <gks/whizzard_wire.h>
 
 namespace gks
 {
@@ -22,5 +23,6 @@ Gcobundl realizeWhizzardColor(const Gcobundl &color);
 std::unique_ptr<Workstation> openWhizzard(const Gconn *connection);
 std::unique_ptr<Workstation> openWhizzard1280(const Gconn *connection);
 std::unique_ptr<Workstation> openWhizzardWithSink(std::unique_ptr<TerminalByteSink> sink,
-    WhizzardGeometry geometry = whizzard1024);
+    WhizzardGeometry geometry = whizzard1024,
+    whizzard::ReplyTerminator terminator = whizzard::ReplyTerminator::Cr);
 }

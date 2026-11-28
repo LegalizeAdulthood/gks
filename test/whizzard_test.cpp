@@ -6,6 +6,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <deque>
+
 namespace
 {
 using namespace gks::whizzard;
@@ -13,6 +16,33 @@ using namespace gks::whizzard;
 struct WhizzardStream : gks::TerminalByteSink
 {
     std::string output;
+    std::deque<std::string> replies;
+    bool duplex = false;
+
+    bool supportsRead() const override { return duplex; }
+
+    gks::TerminalReadResult pollSome(char *bytes, std::size_t capacity) override
+    {
+        return replies.empty() ? gks::TerminalReadResult{gks::TerminalReadStatus::Timeout, 0}
+            : readSome(bytes, capacity);
+    }
+
+    gks::TerminalReadResult readSome(char *bytes, std::size_t capacity) override
+    {
+        if (replies.empty())
+        {
+            return {gks::TerminalReadStatus::Closed, 0};
+        }
+        std::string &reply = replies.front();
+        const std::size_t count = std::min(capacity, reply.size());
+        std::copy_n(reply.data(), count, bytes);
+        reply.erase(0, count);
+        if (reply.empty())
+        {
+            replies.pop_front();
+        }
+        return {gks::TerminalReadStatus::Data, count};
+    }
 
     gks::TerminalWriteResult writeSome(std::string_view bytes) override
     {
@@ -171,6 +201,73 @@ TEST_F(TestWhizzardCells, clipsAReversedCellBeforeComputingItsPixelExtent)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_EQ("\x1d~^@~pF@H@H@L@D~qAG\x1f", stream->output);
+}
+
+TEST_F(TestWhizzardCells, readsTransmittedCellIndicesOnWriteOnlyConnections)
+{
+    workstation->cellArray(array, pixelTransform);
+    ASSERT_TRUE(workstation->update());
+    Gint index = -1;
+
+    const bool read = workstation->readPixels({3, 2}, {1, 1}, &index, 1);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(1, index);
+}
+
+class TestWhizzardPixels : public TestWhizzard
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestWhizzard::SetUp());
+        stream->duplex = true;
+        stream->output.clear();
+    }
+};
+
+TEST_F(TestWhizzardPixels, readsNativePixelsInTopDownOrder)
+{
+    stream->replies = {"BI", "\r"};
+    Gint pixels[4]{};
+
+    const bool read = workstation->readPixels({1, 2}, {2, 2}, pixels, 2);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ((std::vector<Gint>{0, 1, 1, 0}), (std::vector<Gint>{pixels, pixels + 4}));
+}
+
+TEST_F(TestWhizzardPixels, followsAFullRecordWithTheFinalRecord)
+{
+    stream->replies = {"@" + std::string(79, '@') + "\r", "BA\r"};
+    std::vector<Gint> pixels(480, -1);
+
+    const bool read = workstation->readPixels({0, 0}, {480, 1}, pixels.data(), pixels.size());
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(1, pixels[474]);
+    EXPECT_EQ(0, pixels.back());
+}
+
+TEST_F(TestWhizzardPixels, rejectsAnOutsideWindowResponse)
+{
+    stream->replies = {"A\r"};
+    Gint color = -1;
+
+    const bool read = workstation->readPixels({0, 0}, {1, 1}, &color, 1);
+
+    EXPECT_FALSE(read);
+}
+
+TEST_F(TestWhizzardPixels, doesNotPublishPixelsAfterAnIncompleteRecord)
+{
+    stream->replies = {"BA"};
+    Gint color = -1;
+
+    const bool read = workstation->readPixels({0, 0}, {1, 1}, &color, 1);
+
+    EXPECT_FALSE(read);
+    EXPECT_EQ(-1, color);
 }
 
 class TestWhizzardFill : public TestWhizzard

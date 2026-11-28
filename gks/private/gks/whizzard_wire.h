@@ -18,6 +18,16 @@ constexpr char encodeGroup(unsigned value)
     return static_cast<char>(group == 0x3f ? group : group | 0x40);
 }
 
+constexpr bool isGroup(char byte)
+{
+    return byte == '?' || (byte >= '@' && byte <= '~');
+}
+
+constexpr unsigned decodeGroup(char byte)
+{
+    return static_cast<unsigned char>(byte) & 0x3f;
+}
+
 inline void appendGroup(std::string &payload, unsigned value)
 {
     payload += encodeGroup(value);

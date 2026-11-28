@@ -225,20 +225,6 @@ private:
 };
 #endif
 
-bool writeAll(gks::TerminalByteSink &sink, std::string_view remaining)
-{
-    while (!remaining.empty())
-    {
-        const gks::TerminalWriteResult result = sink.writeSome(remaining);
-        if (result.failed || result.count == 0 || result.count > remaining.size())
-        {
-            return false;
-        }
-        remaining.remove_prefix(result.count);
-    }
-    return true;
-}
-
 bool containsExtent(const Glimit &limit, const Gpoint &center, Gfloat radius)
 {
     return center.x - radius >= limit.xmin && center.x + radius <= limit.xmax
@@ -553,7 +539,7 @@ public:
     bool update() override
     {
         prepareOutput();
-        const bool written = writeAll(*sink, pending);
+        const bool written = gks::writeTerminalBytes(*sink, pending);
         protocol->outputCompleted(written);
         pending.clear();
         if (!written)
@@ -574,6 +560,10 @@ public:
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
         std::size_t stride) const override
     {
+        if (!inputActive && !needsRecovery && sink->supportsRead())
+        {
+            return protocol->readPixelsFromStream(*sink, upperLeft, dimensions, colors, stride);
+        }
         return protocol->readPixels(upperLeft, dimensions, colors, stride);
     }
 
@@ -808,6 +798,20 @@ private:
     bool inputFailed = false;
 };
 } // namespace
+
+bool gks::writeTerminalBytes(TerminalByteSink &sink, std::string_view remaining)
+{
+    while (!remaining.empty())
+    {
+        const gks::TerminalWriteResult result = sink.writeSome(remaining);
+        if (result.failed || result.count == 0 || result.count > remaining.size())
+        {
+            return false;
+        }
+        remaining.remove_prefix(result.count);
+    }
+    return true;
+}
 
 std::optional<gks::InputEvent> gks::decodeTerminalKey(std::string &bytes)
 {

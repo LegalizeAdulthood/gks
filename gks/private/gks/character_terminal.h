@@ -43,6 +43,7 @@ public:
 };
 
 std::optional<InputEvent> decodeTerminalKey(std::string &bytes);
+bool writeTerminalBytes(TerminalByteSink &sink, std::string_view bytes);
 
 template<typename Value>
 class TerminalAttribute
@@ -91,6 +92,11 @@ public:
     virtual bool readPixels([[maybe_unused]] Gipoint upperLeft,
         [[maybe_unused]] Gipoint dimensions, [[maybe_unused]] Gint *colors,
         [[maybe_unused]] std::size_t stride) const { return false; }
+    virtual bool readPixelsFromStream([[maybe_unused]] TerminalByteSink &sink, Gipoint upperLeft,
+        Gipoint dimensions, Gint *colors, std::size_t stride) const
+    {
+        return readPixels(upperLeft, dimensions, colors, stride);
+    }
     virtual bool supportsRequests() const { return false; }
     virtual bool supportsContinuousInput() const { return false; }
     virtual void beginInput([[maybe_unused]] const InputPrompt &prompt,

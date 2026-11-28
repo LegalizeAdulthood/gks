@@ -45,7 +45,8 @@ std::uint16_t dashPattern(Gint lineType)
 class WhizzardProtocol : public gks::TerminalProtocol
 {
 public:
-    explicit WhizzardProtocol(gks::WhizzardGeometry geometry) : geometry(geometry) {}
+    WhizzardProtocol(gks::WhizzardGeometry geometry, ReplyTerminator terminator)
+        : geometry(geometry), terminator(terminator), raster(geometry.width, geometry.height) {}
 
     void open(std::string &output) override
     {
@@ -61,6 +62,7 @@ public:
 
     void clear(std::string &output) override
     {
+        raster.clear();
         // Deleting the display list also discards inserted drawing attributes.
         drawColor = {};
         dashEnabled = {};
@@ -83,6 +85,7 @@ public:
 
     void outputCompleted(bool written) override
     {
+        raster.outputCompleted(written);
         drawColor.outputCompleted(written);
         dashEnabled.outputCompleted(written);
         pattern.outputCompleted(written);
@@ -100,6 +103,7 @@ public:
         std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
         std::string payload;
+        raster.invalidate();
         selectAttributes(payload, lineType, colorIndex);
         appendVectorPoint(payload, 0x10, points.front());
         for (std::size_t i = 1; i < points.size(); ++i)
@@ -119,6 +123,7 @@ public:
         default: return false;
         }
 
+        raster.invalidate();
         std::string payload;
         selectAttributes(payload, GLN_SOLID, colorIndex);
         if (markerGlyph.select(glyph))
@@ -153,10 +158,51 @@ public:
                         array.cellRectangle(column, row), transform, scale, topRow, clip))
                 {
                     const Gint bottom = geometry.height - cell->bottom;
-                    writeCell(output, *cell, bottom, colors[array.colorAt(column, row)] != 0);
+                    const Gint index = array.colorAt(column, row);
+                    writeCell(output, *cell, bottom, colors[index] != 0);
+                    raster.fill(cell->left, bottom, cell->right, bottom + cell->height(), index);
                 }
             }
         }
+    }
+
+    bool supportsPixelReadback() const override { return true; }
+
+    bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *indices, std::size_t stride) const override
+    {
+        return raster.read(upperLeft, dimensions, indices, stride);
+    }
+
+    bool readPixelsFromStream(gks::TerminalByteSink &sink, Gipoint upperLeft, Gipoint dimensions,
+        Gint *indices, std::size_t stride) const override
+    {
+        if (upperLeft.x < 0 || upperLeft.y >= geometry.height || dimensions.x <= 0 || dimensions.y <= 0
+            || dimensions.x > geometry.width - upperLeft.x || upperLeft.y < dimensions.y - 1)
+        {
+            return false;
+        }
+        const Gint bottom = upperLeft.y - dimensions.y + 1;
+        const Gint maxExtent = 2047 / geometry.pitch;
+        std::vector<Gint> pixels(static_cast<std::size_t>(dimensions.x) * dimensions.y);
+        for (Gint row = 0; row < dimensions.y; row += maxExtent)
+        {
+            for (Gint col = 0; col < dimensions.x; col += maxExtent)
+            {
+                const Gipoint size{std::min(maxExtent, dimensions.x - col),
+                    std::min(maxExtent, dimensions.y - row)};
+                if (!readPixelTile(sink, {upperLeft.x + col, bottom + row}, size,
+                        pixels.data() + static_cast<std::size_t>(row) * dimensions.x + col, dimensions.x))
+                {
+                    return false;
+                }
+            }
+        }
+        for (Gint row = 0; row < dimensions.y; ++row)
+        {
+            std::copy_n(pixels.data() + static_cast<std::size_t>(dimensions.y - 1 - row) * dimensions.x,
+                dimensions.x, indices + row * stride);
+        }
+        return true;
     }
 
     bool supportsVectorFill() const override { return true; }
@@ -172,6 +218,7 @@ public:
         }
 
         std::string payload;
+        raster.invalidate();
         selectAttributes(payload, GLN_SOLID, area.colorIndex);
         const Gfloat scale = gks::workstationScale(transform);
         if (const std::optional<Glimit> rectangle = fillRectangle(area.points))
@@ -254,6 +301,7 @@ public:
         if (output)
         {
             std::string payload;
+            raster.invalidate();
             selectAttributes(payload, GLN_SOLID, text.colorIndex);
             appendVectorPoint(payload, 0x10, origin);
             appendGroups(payload, {0x18, sizeCode, rotation});
@@ -278,6 +326,78 @@ private:
             }
         }
         return static_cast<unsigned>(textAxes.size());
+    }
+
+    bool readPixelTile(gks::TerminalByteSink &sink, Gipoint lowerLeft, Gipoint dimensions,
+        Gint *indices, Gint stride) const
+    {
+        std::string payload;
+        std::string output;
+        appendPixelWindow(payload, lowerLeft, dimensions);
+        appendGroups(payload, {0x3e, 0x31, 0x21});
+        appendCommand(output, payload);
+        if (!gks::writeTerminalBytes(sink, output))
+        {
+            gks::writeTerminalBytes(sink, std::string_view(&terminalMode, 1));
+            return false;
+        }
+
+        std::string pending;
+        const Gint pixelCount = dimensions.x * dimensions.y;
+        Gint index = 0;
+        for (;;)
+        {
+            std::string record;
+            const ReplyState state = takeReply(pending, terminator, record);
+            if (state == ReplyState::Incomplete)
+            {
+                char buffer[80];
+                const gks::TerminalReadResult result = sink.readSome(buffer, sizeof(buffer));
+                if (result.status != gks::TerminalReadStatus::Data || !result.count
+                    || result.count > sizeof(buffer) || pending.size() + result.count > 162)
+                {
+                    return false;
+                }
+                pending.append(buffer, result.count);
+                continue;
+            }
+            if (state != ReplyState::Ready || record.empty() || !isGroup(record.front()))
+            {
+                return false;
+            }
+            const unsigned flag = decodeGroup(record.front());
+            const std::size_t groups = record.size() - 1;
+            const std::size_t remaining = (pixelCount - index + 5) / 6;
+            if ((flag == 0 && (groups != 79 || groups > remaining))
+                || (flag == 2 && (groups != remaining || groups > 79))
+                || (flag != 0 && flag != 2))
+            {
+                return false;
+            }
+            for (std::size_t group = 1; group < record.size(); ++group)
+            {
+                const char byte = record[group];
+                if (!isGroup(byte) && byte != '\x7f')
+                {
+                    return false;
+                }
+                const unsigned bits = decodeGroup(byte);
+                for (unsigned bit = 0; bit < 6 && index < pixelCount; ++bit, ++index)
+                {
+                    const Gint intensity = (bits >> bit) & 1;
+                    if (intensity != colors[0] && intensity != colors[1])
+                    {
+                        return false;
+                    }
+                    indices[(index / dimensions.x) * stride + index % dimensions.x]
+                        = intensity == colors[0] ? 0 : 1;
+                }
+            }
+            if (flag == 2)
+            {
+                return index == pixelCount;
+            }
+        }
     }
 
     void appendPixelWindow(std::string &payload, Gipoint lowerLeft, Gipoint dimensions) const
@@ -415,6 +535,8 @@ private:
     }
 
     const gks::WhizzardGeometry geometry;
+    const ReplyTerminator terminator;
+    mutable gks::TerminalRasterShadow raster;
     std::array<Gint, 2> colors{0, 1};
     mutable gks::TerminalAttribute<Gint> drawColor;
     mutable gks::TerminalAttribute<bool> dashEnabled;
@@ -449,7 +571,8 @@ std::unique_ptr<gks::Workstation> gks::openWhizzard1280(const Gconn *connection)
 }
 
 std::unique_ptr<gks::Workstation> gks::openWhizzardWithSink(
-    std::unique_ptr<gks::TerminalByteSink> sink, WhizzardGeometry geometry)
+    std::unique_ptr<gks::TerminalByteSink> sink, WhizzardGeometry geometry,
+    whizzard::ReplyTerminator terminator)
 {
-    return openCharacterTerminal(std::move(sink), std::make_unique<WhizzardProtocol>(geometry));
+    return openCharacterTerminal(std::move(sink), std::make_unique<WhizzardProtocol>(geometry, terminator));
 }
