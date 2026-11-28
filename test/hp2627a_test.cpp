@@ -7,6 +7,9 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <ostream>
 
 namespace
@@ -606,6 +609,141 @@ TEST_F(TestHp2627aPattern, reportsThePensInADownloadedTile)
     ASSERT_TRUE(read);
     EXPECT_EQ(4, colors[0]);
     EXPECT_EQ(2, colors[1]);
+}
+
+TEST_F(TestHp2627aText, preservesKnownPixelsOutsideTheNativeLabel)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    ASSERT_NO_FATAL_FAILURE(drawLabel());
+    Gint pixel = -1;
+
+    const bool read = workstation->readPixels({0, 0}, {1, 1}, &pixel, 1);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(0, pixel);
+}
+
+TEST_F(TestHp2627aVectors, keepsTheColoredPenStateIndependentOnOpenWorkstations)
+{
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+    Hp2393aStream *secondStream = sink.get();
+    const std::unique_ptr<gks::Workstation> second = gks::openHp2627aWithSink(std::move(sink));
+    ASSERT_TRUE(second);
+    secondStream->output.clear();
+
+    second->polyline({{0, 0.5f}, {1, 0.5f}}, transform, GLN_DASHED, 4, 1, nullptr);
+    ASSERT_TRUE(second->update());
+
+    EXPECT_EQ("\x1b*m2a4x4B\x1b*pfa0,50 100,50Z", secondStream->output);
+}
+
+TEST_F(TestHp2627aOpen, replaysMixedColorPrimitivesInRetainedOrder)
+{
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(4));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(2));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint line[]{{0, 0.5f}, {1, 0.5f}};
+    Gpoint rectangle[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}, {0.25f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, rectangle));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    stream->output.clear();
+    viewport = {0, 50, 0, 50};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint result = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    const std::size_t vector = stream->output.find("\x1b*pfa0,25 50,25Z");
+    const std::size_t fill = stream->output.find("2x13,13 37,37E");
+    ASSERT_NE(std::string::npos, fill);
+    EXPECT_LT(vector, fill);
+}
+
+class TestHp2627aRetainedColor : public TestHp2627aOpen
+{
+protected:
+    void SetUp() override
+    {
+        TestHp2627aOpen::SetUp();
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetlinecolorind(4));
+        Gpoint line[]{{0, 0.5f}, {1, 0.5f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+        stream->output.clear();
+    }
+};
+
+TEST_F(TestHp2627aRetainedColor, replaysWhenTheRealizedPenChanges)
+{
+    Gcobundl orange{0.95f, 0.55f, 0.03f};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 4, &orange));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, stream->output.find("3X"));
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
+}
+
+TEST_F(TestHp2627aRetainedColor, keepsThePictureWhenThePenIsUnchanged)
+{
+    Gcobundl blue{0.1f, 0.1f, 0.9f};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 4, &blue));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestHp2627aOpen, reportsTheRealizedInteriorAndColorOfAFillBundle)
+{
+    const Gflbundl requested{GPATTERN, 1, 4};
+    ASSERT_EQ(GERROR_NONE, gsetfillrep(wsId, 2, &requested));
+    Gflbundl realized{};
+
+    const Gint status = ginqfillrep(wsId, 2, GREALIZED, &realized);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GPATTERN, realized.interior);
+    EXPECT_EQ(4, realized.color);
+}
+
+TEST_F(TestHp2627aType, reportsOneDeviceForEachGksInputClass)
+{
+    Gnumdev devices{};
+
+    const Gint status = ginqnumavailinput(GWSTYPE_HP2627A, &devices);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::array<Gint, 6>{1, 1, 1, 1, 1, 1}),
+        (std::array<Gint, 6>{devices.locator, devices.stroke, devices.valuator, devices.choice,
+            devices.pick, devices.string}));
+}
+
+TEST_F(TestHp2627aType, writesTheNativeLifecycleToAFileConnection)
+{
+    constexpr Gint id = 22;
+    const char *path = "terminal-capture-TestHp2627aType-native-lifecycle.bin";
+
+    ASSERT_EQ(GERROR_NONE, gopenws(id, path, GWSTYPE_HP2627A));
+    ASSERT_EQ(GERROR_NONE, gclearws(id, GALWAYS));
+    ASSERT_EQ(GERROR_NONE, gclosews(id));
+
+    {
+        std::ifstream input(path, std::ios::binary);
+        const std::string bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+        EXPECT_EQ("\x1b*dC\x1b*e0B\x1b*dD", bytes);
+    }
+
+    std::filesystem::remove(path);
 }
 
 TEST_F(TestHp2627a, hidesGraphicsOnClose)

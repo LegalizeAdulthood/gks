@@ -119,7 +119,8 @@ PixelRectangle clipRectangle(const gks::FillArea &area, const Gtran &transform, 
         static_cast<int>(std::floor(std::min(upper.y, gks::hp2623aHeight - 1.0f)))};
 }
 
-void forgetPath(gks::TerminalRasterShadow &raster, const std::vector<Gpoint> &points)
+template<typename Points>
+void forgetPath(gks::TerminalRasterShadow &raster, const Points &points)
 {
     const auto horizontal = std::minmax_element(points.begin(), points.end(),
         [](const Gpoint &a, const Gpoint &b) { return a.x < b.x; });
@@ -402,7 +403,14 @@ public:
         if (output)
         {
             interruptCursorRead();
-            raster.invalidate();
+            const Gfloat scale = gks::workstationScale(transform);
+            const std::array<Gpoint, 4> corners{
+                gks::mapWorkstationPoint(extent.corner_1, transform, scale),
+                gks::mapWorkstationPoint(extent.corner_2, transform, scale),
+                gks::mapWorkstationPoint(extent.corner_3, transform, scale),
+                gks::mapWorkstationPoint(extent.corner_4, transform, scale)
+            };
+            forgetPath(raster, corners);
             if (textPen.select(pens[text.colorIndex]))
             {
                 output->append("\x1b*n").append(std::to_string(pens[text.colorIndex])).push_back('X');
