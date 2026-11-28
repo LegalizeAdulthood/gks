@@ -2,8 +2,16 @@
 
 #include <gks/character_terminal.h>
 
+#include <array>
+
 namespace gks
 {
+inline constexpr std::array<Gcobundl, 7> hpglColors{{
+    {1, 1, 1}, {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 0, 1}, {0, 1, 1}
+}};
+
+Gcobundl realizeHpglInk(const Gcobundl &color);
+
 enum class HpglPaper { A, A4, B, A3 };
 
 constexpr Gipoint hpglRaster(HpglPaper paper)

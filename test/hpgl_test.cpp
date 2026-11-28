@@ -123,7 +123,7 @@ TEST_F(TestHpgl, clipsAndRoundsInAbsolutePlotterCoordinates)
         GLN_SOLID, 1, 1, &clip);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("PA101,203;PD105,203,109,203;PU;", stream->output);
+    EXPECT_EQ("SP1;PA101,203;PD105,203,109,203;PU;", stream->output);
 }
 
 TEST_F(TestHpgl, keepsDisconnectedPathsPenUpBetweenRuns)
@@ -134,7 +134,29 @@ TEST_F(TestHpgl, keepsDisconnectedPathsPenUpBetweenRuns)
     line({10, 20}, {30, 40});
     line({50, 60}, {70, 80});
 
-    EXPECT_EQ("PA10,20;PD30,40;PU;PA50,60;PD70,80;PU;", stream->output);
+    EXPECT_EQ("SP1;PA10,20;PD30,40;PU;PA50,60;PD70,80;PU;", stream->output);
+}
+
+TEST_F(TestHpgl, changesThePenOnlyWhenTheRealizedSlotChanges)
+{
+    open();
+    stream->output.clear();
+    workstation->setColor(3, {1, 0.01f, 0});
+
+    line({10, 20}, {30, 40}, GLN_SOLID, 3);
+    line({50, 60}, {70, 80}, GLN_SOLID, 3);
+
+    EXPECT_EQ("SP2;PA10,20;PD30,40;PU;PA50,60;PD70,80;PU;", stream->output);
+}
+
+TEST_F(TestHpgl, leavesPaperColorUnmarked)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 20}, {30, 40}, GLN_SOLID, 0);
+
+    EXPECT_TRUE(stream->output.empty());
 }
 
 } // namespace
