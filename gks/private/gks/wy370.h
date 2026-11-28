@@ -4,9 +4,12 @@
 
 namespace gks
 {
+enum class Wy370Personality { Tek, Ansi, Ascii };
+
 struct Wy370Options
 {
     bool twelveBit = false;
+    Wy370Personality personality = Wy370Personality::Tek;
 };
 
 constexpr tek::Profile wy370Profile(bool twelveBit)

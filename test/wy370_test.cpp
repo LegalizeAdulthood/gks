@@ -52,6 +52,39 @@ protected:
     }
 };
 
+TEST_F(TestWy370, entersAndRestoresTheAnsiPersonality)
+{
+    gks::Wy370Options options;
+    options.personality = gks::Wy370Personality::Ansi;
+    open(options);
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_EQ("\x1b[?38h\x1f\x1f\x1b[?38l", stream->output);
+}
+
+TEST_F(TestWy370, entersTekFromTheAsciiPersonality)
+{
+    gks::Wy370Options options;
+    options.personality = gks::Wy370Personality::Ascii;
+
+    open(options);
+
+    EXPECT_EQ("\x1b->\x1f", stream->output);
+}
+
+TEST_F(TestWy370, restoresAlphaAfterAnInterruptedClear)
+{
+    open();
+    stream->output.clear();
+    stream->failNextWrite = true;
+
+    ASSERT_FALSE(workstation->clear(GALWAYS));
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ("\x1b\x0c\x1f\x1f\x1b\x0c", stream->output);
+}
+
 class TestWy370AddressWidth : public TestWy370, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestWy370AddressWidth, keepsTheRasterSizeIndependentOfWireWidth)

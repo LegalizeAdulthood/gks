@@ -33,11 +33,21 @@ char vectorStyle(Gint lineType)
 class TekStorageProtocol : public gks::TerminalProtocol
 {
 public:
-    TekStorageProtocol(gks::tek::Profile profile, gks::TekGinTerminator terminator)
-        : gin(terminator), profile(profile) {}
+    TekStorageProtocol(gks::tek::Profile profile, gks::TekGinTerminator terminator,
+        std::optional<gks::Wy370Options> wyse = std::nullopt)
+        : gin(terminator), profile(profile), wyse(wyse) {}
 
     void open(std::string &output) override
     {
+        if (wyse)
+        {
+            switch (wyse->personality)
+            {
+            case gks::Wy370Personality::Ansi: output.append("\x1b[?38h"); break;
+            case gks::Wy370Personality::Ascii: output.append("\x1b->"); break;
+            case gks::Wy370Personality::Tek: break;
+            }
+        }
         output.push_back(alphaMode);
         resetEnhancedVectorMode(output);
     }
@@ -203,6 +213,10 @@ public:
     void close(std::string &output) override
     {
         output.push_back(alphaMode);
+        if (wyse && wyse->personality != gks::Wy370Personality::Tek)
+        {
+            output.append("\x1b[?38l");
+        }
     }
 
 private:
@@ -285,6 +299,7 @@ private:
 
     gks::TekGin gin;
     const gks::tek::Profile profile;
+    std::optional<gks::Wy370Options> wyse;
     gks::TerminalAttribute<char> vectorMode;
     bool usedWriteThrough = false;
 };
@@ -348,10 +363,28 @@ std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
 std::unique_ptr<gks::Workstation> gks::openWy370(const Gconn *connection)
 {
     Wy370Options options;
-    if (connection && std::string_view(connection).substr(0, 6) == "tek12:")
+    while (connection)
     {
-        options.twelveBit = true;
-        connection += 6;
+        const std::string_view remaining(connection);
+        if (remaining.substr(0, 6) == "tek12:")
+        {
+            options.twelveBit = true;
+            connection += 6;
+        }
+        else if (remaining.substr(0, 5) == "ansi:")
+        {
+            options.personality = Wy370Personality::Ansi;
+            connection += 5;
+        }
+        else if (remaining.substr(0, 6) == "ascii:")
+        {
+            options.personality = Wy370Personality::Ascii;
+            connection += 6;
+        }
+        else
+        {
+            break;
+        }
     }
     return openWy370WithSink(openTerminalByteStream(connection), options);
 }
@@ -361,5 +394,5 @@ std::unique_ptr<gks::Workstation> gks::openWy370WithSink(
 {
     const tek::Profile profile = wy370Profile(options.twelveBit);
     return openCharacterTerminal(std::move(sink),
-        std::make_unique<TekStorageProtocol>(profile, TekGinTerminator::None), profile.raster);
+        std::make_unique<TekStorageProtocol>(profile, TekGinTerminator::None, options), profile.raster);
 }
