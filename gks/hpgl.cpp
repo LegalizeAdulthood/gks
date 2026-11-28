@@ -1,5 +1,7 @@
 #include <gks/hpgl.h>
 
+#include <cmath>
+
 #include <utility>
 
 namespace
@@ -9,13 +11,38 @@ class HpglProtocol : public gks::TerminalProtocol
 public:
     void open(std::string &output) override { output.append("IN;PU;PA;"); }
 
-    void polyline([[maybe_unused]] const std::vector<Gpoint> &devicePoints,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
-        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override {}
+    void polyline(const std::vector<Gpoint> &devicePoints, [[maybe_unused]] Gint lineType,
+        [[maybe_unused]] Gint colorIndex, std::string &output,
+        [[maybe_unused]] Gfloat widthScale) override
+    {
+        if (devicePoints.size() < 2)
+        {
+            return;
+        }
+        output.append("PA");
+        appendPoint(devicePoints.front(), output);
+        output.append(";PD");
+        appendPoint(devicePoints[1], output);
+        for (std::size_t index = 2; index < devicePoints.size(); ++index)
+        {
+            // Keep coordinate lists short without lifting the pen between them.
+            output.append((index - 1) % 16 == 0 ? ";PA" : ",");
+            appendPoint(devicePoints[index], output);
+        }
+        output.append(";PU;");
+    }
 
     void clear([[maybe_unused]] std::string &output) override {}
     void close(std::string &output) override { output.append("PU;SP0;"); }
     void resynchronize(std::string &output) override { open(output); }
+
+private:
+    static void appendPoint(Gpoint point, std::string &output)
+    {
+        output.append(std::to_string(std::lround(point.x)));
+        output.push_back(',');
+        output.append(std::to_string(std::lround(point.y)));
+    }
 };
 } // namespace
 

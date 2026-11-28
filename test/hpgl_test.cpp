@@ -37,6 +37,14 @@ protected:
     Hp2393aStream *stream = nullptr;
     std::unique_ptr<gks::Workstation> workstation;
 
+    void line(Gpoint first, Gpoint last, Gint pattern = GLN_SOLID,
+        Gint color = 1, Gfloat width = 1)
+    {
+        const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+        workstation->polyline({first, last}, coordinates, pattern, color, width, nullptr);
+        ASSERT_TRUE(workstation->update());
+    }
+
     void open(gks::HpglPaper paper = gks::HpglPaper::A)
     {
         std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
@@ -102,6 +110,31 @@ TEST_F(TestHpglType, reportsTheDefaultPaperBounds)
 TEST(TestHpglConnection, rejectsAnUnrecognizedPaperSetting)
 {
     EXPECT_FALSE(gks::openHpgl("paper=invalid:NUL"));
+}
+
+TEST_F(TestHpgl, clipsAndRoundsInAbsolutePlotterCoordinates)
+{
+    open();
+    stream->output.clear();
+    const Gtran transform{{0, 10, 0, 10}, {100, 110, 200, 210}};
+    const Glimit clip{1, 9, 0, 10};
+
+    workstation->polyline({{0, 2.6f}, {5, 2.6f}, {10, 2.6f}}, transform,
+        GLN_SOLID, 1, 1, &clip);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("PA101,203;PD105,203,109,203;PU;", stream->output);
+}
+
+TEST_F(TestHpgl, keepsDisconnectedPathsPenUpBetweenRuns)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 20}, {30, 40});
+    line({50, 60}, {70, 80});
+
+    EXPECT_EQ("PA10,20;PD30,40;PU;PA50,60;PD70,80;PU;", stream->output);
 }
 
 } // namespace
