@@ -4,6 +4,7 @@
 #include <gks/hp2627a.h>
 #include <gks/aed1024.h>
 #include <gks/wy370.h>
+#include <gks/wy370_palette.h>
 #include <gks/aed512.h>
 #include <gks/aed_color.h>
 #include <gks/aed767.h>
@@ -572,9 +573,14 @@ WorkstationType hp2627aWorkstationType()
 WorkstationType wy370WorkstationType()
 {
     constexpr Gipoint raster = gks::wy370Profile(false).raster;
-    WorkstationType type = tekStorageWorkstationType(GWSTYPE_WY370,
-        raster.x, raster.y, gks::openWy370);
-    type.classification = GRASTER;
+    constexpr Gint colors = static_cast<Gint>(gks::wyse::colors.size());
+    WorkstationType type = polylineWorkstation(GWSTYPE_WY370, raster.x, raster.y,
+        gks::openWy370, {colors, GCOLOR, colors}, gks::wyse::colors.data());
+    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.textFacilities = gks::terminalTextFacilities();
+    describeFill(type, gks::tek4014FillFacilities());
+    type.realizeColor = gks::wyse::realizeColor;
+    type.redrawOnColorChange = true;
     return type;
 }
 

@@ -82,7 +82,7 @@ TEST_F(TestWy370, restoresAlphaAfterAnInterruptedClear)
     ASSERT_FALSE(workstation->clear(GALWAYS));
     ASSERT_TRUE(workstation->clear(GALWAYS));
 
-    EXPECT_EQ("\x1b\x0c\x1f\x1f\x1b\x0c", stream->output);
+    EXPECT_EQ("\x1b[6\x1f\x1f\x1b[64;1x\x1b\x0c", stream->output);
 }
 
 class TestWy370AddressWidth : public TestWy370, public testing::WithParamInterface<bool> {};
@@ -105,7 +105,7 @@ TEST_F(TestWy370, mapsTenBitVectorEndpointsToVisibleAddressLimits)
 
     line({0, 0}, {639, 479});
 
-    EXPECT_EQ("\x1d\x20\x60\x20\x40\x38\x6c\x3f\x5f", stream->output);
+    EXPECT_EQ("\x1b[64;1x\x1d\x20\x60\x20\x40\x38\x6c\x3f\x5f", stream->output);
 }
 
 TEST_F(TestWy370, sendsTheExtraFieldInTwelveBitMode)
@@ -115,7 +115,7 @@ TEST_F(TestWy370, sendsTheExtraFieldInTwelveBitMode)
 
     line({0, 0}, {639, 479});
 
-    EXPECT_EQ("\x1d\x20\x60\x60\x20\x40\x38\x6f\x6d\x3f\x5f", stream->output);
+    EXPECT_EQ("\x1b[64;1x\x1d\x20\x60\x60\x20\x40\x38\x6f\x6d\x3f\x5f", stream->output);
 }
 
 TEST_F(TestWy370, escapesLowYDelWhenTheTerminalRequiresIt)
@@ -127,7 +127,48 @@ TEST_F(TestWy370, escapesLowYDelWhenTheTerminalRequiresIt)
 
     line({0, 19}, {639, 19});
 
-    EXPECT_EQ("\x1d\x20\x1b?\x20\x40\x20\x1b?\x3f\x5f", stream->output);
+    EXPECT_EQ("\x1b[64;1x\x1d\x20\x1b?\x20\x40\x20\x1b?\x3f\x5f", stream->output);
+}
+
+TEST_F(TestWy370, selectsTheNearestFixedForegroundColorOnce)
+{
+    open();
+    workstation->setColor(2, {0.99f, 0.01f, 0.0f});
+    stream->output.clear();
+
+    line({0, 0}, {20, 20}, GLN_SOLID, 2);
+    line({20, 20}, {40, 40}, GLN_SOLID, 2);
+
+    const std::string selector = "\x1b[49;1x";
+    EXPECT_EQ(0, stream->output.find(selector));
+    EXPECT_EQ(std::string::npos, stream->output.find(selector, selector.size()));
+}
+
+TEST_F(TestWy370, keepsTheForegroundWhileSelectingTheClearBackground)
+{
+    open();
+    workstation->setColor(0, {0, 0, 1});
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ("\x1b[64;4x\x1b\x0c", stream->output);
+}
+
+TEST_F(TestWy370Type, reportsTheNominalColorOfTheNearestSelector)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(1, "NUL", GWSTYPE_WY370));
+    Gcobundl requested{0.99f, 0.01f, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(1, 2, &requested));
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(1, 2, GREALIZED, &realized));
+
+    EXPECT_EQ(1, realized.red);
+    EXPECT_EQ(0, realized.green);
+    EXPECT_EQ(0, realized.blue);
+
+    EXPECT_EQ(GERROR_NONE, gclosews(1));
 }
 
 INSTANTIATE_TEST_SUITE_P(TekCoordinates, TestWy370AddressWidth, testing::Bool());

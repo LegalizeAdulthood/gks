@@ -4,6 +4,9 @@
 #include <gks/tek4014.h>
 #include <gks/tek_profile.h>
 #include <gks/wy370.h>
+#include <gks/wy370_palette.h>
+
+#include <map>
 #include <gks/tek_gin.h>
 
 #include <algorithm>
@@ -52,7 +55,20 @@ public:
         resetEnhancedVectorMode(output);
     }
 
-    void outputCompleted(bool written) override { vectorMode.outputCompleted(written); }
+    void outputCompleted(bool written) override
+    {
+        vectorMode.outputCompleted(written);
+        selectedColors.outputCompleted(written);
+    }
+
+    void setColor(Gint index, const Gcobundl &color,
+        [[maybe_unused]] std::string &output) override
+    {
+        if (wyse)
+        {
+            colorSelectors[index] = gks::wyse::nearestSelector(color);
+        }
+    }
 
     bool supportsRequests() const override { return true; }
     bool supportsContinuousInput() const override { return supportsRequests(); }
@@ -91,8 +107,12 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
+        if (wyse)
+        {
+            selectColors(colorIndex, output);
+        }
         // A 4010 and the Whizzard emulation lack write-through.
-        if (colorIndex == 0 && !hasWriteThrough())
+        if (!wyse && colorIndex == 0 && !hasWriteThrough())
         {
             return;
         }
@@ -206,6 +226,10 @@ public:
 
     void clear(std::string &output) override
     {
+        if (wyse)
+        {
+            selectColors(1, output);
+        }
         output.append("\x1b\x0c");
         resetEnhancedVectorMode(output);
     }
@@ -220,6 +244,25 @@ public:
     }
 
 private:
+    Gint selector(Gint index) const
+    {
+        const auto selected = colorSelectors.find(index);
+        return selected == colorSelectors.end() ? gks::wyse::defaultSelector(index) : selected->second;
+    }
+
+    void selectColors(Gint foreground, std::string &output) const
+    {
+        const std::array<Gint, 2> desired{selector(foreground), selector(0)};
+        if (selectedColors.select(desired))
+        {
+            output.append("\x1b[");
+            output.append(std::to_string(desired[0]));
+            output.push_back(';');
+            output.append(std::to_string(desired[1]));
+            output.push_back('x');
+        }
+    }
+
     bool isEnhanced() const { return profile.extraBits; }
     bool hasNativeLineStyles() const { return profile.nativeLineStyles; }
     bool hasWriteThrough() const { return profile.writeThrough; }
@@ -314,6 +357,8 @@ private:
     const gks::tek::Profile profile;
     std::optional<gks::Wy370Options> wyse;
     gks::TerminalAttribute<char> vectorMode;
+    std::map<Gint, Gint> colorSelectors;
+    mutable gks::TerminalAttribute<std::array<Gint, 2>> selectedColors;
     bool usedWriteThrough = false;
 };
 } // namespace
