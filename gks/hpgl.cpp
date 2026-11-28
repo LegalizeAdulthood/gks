@@ -1,4 +1,5 @@
 #include <gks/hpgl.h>
+#include <gks/terminal_stroke.h>
 
 #include <cmath>
 
@@ -29,15 +30,22 @@ Gint closestPen(const Gcobundl &color)
 class HpglProtocol : public gks::TerminalProtocol
 {
 public:
-    void open(std::string &output) override { output.append("IN;PU;PA;"); }
+    explicit HpglProtocol(Gipoint size) : size(size) {}
 
-    void polyline(const std::vector<Gpoint> &devicePoints, [[maybe_unused]] Gint lineType,
+    void open(std::string &output) override
+    {
+        output.append("IN;PU;PA;");
+        linePattern.select(0);
+    }
+
+    void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
         if (devicePoints.size() < 2 || !preparePen(colorIndex, output))
         {
             return;
         }
+        selectPattern(lineType, output);
         output.append("PA");
         appendPoint(devicePoints.front(), output);
         output.append(";PD");
@@ -60,7 +68,29 @@ public:
         }
     }
 
-    void outputCompleted(bool written) override { selectedPen.outputCompleted(written); }
+    bool usesSoftwareLineWidths() const override { return true; }
+
+    bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
+    {
+        constexpr Gint nib = gks::hpglNibUnits;
+        return gks::strokeTerminalPolyline(points, transform, lineType,
+            width * nib, clip, size, gks::hpglMaxWidth * nib, [&](const gks::CellPixelRect &span) {
+                const Gint row = size.y - 1 - span.top;
+                if (row % nib == 0)
+                {
+                    const Gfloat y = static_cast<Gfloat>(row);
+                    polyline({{static_cast<Gfloat>(span.left), y},
+                        {static_cast<Gfloat>(span.right - 1), y}}, GLN_SOLID, color, output, 1);
+                }
+            });
+    }
+
+    void outputCompleted(bool written) override
+    {
+        selectedPen.outputCompleted(written);
+        linePattern.outputCompleted(written);
+    }
 
     void clear([[maybe_unused]] std::string &output) override {}
     void close(std::string &output) override { output.append("PU;SP0;"); }
@@ -81,6 +111,28 @@ private:
         return true;
     }
 
+    void selectPattern(Gint lineType, std::string &output)
+    {
+        Gint pattern = 0;
+        switch (lineType)
+        {
+        case GLN_DOTTED: pattern = 1; break;
+        case GLN_DASHED: pattern = 2; break;
+        case GLN_DASHDOT: pattern = 4; break;
+        }
+        if (linePattern.select(pattern))
+        {
+            output.append("LT");
+            if (pattern != 0)
+            {
+                output.append(std::to_string(pattern));
+            }
+            output.push_back(';');
+        }
+    }
+
+    const Gipoint size;
+    gks::TerminalAttribute<Gint> linePattern;
     std::array<Gint, gks::hpglColors.size()> inkSlots{0, 1, 2, 3, 4, 5, 6};
     mutable gks::TerminalAttribute<Gint> selectedPen;
 
@@ -127,5 +179,6 @@ std::unique_ptr<gks::Workstation> gks::openHpgl(const Gconn *connection)
 std::unique_ptr<gks::Workstation> gks::openHpglWithSink(
     std::unique_ptr<TerminalByteSink> sink, HpglPaper paper)
 {
-    return openCharacterTerminal(std::move(sink), std::make_unique<HpglProtocol>(), hpglRaster(paper));
+    const Gipoint size = hpglRaster(paper);
+    return openCharacterTerminal(std::move(sink), std::make_unique<HpglProtocol>(size), size);
 }

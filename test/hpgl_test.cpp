@@ -159,4 +159,28 @@ TEST_F(TestHpgl, leavesPaperColorUnmarked)
     EXPECT_TRUE(stream->output.empty());
 }
 
+TEST_F(TestHpgl, changesNativeLinePatternOnlyWhenNeeded)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 20}, {20, 20}, GLN_DASHED);
+    line({30, 20}, {40, 20}, GLN_DASHED);
+    line({50, 20}, {60, 20});
+
+    EXPECT_EQ("SP1;LT2;PA10,20;PD20,20;PU;PA30,20;PD40,20;PU;"
+        "LT;PA50,20;PD60,20;PU;", stream->output);
+}
+
+TEST_F(TestHpgl, rendersAWideLineWithPenSpacedStrokes)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 48}, {80, 48}, GLN_SOLID, 1, 2);
+
+    EXPECT_NE(std::string::npos, stream->output.find("PA10,36;PD80,36;"));
+    EXPECT_NE(std::string::npos, stream->output.find("PA10,48;PD80,48;"));
+}
+
 } // namespace

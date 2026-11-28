@@ -12,6 +12,9 @@ inline constexpr std::array<Gcobundl, 7> hpglColors{{
 
 Gcobundl realizeHpglInk(const Gcobundl &color);
 
+inline constexpr Gint hpglNibUnits = 12;
+inline constexpr Gint hpglMaxWidth = 8;
+
 enum class HpglPaper { A, A4, B, A3 };
 
 constexpr Gipoint hpglRaster(HpglPaper paper)
