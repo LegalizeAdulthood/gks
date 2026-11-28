@@ -249,13 +249,18 @@ private:
 
     Gipoint rasterSize() const { return profile.raster; }
 
+    static int wireCoordinate(Gfloat point, Gint pixels, Gint maximum)
+    {
+        const Gfloat lastPixel = static_cast<Gfloat>(pixels - 1);
+        const Gfloat fraction = std::clamp(point, 0.0f, lastPixel) / lastPixel;
+        return static_cast<int>(std::lround(fraction * maximum));
+    }
+
     void appendAddress(const Gpoint &point, std::string &output) const
     {
         const bool enhanced = isEnhanced();
-        const int x = static_cast<int>(std::lround(
-            std::clamp(point.x, 0.0f, static_cast<Gfloat>(profile.wireMaximum.x))));
-        const int y = static_cast<int>(std::lround(
-            std::clamp(point.y, 0.0f, static_cast<Gfloat>(profile.wireMaximum.y))));
+        const int x = wireCoordinate(point.x, profile.raster.x, profile.wireMaximum.x);
+        const int y = wireCoordinate(point.y, profile.raster.y, profile.wireMaximum.y);
 
         const int coarseX = enhanced ? x >> 2 : x;
         const int coarseY = enhanced ? y >> 2 : y;
@@ -265,7 +270,15 @@ private:
             // Extra precedes Low Y and holds the two least significant bits of each axis.
             output.push_back(static_cast<char>(0x60 | ((y & 3) << 2) | (x & 3)));
         }
-        output.push_back(static_cast<char>(0x60 | (coarseY & 0x1f)));
+        const char lowY = static_cast<char>(0x60 | (coarseY & 0x1f));
+        if (wyse && wyse->escapeDel && lowY == '\x7f')
+        {
+            output.append("\x1b?");
+        }
+        else
+        {
+            output.push_back(lowY);
+        }
         output.push_back(static_cast<char>(0x20 | (coarseX >> 5)));
         output.push_back(static_cast<char>(0x40 | (coarseX & 0x1f)));
     }
@@ -370,6 +383,11 @@ std::unique_ptr<gks::Workstation> gks::openWy370(const Gconn *connection)
         {
             options.twelveBit = true;
             connection += 6;
+        }
+        else if (remaining.substr(0, 11) == "escape-del:")
+        {
+            options.escapeDel = true;
+            connection += 11;
         }
         else if (remaining.substr(0, 5) == "ansi:")
         {

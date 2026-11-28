@@ -9,6 +9,7 @@ enum class Wy370Personality { Tek, Ansi, Ascii };
 struct Wy370Options
 {
     bool twelveBit = false;
+    bool escapeDel = false;
     Wy370Personality personality = Wy370Personality::Tek;
 };
 

@@ -98,5 +98,37 @@ TEST_P(TestWy370AddressWidth, keepsTheRasterSizeIndependentOfWireWidth)
     EXPECT_EQ(480, size->y);
 }
 
+TEST_F(TestWy370, mapsTenBitVectorEndpointsToVisibleAddressLimits)
+{
+    open();
+    stream->output.clear();
+
+    line({0, 0}, {639, 479});
+
+    EXPECT_EQ("\x1d\x20\x60\x20\x40\x38\x6c\x3f\x5f", stream->output);
+}
+
+TEST_F(TestWy370, sendsTheExtraFieldInTwelveBitMode)
+{
+    open({true});
+    stream->output.clear();
+
+    line({0, 0}, {639, 479});
+
+    EXPECT_EQ("\x1d\x20\x60\x60\x20\x40\x38\x6f\x6d\x3f\x5f", stream->output);
+}
+
+TEST_F(TestWy370, escapesLowYDelWhenTheTerminalRequiresIt)
+{
+    gks::Wy370Options options;
+    options.escapeDel = true;
+    open(options);
+    stream->output.clear();
+
+    line({0, 19}, {639, 19});
+
+    EXPECT_EQ("\x1d\x20\x1b?\x20\x40\x20\x1b?\x3f\x5f", stream->output);
+}
+
 INSTANTIATE_TEST_SUITE_P(TekCoordinates, TestWy370AddressWidth, testing::Bool());
 } // namespace
