@@ -25,6 +25,7 @@ struct InputPrompt
     GFunction function = GFN_REQUEST_LOCATOR;
     bool continuous = false;
     Gimode mode = GREQUEST;
+    std::optional<Gpoint> initialPosition;
 };
 
 struct InputEvent

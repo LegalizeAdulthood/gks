@@ -24,7 +24,7 @@ struct Hp2393aStream : gks::TerminalByteSink
     {
         if (replies.empty())
         {
-            return {gks::TerminalReadStatus::Timeout, 0};
+            return {gks::TerminalReadStatus::Closed, 0};
         }
         std::string &reply = replies.front();
         const std::size_t count = std::min(capacity, reply.size());
@@ -598,5 +598,106 @@ TEST_F(TestHp2393aCells, discardsPixelKnowledgeAfterAPartialWrite)
     const bool read = workstation->readPixels({3, 5}, {1, 1}, &pixel, 1);
 
     EXPECT_FALSE(read);
+}
+}
+
+namespace
+{
+class TestHp2393aRequest : public testing::Test
+{
+protected:
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+    gks::RequestInput *input = nullptr;
+    const Glimit area{0, 511, 0, 389};
+
+    void open()
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        stream->duplex = true;
+        stream->replies = {"+00000,+00000,+00511,+00389,00002.,00002.\r"};
+        workstation = gks::openHp2393aWithSink(std::move(sink));
+        ASSERT_TRUE(workstation);
+        input = workstation->requestInput();
+        ASSERT_NE(nullptr, input);
+        stream->output.clear();
+    }
+
+    void SetUp() override { ASSERT_NO_FATAL_FAILURE(open()); }
+};
+
+TEST_F(TestHp2393aRequest, positionsTheCursorBeforeAnEchoedWait)
+{
+    const gks::InputPrompt prompt{GECHO, area, {}, GFN_REQUEST_LOCATOR,
+        false, GREQUEST, Gpoint{12, 34}};
+
+    ASSERT_TRUE(input->begin(prompt));
+
+    EXPECT_EQ("\x1b*d12,34O\x1b*s4^\x11", stream->output);
+}
+
+TEST_F(TestHp2393aRequest, receivesTheFragmentedPositionBeforeItsTrigger)
+{
+    stream->replies = {"+00012,", "+00034,065\r"};
+    ASSERT_TRUE(input->begin({GECHO, area}));
+
+    const gks::InputEvent position = input->read();
+    const gks::InputEvent trigger = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_EQ(12, position.position.x);
+    EXPECT_EQ(34, position.position.y);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+}
+
+TEST_F(TestHp2393aRequest, finishesAStrokeWithAPrintablePeriod)
+{
+    stream->replies = {"+00012,+00034,065\r", "+00013,+00035,046\r"};
+    ASSERT_TRUE(input->begin({GECHO, area, {}, GFN_REQUEST_STROKE}));
+
+    const gks::InputEvent first = input->read();
+    const gks::InputEvent last = input->read();
+    const gks::InputEvent trigger = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, first.kind);
+    EXPECT_EQ(gks::InputEventKind::Position, last.kind);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+}
+
+TEST_F(TestHp2393aRequest, restoresTheTerminalAfterCancelingACursorWait)
+{
+    ASSERT_TRUE(input->begin({GECHO, area}));
+    stream->replies = {"\x03"};
+    stream->output.clear();
+
+    const gks::InputEvent event = input->read();
+    input->end();
+
+    EXPECT_EQ(gks::InputEventKind::Break, event.kind);
+    EXPECT_EQ("\x1b*dL", stream->output);
+}
+
+TEST_F(TestHp2393aRequest, readsPositionWithoutTurningOnTheCursorWhenEchoIsOff)
+{
+    stream->replies = {"A", "+00012,+00034\r"};
+    ASSERT_TRUE(input->begin({GNOECHO, area}));
+
+    const gks::InputEvent position = input->read();
+    input->end();
+
+    EXPECT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_EQ("\x1b*dL\x1b*s3^\x11\r", stream->output);
+}
+
+TEST_F(TestHp2393aRequest, leavesChoiceKeysForSharedInputDecoding)
+{
+    stream->replies = {"2"};
+    ASSERT_TRUE(input->begin({GNOECHO, area, {}, GFN_REQUEST_CHOICE}));
+
+    const gks::InputEvent event = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Key, event.kind);
+    EXPECT_EQ('2', event.key);
 }
 }

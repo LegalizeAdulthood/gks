@@ -696,7 +696,15 @@ public:
         {
             if (const std::optional<gks::InputEvent> event = protocol->decodeInput(received, pending))
             {
-                return update() ? *event : gks::InputEvent{InputEventKind::Failed, {}};
+                if (!update())
+                {
+                    return {InputEventKind::Failed, {}};
+                }
+                if (!blocking || event->kind != InputEventKind::Idle)
+                {
+                    return *event;
+                }
+                continue;
             }
             char chunk[64]{};
             const TerminalReadResult result = blocking ? sink->readSome(chunk, sizeof(chunk))

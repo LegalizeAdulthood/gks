@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 
 namespace
 {
@@ -99,8 +100,8 @@ std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &tran
 class Hp2393aProtocol : public gks::TerminalProtocol
 {
 public:
-    explicit Hp2393aProtocol(Gipoint dimensions)
-        : dimensions(dimensions), raster(dimensions.x, dimensions.y) {}
+    Hp2393aProtocol(Gipoint dimensions, gks::hp2393a::StatusFormat statusFormat)
+        : dimensions(dimensions), statusFormat(statusFormat), raster(dimensions.x, dimensions.y) {}
 
     void open(std::string &output) override { output.append(gks::hp::showGraphics); }
     void clear(std::string &output) override
@@ -110,6 +111,83 @@ public:
     }
     void resynchronize(std::string &output) override { open(output); }
     void close(std::string &output) override { output.append(gks::hp::hideGraphics); }
+
+    bool supportsRequests() const override { return true; }
+
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        graphicsInput = gks::usesGraphicsCursor(prompt.function);
+        strokeInput = prompt.function == GFN_REQUEST_STROKE;
+        keyDrivenCursor = prompt.echo == GNOECHO;
+        queuedTrigger = false;
+        keyForPosition.reset();
+        if (!graphicsInput)
+        {
+            return;
+        }
+        if (prompt.initialPosition && hasPosition(*prompt.initialPosition))
+        {
+            output.append("\x1b*d");
+            gks::hp::appendPosition(*prompt.initialPosition, output);
+            output.push_back('O');
+        }
+        if (keyDrivenCursor)
+        {
+            output.append("\x1b*dL");
+        }
+        else
+        {
+            gks::hp2393a::appendStatusRequest(4, statusFormat, output);
+        }
+    }
+
+    std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
+    {
+        using gks::InputEventKind;
+        if (!graphicsInput || (!bytes.empty() && (bytes.front() == '\x03' || bytes.front() == '\x1b')))
+        {
+            return gks::decodeTerminalKey(bytes);
+        }
+        if (std::exchange(queuedTrigger, false))
+        {
+            return gks::InputEvent{InputEventKind::Trigger, {}};
+        }
+        if (keyDrivenCursor && !keyForPosition)
+        {
+            return requestKeyPosition(bytes, output);
+        }
+        const std::optional<std::string> frame = gks::hp2393a::takeStatus(bytes, statusFormat);
+        if (!frame)
+        {
+            return std::nullopt;
+        }
+        gks::hp2393a::releaseStatusEcho(output);
+        const std::optional<gks::hp2393a::CursorStatus> cursor =
+            gks::hp2393a::decodeCursorStatus(*frame, !keyDrivenCursor);
+        if (!cursor || !hasPosition(cursor->position))
+        {
+            return gks::InputEvent{InputEventKind::Failed, {}};
+        }
+
+        const Gchar key = keyDrivenCursor ? *std::exchange(keyForPosition, std::nullopt) : cursor->key;
+        queuedTrigger = !strokeInput || key == '.';
+        if (!queuedTrigger && !keyDrivenCursor)
+        {
+            gks::hp2393a::appendStatusRequest(4, statusFormat, output);
+        }
+        return gks::InputEvent{InputEventKind::Position, cursor->position};
+    }
+
+    void endInput(std::string &output) override
+    {
+        if (graphicsInput && (!keyDrivenCursor || keyForPosition))
+        {
+            output.append("\x1b*dL");
+        }
+        graphicsInput = false;
+        keyForPosition.reset();
+        queuedTrigger = false;
+    }
 
     void outputCompleted(bool written) override
     {
@@ -216,6 +294,26 @@ public:
     }
 
 private:
+    bool hasPosition(const Gpoint &position) const
+    {
+        return inBounds(position,
+            {0, dimensions.x - 1.0f, 0, dimensions.y - 1.0f});
+    }
+
+    std::optional<gks::InputEvent> requestKeyPosition(std::string &bytes, std::string &output)
+    {
+        using gks::InputEventKind;
+        const std::optional<gks::InputEvent> event = gks::decodeTerminalKey(bytes);
+        if (!event || (event->kind != InputEventKind::Trigger
+            && (event->kind != InputEventKind::Key || event->key < ' ' || event->key > '~')))
+        {
+            return event;
+        }
+        keyForPosition = event->kind == InputEventKind::Trigger ? '.' : event->key;
+        gks::hp2393a::appendStatusRequest(3, statusFormat, output);
+        return gks::InputEvent{InputEventKind::Idle, {}};
+    }
+
     void appendPoint(const Gpoint &point, Gint color, std::string &output)
     {
         constexpr Gint pointPlot = 11;
@@ -366,6 +464,12 @@ private:
     }
 
     const Gipoint dimensions;
+    const gks::hp2393a::StatusFormat statusFormat;
+    bool graphicsInput = false;
+    bool strokeInput = false;
+    bool keyDrivenCursor = false;
+    bool queuedTrigger = false;
+    std::optional<Gchar> keyForPosition;
     mutable gks::TerminalRasterShadow raster;
     mutable gks::TerminalAttribute<char> drawingMode;
     mutable gks::TerminalAttribute<Gint> linePattern;
@@ -407,7 +511,8 @@ std::optional<gks::hp2393a::CursorStatus> gks::hp2393a::decodeCursorStatus(
     std::string_view reply, bool withKey)
 {
     if (reply.size() != (withKey ? 17 : 13) || reply[6] != ','
-        || (withKey && reply[13] != ','))
+        || (withKey && (reply[13] != ','
+            || reply.find_first_not_of("0123456789", 14) != std::string_view::npos)))
     {
         return std::nullopt;
     }
@@ -542,5 +647,5 @@ std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(
         return nullptr;
     }
     const Gipoint raster = readRaster(*sink, format);
-    return openCharacterTerminal(std::move(sink), std::make_unique<Hp2393aProtocol>(raster), raster);
+    return openCharacterTerminal(std::move(sink), std::make_unique<Hp2393aProtocol>(raster, format), raster);
 }

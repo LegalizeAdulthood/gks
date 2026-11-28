@@ -5328,7 +5328,8 @@ Gloc gks::mapInputPosition(Gint wsId, const Gpoint &position)
 
 template<typename Setup, typename Reset, typename Accept>
 static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
-    Gistat &status, const Reset &reset, const Accept &accept, std::string_view initialText = {})
+    Gistat &status, const Reset &reset, const Accept &accept, std::string_view initialText = {},
+    std::optional<Gloc> initialPosition = std::nullopt)
 {
     if (setup.mode != GREQUEST)
     {
@@ -5344,8 +5345,16 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
     {
         return interaction.status();
     }
-    const gks::RequestResult result = gks::runInputRequest(
-        *input, {setup.echo, setup.echoArea, initialText, function}, reset, accept);
+    gks::InputPrompt prompt{setup.echo, setup.echoArea, initialText, function};
+    if (initialPosition)
+    {
+        const Gtran &workstation = findWorkstation(wsId)->transform.current;
+        const Gpoint ndc = normalizePoint(initialPosition->position,
+            normalizationTransform(initialPosition->transform));
+        prompt.initialPosition = gks::mapWorkstationPoint(ndc, workstation,
+            gks::workstationScale(workstation));
+    }
+    const gks::RequestResult result = gks::runInputRequest(*input, prompt, reset, accept);
     if (result == gks::RequestResult::Failed)
     {
         return reportError(GERROR_IO_ERROR_WHILE_READING_WS, function, g_errFile);
@@ -5705,7 +5714,7 @@ Gint greqloc(Gint wsId, Gint device, Gqloc *value)
         [&] { measure = initial; }, [&](const gks::InputEvent &event) {
             updateLocatorMeasure(measure, wsId, event);
             return event.kind == gks::InputEventKind::Trigger;
-        });
+        }, {}, initial);
     if (error == GERROR_NONE)
     {
         value->status = status;
@@ -5805,7 +5814,7 @@ Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstrok
     }, [&](const gks::InputEvent &event) {
         updateStrokeMeasure(measure, static_cast<size_t>(setup.maxPoints), wsId, event);
         return event.kind == gks::InputEventKind::Trigger;
-    });
+    }, {}, count ? std::optional<Gloc>{{initialTransform, initial[count - 1]}} : std::nullopt);
     if (error != GERROR_NONE)
     {
         return error;
