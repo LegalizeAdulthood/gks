@@ -15,6 +15,12 @@ public:
 
     void resynchronize(std::string &output) override { open(output); }
 
+    void outputCompleted(bool written) override
+    {
+        drawingMode.outputCompleted(written);
+        linePattern.outputCompleted(written);
+    }
+
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType, Gint colorIndex,
         std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
@@ -25,11 +31,32 @@ public:
 private:
     void selectDrawing(Gint colorIndex, char pattern, std::string &output) const
     {
-        std::string parameters{colorIndex == 0 ? '1' : '2', 'a', pattern, 'b'};
+        std::string parameters;
+        selectMode(colorIndex == 0 ? '1' : '2', parameters);
+        selectPattern(pattern - '0', parameters);
         gks::hp::appendModeCommand(parameters, output);
     }
 
+    void selectMode(char mode, std::string &parameters) const
+    {
+        if (drawingMode.select(mode))
+        {
+            parameters.push_back(mode);
+            parameters.push_back('a');
+        }
+    }
+
+    void selectPattern(int pattern, std::string &parameters) const
+    {
+        if (linePattern.select(pattern))
+        {
+            parameters.append(std::to_string(pattern)).push_back('b');
+        }
+    }
+
     const gks::hp2393a::StatusFormat statusFormat;
+    mutable gks::TerminalAttribute<char> drawingMode;
+    mutable gks::TerminalAttribute<int> linePattern;
 };
 }
 

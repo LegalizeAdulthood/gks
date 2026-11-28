@@ -232,6 +232,46 @@ TEST_F(TestHp2623aVectors, selectsTheBackgroundDrawingMode)
     EXPECT_EQ("\x1b*m1a1B\x1b*pfa0,50 25,50 100,50Z", stream->output);
 }
 
+TEST_F(TestHp2623aVectors, suppressesUnchangedDrawingSettings)
+{
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*pfa0,50 25,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2623aVectors, recoversTheDrawingSettingsAfterAFailedWrite)
+{
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+    stream->failNextWrite = true;
+    drawLine(GLN_SOLID, 0);
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*dC\x1b*m2a4B\x1b*pfa0,50 25,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2623aVectors, keepsDrawingSettingsAcrossGraphicsClear)
+{
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*dA\x1b*pfa0,50 25,50 100,50Z", stream->output);
+}
+
 class TestHp2393a : public testing::Test
 {
 protected:
