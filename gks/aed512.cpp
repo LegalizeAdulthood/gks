@@ -239,7 +239,7 @@ public:
         }
         if (dimensions.x != 1 || dimensions.y != 1)
         {
-            return readPixels(upperLeft, dimensions, indices, stride);
+            return readArea(sink, upperLeft, dimensions, indices, stride);
         }
         std::string command;
         move({upperLeft.x, upperLeft.y}, command);
@@ -377,6 +377,74 @@ public:
     }
 
 private:
+    bool readArea(gks::TerminalByteSink &sink, Gipoint upperLeft, Gipoint dimensions,
+        Gint *indices, std::size_t stride) const
+    {
+        const std::size_t count = static_cast<std::size_t>(dimensions.x) * dimensions.y;
+        const bool useRuns = count > 8;
+        const std::optional<Position> previous = cap.current();
+        std::string command;
+        move({upperLeft.x, upperLeft.y}, command);
+        command.push_back('r');
+        gks::aed::appendPoint(command, {upperLeft.x + dimensions.x - 1,
+            upperLeft.y - dimensions.y + 1});
+        command.push_back(useRuns ? 'a' : 't');
+        if (!writeQuery(sink, command))
+        {
+            return false;
+        }
+
+        std::string pixels(count, '\0');
+        const bool received = useRuns ? readRuns(sink, pixels)
+            : readExact(sink, pixels.data(), pixels.size());
+        cap.outputCompleted(false);
+        command.clear();
+        if (previous)
+        {
+            move(*previous, command);
+            if (!writeQuery(sink, command))
+            {
+                return false;
+            }
+        }
+        if (!received)
+        {
+            return false;
+        }
+        for (Gint row = 0; row < dimensions.y; ++row)
+        {
+            const char *first = pixels.data() + static_cast<std::size_t>(row) * dimensions.x;
+            std::transform(first, first + dimensions.x, indices + row * stride,
+                [](char pixel) { return static_cast<unsigned char>(pixel); });
+        }
+        return true;
+    }
+
+    static bool readRuns(gks::TerminalByteSink &sink, std::string &pixels)
+    {
+        std::size_t offset = 0;
+        for (;;)
+        {
+            char length = 0;
+            if (!readExact(sink, &length, 1))
+            {
+                return false;
+            }
+            if (length == 0)
+            {
+                return offset == pixels.size();
+            }
+            const unsigned count = static_cast<unsigned char>(length);
+            char pixel = 0;
+            if (!readExact(sink, &pixel, 1) || count > pixels.size() - offset)
+            {
+                return false;
+            }
+            pixels.replace(offset, count, count, pixel);
+            offset += count;
+        }
+    }
+
     bool validRead(Gipoint upperLeft, Gipoint dimensions, const Gint *indices,
         std::size_t stride) const
     {

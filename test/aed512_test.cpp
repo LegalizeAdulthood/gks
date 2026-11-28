@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -312,6 +313,43 @@ TEST_F(TestAed512, reportsKnownClearPixelsForWriteOnlyConnections)
     ASSERT_TRUE(workstation->readPixels({0, 0}, {1, 1}, &pixel, 1));
 
     EXPECT_EQ(0, pixel);
+}
+
+TEST_F(TestAed512, readsScanRowsInTopDownOrder)
+{
+    std::array<Gint, 6> pixels{};
+    stream->replies.emplace_back("\xff\0", 2);
+    stream->replies.emplace_back("\x1b\x7fK", 3);
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->readPixels({0, 1}, {2, 2}, pixels.data(), 3));
+
+    EXPECT_EQ((std::array<Gint, 6>{255, 0, 0, 27, 127, 0}), pixels);
+    EXPECT_EQ(std::string("Q\0\0\x01r\0\x01\0t", 9), stream->output);
+    EXPECT_EQ("K", stream->replies.front());
+}
+
+TEST_F(TestAed512, readsTheTerminatorAfterAnEntireRun)
+{
+    std::array<Gint, 12> pixels{};
+    stream->replies.emplace_back("\x0c\xff\0K", 4);
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->readPixels({0, 0}, {12, 1}, pixels.data(), 12));
+
+    EXPECT_TRUE(std::all_of(pixels.begin(), pixels.end(), [](Gint pixel) {return pixel == 255;}));
+    EXPECT_EQ(std::string("Q\0\0\0r\0\x0b\0a", 9), stream->output);
+    EXPECT_EQ("K", stream->replies.front());
+}
+
+TEST_F(TestAed512, rejectsATruncatedRasterWithoutPublishingPartialPixels)
+{
+    std::array<Gint, 2> pixels{5, 6};
+    stream->replies.emplace_back(1, '\0');
+
+    EXPECT_FALSE(workstation->readPixels({0, 0}, {2, 1}, pixels.data(), 2));
+
+    EXPECT_EQ((std::array<Gint, 2>{5, 6}), pixels);
 }
 
 TEST(TestAedWire, packsTheManualMoveExample)
