@@ -68,6 +68,15 @@ public:
         changed = true;
     }
 
+    // Bounds are half-open and use upward device coordinates.
+    void forget(Gint left, Gint bottom, Gint right, Gint top)
+    {
+        if (!allUnknown)
+        {
+            fill(left, bottom, right, top, unknown);
+        }
+    }
+
     // Native shapes with unverified raster coverage cannot establish pixel indices.
     void invalidate()
     {

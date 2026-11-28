@@ -294,9 +294,19 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        Gint lineType, Gint colorIndex, Gfloat widthScale,
-        [[maybe_unused]] const Glimit *clip) override
+        Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
     {
+        if (widthScale >= 1.5f && protocol->usesSoftwareLineWidths())
+        {
+            prepareOutput();
+            const std::size_t previousSize = pending.size();
+            if (protocol->strokePolyline(points, transform, lineType, colorIndex, widthScale,
+                    clip, pending))
+            {
+                hasDrawing = hasDrawing || pending.size() > previousSize;
+                return;
+            }
+        }
         gks::forEachDevicePolyline(points, transform,
             [&](const std::vector<Gpoint> &devicePoints)
             {

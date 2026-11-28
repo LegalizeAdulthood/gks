@@ -120,6 +120,14 @@ public:
     virtual void resynchronize(std::string &output) = 0;
     virtual void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output, Gfloat widthScale = 1.0f) = 0;
+    virtual bool usesSoftwareLineWidths() const { return false; }
+    virtual bool strokePolyline([[maybe_unused]] const std::vector<Gpoint> &points,
+        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] Gint lineType,
+        [[maybe_unused]] Gint color, [[maybe_unused]] Gfloat width,
+        [[maybe_unused]] const Glimit *clip, [[maybe_unused]] std::string &output)
+    {
+        return false;
+    }
     virtual bool drawMarker([[maybe_unused]] const Gpoint &deviceCenter,
         [[maybe_unused]] Gint type, [[maybe_unused]] Gint colorIndex,
         [[maybe_unused]] std::string &output) { return false; }

@@ -1597,6 +1597,21 @@ private:
     Gwstype type;
 };
 
+class TestHp2623aCapture : public TestTerminalCapture
+{
+protected:
+    TestHp2623aCapture() : TestTerminalCapture(GWSTYPE_HP2623A) {}
+};
+
+TEST_F(TestHp2623aCapture, writesGraphicsLifecycleCommandsToAFileConnection)
+{
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*dA\x1b*dD"}), readOutput());
+}
+
 class TestHp2393aCapture : public TestTerminalCapture
 {
 protected:

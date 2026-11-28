@@ -529,6 +529,131 @@ TEST_F(TestHp2623aPattern, readsTheProgrammedPatternPhase)
     EXPECT_EQ(0, colors[1]);
 }
 
+TEST_F(TestHp2623aVectors, drawsWideVectorsUsingClippedSoftwareSpans)
+{
+    const Glimit clip{0, 1, 0.5f, 0.75f};
+    stream->output.clear();
+
+    workstation->polyline({{0, 0.5f}, {1, 0.5f}}, transform, GLN_SOLID, 1, 3, &clip);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa0,50 100,50Z"));
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa0,51 100,51Z"));
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfa0,49 100,49Z"));
+}
+
+TEST_F(TestHp2623aVectors, keepsKnownPixelsOutsideAnUncertainVector)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+    Gint pixel = -1;
+
+    const bool read = workstation->readPixels({25, 49}, {1, 1}, &pixel, 1);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(0, pixel);
+}
+
+TEST_F(TestHp2623aVectors, keepsActiveStateIndependentAcrossWorkstations)
+{
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+    std::unique_ptr<Hp2393aStream> secondSink = std::make_unique<Hp2393aStream>();
+    Hp2393aStream *secondStream = secondSink.get();
+    const std::unique_ptr<gks::Workstation> second =
+        gks::openHp2623aWithSink(std::move(secondSink));
+    ASSERT_TRUE(second);
+    secondStream->output.clear();
+
+    second->polyline({{0, 0.5f}, {1, 0.5f}}, transform, GLN_DASHED, 1, 1, nullptr);
+    ASSERT_TRUE(second->update());
+
+    EXPECT_EQ("\x1b*m2a4B\x1b*pfa0,50 100,50Z", secondStream->output);
+}
+
+class TestHp2623aOpen : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 21;
+    Hp2393aStream *stream = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            return gks::openHp2623aWithSink(std::move(sink));
+        });
+        const Gint status = gopenws(wsId, nullptr, GWSTYPE_HP2623A);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        TestGKSOpen::TearDown();
+    }
+};
+
+TEST_F(TestHp2623aOpen, replaysMixedNativePrimitivesInRetainedOrder)
+{
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(0));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint line[]{{0, 0.5f}, {1, 0.5f}};
+    Gpoint rectangle[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}, {0.25f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, rectangle));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    stream->output.clear();
+    viewport = {0, 50, 0, 50};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ("\x1b*dA\x1b*m2a4B\x1b*pfa0,25 50,25Z"
+        "\x1b*m1a1b13,13 37,37E", stream->output);
+}
+
+TEST_F(TestHp2623aOpen, reportsTheRealizedPatternFillBundle)
+{
+    const Gflbundl requested{GPATTERN, 1, 1};
+    ASSERT_EQ(GERROR_NONE, gsetfillrep(wsId, 2, &requested));
+    Gflbundl result{};
+
+    const Gint status = ginqfillrep(wsId, 2, GREALIZED, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GPATTERN, result.interior);
+    EXPECT_EQ(1, result.style);
+    EXPECT_EQ(1, result.color);
+}
+
+TEST_F(TestHp2623aType, reportsOneDeviceForEachGksInputClass)
+{
+    Gnumdev result{};
+
+    const Gint status = ginqnumavailinput(GWSTYPE_HP2623A, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::array<Gint, 6>{1, 1, 1, 1, 1, 1}),
+        (std::array<Gint, 6>{result.locator, result.stroke, result.valuator, result.choice,
+            result.pick, result.string}));
+}
+
 class TestHp2393a : public testing::Test
 {
 protected:
