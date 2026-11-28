@@ -116,6 +116,11 @@ public:
         vectorMode.outputCompleted(written);
         selectedColors.outputCompleted(written);
         alphaSize.outputCompleted(written);
+        if (!written && continuousGin)
+        {
+            inquiriesOutstanding = false;
+            needsGin = true;
+        }
     }
 
     void setColor(Gint index, const Gcobundl &color,
@@ -141,10 +146,44 @@ public:
         const Gpoint coordinateScale = wyse ? Gpoint{639.0f / 1023, 479.0f / 780}
             : Gpoint{scale, scale};
         gin.begin(prompt.function, coordinateScale, output, !wyse);
+        continuousGin = wyse && prompt.continuous && gks::usesGraphicsCursor(prompt.function);
+        sampleGin = continuousGin && prompt.mode == GSAMPLE;
+        needsGin = false;
+        inquiriesOutstanding = false;
+    }
+
+    bool pollsNativeEvents() const override { return continuousGin; }
+
+    void pollInput(std::string &output) override
+    {
+        if (!continuousGin || gin.hasPendingTrigger())
+        {
+            return;
+        }
+        if (std::exchange(needsGin, false))
+        {
+            output.append("\x1b\x1a");
+        }
+        if (sampleGin && !inquiriesOutstanding)
+        {
+            output.append("\x1b\x05");
+            inquiriesOutstanding = true;
+        }
     }
 
     std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
     {
+        if (inquiriesOutstanding && bytes.size() >= 4)
+        {
+            const std::optional<Gpoint> position =
+                gin.decodePosition(std::string_view(bytes).substr(0, 4));
+            if (position)
+            {
+                inquiriesOutstanding = false;
+                bytes.erase(0, 4);
+                return gks::InputEvent{gks::InputEventKind::Position, *position};
+            }
+        }
         return gin.decode(bytes, output);
     }
 
@@ -152,6 +191,10 @@ public:
     {
         output.push_back(alphaMode);
         vectorMode = {};
+        sampleGin = false;
+        continuousGin = false;
+        inquiriesOutstanding = false;
+        needsGin = false;
     }
 
     void resynchronize(std::string &output) override
@@ -360,6 +403,11 @@ private:
 
     void selectColors(Gint foreground, std::string &output) const
     {
+        if (continuousGin && !needsGin)
+        {
+            output.push_back(alphaMode);
+            needsGin = true;
+        }
         const std::array<Gint, 2> desired{selector(foreground), selector(0)};
         if (selectedColors.select(desired))
         {
@@ -468,6 +516,10 @@ private:
     std::map<Gint, Gint> colorSelectors;
     mutable gks::TerminalAttribute<std::array<Gint, 2>> selectedColors;
     mutable gks::TerminalAttribute<char> alphaSize;
+    mutable bool needsGin = false;
+    bool sampleGin = false;
+    bool continuousGin = false;
+    bool inquiriesOutstanding = false;
     bool usedWriteThrough = false;
 };
 } // namespace

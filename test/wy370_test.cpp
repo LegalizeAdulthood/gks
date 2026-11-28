@@ -361,5 +361,78 @@ TEST_F(TestWy370, clearsGinBypassAfterCtrlC)
     EXPECT_EQ("\x1f", stream->output);
 }
 
+TEST_F(TestWy370, samplesAFragmentedGinPositionWithoutAKey)
+{
+    open();
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GSAMPLE, GECHO));
+    input->selectPollDevice(GFN_REQUEST_LOCATOR);
+    stream->output.clear();
+    stream->replies = {"??", "8,"};
+
+    const gks::InputEvent result = input->poll();
+
+    ASSERT_EQ(gks::InputEventKind::Position, result.kind);
+    EXPECT_FLOAT_EQ(639, result.position.x);
+    EXPECT_FLOAT_EQ(479, result.position.y);
+    EXPECT_EQ("\x1b\x1a\x1b\x05", stream->output);
+
+    input->stopContinuousInput();
+}
+
+TEST_F(TestWy370, leavesTheKeyedReportAfterACursorInquiry)
+{
+    open();
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GSAMPLE, GECHO));
+    input->selectPollDevice(GFN_REQUEST_LOCATOR);
+    stream->replies = {"    q??8,"};
+    ASSERT_EQ(gks::InputEventKind::Position, input->poll().kind);
+
+    const gks::InputEvent result = input->poll();
+
+    ASSERT_EQ(gks::InputEventKind::Position, result.kind);
+    EXPECT_FLOAT_EQ(639, result.position.x);
+
+    input->stopContinuousInput();
+}
+
+TEST_F(TestWy370, rearmsGinAfterOutputInterruptsAnOutstandingInquiry)
+{
+    open();
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GSAMPLE, GECHO));
+    input->selectPollDevice(GFN_REQUEST_LOCATOR);
+    ASSERT_EQ(gks::InputEventKind::Idle, input->poll().kind);
+    line({0, 0}, {20, 20});
+    stream->output.clear();
+    input->selectPollDevice(GFN_REQUEST_LOCATOR);
+
+    const gks::InputEvent result = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Idle, result.kind);
+    EXPECT_EQ("\x1b\x1a", stream->output);
+
+    input->stopContinuousInput();
+}
+
+TEST_F(TestWy370, rearmsAnEventCursorAfterOutput)
+{
+    open();
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GEVENT, GECHO));
+    ASSERT_EQ(gks::InputEventKind::Idle, input->poll().kind);
+    line({0, 0}, {20, 20});
+    stream->output.clear();
+    stream->replies = {"q??8,"};
+
+    const gks::InputEvent result = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Position, result.kind);
+    EXPECT_EQ("\x1b\x1a\x1f", stream->output);
+
+    input->stopContinuousInput();
+}
+
 INSTANTIATE_TEST_SUITE_P(TekCoordinates, TestWy370AddressWidth, testing::Bool());
 } // namespace

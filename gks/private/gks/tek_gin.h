@@ -25,6 +25,8 @@ public:
         }
     }
 
+    bool hasPendingTrigger() const { return trigger; }
+
     std::optional<InputEvent> decode(std::string &bytes, std::string &output)
     {
         if (!active)
@@ -60,16 +62,11 @@ public:
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
-        for (std::size_t i = 1; i < 5; ++i)
+        const std::optional<Gpoint> position = decodePosition(std::string_view(bytes).substr(1, 4));
+        if (!position)
         {
-            if (bytes[i] < 0x20 || bytes[i] > 0x3f)
-            {
-                return InputEvent{InputEventKind::Failed, {}};
-            }
+            return InputEvent{InputEventKind::Failed, {}};
         }
-        const Gpoint position{
-            static_cast<Gfloat>(address(bytes[1], bytes[2])) * coordinateScale.x,
-            static_cast<Gfloat>(address(bytes[3], bytes[4])) * coordinateScale.y};
         // A printable terminator is unambiguous even with a CR report suffix.
         const unsigned char key = bytes.front();
         trigger = !stroke || key == '.' || (wyseReports && key == 0xf1);
@@ -83,7 +80,19 @@ public:
             separatorExpected = terminator == TekGinTerminator::Optional;
             output.append("\x1b\x1a");
         }
-        return InputEvent{InputEventKind::Position, position};
+        return InputEvent{InputEventKind::Position, *position};
+    }
+
+    std::optional<Gpoint> decodePosition(std::string_view bytes) const
+    {
+        if (bytes.size() != 4 || !std::all_of(bytes.begin(), bytes.end(), [](char value) {
+                return value >= 0x20 && value <= 0x3f;
+            }))
+        {
+            return std::nullopt;
+        }
+        return Gpoint{static_cast<Gfloat>(address(bytes[0], bytes[1])) * coordinateScale.x,
+            static_cast<Gfloat>(address(bytes[2], bytes[3])) * coordinateScale.y};
     }
 
 private:
