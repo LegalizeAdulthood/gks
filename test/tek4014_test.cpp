@@ -4,6 +4,7 @@
 #include <gks/character_terminal.h>
 #include <gks/gks.h>
 #include <gks/hp2393a.h>
+#include <gks/hp2397a.h>
 #include <gks/hp2648a.h>
 #include <gks/regis.h>
 #include <gks/request_input.h>
@@ -694,6 +695,7 @@ protected:
             case GWSTYPE_GIGI: return gks::openGigiWithSink(std::move(sink));
             case GWSTYPE_HP2648A: return gks::openHp2648aWithSink(std::move(sink));
             case GWSTYPE_HP2393A: return gks::openHp2393aWithSink(std::move(sink));
+            case GWSTYPE_HP2397A: return gks::openHp2397aWithSink(std::move(sink));
             case GWSTYPE_TEK4105: return gks::openTek4105WithSink(std::move(sink));
             case GWSTYPE_TEK4107: return gks::openTek4107WithSink(std::move(sink));
             case GWSTYPE_TEK4205: return gks::openTek4205WithSink(std::move(sink));
@@ -733,6 +735,11 @@ protected:
             GetParam() == GWSTYPE_TEK4014_ENHANCED;
     }
 
+    bool hp239x() const
+    {
+        return GetParam() == GWSTYPE_HP2393A || GetParam() == GWSTYPE_HP2397A;
+    }
+
     std::string cursorReport(char key)
     {
         if (GetParam() == GWSTYPE_GIGI)
@@ -756,11 +763,11 @@ protected:
         {
             return std::string(1, key == '.' ? '\r' : ' ') + "[48,382]\r";
         }
-        if (GetParam() == GWSTYPE_HP2393A && !useInteractiveReports)
+        if (hp239x() && !useInteractiveReports)
         {
             return key + std::string("+00048,+00048\r");
         }
-        if (GetParam() == GWSTYPE_HP2648A || GetParam() == GWSTYPE_HP2393A)
+        if (GetParam() == GWSTYPE_HP2648A || hp239x())
         {
             return "+00048,+00048,0" + std::to_string(static_cast<int>(key)) + "\r";
         }
@@ -1034,6 +1041,8 @@ INSTANTIATE_TEST_SUITE_P(VT340, TestVT330ReportFraming, testing::Values(GWSTYPE_
 INSTANTIATE_TEST_SUITE_P(Gigi, TestNativeTerminalRequests, testing::Values(GWSTYPE_GIGI));
 
 INSTANTIATE_TEST_SUITE_P(Hp2393a, TestNativeTerminalRequests, testing::Values(GWSTYPE_HP2393A));
+
+INSTANTIATE_TEST_SUITE_P(Hp2397a, TestNativeTerminalRequests, testing::Values(GWSTYPE_HP2397A));
 
 class TestGigiReportFraming : public TestNativeTerminalRequests {};
 

@@ -669,7 +669,6 @@ public:
         }
     }
 
-    bool supportsRequests() const override { return false; }
     bool supportsContinuousInput() const override { return false; }
     void clear(std::string &output) override
     {
@@ -1115,6 +1114,7 @@ std::unique_ptr<gks::Workstation> gks::openHp2397aWithSink(
         return nullptr;
     }
     const Gipoint raster = readRaster(*sink, format);
+    const bool hasPositioningDevice = sink->supportsRead() && readStatus(*sink, 32, format) == "1";
     return openCharacterTerminal(std::move(sink),
-        std::make_unique<Hp2397aProtocol>(raster, format, false), raster);
+        std::make_unique<Hp2397aProtocol>(raster, format, hasPositioningDevice), raster);
 }

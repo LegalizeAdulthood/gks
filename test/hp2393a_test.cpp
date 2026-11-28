@@ -934,7 +934,7 @@ TEST_F(TestHp2397a, usesTheConfiguredStatusHandshake)
     ASSERT_NO_FATAL_FAILURE(open({"+00000,+00000,+00639,+00399,00003.,00003.,\x1e"},
         true, {"\x1e", true}));
 
-    EXPECT_EQ(0u, stream->output.find("\x1b*s5^\x11\r\x1b*dC"));
+    EXPECT_EQ(0u, stream->output.find("\x1b*s5^\x11\r"));
 }
 
 TEST_F(TestHp2397a, usesTheDefaultRasterWithoutAStatusChannel)
@@ -1683,5 +1683,63 @@ TEST_F(TestHp2397aOpen, readsTheReplayedCellAtTheNewViewport)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ(5, index);
+}
+}
+
+namespace
+{
+class TestHp2397aInput : public TestHp2397a
+{
+protected:
+    gks::RequestInput *input = nullptr;
+    const Glimit echoArea{0, 511, 0, 389};
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(open({"+00000,+00000,+00511,+00389,00002.,00002.\r", "1\r"},
+            true));
+        input = workstation->requestInput();
+        ASSERT_NE(nullptr, input);
+    }
+};
+
+TEST_F(TestHp2397aInput, enablesAsciiForAnAttachedHpHilDevice)
+{
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*j0E"));
+}
+
+TEST_F(TestHp2397aInput, decodesAFragmentedHilPick)
+{
+    stream->replies = {"+00105,", "+00040,128\r"};
+    ASSERT_TRUE(input->begin({GECHO, echoArea, {}, GFN_REQUEST_PICK}));
+
+    const gks::InputEvent position = input->read();
+    const gks::InputEvent trigger = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_EQ(105, position.position.x);
+    EXPECT_EQ(40, position.position.y);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+}
+
+TEST_F(TestHp2397aInput, initializesTheNativeLocatorPosition)
+{
+    stream->output.clear();
+    const gks::InputPrompt prompt{GECHO, echoArea, {}, GFN_REQUEST_LOCATOR,
+        false, GREQUEST, Gpoint{12, 34}};
+
+    ASSERT_TRUE(input->begin(prompt));
+
+    EXPECT_EQ("\x1b*d12,34O\x1b*s4^\x11", stream->output);
+}
+
+TEST_F(TestHp2397aInput, rejectsReportsOutsideTheActiveRaster)
+{
+    stream->replies = {"+00600,+00048,065\r"};
+    ASSERT_TRUE(input->begin({GECHO, echoArea}));
+
+    const gks::InputEvent event = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Failed, event.kind);
 }
 }
