@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/aed512.h>
 #include <gks/aed_wire.h>
 #include <gks/character_terminal.h>
 
@@ -11,7 +12,8 @@ namespace gks::aed
 class CursorInput
 {
 public:
-    explicit CursorInput(Gipoint dimensions) : raster(dimensions) {}
+    CursorInput(Gipoint dimensions, std::optional<TabletMapping> mapping)
+        : raster(dimensions), tablet(mapping) {}
 
     void begin(const InputPrompt &prompt, std::string &output)
     {
@@ -22,6 +24,17 @@ public:
         area = prompt.area;
         if (!graphics)
         {
+            return;
+        }
+        if (tablet)
+        {
+            output.push_back('2');
+            appendWord(output, tablet->xOrigin);
+            appendWord(output, tablet->yOrigin);
+            appendByte(output, tablet->xScale);
+            appendByte(output, tablet->yScale);
+            output.push_back('3');
+            output.push_back(tabletId);
             return;
         }
         if (echo && prompt.initialPosition && inRaster(*prompt.initialPosition))
@@ -51,6 +64,10 @@ public:
         if (std::exchange(trigger, false))
         {
             return InputEvent{InputEventKind::Trigger, {}};
+        }
+        if (tablet)
+        {
+            return decodeTablet(bytes, output);
         }
         if (!waiting)
         {
@@ -83,6 +100,10 @@ public:
 
     void end(std::string &output)
     {
+        if (tablet && graphics)
+        {
+            output.append("3\0", 2);
+        }
         disarmEcho(output);
         graphics = false;
         echo = false;
@@ -94,7 +115,7 @@ public:
 
     bool armEcho(std::string &output)
     {
-        if (!echo || tracking)
+        if (!echo || tracking || tablet)
         {
             return false;
         }
@@ -109,14 +130,52 @@ public:
         {
             return false;
         }
-        output += "d5";
+        if (tablet)
+        {
+            output.push_back('5');
+        }
+        else
+        {
+            output += "d5";
+        }
         return true;
     }
 
 private:
+    static constexpr char tabletId = '\x1d';
+
+    std::optional<InputEvent> decodeTablet(std::string &bytes, std::string &output)
+    {
+        if (bytes.empty() || bytes.front() != tabletId)
+        {
+            return decodeTerminalKey(bytes);
+        }
+        if (bytes.size() < 6)
+        {
+            return std::nullopt;
+        }
+        const unsigned int status = byte(bytes[1]);
+        const Gpoint point{static_cast<Gfloat>(word(std::string_view(bytes).substr(2, 2))),
+            static_cast<Gfloat>(word(std::string_view(bytes).substr(4, 2)))};
+        bytes.erase(0, 6);
+        waiting = false;
+        if ((status & 16) != 0 || !inRaster(point))
+        {
+            return InputEvent{InputEventKind::Idle, {}};
+        }
+        trigger = !sampling && !stroke && (status & 15) != 0;
+        if (echo)
+        {
+            output.push_back('p');
+            appendPoint(output, {static_cast<Gint>(point.x), static_cast<Gint>(point.y)});
+            tracking = true;
+        }
+        return InputEvent{InputEventKind::Position, point};
+    }
+
     void requestPosition(std::string &output)
     {
-        output.push_back(echo ? 'j' : 'q');
+        output.push_back(tablet ? '|' : echo ? 'j' : 'q');
         waiting = true;
     }
 
@@ -144,6 +203,7 @@ private:
     }
 
     Gipoint raster;
+    std::optional<TabletMapping> tablet;
     Glimit area{};
     bool graphics = false;
     bool waiting = false;

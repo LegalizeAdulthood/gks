@@ -5,6 +5,7 @@
 #include <gks/terminal_stroke.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 
 namespace
@@ -111,9 +112,9 @@ Rgb encodeColor(const Gcobundl &color)
 class Aed512Protocol : public gks::TerminalProtocol
 {
 public:
-    explicit Aed512Protocol(Gint rasterHeight)
+    Aed512Protocol(Gint rasterHeight, std::optional<gks::aed::TabletMapping> tablet)
         : height(rasterHeight), shadow(gks::aed512Width, height),
-          cursor({gks::aed512Width, height})
+          cursor({gks::aed512Width, height}, tablet)
     {
         std::transform(gks::aed512Palette.begin(), gks::aed512Palette.end(), sent.begin(), encodeColor);
         desired = sent;
@@ -731,19 +732,57 @@ Gcobundl gks::realizeAed512Color(const Gcobundl &color)
 
 std::unique_ptr<gks::Workstation> gks::openAed512(const Gconn *connection)
 {
-    constexpr std::string_view prefix = "ccir:";
-    const bool ccir = connection && std::string_view(connection).substr(0, prefix.size()) == prefix;
-    return openAed512WithSink(openTerminalByteStream(ccir ? connection + prefix.size() : connection),
-        ccir ? aed512CcirHeight : aed512NtscHeight);
+    if (!connection)
+    {
+        return nullptr;
+    }
+    std::string_view address(connection);
+    constexpr std::string_view ccirPrefix = "ccir:";
+    const bool ccir = address.substr(0, ccirPrefix.size()) == ccirPrefix;
+    if (ccir)
+    {
+        address.remove_prefix(ccirPrefix.size());
+    }
+
+    std::optional<aed::TabletMapping> tablet;
+    constexpr std::string_view tabletPrefix = "tablet=";
+    if (address.substr(0, tabletPrefix.size()) == tabletPrefix)
+    {
+        address.remove_prefix(tabletPrefix.size());
+        std::array<unsigned int, 4> fields{};
+        for (std::size_t index = 0; index < fields.size(); ++index)
+        {
+            const std::size_t separator = address.find(index + 1 == fields.size() ? ':' : ',');
+            if (separator == std::string_view::npos)
+            {
+                return nullptr;
+            }
+            const char *end = address.data() + separator;
+            const std::from_chars_result parsed = std::from_chars(address.data(), end, fields[index]);
+            if (parsed.ec != std::errc{} || parsed.ptr != end)
+            {
+                return nullptr;
+            }
+            address.remove_prefix(separator + 1);
+        }
+        if (fields[0] > 65535 || fields[1] > 65535 || fields[2] == 0 || fields[2] > 255
+            || fields[3] == 0 || fields[3] > 255)
+        {
+            return nullptr;
+        }
+        tablet = aed::TabletMapping{fields[0], fields[1], fields[2], fields[3]};
+    }
+    return openAed512WithSink(openTerminalByteStream(address.data()),
+        ccir ? aed512CcirHeight : aed512NtscHeight, tablet);
 }
 
 std::unique_ptr<gks::Workstation> gks::openAed512WithSink(
-    std::unique_ptr<TerminalByteSink> sink, Gint height)
+    std::unique_ptr<TerminalByteSink> sink, Gint height, std::optional<aed::TabletMapping> tablet)
 {
     if (!sink)
     {
         return nullptr;
     }
     return openCharacterTerminal(std::make_unique<AedStream>(std::move(sink)),
-        std::make_unique<Aed512Protocol>(height), Gipoint{aed512Width, height});
+        std::make_unique<Aed512Protocol>(height, tablet), Gipoint{aed512Width, height});
 }

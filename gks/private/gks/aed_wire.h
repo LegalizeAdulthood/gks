@@ -33,6 +33,11 @@ inline unsigned int byte(char value)
     return static_cast<unsigned char>(value);
 }
 
+inline unsigned int word(std::string_view bytes)
+{
+    return (byte(bytes[0]) << 8) | byte(bytes[1]);
+}
+
 inline std::optional<Gipoint> decodePoint(std::string_view bytes)
 {
     if (bytes.size() != 3)

@@ -523,6 +523,66 @@ TEST_F(TestAed512Requests, rearmsContinuousInputAfterDrawing)
     EXPECT_NE(std::string::npos, stream->output.find('U'));
 }
 
+class TestAed512Tablet : public testing::Test
+{
+protected:
+    Hp2393aStream *tablet = nullptr;
+    std::unique_ptr<gks::Workstation> ws;
+    gks::RequestInput *input = nullptr;
+
+    void SetUp() override
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        tablet = sink.get();
+        tablet->duplex = true;
+        ws = gks::openAed512WithSink(std::move(sink), 483, gks::aed::TabletMapping{100, 200, 7, 8});
+        ASSERT_TRUE(ws);
+        input = ws->requestInput();
+        ASSERT_TRUE(input);
+        tablet->output.clear();
+    }
+
+    void TearDown() override
+    {
+        if (input)
+        {
+            input->end();
+        }
+    }
+};
+
+TEST_F(TestAed512Tablet, ignoresUnmappedCoordinatesBeforeReadingAPenHit)
+{
+    tablet->replies = {std::string("\x1d\x11\0\x15\0\x10", 6),
+        std::string("\x1d\x01\0\x30", 4), std::string("\0\x30", 2)};
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+
+    const gks::InputEvent position = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_FLOAT_EQ(48, position.position.x);
+    EXPECT_FLOAT_EQ(48, position.position.y);
+}
+
+TEST_F(TestAed512Tablet, enablesTabletReportsOnlyForAnInputSession)
+{
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+
+    input->end();
+
+    EXPECT_EQ(std::string("2\0\x64\0\xc8\x07\x08" "3\x1d" "3\0", 11), tablet->output);
+}
+
+TEST_F(TestAed512Tablet, usesTheNativeTabletReadForSampling)
+{
+    tablet->replies = {std::string("\x1d\0\0\x30\0\x30", 6)};
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GSAMPLE, GNOECHO));
+    input->selectPollDevice(GFN_REQUEST_LOCATOR);
+
+    EXPECT_EQ(gks::InputEventKind::Position, input->poll().kind);
+    EXPECT_NE(std::string::npos, tablet->output.find('|'));
+}
+
 TEST(TestAedWire, packsTheManualMoveExample)
 {
     std::string bytes = "Q";

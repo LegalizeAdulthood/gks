@@ -6,6 +6,17 @@
 
 namespace gks
 {
+namespace aed
+{
+struct TabletMapping
+{
+    unsigned int xOrigin;
+    unsigned int yOrigin;
+    unsigned int xScale;
+    unsigned int yScale;
+};
+}
+
 class TerminalByteSink;
 
 inline constexpr Gint aed512Width = 512;
@@ -21,5 +32,5 @@ inline constexpr std::array<Gcobundl, 256> aed512Palette{{
 Gcobundl realizeAed512Color(const Gcobundl &color);
 std::unique_ptr<Workstation> openAed512(const Gconn *connection);
 std::unique_ptr<Workstation> openAed512WithSink(std::unique_ptr<TerminalByteSink> sink,
-    Gint height = aed512NtscHeight);
+    Gint height = aed512NtscHeight, std::optional<aed::TabletMapping> tablet = std::nullopt);
 }
