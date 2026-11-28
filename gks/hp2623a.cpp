@@ -298,8 +298,6 @@ class Hp2627aProtocol : public Hp262xProtocol
 public:
     using Hp262xProtocol::Hp262xProtocol;
 
-    bool supportsRequests() const override { return false; }
-
     void setColor(Gint index, const Gcobundl &color, [[maybe_unused]] std::string &output) override
     {
         pens[index] = gks::hp2627a::realizePen(color);

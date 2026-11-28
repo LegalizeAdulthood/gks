@@ -6,6 +6,7 @@
 #include <gks/hp2393a.h>
 #include <gks/hp2397a.h>
 #include <gks/hp2623a.h>
+#include <gks/hp2627a.h>
 #include <gks/hp2648a.h>
 #include <gks/regis.h>
 #include <gks/request_input.h>
@@ -698,6 +699,7 @@ protected:
             case GWSTYPE_HP2393A: return gks::openHp2393aWithSink(std::move(sink));
             case GWSTYPE_HP2397A: return gks::openHp2397aWithSink(std::move(sink));
             case GWSTYPE_HP2623A: return gks::openHp2623aWithSink(std::move(sink));
+            case GWSTYPE_HP2627A: return gks::openHp2627aWithSink(std::move(sink));
             case GWSTYPE_TEK4105: return gks::openTek4105WithSink(std::move(sink));
             case GWSTYPE_TEK4107: return gks::openTek4107WithSink(std::move(sink));
             case GWSTYPE_TEK4205: return gks::openTek4205WithSink(std::move(sink));
@@ -740,7 +742,7 @@ protected:
     bool usesHpStatusCursor() const
     {
         return GetParam() == GWSTYPE_HP2393A || GetParam() == GWSTYPE_HP2397A
-            || GetParam() == GWSTYPE_HP2623A;
+            || GetParam() == GWSTYPE_HP2623A || GetParam() == GWSTYPE_HP2627A;
     }
 
     std::string cursorReport(char key)
@@ -1093,6 +1095,28 @@ TEST_P(TestHp2623aCursorRequests, keepsWaitingForADocumentedKeyboardTrigger)
 }
 
 INSTANTIATE_TEST_SUITE_P(Hp2623a, TestHp2623aCursorRequests, testing::Values(GWSTYPE_HP2623A));
+
+INSTANTIATE_TEST_SUITE_P(Hp2627a, TestNativeTerminalRequests, testing::Values(GWSTYPE_HP2627A));
+
+class TestHp2627aCursorRequests : public TestNativeTerminalRequests {};
+
+TEST_P(TestHp2627aCursorRequests, readsAnImmediatePositionAfterASilentKey)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GREQUEST, GNOECHO));
+    terminal->output.clear();
+    terminal->reads = {"a", "+00048,", "+00096\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(1.0f, result.loc.position.y);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1b*s3^\x11\r"));
+    EXPECT_EQ(std::string::npos, terminal->output.find("\x1b*s4^"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp2627a, TestHp2627aCursorRequests, testing::Values(GWSTYPE_HP2627A));
 
 class TestGigiReportFraming : public TestNativeTerminalRequests {};
 
