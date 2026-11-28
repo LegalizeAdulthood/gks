@@ -1,6 +1,7 @@
 #include <gks/aed512.h>
 #include <gks/aed_wire.h>
 #include <gks/character_terminal.h>
+#include <gks/raster_cell.h>
 
 #include <algorithm>
 #include <cmath>
@@ -20,7 +21,8 @@ Rgb encodeColor(const Gcobundl &color)
 class Aed512Protocol : public gks::TerminalProtocol
 {
 public:
-    explicit Aed512Protocol(Gint rasterHeight) : height(rasterHeight)
+    explicit Aed512Protocol(Gint rasterHeight)
+        : height(rasterHeight), shadow(gks::aed512Width, height)
     {
         std::transform(gks::aed512Palette.begin(), gks::aed512Palette.end(), sent.begin(), encodeColor);
         desired = sent;
@@ -40,6 +42,7 @@ public:
 
     void outputCompleted(bool written) override
     {
+        shadow.outputCompleted(written);
         if (written)
         {
             sent = desired;
@@ -52,11 +55,16 @@ public:
         output += "\x1bG1888NHS";
         output.append("-\0&E\x01\x01g", 7);
         gks::aed::appendPoint(output, {0, height - 1});
+        output.append("[\0L\xffM\xff\xff\xff\xff", 9);
     }
 
     void resynchronize(std::string &output) override { open(output); }
     void close(std::string &output) override { output.push_back('\r'); }
-    void clear([[maybe_unused]] std::string &output) override {}
+    void clear(std::string &output) override
+    {
+        output.push_back('~');
+        shadow.clear();
+    }
     void polyline([[maybe_unused]] const std::vector<Gpoint> &points,
         [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint color,
         [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override {}
@@ -92,6 +100,7 @@ private:
     }
 
     Gint height;
+    gks::TerminalRasterShadow shadow;
     std::array<Rgb, 256> desired{};
     std::array<Rgb, 256> sent{};
     std::array<bool, 256> dirty{};

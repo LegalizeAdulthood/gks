@@ -47,7 +47,7 @@ TEST_F(TestAed512Type, opensAFileConnection)
     {
         std::ifstream input(path, std::ios::binary);
         const std::string bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-        EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2\r", 20), bytes);
+        EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2[\0L\xffM\xff\xff\xff\xff\r", 29), bytes);
     }
 
     std::filesystem::remove(path);
@@ -72,7 +72,7 @@ protected:
 
 TEST_F(TestAed512, entersTheInterpreterOnADuplexConnection)
 {
-    EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2", 19), stream->output);
+    EXPECT_EQ(std::string("\x1bG1888NHS-\0&E\x01\x01g\x01\0\xe2[\0L\xffM\xff\xff\xff\xff", 28), stream->output);
 }
 
 TEST(TestAedWire, selectsTheCcirRaster)
@@ -85,7 +85,7 @@ TEST(TestAedWire, selectsTheCcirRaster)
 
     ASSERT_TRUE(ws);
     EXPECT_EQ(512, ws->rasterSize()->y);
-    EXPECT_EQ(std::string("g\x01\0\xff", 4), stream->output.substr(15));
+    EXPECT_EQ(std::string("g\x01\0\xff", 4), stream->output.substr(15, 4));
 }
 
 TEST_F(TestAed512, exitsWithoutClearingTheDisplay)
@@ -128,7 +128,17 @@ TEST_F(TestAed512, recoversPaletteChangesAfterAnInterruptedWrite)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_EQ(update, stream->output.substr(0, update.size()));
-    EXPECT_EQ(update, stream->output.substr(25));
+    EXPECT_EQ(update, stream->output.substr(34));
+}
+
+TEST_F(TestAed512, clearsAllPlanesWithoutReselectingDisplayState)
+{
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ("~~", stream->output);
 }
 
 TEST(TestAedWire, packsTheManualMoveExample)
