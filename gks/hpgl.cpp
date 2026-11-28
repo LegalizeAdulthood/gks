@@ -68,6 +68,36 @@ public:
         }
     }
 
+    bool drawMarker(const Gpoint &point, Gint marker, Gint color, std::string &output) override
+    {
+        return drawScaledMarker(point, marker, color, gks::nominalMarkerRadius, output);
+    }
+
+    bool drawScaledMarker(const Gpoint &point, Gint marker, Gint color, Gfloat radius,
+        std::string &output) override
+    {
+        if (marker != GMK_DOT && marker != GMK_CIRCLE)
+        {
+            return false;
+        }
+        if (!preparePen(color, output))
+        {
+            return true;
+        }
+        selectPattern(GLN_SOLID, output);
+        output.append("PA");
+        appendPoint(point, output);
+        if (marker == GMK_DOT)
+        {
+            output.append(";PD;PU;");
+        }
+        else
+        {
+            output.append(";CI").append(std::to_string(std::lround(radius))).push_back(';');
+        }
+        return true;
+    }
+
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,

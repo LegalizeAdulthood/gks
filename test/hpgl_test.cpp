@@ -183,4 +183,39 @@ TEST_F(TestHpgl, rendersAWideLineWithPenSpacedStrokes)
     EXPECT_NE(std::string::npos, stream->output.find("PA10,48;PD80,48;"));
 }
 
+TEST_F(TestHpgl, plotsADotByLoweringThePenInPlace)
+{
+    open();
+    stream->output.clear();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+
+    ASSERT_TRUE(workstation->drawMarker({32, 40}, coordinates, nullptr, GMK_DOT, 1, 2, 0));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP2;PA32,40;PD;PU;", stream->output);
+}
+
+TEST_F(TestHpgl, drawsACircleWithThePenRaisedOnApproach)
+{
+    open();
+    stream->output.clear();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+
+    ASSERT_TRUE(workstation->drawMarker({32, 40}, coordinates, nullptr, GMK_CIRCLE, 4, 1, 12));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;PA32,40;CI12;", stream->output);
+}
+
+TEST_F(TestHpgl, letsSharedVectorsHandleAClippedCircle)
+{
+    open();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const Glimit clip{0, 35, 0, 100};
+
+    const bool drawn = workstation->drawMarker({32, 40}, coordinates, &clip, GMK_CIRCLE, 4, 1, 12);
+
+    EXPECT_FALSE(drawn);
+}
+
 } // namespace
