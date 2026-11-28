@@ -245,4 +245,45 @@ TEST_F(TestHpgl, measuresTheSharedStrokeText)
     EXPECT_GT(extent.concat.x, label.anchor.x);
 }
 
+TEST_F(TestHpgl, encodesACompatibleNativeLabel)
+{
+    open();
+    stream->output.clear();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const gks::Text label{{20, 20}, {20, 0}, {0, 20}, "A", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;DI1,0;SI0.0300,0.0500;PA20,20;LBA\x03PU;", stream->output);
+}
+
+TEST_F(TestHpgl, usesTheNativeCharacterAdvanceInTheExtent)
+{
+    open();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const gks::Text label{{20, 20}, {20, 0}, {0, 20}, "AA", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+    Gextent extent{};
+
+    ASSERT_TRUE(workstation->textExtent(label, coordinates, extent));
+
+    EXPECT_FLOAT_EQ(56, extent.concat.x);
+}
+
+TEST_F(TestHpgl, usesStrokesForClippedLabels)
+{
+    open();
+    stream->output.clear();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const gks::Text label{{20, 20}, {20, 0}, {0, 20}, "AA", Glimit{18, 35, 0, 100},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("LB"));
+}
+
 } // namespace

@@ -1,12 +1,78 @@
 #include <gks/hpgl.h>
 #include <gks/terminal_stroke.h>
 
+#include <algorithm>
+#include <charconv>
 #include <cmath>
 
 #include <utility>
 
 namespace
 {
+bool inside(Gpoint point, const Glimit &bounds)
+{
+    return point.x >= bounds.xmin && point.x <= bounds.xmax
+        && point.y >= bounds.ymin && point.y <= bounds.ymax;
+}
+
+void appendDecimal(Gfloat value, std::string &output)
+{
+    char digits[32]{};
+    const std::to_chars_result result =
+        std::to_chars(digits, digits + sizeof(digits), value, std::chars_format::fixed, 4);
+    output.append(digits, result.ptr);
+}
+
+struct HpglLabel
+{
+    Gpoint origin;
+    std::array<Gint, 2> size;
+};
+
+std::optional<HpglLabel> realizeLabel(const gks::Text &text, const Gtran &transform,
+    Gipoint plotter, Gextent &extent)
+{
+    const Gfloat scale = gks::workstationScale(transform);
+    const Gfloat height = text.up.y * scale;
+    if (!(scale > 0) || !(height >= 2 && height < 32000)
+        || text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+        || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
+        || text.up.x != 0 || text.base.y != 0 || !(text.base.x > 0)
+        || text.string.empty() || text.string.size() > 128
+        || !std::all_of(text.string.begin(), text.string.end(),
+            [](char value) { return value >= ' ' && value <= '~'; }))
+    {
+        return std::nullopt;
+    }
+    const Gint characterWidth = std::lround(height * 0.6f);
+    const Gint characterHeight = std::lround(height);
+    const Gfloat advance = text.string.size() * characterWidth * 1.5f;
+    const Gfloat aligned = text.alignment.hor == GAH_CENTER ? advance / 2
+        : (text.alignment.hor == GAH_RIGHT ? advance : 0);
+    const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
+    const Gpoint origin{std::round(anchor.x - aligned), std::round(anchor.y)};
+    const Gpoint upper{origin.x + advance, origin.y + characterHeight};
+    const Glimit paper{0, plotter.x - 1.0f, 0, plotter.y - 1.0f};
+    if (!inside(origin, paper) || !inside(upper, paper))
+    {
+        return std::nullopt;
+    }
+    const auto world = [&](Gpoint point) {
+        return Gpoint{transform.w.xmin + (point.x - transform.v.xmin) / scale,
+            transform.w.ymin + (point.y - transform.v.ymin) / scale};
+    };
+    const Gpoint a = world(origin);
+    const Gpoint b = world(upper);
+    if (!inside(a, transform.w) || !inside(b, transform.w)
+        || (text.clip && (!inside(a, *text.clip) || !inside(b, *text.clip))))
+    {
+        return std::nullopt;
+    }
+    const Gpoint right{b.x, a.y};
+    extent = {right, a, right, b, {a.x, b.y}};
+    return HpglLabel{origin, {characterWidth, characterHeight}};
+}
+
 Gint closestPen(const Gcobundl &color)
 {
     Gint best = 1;
@@ -100,6 +166,36 @@ public:
 
     bool supportsStrokeText() const override { return true; }
 
+    bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
+        std::string *output) const override
+    {
+        const std::optional<HpglLabel> label = realizeLabel(text, transform, size, extent);
+        if (!label)
+        {
+            return false;
+        }
+        if (output && preparePen(text.colorIndex, *output))
+        {
+            if (labelDirection.select(true))
+            {
+                output->append("DI1,0;");
+            }
+            if (labelSize.select(label->size))
+            {
+                output->append("SI");
+                appendDecimal(label->size[0] / 400.0f, *output);
+                output->push_back(',');
+                appendDecimal(label->size[1] / 400.0f, *output);
+                output->push_back(';');
+            }
+            output->append("PA");
+            appendPoint(label->origin, *output);
+            output->append(";LB").append(text.string).push_back('\x03');
+            output->append("PU;");
+        }
+        return true;
+    }
+
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
@@ -122,6 +218,8 @@ public:
     {
         selectedPen.outputCompleted(written);
         linePattern.outputCompleted(written);
+        labelDirection.outputCompleted(written);
+        labelSize.outputCompleted(written);
     }
 
     void clear([[maybe_unused]] std::string &output) override {}
@@ -165,6 +263,8 @@ private:
 
     const Gipoint size;
     gks::TerminalAttribute<Gint> linePattern;
+    mutable gks::TerminalAttribute<bool> labelDirection;
+    mutable gks::TerminalAttribute<std::array<Gint, 2>> labelSize;
     std::array<Gint, gks::hpglColors.size()> inkSlots{0, 1, 2, 3, 4, 5, 6};
     mutable gks::TerminalAttribute<Gint> selectedPen;
 
