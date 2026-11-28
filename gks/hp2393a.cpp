@@ -25,6 +25,21 @@ public:
         gks::hp::appendVector(devicePoints, output);
     }
 
+    bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
+        std::string &output) override
+    {
+        if (type != GMK_DOT)
+        {
+            return false;
+        }
+        constexpr Gint pointPlot = 11;
+        selectVector(colorIndex, pointPlot, output);
+        output.append("\x1b*pfb");
+        gks::hp::appendPosition(deviceCenter, output);
+        output.push_back('Z');
+        return true;
+    }
+
 private:
     void selectDrawingMode(Gint colorIndex, std::string &parameters) const
     {

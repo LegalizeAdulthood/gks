@@ -327,3 +327,40 @@ TEST_F(TestHp2393aVectors, keepsAttributesAcrossGraphicsMemoryClear)
     EXPECT_EQ("\x1b*dA\x1b*pfa0,50 100,50Z", stream->output);
 }
 }
+
+namespace
+{
+TEST_F(TestHp2393aVectors, plotsDotsInTheNativePointMode)
+{
+    stream->output.clear();
+
+    const bool drawn = workstation->drawMarker({0.5f, 0.5f}, transform,
+        nullptr, GMK_DOT, 1, 1, 0);
+    ASSERT_TRUE(workstation->update());
+
+    ASSERT_TRUE(drawn);
+    EXPECT_EQ("\x1b*m2a11B\x1b*pfb50,50Z", stream->output);
+}
+
+TEST_F(TestHp2393aVectors, restoresTheLinePatternAfterAPoint)
+{
+    const bool drawn = workstation->drawMarker({0.5f, 0.5f}, transform,
+        nullptr, GMK_DOT, 1, 1, 0);
+    ASSERT_TRUE(drawn);
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    drawLine();
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m4B\x1b*pfa0,50 100,50Z", stream->output);
+}
+
+TEST_F(TestHp2393aVectors, leavesScaledCrossesForTheSharedRenderer)
+{
+    const bool drawn = workstation->drawMarker({0.5f, 0.5f}, transform,
+        nullptr, GMK_DIAGONAL_CROSS, 2, 1, 3);
+
+    EXPECT_FALSE(drawn);
+}
+}
