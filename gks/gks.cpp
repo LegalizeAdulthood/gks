@@ -3,6 +3,7 @@
 #include <gks/hp2623a.h>
 #include <gks/hp2627a.h>
 #include <gks/aed512.h>
+#include <gks/aed_color.h>
 #include <gks/aed767.h>
 #include <gks/hp2648a.h>
 #include <gks/regis.h>
@@ -568,8 +569,8 @@ WorkstationType hp2627aWorkstationType()
 WorkstationType aedWorkstationType(Gwstype id, Gipoint raster, gks::WorkstationFactory open)
 {
     WorkstationType type = polylineWorkstation(id, raster.x, raster.y, std::move(open),
-        {256, GCOLOR, 256}, gks::aed512Palette.data());
-    type.realizeColor = gks::realizeAed512Color;
+        {256, GCOLOR, 256}, gks::aedPalette.data());
+    type.realizeColor = gks::realizeAedColor;
     type.description.textFacilities = gks::terminalTextFacilities();
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.lineFacilities.widths = gks::aed512MaxLineWidth;

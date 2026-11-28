@@ -1,4 +1,5 @@
 #include <gks/aed767.h>
+#include <gks/aed_color.h>
 #include <gks/aed_wire.h>
 
 #include <TestGKSOpen.h>
@@ -135,6 +136,52 @@ TEST_F(TestAed767, usesTheNativeTextAdvanceAcrossQuadrants)
 
     EXPECT_FLOAT_EQ(522, extent.concat.x);
     EXPECT_NE(std::string::npos, stream->output.find("\rAB\x1b"));
+}
+
+TEST_F(TestAed767, quantizesColorsToTheSharedPalettePrecision)
+{
+    const Gcobundl color{1, 0.5f, 0};
+
+    const Gcobundl realized = gks::realizeAedColor(color);
+
+    EXPECT_FLOAT_EQ(128.0f / 255, realized.green);
+}
+
+TEST_F(TestAed767, recolorsExistingPixelsWithoutReplaying)
+{
+    ASSERT_TRUE(workstation->drawMarker({512, 512}, pixels, nullptr, GMK_DOT, 1, 255, 0));
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    workstation->setColor(255, {1, 0.5f, 0});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("K\xff\x01\xff\x80\0", 6), stream->output);
+}
+
+TEST_F(TestAed767, suppressesAnEquivalentRealizedPaletteUpdate)
+{
+    workstation->setColor(0, {0.5f, 0, 0});
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    workstation->setColor(0, {0.501f, 0, 0});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestAed767, keepsPalettesIndependentBetweenConnections)
+{
+    workstation->setColor(0, {1, 0, 0});
+    ASSERT_TRUE(workstation->update());
+    std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+    Hp2393aStream *otherStream = sink.get();
+
+    const std::unique_ptr<gks::Workstation> other = gks::openAed767WithSink(std::move(sink));
+
+    ASSERT_TRUE(other);
+    EXPECT_EQ(std::string("K\0\xff\0\0\0", 6), otherStream->output.substr(33, 6));
 }
 
 TEST_F(TestAed767, returnsTheVisibleRasterForADuplexConnection)

@@ -1,4 +1,5 @@
 #include <gks/aed512.h>
+#include <gks/aed_color.h>
 #include <gks/aed_profile.h>
 #include <gks/aed_wire.h>
 
@@ -114,7 +115,7 @@ TEST_F(TestAed512, realizesPaletteComponentsAtEightBits)
 {
     const Gcobundl color{0.5f, 0, 1};
 
-    const Gcobundl realized = gks::realizeAed512Color(color);
+    const Gcobundl realized = gks::realizeAedColor(color);
 
     EXPECT_FLOAT_EQ(128.0f / 255.0f, realized.red);
 }

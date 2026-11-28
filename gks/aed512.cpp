@@ -1,4 +1,5 @@
 #include <gks/aed512.h>
+#include <gks/aed_color.h>
 #include <gks/aed_profile.h>
 #include <gks/aed_cursor.h>
 #include <gks/aed_wire.h>
@@ -116,7 +117,7 @@ public:
     AedProtocol(gks::aed::Profile model, std::optional<gks::aed::TabletMapping> tablet)
         : profile(model), shadow(profile.raster.x, profile.raster.y), cursor(profile.raster, tablet)
     {
-        std::transform(gks::aed512Palette.begin(), gks::aed512Palette.end(), sent.begin(), encodeColor);
+        std::transform(gks::aedPalette.begin(), gks::aedPalette.end(), sent.begin(), encodeColor);
         desired = sent;
         dirty.fill(true);
     }
@@ -797,7 +798,7 @@ std::unique_ptr<gks::Workstation> openAed(std::unique_ptr<gks::TerminalByteSink>
 
 }
 
-Gcobundl gks::realizeAed512Color(const Gcobundl &color)
+Gcobundl gks::realizeAedColor(const Gcobundl &color)
 {
     const Rgb rgb = encodeColor(color);
     return {rgb[0] / 255.0f, rgb[1] / 255.0f, rgb[2] / 255.0f};
