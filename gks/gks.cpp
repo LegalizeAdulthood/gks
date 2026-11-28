@@ -566,8 +566,10 @@ WorkstationType hp2627aWorkstationType()
 
 WorkstationType aed512WorkstationType()
 {
-    return polylineWorkstation(GWSTYPE_AED512, gks::aed512Width,
-        gks::aed512NtscHeight, gks::openAed512, {256, GCOLOR, 0}, nullptr);
+    WorkstationType type = polylineWorkstation(GWSTYPE_AED512, gks::aed512Width,
+        gks::aed512NtscHeight, gks::openAed512, {256, GCOLOR, 256}, gks::aed512Palette.data());
+    type.realizeColor = gks::realizeAed512Color;
+    return type;
 }
 
 WorkstationType hp2648aWorkstationType()

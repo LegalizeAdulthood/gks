@@ -97,6 +97,40 @@ TEST_F(TestAed512, exitsWithoutClearingTheDisplay)
     EXPECT_EQ("\r", stream->output);
 }
 
+TEST_F(TestAed512, realizesPaletteComponentsAtEightBits)
+{
+    const Gcobundl color{0.5f, 0, 1};
+
+    const Gcobundl realized = gks::realizeAed512Color(color);
+
+    EXPECT_FLOAT_EQ(128.0f / 255.0f, realized.red);
+}
+
+TEST_F(TestAed512, coalescesContiguousPaletteChanges)
+{
+    stream->output.clear();
+
+    workstation->setColor(254, {0, 0, 1});
+    workstation->setColor(255, {1, 0.5f, 0});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("K\xfe\x02\0\0\xff\xff\x80\0", 9), stream->output);
+}
+
+TEST_F(TestAed512, recoversPaletteChangesAfterAnInterruptedWrite)
+{
+    stream->output.clear();
+    stream->failNextWrite = true;
+    const std::string update("K\0\x01\xff\0\0", 6);
+
+    workstation->setColor(0, {1, 0, 0});
+    ASSERT_FALSE(workstation->update());
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(update, stream->output.substr(0, update.size()));
+    EXPECT_EQ(update, stream->output.substr(25));
+}
+
 TEST(TestAedWire, packsTheManualMoveExample)
 {
     std::string bytes = "Q";

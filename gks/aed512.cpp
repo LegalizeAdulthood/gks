@@ -2,12 +2,50 @@
 #include <gks/aed_wire.h>
 #include <gks/character_terminal.h>
 
+#include <algorithm>
+#include <cmath>
+
 namespace
 {
+using Rgb = std::array<unsigned char, 3>;
+
+Rgb encodeColor(const Gcobundl &color)
+{
+    const auto convert = [](Gfloat component) {
+        return static_cast<unsigned char>(std::lround(std::clamp(component, 0.0f, 1.0f) * 255));
+    };
+    return {convert(color.red), convert(color.green), convert(color.blue)};
+}
+
 class Aed512Protocol : public gks::TerminalProtocol
 {
 public:
-    explicit Aed512Protocol(Gint rasterHeight) : height(rasterHeight) {}
+    explicit Aed512Protocol(Gint rasterHeight) : height(rasterHeight)
+    {
+        std::transform(gks::aed512Palette.begin(), gks::aed512Palette.end(), sent.begin(), encodeColor);
+        desired = sent;
+    }
+
+    void setColor(Gint index, const Gcobundl &color,
+        [[maybe_unused]] std::string &output) override
+    {
+        if (index < 0 || index >= static_cast<Gint>(desired.size()))
+        {
+            return;
+        }
+        desired[static_cast<std::size_t>(index)] = encodeColor(color);
+    }
+
+    void prepareUpdate(std::string &output) override { appendPalette(output); }
+
+    void outputCompleted(bool written) override
+    {
+        if (written)
+        {
+            sent = desired;
+            dirty.fill(false);
+        }
+    }
 
     void open(std::string &output) override
     {
@@ -24,7 +62,39 @@ public:
         [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override {}
 
 private:
+    void appendPalette(std::string &output)
+    {
+        std::size_t index = 0;
+        while (index < desired.size())
+        {
+            const std::size_t start = index;
+            while (index < desired.size() && (dirty[index] || desired[index] != sent[index])
+                && index - start < 255)
+            {
+                dirty[index++] = true;
+            }
+            if (index == start)
+            {
+                ++index;
+                continue;
+            }
+            output.push_back('K');
+            gks::aed::appendByte(output, static_cast<unsigned int>(start));
+            gks::aed::appendByte(output, static_cast<unsigned int>(index - start));
+            for (std::size_t entry = start; entry < index; ++entry)
+            {
+                for (unsigned char component : desired[entry])
+                {
+                    gks::aed::appendByte(output, component);
+                }
+            }
+        }
+    }
+
     Gint height;
+    std::array<Rgb, 256> desired{};
+    std::array<Rgb, 256> sent{};
+    std::array<bool, 256> dirty{};
 };
 
 class AedStream : public gks::TerminalByteSink
@@ -72,6 +142,12 @@ private:
     std::unique_ptr<gks::TerminalByteSink> sink;
     std::string remaining;
 };
+}
+
+Gcobundl gks::realizeAed512Color(const Gcobundl &color)
+{
+    const Rgb rgb = encodeColor(color);
+    return {rgb[0] / 255.0f, rgb[1] / 255.0f, rgb[2] / 255.0f};
 }
 
 std::unique_ptr<gks::Workstation> gks::openAed512(const Gconn *connection)

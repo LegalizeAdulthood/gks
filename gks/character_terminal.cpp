@@ -549,6 +549,7 @@ public:
     bool update() override
     {
         prepareOutput();
+        protocol->prepareUpdate(pending);
         const bool written = gks::writeTerminalBytes(*sink, pending);
         protocol->outputCompleted(written);
         pending.clear();

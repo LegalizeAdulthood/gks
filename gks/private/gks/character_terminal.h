@@ -86,6 +86,7 @@ class TerminalProtocol
 {
 public:
     virtual ~TerminalProtocol() = default;
+    virtual void prepareUpdate([[maybe_unused]] std::string &output) {}
     virtual void outputCompleted([[maybe_unused]] bool written) {}
     virtual void open(std::string &output) = 0;
     virtual bool supportsPixelReadback() const { return false; }
