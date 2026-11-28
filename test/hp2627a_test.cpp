@@ -175,6 +175,39 @@ TEST_F(TestHp2627a, opensTheGraphicsDisplayOnDuplexConnections)
     EXPECT_EQ("\x1b*dC", stream->output);
 }
 
+TEST_F(TestHp2627a, clearsWithColoredImageControlWhenTheBackgroundChanges)
+{
+    workstation->setColor(0, {0, 0, 1});
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ("\x1b*e4B", stream->output);
+}
+
+TEST_F(TestHp2627a, reusesTheSelectedBackgroundOnClear)
+{
+    workstation->setColor(0, {0, 0, 1});
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ("\x1b*d4A", stream->output);
+}
+
+TEST_F(TestHp2627a, reselectsTheBackgroundAfterAFailedClear)
+{
+    workstation->setColor(0, {0, 0, 1});
+    stream->failNextWrite = true;
+    ASSERT_FALSE(workstation->clear(GALWAYS));
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ("\x1b*dC\x1b*e4B", stream->output);
+}
+
 TEST_F(TestHp2627a, hidesGraphicsOnClose)
 {
     stream->output.clear();

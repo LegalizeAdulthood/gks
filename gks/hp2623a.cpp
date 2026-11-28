@@ -99,11 +99,38 @@ public:
 
     bool supportsRequests() const override { return false; }
 
-    void clear(std::string &output) override { output.append(gks::hp::clearGraphics); }
+    void setColor(Gint index, const Gcobundl &color, [[maybe_unused]] std::string &output) override
+    {
+        pens[index] = gks::hp2627a::realizePen(color);
+    }
+
+    void clear(std::string &output) override
+    {
+        interruptCursorRead();
+        const Gint pen = pens[0];
+        if (background.select(pen))
+        {
+            output.append("\x1b*e").append(std::to_string(pen)).push_back('B');
+        }
+        else if (pen == 0)
+        {
+            output.append(gks::hp::clearGraphics);
+        }
+        else
+        {
+            output.append("\x1b*d").append(std::to_string(pen)).push_back('A');
+        }
+    }
+
+    void outputCompleted(bool written) override { background.outputCompleted(written); }
 
     void polyline([[maybe_unused]] const std::vector<Gpoint> &points,
         [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint color,
         [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override {}
+
+private:
+    std::array<Gint, gks::hp2627a::colors.size()> pens{0, 1, 2, 3, 4, 5, 6, 7};
+    gks::TerminalAttribute<Gint> background;
 };
 
 class Hp2623aProtocol : public Hp262xProtocol
