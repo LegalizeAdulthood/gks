@@ -593,6 +593,13 @@ public:
         subscriptions[index] = mode == GREQUEST ? std::nullopt
             : std::optional<Subscription>{
                 Subscription{mode, {echo, {}, {}, gks::inputRequests[index], true, mode}}};
+        prepareOutput();
+        protocol->changeContinuousInput(gks::inputRequests[index], mode, echo, pending);
+        if (!pending.empty() && !update())
+        {
+            subscriptions[index].reset();
+            return GERROR_IO_ERROR_WHILE_WRITING_WS;
+        }
         return GERROR_NONE;
     }
 
@@ -609,6 +616,12 @@ public:
         finishContinuousSession();
         subscriptions = {};
         preferredDevice.reset();
+        prepareOutput();
+        protocol->stopContinuousInput(pending);
+        if (!pending.empty())
+        {
+            update();
+        }
     }
 
     bool begin(const gks::InputPrompt &prompt) override
@@ -652,7 +665,8 @@ public:
                 return {InputEventKind::Failed, {}};
             }
         }
-        if (std::exchange(pollRequested, false))
+        if (std::exchange(pollRequested, false)
+            || (subscriptions[*activeDevice]->mode == GEVENT && protocol->pollsNativeEvents()))
         {
             protocol->pollInput(pending);
             if (!pending.empty() && !update())
@@ -661,7 +675,10 @@ public:
             }
         }
         gks::InputEvent event = nextInput(false);
-        event.target = gks::inputRequests[*activeDevice];
+        if (!event.target && !event.targets)
+        {
+            event.target = gks::inputRequests[*activeDevice];
+        }
         if ((event.kind == InputEventKind::Break || event.kind == InputEventKind::Trigger)
             && !finishContinuousSession())
         {

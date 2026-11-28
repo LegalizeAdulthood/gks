@@ -78,11 +78,11 @@ public:
         mode = prompt.mode;
         queryPending = false;
         strokeButton = false;
-        if (mode == GSAMPLE)
+        if (mode == GSAMPLE && !eventEcho(device))
         {
-            enableSample(output);
+            enable(output, device, echo, false);
         }
-        else
+        else if (mode == GREQUEST)
         {
             request(output);
         }
@@ -90,8 +90,14 @@ public:
 
     void poll(std::string &output)
     {
-        if (mode != GSAMPLE || queryPending || !queued.empty())
+        if (mode == GREQUEST || queryPending || !queued.empty())
         {
+            return;
+        }
+        if (mode == GEVENT)
+        {
+            command(output, {0x2a, 0x20, 0, 0});
+            queryPending = true;
             return;
         }
         const unsigned kind = static_cast<unsigned>(device);
@@ -108,15 +114,68 @@ public:
 
     void end(std::string &output)
     {
-        if (device == Peripheral::Valuator)
+        if (mode != GEVENT)
         {
-            command(output, {0x31, static_cast<unsigned>(device), 0});
+            if (const std::optional<unsigned> previous = eventEcho(device))
+            {
+                if (mode == GREQUEST)
+                {
+                    enable(output, device, *previous, true);
+                }
+            }
+            else
+            {
+                disable(output, device);
+            }
         }
-        else
+        if (queryPending)
         {
-            command(output, {0x31, static_cast<unsigned>(device)});
+            ++obsoleteReplies;
+            queryPending = false;
         }
         queued.clear();
+    }
+
+    void changeMode(GFunction request, Gimode newMode, Gesw newEcho, std::string &output)
+    {
+        const auto found = std::find(gks::inputRequests.begin(), gks::inputRequests.end(), request);
+        if (found == gks::inputRequests.end())
+        {
+            return;
+        }
+        const std::size_t index = static_cast<std::size_t>(found - gks::inputRequests.begin());
+        const Peripheral target = peripheralFor(request);
+        const std::optional<unsigned> before = eventEcho(target);
+        eventSubscriptions[index] = newMode == GEVENT
+            ? std::optional<unsigned>{newEcho == GECHO ? 1u : 0u} : std::nullopt;
+        const std::optional<unsigned> after = eventEcho(target);
+        if (after && after != before)
+        {
+            enable(output, target, *after, true);
+        }
+        else if (before && !after)
+        {
+            disable(output, target);
+        }
+    }
+
+    void stop(std::string &output)
+    {
+        bool hadEvents = false;
+        for (Peripheral target : {Peripheral::Joystick, Peripheral::Valuator,
+                Peripheral::FunctionKeys, Peripheral::Pick, Peripheral::Keyboard})
+        {
+            if (eventEcho(target))
+            {
+                disable(output, target);
+                hadEvents = true;
+            }
+        }
+        eventSubscriptions = {};
+        if (hadEvents)
+        {
+            command(output, {0x3e, 0});
+        }
     }
 
     std::optional<gks::InputEvent> decode(std::string &bytes, std::string &output)
@@ -143,10 +202,15 @@ public:
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
-        if (mode == GSAMPLE)
+        if (obsoleteReplies)
+        {
+            --obsoleteReplies;
+            return InputEvent{InputEventKind::Idle, {}};
+        }
+        if (mode != GREQUEST)
         {
             queryPending = false;
-            if (!decodeSample(reply, output))
+            if (!(mode == GEVENT ? decodeEvent(reply) : decodeSample(reply, output)))
             {
                 return InputEvent{InputEventKind::Failed, {}};
             }
@@ -188,24 +252,107 @@ public:
     }
 
 private:
-    void enableSample(std::string &output) const
+    static void enable(std::string &output, Peripheral target, unsigned echo, bool eventMode)
     {
-        const unsigned kind = static_cast<unsigned>(device);
-        switch (device)
+        const unsigned kind = static_cast<unsigned>(target);
+        const unsigned eventFlag = eventMode ? 4u : 0u;
+        switch (target)
         {
         case Peripheral::Valuator:
-            command(output, {0x30, kind, 0, 0});
+            command(output, {0x30, kind, eventFlag, 0});
             break;
         case Peripheral::Keyboard:
-            command(output, {0x30, kind, 2u | echo});
+            command(output, {0x30, kind, eventMode ? eventFlag | echo : 2u | echo});
             break;
         case Peripheral::FunctionKeys:
-            command(output, {0x30, kind, 0});
+            command(output, {0x30, kind, eventFlag});
             break;
         default:
-            command(output, {0x30, kind, echo});
+            command(output, {0x30, kind, eventFlag | echo});
             break;
         }
+    }
+
+    static void disable(std::string &output, Peripheral target)
+    {
+        const unsigned kind = static_cast<unsigned>(target);
+        if (target == Peripheral::Valuator)
+        {
+            command(output, {0x31, kind, 0});
+        }
+        else
+        {
+            command(output, {0x31, kind});
+        }
+    }
+
+    std::optional<unsigned> eventEcho(Peripheral target) const
+    {
+        std::optional<unsigned> result;
+        for (std::size_t index = 0; index < eventSubscriptions.size(); ++index)
+        {
+            if (eventSubscriptions[index] && peripheralFor(gks::inputRequests[index]) == target)
+            {
+                result = result.value_or(0) | *eventSubscriptions[index];
+            }
+        }
+        return result;
+    }
+
+    bool decodeEvent(std::string_view reply)
+    {
+        using gks::InputEventKind;
+        if (reply.empty() || !isGroup(reply.front()))
+        {
+            return false;
+        }
+        if ((decodeGroup(reply[0]) & 0x20) != 0)
+        {
+            return reply.size() == 1;
+        }
+        if (reply.size() < 4 || !isGroup(reply[1]) || !isGroup(reply[2]))
+        {
+            return false;
+        }
+
+        const unsigned physicalDevice = decodeGroup(reply[1]) & 15;
+        device = static_cast<Peripheral>(physicalDevice);
+        unsigned targets = 0;
+        for (std::size_t index = 0; index < eventSubscriptions.size(); ++index)
+        {
+            if (eventSubscriptions[index] && peripheralFor(gks::inputRequests[index]) == device)
+            {
+                targets |= 1u << index;
+            }
+        }
+        if (!targets)
+        {
+            return true;
+        }
+
+        const std::string_view measure = reply.substr(3);
+        if (device == Peripheral::FunctionKeys)
+        {
+            if (measure.size() != 10 || !std::all_of(measure.begin(), measure.end(), isGroup))
+            {
+                return false;
+            }
+            queued.push_back({InputEventKind::Choice, {}, {}, {},
+                static_cast<Gint>((decodeGroup(reply[2]) & 15) + 1)});
+        }
+        else if (!decodeMeasure(measure))
+        {
+            return false;
+        }
+        if (device != Peripheral::Keyboard || (decodeGroup(measure.front()) & 16) != 0)
+        {
+            queued.push_back({InputEventKind::Trigger, {}});
+        }
+        for (gks::InputEvent &event : queued)
+        {
+            event.targets = targets;
+        }
+        return true;
     }
 
     bool decodeSample(std::string_view reply, std::string &output)
@@ -220,7 +367,10 @@ private:
             if (device == Peripheral::Pick)
             {
                 device = Peripheral::Joystick;
-                enableSample(output);
+                if (!eventEcho(device))
+                {
+                    enable(output, device, echo, false);
+                }
             }
             return true;
         }
@@ -364,6 +514,8 @@ private:
     unsigned echo = 0;
     Gimode mode = GREQUEST;
     bool queryPending = false;
+    unsigned obsoleteReplies = 0;
+    std::array<std::optional<unsigned>, gks::inputRequests.size()> eventSubscriptions{};
     bool strokeButton = false;
     std::deque<gks::InputEvent> queued;
 };
@@ -377,7 +529,17 @@ public:
 
     bool supportsRequests() const override { return true; }
     bool supportsContinuousInput() const override { return true; }
-    bool supportsEventInput() const override { return false; }
+    bool pollsNativeEvents() const override { return true; }
+
+    void changeContinuousInput(GFunction function, Gimode mode, Gesw echo, std::string &output) override
+    {
+        input.changeMode(function, mode, echo, output);
+    }
+
+    void stopContinuousInput(std::string &output) override
+    {
+        input.stop(output);
+    }
 
     void pollInput(std::string &output) override { input.poll(output); }
 

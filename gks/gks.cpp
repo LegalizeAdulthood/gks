@@ -6352,7 +6352,8 @@ static bool receivesInput(const LogicalInput &input, Gint Gnumdev::*count,
 {
     const std::size_t index = inputClassIndex(count);
     return input.controls[index].mode != GREQUEST
-        && (!event.target || event.target == gks::inputRequests[index]);
+        && (event.targets ? (event.targets & (1u << index)) != 0
+            : !event.target || event.target == gks::inputRequests[index]);
 }
 
 static void queueTriggerReports(GWSState &state, const gks::InputEvent &event, bool valuatorReady)

@@ -3,6 +3,7 @@
 #include <gks/whizzard.h>
 
 #include <TestGKSOpen.h>
+#include <error.h>
 
 #include <gtest/gtest.h>
 
@@ -480,6 +481,158 @@ TEST_F(TestWhizzardSample, disablesTheNativeDeviceWhenReturningToRequest)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ("\x1dqB\x1f", stream->output);
+}
+
+class TestWhizzardEvent : public TestWhizzardPixels
+{
+protected:
+    gks::RequestInput *subscribe(GFunction request)
+    {
+        gks::RequestInput *input = workstation->requestInput();
+        if (!input)
+        {
+            ADD_FAILURE() << "Missing native event adapter";
+            return nullptr;
+        }
+        const auto found = std::find(gks::inputRequests.begin(), gks::inputRequests.end(), request);
+        const GFunction setMode = static_cast<GFunction>(GFN_SET_LOCATOR_MODE
+            + (found - gks::inputRequests.begin()));
+        EXPECT_EQ(GERROR_NONE, input->changeMode(setMode, 1, GEVENT, GNOECHO));
+        input->selectPollDevice(std::nullopt);
+        return input;
+    }
+};
+
+TEST_F(TestWhizzardEvent, pollsTheNativeQueueWithAFiniteZeroTimeout)
+{
+    gks::RequestInput *input = subscribe(GFN_REQUEST_LOCATOR);
+    ASSERT_NE(nullptr, input);
+    stream->replies = {"\x60\r"};
+    stream->output.clear();
+
+    const gks::InputEvent event = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Idle, event.kind);
+    EXPECT_EQ("\x1dj\x60" "@@\x1f", stream->output);
+}
+
+TEST_F(TestWhizzardEvent, routesAJoystickReportToLocatorAndStroke)
+{
+    gks::RequestInput *input = subscribe(GFN_REQUEST_LOCATOR);
+    ASSERT_NE(nullptr, input);
+    ASSERT_EQ(input, subscribe(GFN_REQUEST_STROKE));
+    stream->replies = {"@B@@@@@@@\r"};
+
+    const gks::InputEvent event = input->poll();
+
+    ASSERT_EQ(gks::InputEventKind::Position, event.kind);
+    EXPECT_EQ(3u, event.targets);
+}
+
+TEST_F(TestWhizzardEvent, preservesOrderAcrossPhysicalPeripherals)
+{
+    gks::RequestInput *input = subscribe(GFN_REQUEST_CHOICE);
+    ASSERT_NE(nullptr, input);
+    ASSERT_EQ(input, subscribe(GFN_REQUEST_VALUATOR));
+    stream->replies = {"@FO@@@@@@@@@@\r", "@E@H@@\r"};
+    ASSERT_EQ(gks::InputEventKind::Choice, input->poll().kind);
+    ASSERT_EQ(gks::InputEventKind::Trigger, input->poll().kind);
+
+    const gks::InputEvent event = input->poll();
+
+    ASSERT_EQ(gks::InputEventKind::Valuator, event.kind);
+    EXPECT_EQ(4u, event.targets);
+}
+
+TEST_F(TestWhizzardEvent, routesAPickReportToHostPicking)
+{
+    gks::RequestInput *input = subscribe(GFN_REQUEST_PICK);
+    ASSERT_NE(nullptr, input);
+    stream->replies = {"@D@@@@@D@H\r"};
+
+    const gks::InputEvent event = input->poll();
+
+    ASSERT_EQ(gks::InputEventKind::Position, event.kind);
+    EXPECT_EQ(16u, event.targets);
+}
+
+TEST_F(TestWhizzardEvent, routesCompletedKeyboardStrings)
+{
+    gks::RequestInput *input = subscribe(GFN_REQUEST_STRING);
+    ASSERT_NE(nullptr, input);
+    stream->replies = {"@@@PAx\r"};
+    ASSERT_EQ(gks::InputEventKind::Key, input->poll().kind);
+
+    const gks::InputEvent event = input->poll();
+
+    ASSERT_EQ(gks::InputEventKind::Trigger, event.kind);
+    EXPECT_EQ(32u, event.targets);
+}
+
+TEST_F(TestWhizzardEvent, flushesThePhysicalQueueWhenStoppingAllSubscriptions)
+{
+    gks::RequestInput *input = subscribe(GFN_REQUEST_LOCATOR);
+    ASSERT_NE(nullptr, input);
+    stream->output.clear();
+
+    input->stopContinuousInput();
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1d~@\x1f"));
+}
+
+TEST_F(TestWhizzardEvent, preservesOutputWhileTheNativeQueueIsEnabled)
+{
+    ASSERT_NE(nullptr, subscribe(GFN_REQUEST_LOCATOR));
+    stream->output.clear();
+    const std::vector<Gpoint> points{{0, 0}, {1, 1}};
+
+    workstation->polyline(points, transform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find('Q'));
+}
+
+class TestWhizzardEventGKS : public TestGKSOpen
+{
+protected:
+    static constexpr Gint workstationId = 17;
+    WhizzardStream *stream = nullptr;
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGKSOpen::SetUp());
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<WhizzardStream> sink = std::make_unique<WhizzardStream>();
+            stream = sink.get();
+            stream->duplex = true;
+            return gks::openWhizzardWithSink(std::move(sink));
+        });
+        const Gint status = gopenws(workstationId, nullptr, GWSTYPE_WHIZZARD1645);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(workstationId));
+        }
+        TestGKSOpen::TearDown();
+    }
+};
+
+TEST_F(TestWhizzardEventGKS, flushesOnlyTheRequestedLogicalDevice)
+{
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(workstationId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(workstationId, 1, GEVENT, GNOECHO));
+    stream->replies = {"@FO@@@@@@@@@@\r", "@B@@@@@@@\r", "\x60\r"};
+    Gevent event{};
+
+    ASSERT_EQ(GERROR_NONE, gflushevents(workstationId, GCHOICE, 1));
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+
+    EXPECT_EQ(GLOCATOR, event.inputClass);
 }
 
 class TestWhizzardFill : public TestWhizzard

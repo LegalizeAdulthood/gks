@@ -35,6 +35,7 @@ struct InputEvent
     std::optional<GFunction> target;
     Gint choice{};
     Gfloat fraction{};
+    unsigned targets{};
 };
 
 class StringMeasure

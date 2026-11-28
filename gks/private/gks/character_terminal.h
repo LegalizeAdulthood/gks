@@ -101,6 +101,11 @@ public:
     virtual bool supportsContinuousInput() const { return false; }
     virtual bool supportsEventInput() const { return supportsContinuousInput(); }
     virtual void pollInput([[maybe_unused]] std::string &output) {}
+    virtual bool pollsNativeEvents() const { return false; }
+    virtual void changeContinuousInput([[maybe_unused]] GFunction function,
+        [[maybe_unused]] Gimode mode, [[maybe_unused]] Gesw echo,
+        [[maybe_unused]] std::string &output) {}
+    virtual void stopContinuousInput([[maybe_unused]] std::string &output) {}
     virtual void beginInput([[maybe_unused]] const InputPrompt &prompt,
         [[maybe_unused]] std::string &output) {}
     virtual std::optional<InputEvent> decodeInput(std::string &bytes,
