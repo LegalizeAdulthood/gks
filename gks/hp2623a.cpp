@@ -195,7 +195,46 @@ public:
         return true;
     }
 
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform,
+        std::string &output) override
+    {
+        gks::hp::forEachCell(array, transform, {gks::hp2623aWidth, gks::hp2623aHeight},
+            [&](const gks::CellPixelRect &cell, Gint color) { appendCell(cell, color, output); });
+    }
+
 private:
+    void appendCell(const gks::CellPixelRect &cell, Gint color, std::string &output)
+    {
+        constexpr int bottomRow = gks::hp2623aHeight - 1;
+        const PixelRectangle pixels{cell.left, bottomRow - (cell.bottom - 1),
+            cell.right - 1, bottomRow - cell.top};
+        const Gpoint lower = lowerLeft(pixels);
+        if (cell.width() == 1 && cell.height() == 1)
+        {
+            appendDot(lower, color, output);
+        }
+        else if (cell.width() == 1 || cell.height() == 1)
+        {
+            pointBatch.reset();
+            selectDrawing(color, 1, output);
+            gks::hp::appendVector({lower, upperRight(pixels)}, output);
+        }
+        else
+        {
+            appendFill(pixels, color == 0 ? '1' : '2', 1, output);
+        }
+    }
+
+    static Gpoint lowerLeft(const PixelRectangle &pixels)
+    {
+        return {static_cast<Gfloat>(pixels.left), static_cast<Gfloat>(pixels.bottom)};
+    }
+
+    static Gpoint upperRight(const PixelRectangle &pixels)
+    {
+        return {static_cast<Gfloat>(pixels.right), static_cast<Gfloat>(pixels.top)};
+    }
+
     void appendFill(const PixelRectangle &pixels, char mode, int pattern, std::string &output)
     {
         pointBatch.reset();
@@ -203,8 +242,7 @@ private:
         selectMode(mode, parameters);
         selectPattern(pattern, parameters);
         output.append("\x1b*m").append(parameters);
-        gks::hp::appendRectangle({static_cast<Gfloat>(pixels.left), static_cast<Gfloat>(pixels.bottom)},
-            {static_cast<Gfloat>(pixels.right), static_cast<Gfloat>(pixels.top)}, output);
+        gks::hp::appendRectangle(lowerLeft(pixels), upperRight(pixels), output);
     }
 
     void appendDot(const Gpoint &point, Gint colorIndex, std::string &output)

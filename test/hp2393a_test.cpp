@@ -432,6 +432,51 @@ TEST_F(TestHp2623aPattern, fallsBackForAWidthThatDoesNotRepeatWithinTheTile)
     EXPECT_NE(std::string::npos, stream->output.find("\x1b*pf"));
 }
 
+class TestHp2623aCells : public TestHp2623a
+{
+protected:
+    const Gtran transform{{0, 1, 0, 1}, {0, 16, 0, 16}};
+    gks::CellArray cells{{{0.125f, 0.375f}, {0.375f, 0.125f}}, {1, 1}, 1, {1}, {}};
+
+    void drawCells()
+    {
+        workstation->cellArray(cells, transform);
+        ASSERT_TRUE(workstation->update());
+    }
+};
+
+TEST_F(TestHp2623aCells, drawsClippedCellRectanglesInRowOrder)
+{
+    cells.dimensions = {1, 2};
+    cells.colors = {1, 0};
+    cells.clip = Glimit{0.1875f, 1, 0, 1};
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+
+    EXPECT_EQ("\x1b*m2a1b3,5 5,6E\x1b*m1a3,3 5,4E", stream->output);
+}
+
+TEST_F(TestHp2623aCells, usesASolidVectorForAThinCell)
+{
+    cells.rectangle.lr.y = 0.3125f;
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+
+    EXPECT_EQ("\x1b*m2a1B\x1b*pfa2,6 5,6Z", stream->output);
+}
+
+TEST_F(TestHp2623aCells, usesAnExplicitDotForASinglePixelCell)
+{
+    cells.rectangle.lr = {0.1875f, 0.3125f};
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+
+    EXPECT_EQ("\x1b*m2a1B\x1b*pfa2,6D", stream->output);
+}
+
 class TestHp2393a : public testing::Test
 {
 protected:
