@@ -689,16 +689,14 @@ std::optional<gks::hp2393a::CursorStatus> gks::hp2393a::decodeCursorStatus(
 
 namespace
 {
-std::optional<std::string> readStatus(gks::TerminalByteSink &sink, int parameter,
+std::optional<std::string> exchangeStatus(gks::TerminalByteSink &sink, std::string_view command,
     gks::hp2393a::StatusFormat format)
 {
-    std::string bytes;
-    gks::hp2393a::appendStatusRequest(parameter, format, bytes);
-    if (!gks::writeTerminalBytes(sink, bytes))
+    if (!gks::writeTerminalBytes(sink, command))
     {
         return std::nullopt;
     }
-    bytes.clear();
+    std::string bytes;
     int idleReads = 0;
     while (idleReads < 20 && bytes.size() < 96)
     {
@@ -722,6 +720,14 @@ std::optional<std::string> readStatus(gks::TerminalByteSink &sink, int parameter
         idleReads = 0;
     }
     return std::nullopt;
+}
+
+std::optional<std::string> readStatus(gks::TerminalByteSink &sink, int parameter,
+    gks::hp2393a::StatusFormat format)
+{
+    std::string command;
+    gks::hp2393a::appendStatusRequest(parameter, format, command);
+    return exchangeStatus(sink, command, format);
 }
 
 Gipoint readRaster(gks::TerminalByteSink &sink, gks::hp2393a::StatusFormat format)
@@ -813,6 +819,106 @@ std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(
     const bool hasPositioningDevice = sink->supportsRead() && readStatus(*sink, 32, format) == "1";
     return openCharacterTerminal(std::move(sink),
         std::make_unique<Hp239xProtocol>(raster, format, hasPositioningDevice), raster);
+}
+
+namespace
+{
+bool readColorFlag(std::string_view &reply, unsigned mask, unsigned bit, std::optional<bool> &result)
+{
+    if ((mask & bit) == 0)
+    {
+        return true;
+    }
+    int value = 0;
+    if (!gks::hp::readDecimal(reply, value) || value < 0 || value > 1)
+    {
+        return false;
+    }
+    result = value != 0;
+    return true;
+}
+
+std::optional<std::array<Gfloat, 3>> readColorChannels(std::string_view &reply)
+{
+    std::array<Gfloat, 3> channels{};
+    for (Gfloat &channel : channels)
+    {
+        const std::size_t end = reply.find(',');
+        const std::string_view field = reply.substr(0, end);
+        if (field.size() != 6 || field[1] != '.'
+            || (field[0] != '0' && field[0] != '1')
+            || field.find_first_not_of("0123456789", 2) != std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+        int fraction = 0;
+        std::string_view digits = field.substr(2);
+        if (!gks::hp::readDecimal(digits, fraction) || (field[0] == '1' && fraction != 0))
+        {
+            return std::nullopt;
+        }
+        channel = static_cast<Gfloat>(field[0] - '0') + fraction / 10000.0f;
+        reply.remove_prefix(end == std::string_view::npos ? reply.size() : end + 1);
+    }
+    return channels;
+}
+
+std::optional<gks::hp2397a::ColorStatus> decodeColorStatus(std::string_view reply, unsigned mask)
+{
+    gks::hp2397a::ColorStatus status;
+    if (reply.empty() || reply.back() == ','
+        || !readColorFlag(reply, mask, 1, status.defined)
+        || !readColorFlag(reply, mask, 2, status.loaded)
+        || !readColorFlag(reply, mask, 4, status.usesHsl))
+    {
+        return std::nullopt;
+    }
+    if ((mask & 8) != 0)
+    {
+        int index = 0;
+        if (!gks::hp::readDecimal(reply, index) || index < 0 || index > 15)
+        {
+            return std::nullopt;
+        }
+        status.loadedIndex = index;
+    }
+    if ((mask & 16) != 0)
+    {
+        const std::optional<std::array<Gfloat, 3>> rgb = readColorChannels(reply);
+        if (!rgb)
+        {
+            return std::nullopt;
+        }
+        status.rgb = Gcobundl{(*rgb)[0], (*rgb)[1], (*rgb)[2]};
+    }
+    if ((mask & 32) != 0)
+    {
+        status.hsl = readColorChannels(reply);
+        if (!status.hsl)
+        {
+            return std::nullopt;
+        }
+    }
+    return reply.empty() ? std::optional<gks::hp2397a::ColorStatus>{status} : std::nullopt;
+}
+}
+
+std::optional<gks::hp2397a::ColorStatus> gks::hp2397a::readColorStatus(
+    TerminalByteSink &sink, unsigned mask, int mix, int palette, hp2393a::StatusFormat format)
+{
+    if (!sink.supportsRead() || mask == 0 || mask > 63
+        || mix < 0 || mix > 7 || palette < 0 || palette > 15)
+    {
+        return std::nullopt;
+    }
+    std::string command = "\x1b*v" + std::to_string(mask) + ' ' + std::to_string(mix)
+        + ' ' + std::to_string(palette) + '^';
+    if (format.dc1)
+    {
+        command.push_back('\x11');
+    }
+    const std::optional<std::string> reply = exchangeStatus(sink, command, format);
+    return reply ? decodeColorStatus(*reply, mask) : std::nullopt;
 }
 
 Gcobundl gks::realizeHp2397aColor(const Gcobundl &color)

@@ -1095,3 +1095,76 @@ TEST_P(TestHp2397aColorInquiry, reportsTheRequestedRepresentation)
 
 INSTANTIATE_TEST_SUITE_P(Representations, TestHp2397aColorInquiry, testing::Bool());
 }
+
+namespace
+{
+TEST(TestHp2397aColorStatus, readsTheMixedFieldMaskInWireOrder)
+{
+    Hp2393aStream stream;
+    stream.duplex = true;
+    stream.replies = {"1,1,0,+00000,1.0000,", "0.0000,0.0000\r"};
+
+    const std::optional<gks::hp2397a::ColorStatus> status =
+        gks::hp2397a::readColorStatus(stream, 31, 1, 0);
+
+    ASSERT_TRUE(status);
+    EXPECT_EQ(true, status->defined);
+    EXPECT_EQ(true, status->loaded);
+    EXPECT_EQ(false, status->usesHsl);
+    EXPECT_EQ(0, status->loadedIndex);
+    ASSERT_TRUE(status->rgb);
+    EXPECT_FLOAT_EQ(1, status->rgb->red);
+    EXPECT_FLOAT_EQ(0, status->rgb->green);
+    EXPECT_FLOAT_EQ(0, status->rgb->blue);
+}
+
+TEST(TestHp2397aColorStatus, sendsAHandshakedRgbQuery)
+{
+    Hp2393aStream stream;
+    stream.duplex = true;
+    stream.replies = {"1.0000,0.0000,0.0000\r"};
+
+    const std::optional<gks::hp2397a::ColorStatus> status =
+        gks::hp2397a::readColorStatus(stream, 16, 1, 0);
+
+    ASSERT_TRUE(status);
+    EXPECT_EQ("\x1b*v16 1 0^\x11\r", stream.output);
+}
+
+TEST(TestHp2397aColorStatus, rejectsAComponentOutsideTheDeviceRange)
+{
+    Hp2393aStream stream;
+    stream.duplex = true;
+    stream.replies = {"1.0001,0.0000,0.0000\r"};
+
+    const std::optional<gks::hp2397a::ColorStatus> status =
+        gks::hp2397a::readColorStatus(stream, 16, 1, 0);
+
+    EXPECT_FALSE(status);
+}
+
+TEST(TestHp2397aColorStatus, readsHslWithTheConfiguredReplyTerminator)
+{
+    Hp2393aStream stream;
+    stream.duplex = true;
+    stream.replies = {"0.2500,1.0000,0.5000\x1e"};
+
+    const std::optional<gks::hp2397a::ColorStatus> status =
+        gks::hp2397a::readColorStatus(stream, 32, 1, 0, {"\x1e", false});
+
+    ASSERT_TRUE(status);
+    ASSERT_TRUE(status->hsl);
+    EXPECT_EQ((std::array<Gfloat, 3>{0.25f, 1, 0.5f}), *status->hsl);
+}
+
+TEST(TestHp2397aColorStatus, skipsTheExchangeOnAnOutputOnlyStream)
+{
+    Hp2393aStream stream;
+
+    const std::optional<gks::hp2397a::ColorStatus> status =
+        gks::hp2397a::readColorStatus(stream, 16, 1, 0);
+
+    EXPECT_FALSE(status);
+    EXPECT_TRUE(stream.output.empty());
+}
+}
