@@ -131,6 +131,46 @@ TEST_F(TestWhizzard, leavesClippedMarkersForTheVectorFallback)
     EXPECT_FALSE(drawn);
 }
 
+class TestWhizzardFill : public TestWhizzard
+{
+protected:
+    gks::FillArea area{{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}},
+        {}, GSOLID, 1, 1, {}, {}, {}, {}};
+};
+
+TEST_F(TestWhizzardFill, wrapsConvexFillInNativePolygonCommands)
+{
+    stream->output.clear();
+
+    workstation->fillArea(area, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1dKAKh~H@A@DPadcdQdlcdQdlflQadcd~I\x1f", stream->output);
+}
+
+TEST_F(TestWhizzardFill, drawsAxisAlignedRectanglesWithTheShortFillCommand)
+{
+    area.points.push_back({0.25f, 0.75f});
+    stream->output.clear();
+
+    workstation->fillArea(area, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1dKAKh~N" "`" "adfldlcdA@D\x1f", stream->output);
+}
+
+TEST_F(TestWhizzardFill, usesClippedHostSpansWhenNativeFillWouldCrossTheClip)
+{
+    area.clip = Glimit{0, 0.5f, 0, 1};
+    stream->output.clear();
+
+    workstation->fillArea(area, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find('Q'));
+    EXPECT_EQ(std::string::npos, stream->output.find("~H"));
+}
+
 class TestWhizzardText : public TestWhizzard
 {
 protected:

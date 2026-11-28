@@ -132,6 +132,45 @@ public:
         return true;
     }
 
+    bool supportsVectorFill() const override { return true; }
+
+    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform, std::string &output) override
+    {
+        if (area.interior != GSOLID || area.points.size() < 3
+            || !std::all_of(area.points.begin(), area.points.end(), [&](Gpoint point) {
+                return contains(transform.w, point) && (!area.clip || contains(*area.clip, point));
+            }) || !isConvex(area.points))
+        {
+            return false;
+        }
+
+        std::string payload;
+        selectAttributes(payload, GLN_SOLID, area.colorIndex);
+        const Gfloat scale = gks::workstationScale(transform);
+        if (const std::optional<Glimit> rectangle = fillRectangle(area.points))
+        {
+            appendGroups(payload, {0x3e, 0x0e, 0x20});
+            appendPosition(payload, gks::mapWorkstationPoint({rectangle->xmin, rectangle->ymax}, transform, scale));
+            appendPosition(payload, gks::mapWorkstationPoint({rectangle->xmax, rectangle->ymin}, transform, scale));
+            appendFillSettings(payload, area.colorIndex);
+        }
+        else
+        {
+            appendGroups(payload, {0x3e, 8, 0});
+            appendFillSettings(payload, area.colorIndex);
+            const Gpoint first = gks::mapWorkstationPoint(area.points.front(), transform, scale);
+            appendVectorPoint(payload, 0x10, first);
+            for (std::size_t index = 1; index < area.points.size(); ++index)
+            {
+                appendVectorPoint(payload, 0x11, gks::mapWorkstationPoint(area.points[index], transform, scale));
+            }
+            appendVectorPoint(payload, 0x11, first);
+            appendGroups(payload, {0x3e, 9});
+        }
+        appendCommand(output, payload);
+        return true;
+    }
+
     bool supportsStrokeText() const override { return true; }
 
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
@@ -212,6 +251,62 @@ private:
             }
         }
         return static_cast<unsigned>(textAxes.size());
+    }
+
+    void appendFillSettings(std::string &payload, Gint colorIndex) const
+    {
+        appendGroup(payload, static_cast<unsigned>(colors[colorIndex]));
+        appendCoordinate(payload, static_cast<unsigned>(geometry.pitch));
+    }
+
+    static bool isConvex(const std::vector<Gpoint> &points)
+    {
+        bool positive = false;
+        bool negative = false;
+        for (std::size_t index = 0; index < points.size(); ++index)
+        {
+            const Gpoint start = points[index];
+            const Gpoint end = points[(index + 1) % points.size()];
+            for (const Gpoint &point : points)
+            {
+                const Gfloat cross = (end.x - start.x) * (point.y - start.y)
+                    - (end.y - start.y) * (point.x - start.x);
+                positive = positive || cross > 0;
+                negative = negative || cross < 0;
+                if (positive && negative)
+                {
+                    return false;
+                }
+            }
+        }
+        return positive || negative;
+    }
+
+    static std::optional<Glimit> fillRectangle(const std::vector<Gpoint> &points)
+    {
+        if (points.size() != 4)
+        {
+            return std::nullopt;
+        }
+        Glimit bounds{points[0].x, points[0].x, points[0].y, points[0].y};
+        for (const Gpoint &point : points)
+        {
+            bounds.xmin = std::min(bounds.xmin, point.x);
+            bounds.xmax = std::max(bounds.xmax, point.x);
+            bounds.ymin = std::min(bounds.ymin, point.y);
+            bounds.ymax = std::max(bounds.ymax, point.y);
+        }
+        unsigned corners = 0;
+        for (const Gpoint &point : points)
+        {
+            if ((point.x != bounds.xmin && point.x != bounds.xmax)
+                || (point.y != bounds.ymin && point.y != bounds.ymax))
+            {
+                return std::nullopt;
+            }
+            corners |= 1u << ((point.x == bounds.xmax ? 1 : 0) + (point.y == bounds.ymax ? 2 : 0));
+        }
+        return corners == 15 ? std::optional<Glimit>{bounds} : std::nullopt;
     }
 
     static bool contains(const Glimit &bounds, Gpoint point)
