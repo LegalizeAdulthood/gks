@@ -3,7 +3,9 @@ add_library(gks
     include/gks/gkserror.h
     character_terminal.cpp
     hp2393a.cpp
+    hp2623a.cpp
     hp2648a.cpp
+    private/gks/hp2623a.h
     private/gks/hp2393a.h
     private/gks/hp2397a.h
     private/gks/hp_graphics.h
