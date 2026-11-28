@@ -743,6 +743,52 @@ private:
     std::unique_ptr<gks::TerminalByteSink> sink;
     std::string remaining;
 };
+
+bool valid767Raster(Gipoint raster)
+{
+    return (raster.x == 512 || raster.x == 640 || raster.x == 768)
+        && (raster.y == 483 || raster.y == 575);
+}
+
+bool consumePrefix(std::string_view &address, std::string_view prefix)
+{
+    if (address.substr(0, prefix.size()) != prefix)
+    {
+        return false;
+    }
+    address.remove_prefix(prefix.size());
+    return true;
+}
+
+template<typename Number>
+bool consumeNumber(std::string_view &address, char separator, Number &value)
+{
+    const std::size_t length = address.find(separator);
+    if (length == std::string_view::npos)
+    {
+        return false;
+    }
+    const char *end = address.data() + length;
+    const std::from_chars_result parsed = std::from_chars(address.data(), end, value);
+    if (parsed.ec != std::errc{} || parsed.ptr != end)
+    {
+        return false;
+    }
+    address.remove_prefix(length + 1);
+    return true;
+}
+
+std::unique_ptr<gks::Workstation> openAed(std::unique_ptr<gks::TerminalByteSink> sink,
+    gks::aed::Profile profile, std::optional<gks::aed::TabletMapping> tablet)
+{
+    if (!sink)
+    {
+        return nullptr;
+    }
+    return gks::openCharacterTerminal(std::make_unique<AedStream>(std::move(sink)),
+        std::make_unique<AedProtocol>(profile, tablet), profile.raster);
+}
+
 }
 
 Gcobundl gks::realizeAed512Color(const Gcobundl &color)
@@ -800,11 +846,29 @@ std::unique_ptr<gks::Workstation> gks::openAed512(const Gconn *connection)
 std::unique_ptr<gks::Workstation> gks::openAed512WithSink(
     std::unique_ptr<TerminalByteSink> sink, Gint height, std::optional<aed::TabletMapping> tablet)
 {
-    if (!sink)
+    return openAed(std::move(sink), aed::profile512(height), tablet);
+}
+
+std::unique_ptr<gks::Workstation> gks::openAed767(const Gconn *connection)
+{
+    if (!connection)
     {
         return nullptr;
     }
-    const aed::Profile profile = aed::profile512(height);
-    return openCharacterTerminal(std::make_unique<AedStream>(std::move(sink)),
-        std::make_unique<AedProtocol>(profile, tablet), profile.raster);
+    std::string_view address(connection);
+    Gipoint raster = aed767StandardRaster;
+    if (consumePrefix(address, "raster=")
+        && (!consumeNumber(address, 'x', raster.x) || !consumeNumber(address, ':', raster.y)
+            || !valid767Raster(raster)))
+    {
+        return nullptr;
+    }
+    return openAed767WithSink(openTerminalByteStream(address.data()), raster);
+}
+
+std::unique_ptr<gks::Workstation> gks::openAed767WithSink(
+    std::unique_ptr<TerminalByteSink> sink, Gipoint raster)
+{
+    return valid767Raster(raster)
+        ? openAed(std::move(sink), aed::profile767(raster), std::nullopt) : nullptr;
 }
