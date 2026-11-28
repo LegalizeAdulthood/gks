@@ -3,6 +3,7 @@
 #include <gks/raster_cell.h>
 #include <gks/tek4014.h>
 #include <gks/tek_profile.h>
+#include <gks/wy370.h>
 #include <gks/tek_gin.h>
 
 #include <algorithm>
@@ -342,4 +343,23 @@ std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
 {
     return openCharacterTerminal(std::move(sink),
         std::make_unique<TekStorageProtocol>(tek::storageProfile(type), terminator));
+}
+
+std::unique_ptr<gks::Workstation> gks::openWy370(const Gconn *connection)
+{
+    Wy370Options options;
+    if (connection && std::string_view(connection).substr(0, 6) == "tek12:")
+    {
+        options.twelveBit = true;
+        connection += 6;
+    }
+    return openWy370WithSink(openTerminalByteStream(connection), options);
+}
+
+std::unique_ptr<gks::Workstation> gks::openWy370WithSink(
+    std::unique_ptr<TerminalByteSink> sink, Wy370Options options)
+{
+    const tek::Profile profile = wy370Profile(options.twelveBit);
+    return openCharacterTerminal(std::move(sink),
+        std::make_unique<TekStorageProtocol>(profile, TekGinTerminator::None), profile.raster);
 }

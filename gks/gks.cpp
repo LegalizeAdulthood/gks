@@ -3,6 +3,7 @@
 #include <gks/hp2623a.h>
 #include <gks/hp2627a.h>
 #include <gks/aed1024.h>
+#include <gks/wy370.h>
 #include <gks/aed512.h>
 #include <gks/aed_color.h>
 #include <gks/aed767.h>
@@ -568,6 +569,15 @@ WorkstationType hp2627aWorkstationType()
     return type;
 }
 
+WorkstationType wy370WorkstationType()
+{
+    constexpr Gipoint raster = gks::wy370Profile(false).raster;
+    WorkstationType type = tekStorageWorkstationType(GWSTYPE_WY370,
+        raster.x, raster.y, gks::openWy370);
+    type.classification = GRASTER;
+    return type;
+}
+
 WorkstationType aedWorkstationType(Gwstype id, Gipoint raster, gks::WorkstationFactory open)
 {
     WorkstationType type = polylineWorkstation(id, raster.x, raster.y, std::move(open),
@@ -670,6 +680,7 @@ static const WorkstationType g_workstationTypes[] =
     aedWorkstationType(GWSTYPE_AED512, {gks::aed512Width, gks::aed512NtscHeight}, gks::openAed512),
     aedWorkstationType(GWSTYPE_AED767, gks::aed767StandardRaster, gks::openAed767),
     aedWorkstationType(GWSTYPE_AED1024, gks::aed1024StandardRaster, gks::openAed1024),
+    wy370WorkstationType(),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,

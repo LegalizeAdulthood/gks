@@ -1,0 +1,21 @@
+#pragma once
+
+#include <gks/tek_profile.h>
+
+namespace gks
+{
+struct Wy370Options
+{
+    bool twelveBit = false;
+};
+
+constexpr tek::Profile wy370Profile(bool twelveBit)
+{
+    return {{640, 480}, twelveBit ? Gipoint{4095, 3127} : Gipoint{1023, 780},
+        twelveBit, false, false};
+}
+
+std::unique_ptr<Workstation> openWy370(const Gconn *connection);
+std::unique_ptr<Workstation> openWy370WithSink(
+    std::unique_ptr<TerminalByteSink> sink, Wy370Options options = {});
+} // namespace gks
