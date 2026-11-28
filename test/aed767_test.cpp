@@ -459,6 +459,52 @@ TEST_F(TestAed767, readsFragmentedScanRowsAcrossBothQuadrantBoundaries)
     EXPECT_EQ("K", stream->replies.front());
 }
 
+TEST_F(TestAed767, acceptsNativeCursorCoordinatesBeyond511)
+{
+    gks::RequestInput *input = workstation->requestInput();
+    stream->replies = {"a", std::string("\x22", 1), std::string("\x8a\x1c", 2)};
+    stream->output.clear();
+    ASSERT_TRUE(input->begin({GECHO, {}, {}, GFN_REQUEST_LOCATOR, false, GREQUEST, Gpoint{600, 550}}));
+
+    const gks::InputEvent position = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_FLOAT_EQ(650, position.position.x);
+    EXPECT_FLOAT_EQ(540, position.position.y);
+
+    input->end();
+}
+
+TEST_F(TestAed767, cleansUpTheNativeEchoCursor)
+{
+    gks::RequestInput *input = workstation->requestInput();
+    stream->replies = {"\x03"};
+    stream->output.clear();
+    ASSERT_TRUE(input->begin({GECHO, {}, {}, GFN_REQUEST_LOCATOR, false, GREQUEST, Gpoint{600, 550}}));
+    ASSERT_EQ(gks::InputEventKind::Break, input->read().kind);
+
+    input->end();
+
+    EXPECT_EQ(std::string("p\x22\x58\x26Ud5", 7), stream->output);
+}
+
+TEST_F(TestAed767, scalesRawJoystickAxesToTheEchoAreaWithoutEcho)
+{
+    gks::RequestInput *input = workstation->requestInput();
+    stream->replies = {"a", std::string("\x11\xff\0", 3)};
+    stream->output.clear();
+    ASSERT_TRUE(input->begin({GNOECHO, {40, 650, 20, 530}}));
+
+    const gks::InputEvent position = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_FLOAT_EQ(650, position.position.x);
+    EXPECT_FLOAT_EQ(20.0f + 256.0f / 511 * 510.0f, position.position.y);
+    EXPECT_EQ("q", stream->output);
+
+    input->end();
+}
+
 TEST_F(TestAed767, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

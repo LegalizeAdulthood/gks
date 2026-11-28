@@ -12,8 +12,8 @@ namespace gks::aed
 class CursorInput
 {
 public:
-    CursorInput(Gipoint dimensions, std::optional<TabletMapping> mapping)
-        : raster(dimensions), tablet(mapping) {}
+    CursorInput(Gipoint dimensions, Gipoint memorySize, std::optional<TabletMapping> mapping)
+        : raster(dimensions), memory(memorySize), tablet(mapping) {}
 
     void begin(const InputPrompt &prompt, std::string &output)
     {
@@ -192,14 +192,18 @@ private:
 
     std::optional<Gpoint> mapPosition(Gipoint position) const
     {
-        if (position.x > 511 || position.y > 511)
-        {
-            return std::nullopt;
-        }
         const Gpoint point{static_cast<Gfloat>(position.x), static_cast<Gfloat>(position.y)};
         if (echo)
         {
-            return Gpoint{point.x, std::min(point.y, raster.y - 1.0f)};
+            if (position.x >= memory.x || position.y >= memory.y)
+            {
+                return std::nullopt;
+            }
+            return Gpoint{std::min(point.x, raster.x - 1.0f), std::min(point.y, raster.y - 1.0f)};
+        }
+        if (position.x > 511 || position.y > 511)
+        {
+            return std::nullopt;
         }
         const Glimit bounds = area.xmax > area.xmin && area.ymax > area.ymin ? area
             : Glimit{0, raster.x - 1.0f, 0, raster.y - 1.0f};
@@ -208,6 +212,7 @@ private:
     }
 
     Gipoint raster;
+    Gipoint memory;
     std::optional<TabletMapping> tablet;
     Glimit area{};
     bool graphics = false;
