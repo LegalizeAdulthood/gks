@@ -202,6 +202,80 @@ TEST_F(TestAed1024, usesStrokesWhenTheAnchorIsOutsideTheNativeMarginRange)
     EXPECT_FALSE(stream->output.empty());
 }
 
+class TestAed1024Gks : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 23;
+    Hp2393aStream *stream = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            stream->duplex = true;
+            return gks::openAed1024WithSink(std::move(sink));
+        });
+        const Gint opened = gopenws(wsId, nullptr, GWSTYPE_AED1024);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, opened);
+        stream->output.clear();
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        TestGKSOpen::TearDown();
+    }
+};
+
+TEST_F(TestAed1024Gks, presentsAsapPaletteChangesWithoutRedrawing)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint line[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    stream->output.clear();
+    Gcobundl color{1, 0.5f, 0};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 255, &color));
+
+    EXPECT_EQ(std::string("K\xff\x01\xff\x80\0", 6), stream->output);
+}
+
+TEST_F(TestAed1024Gks, readsFragmentedRealizedRgbAtTheHighIndex)
+{
+    stream->replies = {std::string("\xff", 1), std::string("\x80\0K", 3)};
+    Gcobundl actual{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 255, GREALIZED, &actual));
+
+    EXPECT_FLOAT_EQ(128.0f / 255, actual.green);
+    EXPECT_EQ(std::string("\x81\xff\x01", 3), stream->output);
+    ASSERT_FALSE(stream->replies.empty());
+    EXPECT_EQ("K", stream->replies.front());
+}
+
+TEST_F(TestAed1024Gks, realizesTheTrackedColorOnAWriteOnlyConnection)
+{
+    stream->duplex = false;
+    Gcobundl color{0.5f, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 255, &color));
+    stream->output.clear();
+    Gcobundl actual{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 255, GREALIZED, &actual));
+
+    EXPECT_FLOAT_EQ(128.0f / 255, actual.red);
+    EXPECT_TRUE(stream->output.empty());
+}
+
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

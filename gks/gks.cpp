@@ -573,7 +573,7 @@ WorkstationType aedWorkstationType(Gwstype id, Gipoint raster, gks::WorkstationF
     WorkstationType type = polylineWorkstation(id, raster.x, raster.y, std::move(open),
         {256, GCOLOR, 256}, gks::aedPalette.data());
     type.realizeColor = gks::realizeAedColor;
-    type.presentsColorChanges = id == GWSTYPE_AED767;
+    type.presentsColorChanges = id == GWSTYPE_AED767 || id == GWSTYPE_AED1024;
     type.description.textFacilities = gks::terminalTextFacilities();
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.lineFacilities.widths = gks::aed512MaxLineWidth;
