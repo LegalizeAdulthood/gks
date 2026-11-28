@@ -11,6 +11,7 @@
 #include <gks/regis.h>
 #include <gks/request_input.h>
 #include <gks/tek4014.h>
+#include <gks/tek_profile.h>
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
 #include <gks/tek4205.h>
@@ -35,6 +36,14 @@
 
 namespace
 {
+TEST(TestTekProfile, describesTheEnhancedWireAndVisibleCoordinates)
+{
+    const gks::tek::Profile profile = gks::tek::storageProfile(GWSTYPE_TEK4014_ENHANCED);
+
+    EXPECT_EQ(4096, profile.raster.x);
+    EXPECT_EQ(3119, profile.wireMaximum.y);
+    EXPECT_TRUE(profile.extraBits);
+}
 #ifdef _WIN32
 class TestTerminalTransport : public testing::Test
 {

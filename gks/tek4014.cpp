@@ -2,6 +2,7 @@
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
 #include <gks/tek4014.h>
+#include <gks/tek_profile.h>
 #include <gks/tek_gin.h>
 
 #include <algorithm>
@@ -28,13 +29,11 @@ char vectorStyle(Gint lineType)
     }
 }
 
-enum class TekStorageModel { tek4010, tek4014, enhanced4014, whizzard4014, enhancedWhizzard4014 };
-
 class TekStorageProtocol : public gks::TerminalProtocol
 {
 public:
-    TekStorageProtocol(TekStorageModel model, gks::TekGinTerminator terminator)
-        : gin(terminator), model(model) {}
+    TekStorageProtocol(gks::tek::Profile profile, gks::TekGinTerminator terminator)
+        : gin(terminator), profile(profile) {}
 
     void open(std::string &output) override
     {
@@ -206,18 +205,9 @@ public:
     }
 
 private:
-    bool isEnhanced() const
-    {
-        return model == TekStorageModel::enhanced4014 || model == TekStorageModel::enhancedWhizzard4014;
-    }
-
-
-    bool hasNativeLineStyles() const { return model == TekStorageModel::enhanced4014; }
-
-    bool hasWriteThrough() const
-    {
-        return model == TekStorageModel::tek4014 || model == TekStorageModel::enhanced4014;
-    }
+    bool isEnhanced() const { return profile.extraBits; }
+    bool hasNativeLineStyles() const { return profile.nativeLineStyles; }
+    bool hasWriteThrough() const { return profile.writeThrough; }
 
     void resetEnhancedVectorMode(std::string &output)
     {
@@ -242,27 +232,15 @@ private:
         vectorMode.select(mode);
     }
 
-    Gipoint rasterSize() const
-    {
-        if (isEnhanced())
-        {
-            return {gks::tek4014EnhancedWidth, gks::tek4014EnhancedHeight};
-        }
-        if (model == TekStorageModel::tek4010)
-        {
-            return {gks::tek4010Width, gks::tek4010Height};
-        }
-        return {gks::tek4014Width, gks::tek4014Height};
-    }
+    Gipoint rasterSize() const { return profile.raster; }
 
     void appendAddress(const Gpoint &point, std::string &output) const
     {
         const bool enhanced = isEnhanced();
-        const Gipoint raster = rasterSize();
         const int x = static_cast<int>(std::lround(
-            std::clamp(point.x, 0.0f, static_cast<Gfloat>(raster.x - 1))));
+            std::clamp(point.x, 0.0f, static_cast<Gfloat>(profile.wireMaximum.x))));
         const int y = static_cast<int>(std::lround(
-            std::clamp(point.y, 0.0f, static_cast<Gfloat>(raster.y - 1))));
+            std::clamp(point.y, 0.0f, static_cast<Gfloat>(profile.wireMaximum.y))));
 
         const int coarseX = enhanced ? x >> 2 : x;
         const int coarseY = enhanced ? y >> 2 : y;
@@ -305,7 +283,7 @@ private:
     }
 
     gks::TekGin gin;
-    TekStorageModel model;
+    const gks::tek::Profile profile;
     gks::TerminalAttribute<char> vectorMode;
     bool usedWriteThrough = false;
 };
@@ -362,22 +340,6 @@ std::unique_ptr<gks::Workstation> gks::openWhizzardTek4014Enhanced(const Gconn *
 std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
     std::unique_ptr<gks::TerminalByteSink> sink, Gwstype type, TekGinTerminator terminator)
 {
-    TekStorageModel model = TekStorageModel::tek4014;
-    if (type == GWSTYPE_TEK4010)
-    {
-        model = TekStorageModel::tek4010;
-    }
-    else if (type == GWSTYPE_TEK4014_ENHANCED)
-    {
-        model = TekStorageModel::enhanced4014;
-    }
-    else if (type == GWSTYPE_WHIZZARD1645_TEK4014)
-    {
-        model = TekStorageModel::whizzard4014;
-    }
-    else if (type == GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED)
-    {
-        model = TekStorageModel::enhancedWhizzard4014;
-    }
-    return openCharacterTerminal(std::move(sink), std::make_unique<TekStorageProtocol>(model, terminator));
+    return openCharacterTerminal(std::move(sink),
+        std::make_unique<TekStorageProtocol>(tek::storageProfile(type), terminator));
 }
