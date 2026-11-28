@@ -22,6 +22,61 @@ constexpr char alphaMode = '\x1f';
 constexpr char solidVectors = '`';
 constexpr char transientSolidVectors = 'p';
 
+struct Wy370Label
+{
+    Gpoint origin;
+    char size;
+};
+
+std::optional<Wy370Label> realizeWy370Label(
+    const gks::Text &text, const Gtran &transform, Gextent &extent)
+{
+    const Gfloat scale = gks::workstationScale(transform);
+    const Gfloat height = text.up.y * scale;
+    if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+        || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
+        || text.up.x != 0 || text.base.y != 0 || text.base.x <= 0
+        || (std::abs(height - 8) > 0.0001f && std::abs(height - 13) > 0.0001f)
+        || text.string.empty() || text.string.size() > 127
+        || !std::all_of(text.string.begin(), text.string.end(),
+            [](char character) { return character >= ' ' && character <= '~'; }))
+    {
+        return std::nullopt;
+    }
+
+    const bool small = height < 10;
+    const Gfloat width = (small ? 5.0f : 8.0f) * text.string.size();
+    const Gfloat cellHeight = small ? 8.0f : 480.0f / 36;
+    const Gfloat aligned = text.alignment.hor == GAH_CENTER ? width / 2
+        : (text.alignment.hor == GAH_RIGHT ? width : 0);
+    const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
+    const Gpoint origin{std::round(anchor.x - aligned), std::round(anchor.y)};
+    const Gpoint farCorner{origin.x + width, origin.y + cellHeight};
+    // Leave room for the terminal cursor advance after the last character.
+    if (origin.x < 0 || origin.y < 0 || farCorner.x > 639 || farCorner.y > 479)
+    {
+        return std::nullopt;
+    }
+    const auto toWorld = [&](Gpoint point) {
+        return Gpoint{transform.w.xmin + (point.x - transform.v.xmin) / scale,
+            transform.w.ymin + (point.y - transform.v.ymin) / scale};
+    };
+    const auto contained = [](Gpoint point, const Glimit &bounds) {
+        return point.x >= bounds.xmin && point.x <= bounds.xmax
+            && point.y >= bounds.ymin && point.y <= bounds.ymax;
+    };
+    const Gpoint lower = toWorld(origin);
+    const Gpoint upper = toWorld(farCorner);
+    if (!contained(lower, transform.w) || !contained(upper, transform.w)
+        || (text.clip && (!contained(lower, *text.clip) || !contained(upper, *text.clip))))
+    {
+        return std::nullopt;
+    }
+    const Gpoint right{upper.x, lower.y};
+    extent = {right, lower, right, upper, {lower.x, upper.y}};
+    return Wy370Label{origin, small ? ':' : '8'};
+}
+
 char vectorStyle(Gint lineType)
 {
     switch (lineType)
@@ -60,6 +115,7 @@ public:
     {
         vectorMode.outputCompleted(written);
         selectedColors.outputCompleted(written);
+        alphaSize.outputCompleted(written);
     }
 
     void setColor(Gint index, const Gcobundl &color,
@@ -225,6 +281,30 @@ public:
 
     bool supportsStrokeText() const override { return true; }
 
+    bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
+        std::string *output) const override
+    {
+        const std::optional<Wy370Label> label = wyse
+            ? realizeWy370Label(text, transform, extent) : std::nullopt;
+        if (!label)
+        {
+            return false;
+        }
+        if (output)
+        {
+            selectColors(text.colorIndex, *output);
+            if (alphaSize.select(label->size))
+            {
+                output->push_back('\x1b');
+                output->push_back(label->size);
+            }
+            beginGraph(label->origin, *output);
+            output->push_back(alphaMode);
+            output->append(text.string);
+        }
+        return true;
+    }
+
     void beginVectors(Gint colorIndex, std::string &output) override
     {
         if (colorIndex == 0 && hasWriteThrough())
@@ -377,6 +457,7 @@ private:
     gks::TerminalAttribute<char> vectorMode;
     std::map<Gint, Gint> colorSelectors;
     mutable gks::TerminalAttribute<std::array<Gint, 2>> selectedColors;
+    mutable gks::TerminalAttribute<char> alphaSize;
     bool usedWriteThrough = false;
 };
 } // namespace

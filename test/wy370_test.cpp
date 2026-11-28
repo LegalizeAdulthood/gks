@@ -226,5 +226,51 @@ TEST_F(TestWy370, leavesNonDotMarkersToTheVectorRenderer)
     EXPECT_FALSE(drawn);
 }
 
+class TestWy370Alpha : public TestWy370, public testing::WithParamInterface<std::pair<int, int>> {};
+
+TEST_P(TestWy370Alpha, emitsTheMatchingAlphaSize)
+{
+    open();
+    stream->output.clear();
+    const Gfloat height = static_cast<Gfloat>(GetParam().first);
+    const gks::Text label{{40, 40}, {height, 0}, {0, height}, "WY", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    workstation->drawText(label, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    const std::string size{'\x1b', static_cast<char>(GetParam().second)};
+    EXPECT_NE(std::string::npos, stream->output.find(size));
+    EXPECT_EQ("WY", stream->output.substr(stream->output.size() - 2));
+}
+
+TEST_F(TestWy370, measuresTheSelectedNativeAlphaCell)
+{
+    open();
+    const gks::Text label{{40, 40}, {8, 0}, {0, 8}, "WY", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+    Gextent extent{};
+
+    ASSERT_TRUE(workstation->textExtent(label, pixels, extent));
+
+    EXPECT_FLOAT_EQ(50, extent.concat.x);
+}
+
+TEST_F(TestWy370, usesStrokesWhenAlphaTextCannotFitTheClip)
+{
+    open();
+    stream->output.clear();
+    const gks::Text label{{40, 40}, {8, 0}, {0, 8}, "WY", Glimit{40, 45, 40, 50},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    workstation->drawText(label, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("WY"));
+}
+
+INSTANTIATE_TEST_SUITE_P(AlphaLayouts, TestWy370Alpha,
+    testing::Values(std::pair<int, int>{8, ':'}, std::pair<int, int>{13, '8'}));
+
 INSTANTIATE_TEST_SUITE_P(TekCoordinates, TestWy370AddressWidth, testing::Bool());
 } // namespace
