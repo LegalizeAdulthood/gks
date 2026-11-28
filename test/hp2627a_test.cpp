@@ -6,8 +6,58 @@
 
 #include <gtest/gtest.h>
 
+#include <ostream>
+
 namespace
 {
+struct Hp2627aStatusCase
+{
+    gks::hp2627a::Report report;
+    const char *command;
+    const char *payload;
+};
+
+void PrintTo(const Hp2627aStatusCase &testCase, std::ostream *output)
+{
+    *output << testCase.command;
+}
+
+class TestHp2627aStatus : public testing::TestWithParam<Hp2627aStatusCase> {};
+
+TEST_P(TestHp2627aStatus, acceptsTheDocumentedSplitReply)
+{
+    Hp2393aStream stream;
+    stream.duplex = true;
+    const Hp2627aStatusCase report = GetParam();
+    stream.replies = {report.payload, "\r", "\n"};
+
+    const bool valid = gks::hp2627a::checkStatus(stream, report.report, {"\r\n", true});
+
+    ASSERT_TRUE(valid);
+    EXPECT_EQ(std::string(report.command) + "\x11\r", stream.output);
+}
+
+TEST_P(TestHp2627aStatus, rejectsExtraFieldsAndReleasesEcho)
+{
+    Hp2393aStream stream;
+    stream.duplex = true;
+    const Hp2627aStatusCase report = GetParam();
+    stream.replies = {std::string(report.payload) + ",8\x1e"};
+
+    const bool valid = gks::hp2627a::checkStatus(stream, report.report, {"\x1e", false});
+
+    EXPECT_FALSE(valid);
+    EXPECT_EQ(std::string(report.command) + "\r", stream.output);
+}
+
+INSTANTIATE_TEST_SUITE_P(Reports, TestHp2627aStatus, testing::Values(
+    Hp2627aStatusCase{gks::hp2627a::Report::Identity, "\x1b*s1^", "2627A"},
+    Hp2627aStatusCase{gks::hp2627a::Report::Display, "\x1b*s5^",
+        "+00000,+00000,+00511,+00389,00002.,00002."},
+    Hp2627aStatusCase{gks::hp2627a::Report::Capabilities, "\x1b*s6^",
+        "3,8,2,2,1,0,0,1,1,1,1,2,0,0,0,0,"},
+    Hp2627aStatusCase{gks::hp2627a::Report::Shading, "\x1b*s11^", "2,8,8,"}));
+
 class TestHp2627aType : public TestGKSOpen {};
 
 TEST_F(TestHp2627aType, advertisesAFixedColorRaster)

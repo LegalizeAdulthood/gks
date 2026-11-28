@@ -490,6 +490,35 @@ std::unique_ptr<gks::Workstation> gks::openHp2623aWithSink(std::unique_ptr<Termi
         Gipoint{hp2623aWidth, hp2623aHeight});
 }
 
+bool gks::hp2627a::checkStatus(TerminalByteSink &sink, Report report, hp2393a::StatusFormat format)
+{
+    if (!sink.supportsRead())
+    {
+        return false;
+    }
+    const std::optional<std::string> reply =
+        hp2393a::readStatus(sink, static_cast<int>(report), format, true);
+    if (!reply)
+    {
+        return false;
+    }
+
+    std::string_view fields = *reply;
+    if ((report == Report::Capabilities || report == Report::Shading) && !fields.empty()
+        && fields.back() == ',')
+    {
+        fields.remove_suffix(1);
+    }
+    switch (report)
+    {
+    case Report::Identity: return fields == "2627A";
+    case Report::Display: return fields == "+00000,+00000,+00511,+00389,00002.,00002.";
+    case Report::Capabilities: return fields == "3,8,2,2,1,0,0,1,1,1,1,2,0,0,0,0";
+    case Report::Shading: return fields == "2,8,8";
+    }
+    return false;
+}
+
 std::unique_ptr<gks::Workstation> gks::openHp2627a(const Gconn *connection)
 {
     const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
