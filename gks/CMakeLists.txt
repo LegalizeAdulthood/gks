@@ -7,6 +7,8 @@ add_library(gks
     hp2393a.cpp
     hp2623a.cpp
     hp2648a.cpp
+    hpgl.cpp
+    private/gks/hpgl.h
     private/gks/hp2623a.h
     private/gks/hp2627a.h
     private/gks/hp2393a.h

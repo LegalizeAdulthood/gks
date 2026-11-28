@@ -4,6 +4,7 @@
 #include <gks/hp2627a.h>
 #include <gks/aed1024.h>
 #include <gks/wy370.h>
+#include <gks/hpgl.h>
 #include <gks/wy370_palette.h>
 #include <gks/aed512.h>
 #include <gks/aed_color.h>
@@ -570,6 +571,15 @@ WorkstationType hp2627aWorkstationType()
     return type;
 }
 
+WorkstationType hpglWorkstationType()
+{
+    WorkstationType type = polylineWorkstation(GWSTYPE_HPGL, 10366, 7963, gks::openHpgl);
+    type.category = GOUTPUT;
+    type.classification = GVECTOR;
+    type.inputDevices = {};
+    return type;
+}
+
 WorkstationType wy370WorkstationType()
 {
     constexpr Gipoint raster = gks::wy370Profile(false).raster;
@@ -691,6 +701,7 @@ static const WorkstationType g_workstationTypes[] =
     aedWorkstationType(GWSTYPE_AED767, gks::aed767StandardRaster, gks::openAed767),
     aedWorkstationType(GWSTYPE_AED1024, gks::aed1024StandardRaster, gks::openAed1024),
     wy370WorkstationType(),
+    hpglWorkstationType(),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
