@@ -447,36 +447,7 @@ ColorLevels hp2397aColorLevels(const Gcobundl &color)
     return {level(color.red), level(color.green), level(color.blue)};
 }
 
-using DitherDensities = std::array<int, 3>;
-
-std::optional<DitherDensities> realizeDither(const std::array<Gint, 16> &tile)
-{
-    // Section 3-62 gives the screen order. Device coordinates start at the bottom.
-    static constexpr int priority[]{11, 7, 10, 6, 3, 15, 2, 14, 9, 5, 12, 8, 1, 13, 4, 16};
-    DitherDensities densities{};
-    for (std::size_t plane = 0; plane < densities.size(); ++plane)
-    {
-        const int weight = 1 << plane;
-        densities[plane] = static_cast<int>(std::count_if(tile.begin(), tile.end(),
-            [weight](Gint index) { return (index & weight) != 0; }));
-    }
-    for (std::size_t cell = 0; cell < tile.size(); ++cell)
-    {
-        int index = 0;
-        for (std::size_t plane = 0; plane < densities.size(); ++plane)
-        {
-            if (priority[cell] <= densities[plane])
-            {
-                index |= 1 << plane;
-            }
-        }
-        if (index != tile[cell])
-        {
-            return std::nullopt;
-        }
-    }
-    return densities;
-}
+using gks::hp::DitherDensities;
 
 class Hp2397aProtocol : public Hp239xProtocol
 {
@@ -602,7 +573,7 @@ private:
         Gfloat scale, std::string &output)
     {
         const std::optional<std::array<Gint, 16>> tile = indexedTile<4>(area, transform, scale);
-        const std::optional<DitherDensities> densities = tile ? realizeDither(*tile) : std::nullopt;
+        const std::optional<DitherDensities> densities = tile ? gks::hp::realizeDither(*tile) : std::nullopt;
         if (!densities)
         {
             return false;
@@ -663,6 +634,35 @@ private:
     std::array<Gcobundl, gks::hp2397aColors.size()> desiredPalette = gks::hp2397aColors;
     std::array<gks::TerminalAttribute<ColorLevels>, gks::hp2397aColors.size()> palette;
 };
+}
+
+std::optional<gks::hp::DitherDensities> gks::hp::realizeDither(const std::array<Gint, 16> &tile)
+{
+    // The HP manuals show the screen order from the top. Device Y starts at the bottom.
+    static constexpr int priority[]{11, 7, 10, 6, 3, 15, 2, 14, 9, 5, 12, 8, 1, 13, 4, 16};
+    DitherDensities densities{};
+    for (std::size_t plane = 0; plane < densities.size(); ++plane)
+    {
+        const int weight = 1 << plane;
+        densities[plane] = static_cast<int>(std::count_if(tile.begin(), tile.end(),
+            [weight](Gint index) { return (index & weight) != 0; }));
+    }
+    for (std::size_t cell = 0; cell < tile.size(); ++cell)
+    {
+        int index = 0;
+        for (std::size_t plane = 0; plane < densities.size(); ++plane)
+        {
+            if (priority[cell] <= densities[plane])
+            {
+                index |= 1 << plane;
+            }
+        }
+        if (index != tile[cell])
+        {
+            return std::nullopt;
+        }
+    }
+    return densities;
 }
 
 void gks::hp2393a::appendStatusRequest(int parameter, StatusFormat format, std::string &output)

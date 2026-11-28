@@ -320,6 +320,8 @@ public:
         boundaryDisabled.outputCompleted(written);
         secondary.outputCompleted(written);
         areaPatterns.outputCompleted(written);
+        ditherDensities.outputCompleted(written);
+        ditherSource.outputCompleted(written);
     }
 
     void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint color,
@@ -407,7 +409,8 @@ public:
                 return false;
             }
             std::string parameters;
-            if (!selectPatternFill(area, transform, scale, parameters, output))
+            if (!selectPatternFill(area, transform, scale, parameters, output)
+                && !selectDitherFill(area, transform, scale, parameters))
             {
                 return false;
             }
@@ -468,6 +471,40 @@ private:
         selectAttribute(primary, *last, 'x', parameters);
         selectAttribute(secondary, *first, 'y', parameters);
         selectAttribute(areaSelector, 2, 'g', parameters);
+        return true;
+    }
+
+    bool selectDitherFill(const gks::FillArea &area, const Gtran &transform,
+        Gfloat scale, std::string &parameters)
+    {
+        std::optional<std::array<Gint, 16>> tile = sampleTile<4>(area, transform, scale);
+        if (!tile)
+        {
+            return false;
+        }
+        for (Gint &color : *tile)
+        {
+            color = pens[color];
+        }
+        const std::optional<gks::hp::DitherDensities> levels = gks::hp::realizeDither(*tile);
+        if (!levels)
+        {
+            return false;
+        }
+        selectAttribute(mode, 2, 'a', parameters);
+        if (ditherDensities.select(*levels))
+        {
+            // Round up to hundredths so truncation and nearest-level rounding agree.
+            static constexpr std::string_view density[]{
+                "0", ".07", ".13", ".19", ".25", ".32", ".38", ".44", ".50",
+                ".57", ".63", ".69", ".75", ".82", ".88", ".94", "1"
+            };
+            parameters.append(density[(*levels)[0]]).push_back(',');
+            parameters.append(density[(*levels)[1]]).push_back(',');
+            parameters.append(density[(*levels)[2]]).push_back('v');
+        }
+        selectAttribute(ditherSource, 1, 'w', parameters);
+        selectAttribute(areaSelector, 0, 'g', parameters);
         return true;
     }
 
@@ -580,6 +617,8 @@ private:
     gks::TerminalAttribute<bool> boundaryDisabled;
     gks::TerminalAttribute<Gint> secondary;
     gks::TerminalAttribute<PatternRows> areaPatterns;
+    gks::TerminalAttribute<gks::hp::DitherDensities> ditherDensities;
+    gks::TerminalAttribute<Gint> ditherSource;
     std::array<Gint, gks::hp2627a::colors.size()> pens{0, 1, 2, 3, 4, 5, 6, 7};
     gks::TerminalAttribute<Gint> background;
 };

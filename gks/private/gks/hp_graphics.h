@@ -2,6 +2,7 @@
 
 #include <gks/raster_cell.h>
 
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <string>
@@ -54,6 +55,9 @@ inline void appendVector(const std::vector<Gpoint> &devicePoints, std::string &o
     }
     output.push_back('Z');
 }
+
+using DitherDensities = std::array<int, 3>;
+std::optional<DitherDensities> realizeDither(const std::array<Gint, 16> &tile);
 
 inline constexpr Gfloat labelGlyphHeight = 7;
 inline constexpr Gfloat labelCellWidth = 7;

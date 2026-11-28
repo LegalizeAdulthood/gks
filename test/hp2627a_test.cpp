@@ -458,6 +458,46 @@ TEST_F(TestHp2627aPattern, usesHostSpansForAnUnrepresentableTile)
     EXPECT_NE(std::string::npos, stream->output.find("\x1b*pf"));
 }
 
+class TestHp2627aDither : public TestHp2627aPattern
+{
+protected:
+    void SetUp() override
+    {
+        TestHp2627aPattern::SetUp();
+        area.patternWidth = {0.04f, 0};
+        area.patternHeight = {0, 0.04f};
+        area.patternReference = {};
+        setTile({4, 4}, {0, 2, 0, 2, 7, 0, 7, 0, 0, 3, 0, 2, 7, 0, 7, 0});
+    }
+};
+
+TEST_F(TestHp2627aDither, encodesTheDocumentedPriorityMatrix)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m2a.32,.50,.25v1w0g25,25 75,75E", stream->output);
+}
+
+TEST_F(TestHp2627aDither, doesNotResendAnUnchangedDither)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m25,25 75,75E", stream->output);
+}
+
+TEST_F(TestHp2627aDither, fallsBackForACompatibleDensityWithTheWrongPhase)
+{
+    area.patternReference = {0.01f, 0};
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("1w"));
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pf"));
+}
+
 TEST_F(TestHp2627a, hidesGraphicsOnClose)
 {
     stream->output.clear();
