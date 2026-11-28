@@ -575,7 +575,10 @@ WorkstationType hp2627aWorkstationType()
 WorkstationType calcomp81WorkstationType()
 {
     constexpr Gipoint size = gks::calcomp81Grid(gks::Calcomp81Media::SheetA4);
-    WorkstationType type = polylineWorkstation(GWSTYPE_CALCOMP81, size.x, size.y, gks::openCalcomp81);
+    constexpr Gint colors = static_cast<Gint>(gks::calcomp81Colors.size());
+    WorkstationType type = polylineWorkstation(GWSTYPE_CALCOMP81, size.x, size.y,
+        gks::openCalcomp81, {colors, GCOLOR, colors}, gks::calcomp81Colors.data());
+    type.realizeColor = gks::realizeCalcomp81Ink;
     type.category = GOUTPUT;
     type.classification = GVECTOR;
     type.inputDevices = {};
@@ -3406,9 +3409,9 @@ Gint ginqcolorrepvalue(Gint wsId, Gint index, Ginqtype type, Gcobundl *value)
             return state->colorTable[index];
         }
         const WorkstationType &profile = *findWorkstationType(state->type);
-        if (state->type == GWSTYPE_HPGL && index == 0)
+        if (index == 0 && (state->type == GWSTYPE_HPGL || state->type == GWSTYPE_CALCOMP81))
         {
-            return gks::hpglColors[0];
+            return profile.defaultColors[0];
         }
         return profile.realizeColor ? profile.realizeColor(state->colorTable[index])
             : (profile.defaultColors && index < profile.description.colorFacilities.predefined

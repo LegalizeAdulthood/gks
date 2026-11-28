@@ -1,4 +1,5 @@
 #include <gks/hpgl.h>
+#include <gks/plotter_pen.h>
 #include <gks/terminal_stroke.h>
 
 #include <algorithm>
@@ -77,22 +78,7 @@ std::optional<HpglLabel> realizeLabel(const gks::Text &text, const Gtran &transf
 
 Gint closestPen(const Gcobundl &color)
 {
-    Gint best = 1;
-    Gfloat smallest = 4;
-    for (Gint slot = 1; slot < static_cast<Gint>(gks::hpglColors.size()); ++slot)
-    {
-        const Gcobundl ink = gks::hpglColors[slot];
-        const Gfloat red = ink.red - color.red;
-        const Gfloat green = ink.green - color.green;
-        const Gfloat blue = ink.blue - color.blue;
-        const Gfloat distance = red * red + green * green + blue * blue;
-        if (distance < smallest)
-        {
-            best = slot;
-            smallest = distance;
-        }
-    }
-    return best;
+    return gks::nearestPlotterInk(color, gks::hpglColors);
 }
 
 // ESC . B reports free space on the RS-232 transport, outside HP-GL.

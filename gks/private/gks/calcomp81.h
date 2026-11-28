@@ -2,8 +2,17 @@
 
 #include <gks/character_terminal.h>
 
+#include <array>
+
 namespace gks
 {
+inline constexpr std::array<Gcobundl, 8> calcomp81Colors{{
+    {1, 1, 1}, {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+    {1, 1, 0}, {0, 1, 1}, {1, 0, 1}
+}};
+
+Gcobundl realizeCalcomp81Ink(const Gcobundl &color);
+
 enum class Calcomp81Media { SheetA4, SheetA3, RollA4, RollA3, RollViewport };
 
 constexpr Gipoint calcomp81Grid(Calcomp81Media media)

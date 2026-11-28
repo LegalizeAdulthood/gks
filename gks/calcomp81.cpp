@@ -1,4 +1,5 @@
 #include <gks/calcomp81.h>
+#include <gks/plotter_pen.h>
 
 #include <array>
 #include <utility>
@@ -11,9 +12,9 @@ public:
     void open(std::string &output) override { output.append("L0,5 H F0 0/0K "); }
 
     void polyline(const std::vector<Gpoint> &devicePoints, [[maybe_unused]] Gint lineType,
-        [[maybe_unused]] Gint color, std::string &output, [[maybe_unused]] Gfloat width) override
+        Gint color, std::string &output, [[maybe_unused]] Gfloat width) override
     {
-        if (devicePoints.size() < 2)
+        if (devicePoints.size() < 2 || !selectPen(color, output))
         {
             return;
         }
@@ -26,13 +27,42 @@ public:
         output.append("H ");
     }
 
-    void outputCompleted([[maybe_unused]] bool written) override { position.reset(); }
+    void setColor(Gint index, const Gcobundl &color,
+        [[maybe_unused]] std::string &output) override
+    {
+        if (index > 0 && index < static_cast<Gint>(slots.size()))
+        {
+            slots[index] = gks::nearestPlotterInk(color, gks::calcomp81Colors);
+        }
+    }
+
+    void outputCompleted(bool written) override
+    {
+        position.reset();
+        pen.outputCompleted(written);
+    }
 
     void clear([[maybe_unused]] std::string &output) override {}
     void close(std::string &output) override { output.append("H F0 "); }
     void resynchronize(std::string &output) override { open(output); }
 
 private:
+    bool selectPen(Gint color, std::string &output) const
+    {
+        if (color <= 0 || color >= static_cast<Gint>(slots.size()))
+        {
+            return false;
+        }
+        if (pen.select(slots[color]))
+        {
+            output.append("F").append(std::to_string(slots[color])).push_back(' ');
+        }
+        return true;
+    }
+
+    std::array<Gint, gks::calcomp81Colors.size()> slots{0, 1, 2, 3, 4, 5, 6, 7};
+    mutable gks::TerminalAttribute<Gint> pen;
+
     void move(Gpoint point, std::string &output) const
     {
         const std::array<Gint, 2> address{static_cast<Gint>(point.x), static_cast<Gint>(point.y)};
@@ -56,6 +86,11 @@ private:
     mutable std::optional<std::array<Gint, 2>> position;
 };
 } // namespace
+
+Gcobundl gks::realizeCalcomp81Ink(const Gcobundl &color)
+{
+    return calcomp81Colors[nearestPlotterInk(color, calcomp81Colors)];
+}
 
 std::unique_ptr<gks::Workstation> gks::openCalcomp81(const Gconn *connection)
 {

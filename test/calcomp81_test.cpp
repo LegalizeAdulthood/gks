@@ -143,7 +143,7 @@ TEST_F(TestCalcomp81, omitsOnlyTheKnownUnchangedAxis)
     workstation->polyline(points, units, GLN_SOLID, 1, 1, nullptr);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("10/20K I 30/K /40K H ", stream->output);
+    EXPECT_EQ("F1 10/20K I 30/K /40K H ", stream->output);
 }
 
 TEST_F(TestCalcomp81, sendsCompleteAddressesAfterAFlush)
@@ -167,7 +167,29 @@ TEST_F(TestCalcomp81, truncatesClippedViewportCoordinates)
     workstation->polyline({{0, 2.9f}, {10, 2.9f}}, transform, GLN_SOLID, 1, 1, &clip);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("101/202K I 109/K H ", stream->output);
+    EXPECT_EQ("F1 101/202K I 109/K H ", stream->output);
+}
+
+TEST_F(TestCalcomp81, selectsTheClosestInkSlotOnlyOnce)
+{
+    open();
+    workstation->setColor(3, {0.99f, 0, 0.01f});
+    stream->output.clear();
+
+    line({10, 20}, {30, 20}, GLN_SOLID, 3);
+    line({30, 20}, {50, 20}, GLN_SOLID, 3);
+
+    EXPECT_EQ("F2 10/20K I 30/K H 30/20K I 50/K H ", stream->output);
+}
+
+TEST_F(TestCalcomp81, leavesPaperUnmarked)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 20}, {30, 20}, GLN_SOLID, 0);
+
+    EXPECT_TRUE(stream->output.empty());
 }
 
 } // namespace
