@@ -97,6 +97,11 @@ public:
         }
 
         const Gint key = keyDrivenCursor ? *std::exchange(keyForPosition, std::nullopt) : cursor->key;
+        if (key == 128 && !supportsExtendedSelect())
+        {
+            requestCursor(4, output);
+            return gks::InputEvent{InputEventKind::Idle, {}};
+        }
         queuedTrigger = !strokeInput || key == '.';
         if (!queuedTrigger && !keyDrivenCursor)
         {
@@ -118,6 +123,8 @@ public:
     }
 
 protected:
+    virtual bool supportsExtendedSelect() const { return true; }
+
     void interruptCursorRead() const
     {
         // Graphics and palette escape sequences cancel an armed cursor wait.

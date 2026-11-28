@@ -241,6 +241,8 @@ public:
     }
 
 private:
+    bool supportsExtendedSelect() const override { return false; }
+
     void recordRectangle(const PixelRectangle &pixels, Gint color)
     {
         raster.fill(pixels.left, pixels.bottom, pixels.right + 1, pixels.top + 1, color != 0);

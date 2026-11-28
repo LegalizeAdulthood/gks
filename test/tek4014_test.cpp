@@ -1080,6 +1080,18 @@ TEST_P(TestHp2623aCursorRequests, readsThePositionAfterASilentKey)
     EXPECT_EQ(std::string::npos, terminal->output.find("\x1b*s4^"));
 }
 
+TEST_P(TestHp2623aCursorRequests, keepsWaitingForADocumentedKeyboardTrigger)
+{
+    terminal->reads = {"+00024,+00024,128\r", "+00048,+00048,065\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.x);
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp2623a, TestHp2623aCursorRequests, testing::Values(GWSTYPE_HP2623A));
 
 class TestGigiReportFraming : public TestNativeTerminalRequests {};
