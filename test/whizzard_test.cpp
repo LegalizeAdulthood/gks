@@ -131,6 +131,48 @@ TEST_F(TestWhizzard, leavesClippedMarkersForTheVectorFallback)
     EXPECT_FALSE(drawn);
 }
 
+class TestWhizzardCells : public TestWhizzard
+{
+protected:
+    const Gtran pixelTransform{{0, 1, 0, 1}, {0, 16, 0, 16}};
+    gks::CellArray array{{{0, 0.125f}, {0.4375f, 0.0625f}}, {1, 1}, 1, {1}, {}};
+};
+
+TEST_F(TestWhizzardCells, packsSevenPixelsIntoOneFullAndOnePartialGroup)
+{
+    stream->output.clear();
+
+    workstation->cellArray(array, pixelTransform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1d~^@~pF@@@H@\\@D~qA?A\x1f", stream->output);
+}
+
+TEST_F(TestWhizzardCells, replacesBackgroundPixelsAfterAForegroundCell)
+{
+    workstation->cellArray(array, pixelTransform);
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+    array.colors.front() = 0;
+
+    workstation->cellArray(array, pixelTransform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1d~pF@@@H@\\@D~qA@@\x1f", stream->output);
+}
+
+TEST_F(TestWhizzardCells, clipsAReversedCellBeforeComputingItsPixelExtent)
+{
+    std::swap(array.rectangle.ul, array.rectangle.lr);
+    array.clip = Glimit{0.125f, 0.25f, 0, 1};
+    stream->output.clear();
+
+    workstation->cellArray(array, pixelTransform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1d~^@~pF@H@H@L@D~qAG\x1f", stream->output);
+}
+
 class TestWhizzardFill : public TestWhizzard
 {
 protected:

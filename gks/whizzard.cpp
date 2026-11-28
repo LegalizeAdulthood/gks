@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/marker.h>
+#include <gks/raster_cell.h>
 #include <gks/whizzard.h>
 #include <gks/whizzard_wire.h>
 
@@ -87,6 +88,7 @@ public:
         pattern.outputCompleted(written);
         background.outputCompleted(written);
         markerGlyph.outputCompleted(written);
+        replacePixels.outputCompleted(written);
     }
 
     void setColor(Gint index, const Gcobundl &color, [[maybe_unused]] std::string &output) override
@@ -130,6 +132,31 @@ public:
         appendPosition(payload, point);
         appendCommand(output, payload);
         return true;
+    }
+
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform,
+        std::string &output) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return;
+        }
+        const Gint topRow = geometry.height - 1;
+        const gks::MarkerPixelClip clip = gks::markerPixelClip(transform,
+            array.clip ? &*array.clip : nullptr, scale, geometry.width, geometry.height);
+        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+        {
+            for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+            {
+                if (const std::optional<gks::CellPixelRect> cell = gks::mapCellToPixels(
+                        array.cellRectangle(column, row), transform, scale, topRow, clip))
+                {
+                    const Gint bottom = geometry.height - cell->bottom;
+                    writeCell(output, *cell, bottom, colors[array.colorAt(column, row)] != 0);
+                }
+            }
+        }
     }
 
     bool supportsVectorFill() const override { return true; }
@@ -253,6 +280,42 @@ private:
         return static_cast<unsigned>(textAxes.size());
     }
 
+    void appendPixelWindow(std::string &payload, Gipoint lowerLeft, Gipoint dimensions) const
+    {
+        appendGroups(payload, {0x3e, 0x30, 6});
+        appendCoordinate(payload, static_cast<unsigned>(lowerLeft.x * geometry.pitch));
+        appendCoordinate(payload, static_cast<unsigned>(lowerLeft.y * geometry.pitch));
+        appendCoordinate(payload, static_cast<unsigned>(dimensions.x * geometry.pitch));
+        appendCoordinate(payload, static_cast<unsigned>(dimensions.y * geometry.pitch));
+    }
+
+    void writeCell(std::string &output, const gks::CellPixelRect &cell, Gint bottom, bool on)
+    {
+        const Gint maxExtent = 2047 / geometry.pitch;
+        for (Gint row = 0; row < cell.height(); row += maxExtent)
+        {
+            for (Gint col = 0; col < cell.width(); col += maxExtent)
+            {
+                const Gipoint size{std::min(maxExtent, cell.width() - col),
+                    std::min(maxExtent, cell.height() - row)};
+                std::string payload;
+                if (replacePixels.select(true))
+                {
+                    appendGroups(payload, {0x3e, 0x1e, 0});
+                }
+                appendPixelWindow(payload, {cell.left + col, bottom + row}, size);
+                appendGroups(payload, {0x3e, 0x31, 1});
+                const Gint pixelCount = size.x * size.y;
+                payload.append(pixelCount / 6, encodeGroup(on ? 63u : 0u));
+                if (const Gint tail = pixelCount % 6)
+                {
+                    appendGroup(payload, on ? (1u << tail) - 1 : 0u);
+                }
+                appendCommand(output, payload);
+            }
+        }
+    }
+
     void appendFillSettings(std::string &payload, Gint colorIndex) const
     {
         appendGroup(payload, static_cast<unsigned>(colors[colorIndex]));
@@ -358,6 +421,7 @@ private:
     mutable gks::TerminalAttribute<std::uint16_t> pattern;
     gks::TerminalAttribute<Gint> background;
     gks::TerminalAttribute<char> markerGlyph;
+    gks::TerminalAttribute<bool> replacePixels;
 };
 }
 
