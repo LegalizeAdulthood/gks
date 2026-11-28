@@ -1479,6 +1479,29 @@ INSTANTIATE_TEST_SUITE_P(Hp2393a, TestNativeTerminalContinuousInput,
 INSTANTIATE_TEST_SUITE_P(Hp2397a, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_HP2397A));
 
+INSTANTIATE_TEST_SUITE_P(Hp2623a, TestNativeTerminalContinuousInput,
+    testing::Values(GWSTYPE_HP2623A));
+
+class TestHp2623aEvents : public TestNativeTerminalContinuousInput {};
+
+TEST_P(TestHp2623aEvents, rearmsTheCursorWaitAfterNativeDrawing)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GECHO));
+    ASSERT_EQ(GNCLASS, awaitReport().inputClass);
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gpoint line[]{{0, 0.5f}, {1, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    terminal->output.clear();
+
+    const Gevent event = awaitReport();
+
+    EXPECT_EQ(GNCLASS, event.inputClass);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1b*s4^\x11"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp2623a, TestHp2623aEvents, testing::Values(GWSTYPE_HP2623A));
+
 class TestHp2397aEventQueue : public TestNativeTerminalContinuousInput {};
 
 TEST_P(TestHp2397aEventQueue, ordersReportsFromTheSubscribedDevices)

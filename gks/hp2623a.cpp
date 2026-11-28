@@ -84,9 +84,13 @@ public:
     explicit Hp2623aProtocol(gks::hp2393a::StatusFormat format)
         : CursorProtocol({gks::hp2623aWidth, gks::hp2623aHeight}, format) {}
 
+    bool supportsContinuousInput() const override { return true; }
+    bool pollsNativeEvents() const override { return true; }
+
     void open(std::string &output) override { output.append(gks::hp::showGraphics); }
     void clear(std::string &output) override
     {
+        interruptCursorRead();
         raster.clear();
         output.append(gks::hp::clearGraphics);
     }
@@ -97,6 +101,10 @@ public:
     void outputCompleted(bool written) override
     {
         pointBatch.reset();
+        if (!written)
+        {
+            interruptCursorRead();
+        }
         raster.outputCompleted(written);
         drawingMode.outputCompleted(written);
         linePattern.outputCompleted(written);
@@ -110,6 +118,7 @@ public:
         std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
         pointBatch.reset();
+        interruptCursorRead();
         raster.invalidate();
         selectDrawing(colorIndex, gks::hp::linePattern(lineType) - '0', output);
         gks::hp::appendVector(devicePoints, output);
@@ -141,6 +150,7 @@ public:
         }
         if (output)
         {
+            interruptCursorRead();
             raster.invalidate();
             std::string parameters;
             selectMode(text.colorIndex == 0 ? '1' : '2', parameters);
@@ -242,6 +252,7 @@ private:
         const PixelRectangle pixels{cell.left, bottomRow - (cell.bottom - 1),
             cell.right - 1, bottomRow - cell.top};
         recordRectangle(pixels, color);
+        interruptCursorRead();
         const Gpoint lower = lowerLeft(pixels);
         if (cell.width() == 1 && cell.height() == 1)
         {
@@ -271,6 +282,7 @@ private:
 
     void appendFill(const PixelRectangle &pixels, char mode, int pattern, std::string &output)
     {
+        interruptCursorRead();
         pointBatch.reset();
         std::string parameters;
         selectMode(mode, parameters);
@@ -281,6 +293,7 @@ private:
 
     void appendDot(const Gpoint &point, Gint colorIndex, std::string &output)
     {
+        interruptCursorRead();
         if (pointBatch && pointBatch->end == output.size() && pointBatch->color == colorIndex)
         {
             if (pointBatch->multiple)
