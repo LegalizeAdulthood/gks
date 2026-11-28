@@ -42,6 +42,16 @@ struct PixelRectangle
     int top;
 };
 
+Gpoint lowerLeft(const PixelRectangle &pixels)
+{
+    return {static_cast<Gfloat>(pixels.left), static_cast<Gfloat>(pixels.bottom)};
+}
+
+Gpoint upperRight(const PixelRectangle &pixels)
+{
+    return {static_cast<Gfloat>(pixels.right), static_cast<Gfloat>(pixels.top)};
+}
+
 bool isRectangle(const std::vector<Gpoint> &points)
 {
     if (points.size() != 4 && (points.size() != 5 || points.front().x != points.back().x
@@ -284,6 +294,7 @@ public:
         primary.outputCompleted(written);
         linePattern.outputCompleted(written);
         textPen.outputCompleted(written);
+        areaSelector.outputCompleted(written);
     }
 
     void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint color,
@@ -342,7 +353,60 @@ public:
         return true;
     }
 
+    bool supportsVectorFill() const override { return true; }
+
+    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
+        std::string &output) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (area.interior != GSOLID || area.indexedPattern || !(scale > 0) || !std::isfinite(scale)
+            || !isRectangle(area.points))
+        {
+            return false;
+        }
+        const PixelRectangle pixels = clipRectangle(area, transform, scale);
+        appendSolidRectangle(pixels, pens[area.colorIndex], output);
+        return true;
+    }
+
 private:
+    void appendSolidRectangle(const PixelRectangle &pixels, Gint pen, std::string &output)
+    {
+        if (pixels.left > pixels.right || pixels.bottom > pixels.top)
+        {
+            return;
+        }
+        if (pixels.left == pixels.right && pixels.bottom == pixels.top)
+        {
+            appendDot(lowerLeft(pixels), pen, output);
+            return;
+        }
+        if (pixels.left == pixels.right || pixels.bottom == pixels.top)
+        {
+            appendPenVector({lowerLeft(pixels), upperRight(pixels)}, pen, 1, output);
+            return;
+        }
+        std::string parameters;
+        selectSolidFill(pen, parameters);
+        appendNativeRectangle(pixels, parameters, output);
+    }
+
+    void selectSolidFill(Gint pen, std::string &parameters)
+    {
+        selectAttribute(mode, 2, 'a', parameters);
+        selectAttribute(primary, pen, 'x', parameters);
+        selectAttribute(areaSelector, 1, 'g', parameters);
+    }
+
+    void appendNativeRectangle(const PixelRectangle &pixels, const std::string &parameters,
+        std::string &output)
+    {
+        interruptCursorRead();
+        pointBatch.reset();
+        output.append("\x1b*m").append(parameters);
+        gks::hp::appendRectangle(lowerLeft(pixels), upperRight(pixels), output);
+    }
+
     void selectDrawing(Gint pen, Gint pattern, std::string &output) const override
     {
         std::string parameters;
@@ -364,6 +428,7 @@ private:
     mutable gks::TerminalAttribute<Gint> primary;
     mutable gks::TerminalAttribute<Gint> linePattern;
     mutable gks::TerminalAttribute<Gint> textPen;
+    gks::TerminalAttribute<Gint> areaSelector;
     std::array<Gint, gks::hp2627a::colors.size()> pens{0, 1, 2, 3, 4, 5, 6, 7};
     gks::TerminalAttribute<Gint> background;
 };
@@ -549,16 +614,6 @@ private:
         {
             appendFill(pixels, color == 0 ? '1' : '2', 1, output);
         }
-    }
-
-    static Gpoint lowerLeft(const PixelRectangle &pixels)
-    {
-        return {static_cast<Gfloat>(pixels.left), static_cast<Gfloat>(pixels.bottom)};
-    }
-
-    static Gpoint upperRight(const PixelRectangle &pixels)
-    {
-        return {static_cast<Gfloat>(pixels.right), static_cast<Gfloat>(pixels.top)};
     }
 
     void appendFill(const PixelRectangle &pixels, char mode, int pattern, std::string &output)

@@ -555,6 +555,9 @@ WorkstationType hp2627aWorkstationType()
     type.description.lineFacilities.widths = gks::hp2623aMaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::hp2623aMaxLineWidth);
     type.description.textFacilities = gks::terminalTextFacilities();
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GHATCH};
+    const gks::FillFacilities fill = tekColorFillFacilities();
+    describeFill(type, {numOf(interiors), interiors, fill.hatches, 1});
     type.realizeColor = gks::hp2627a::realizeColor;
     type.redrawOnColorChange = true;
     return type;

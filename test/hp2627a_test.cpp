@@ -332,6 +332,39 @@ TEST_F(TestHp2627aText, strokesLabelsBeyondTheNativeRecordLimit)
     EXPECT_EQ(std::string::npos, stream->output.find("\x1b*l"));
 }
 
+class TestHp2627aFill : public TestHp2627a
+{
+protected:
+    gks::FillArea area{{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}, {0.25f, 0.75f}},
+        {}, GSOLID, 1, 4};
+
+    void drawArea()
+    {
+        workstation->fillArea(area, transform);
+        ASSERT_TRUE(workstation->update());
+    }
+};
+
+TEST_F(TestHp2627aFill, fillsAClippedRectangleWithTheAreaSelector)
+{
+    area.clip = Glimit{0.5f, 1, 0, 1};
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m2a4x1g50,25 75,75E", stream->output);
+}
+
+TEST_F(TestHp2627aFill, usesANativeDotForAClippedSinglePixel)
+{
+    area.points = {{0.249f, 0.249f}, {0.251f, 0.249f}, {0.251f, 0.251f}, {0.249f, 0.251f}};
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m2a4x1B\x1b*pfa25,25D", stream->output);
+}
+
 TEST_F(TestHp2627a, hidesGraphicsOnClose)
 {
     stream->output.clear();
