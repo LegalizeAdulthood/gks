@@ -238,6 +238,32 @@ public:
         return true;
     }
 
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform,
+        std::string &output) override
+    {
+        std::optional<gks::CellPixelRect> run;
+        Gint runColor = 0;
+        const auto flush = [&] {
+            if (run && runColor != 0)
+            {
+                plotCell(*run, runColor, output);
+            }
+        };
+        gks::forEachRasterCell(array, transform, size, [&](gks::CellPixelRect cell, Gint color) {
+            if (run && color == runColor && cell.top == run->top && cell.bottom == run->bottom
+                && (cell.left == run->right || cell.right == run->left))
+            {
+                run->left = std::min(cell.left, run->left);
+                run->right = std::max(cell.right, run->right);
+                return;
+            }
+            flush();
+            run = cell;
+            runColor = color;
+        });
+        flush();
+    }
+
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
@@ -270,6 +296,25 @@ public:
     void resynchronize(std::string &output) override { open(output); }
 
 private:
+    void plotCell(const gks::CellPixelRect &cell, Gint color, std::string &output)
+    {
+        const Gint start = cell.top + std::min(gks::hpglNibUnits / 2, cell.height() / 2);
+        for (Gint row = start; row < cell.bottom; row += gks::hpglNibUnits)
+        {
+            const Gfloat y = static_cast<Gfloat>(size.y - 1 - row);
+            const Gpoint left{static_cast<Gfloat>(cell.left), y};
+            if (cell.width() == 1)
+            {
+                drawMarker(left, GMK_DOT, color, output);
+            }
+            else
+            {
+                polyline({left, {static_cast<Gfloat>(cell.right - 1), y}},
+                    GLN_SOLID, color, output, 1);
+            }
+        }
+    }
+
     void shadeRectangle(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
         std::string &output)
     {

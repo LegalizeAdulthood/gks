@@ -314,4 +314,31 @@ TEST_F(TestHpgl, clipsSolidFillsWithSharedPenSpacedSpans)
     EXPECT_EQ(0, stream->output.find("SP1;PA32,20;PD60,20;PU;"));
 }
 
+TEST_F(TestHpgl, combinesAdjacentCellsOfTheSameColor)
+{
+    open();
+    stream->output.clear();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const gks::CellArray strip{{{10, 60}, {70, 48}}, {3, 1}, 3, {2, 2, 0}, {}};
+
+    workstation->cellArray(strip, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP2;PA10,54;PD49,54;PU;", stream->output);
+}
+
+TEST_F(TestHpgl, clipsCellsWithoutRepositioningTheIndexedGrid)
+{
+    open();
+    stream->output.clear();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const gks::CellArray strip{{{10, 60}, {70, 48}}, {3, 1}, 3, {2, 3, 4},
+        Glimit{30, 49, 0, 100}};
+
+    workstation->cellArray(strip, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP3;PA30,54;PD49,54;PU;", stream->output);
+}
+
 } // namespace
