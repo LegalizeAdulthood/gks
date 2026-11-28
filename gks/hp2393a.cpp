@@ -702,9 +702,11 @@ void gks::hp2393aPredefinedPattern([[maybe_unused]] Gint index, Gint capacity, G
     }
 }
 
-std::unique_ptr<gks::Workstation> gks::openHp2393a(const Gconn *connection)
+namespace
 {
-    hp2393a::StatusFormat format;
+gks::hp2393a::StatusFormat parseStatusFormat(const Gconn *&connection)
+{
+    gks::hp2393a::StatusFormat format;
     if (connection)
     {
         std::string_view remaining(connection);
@@ -728,6 +730,13 @@ std::unique_ptr<gks::Workstation> gks::openHp2393a(const Gconn *connection)
         }
         connection = remaining.data();
     }
+    return format;
+}
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2393a(const Gconn *connection)
+{
+    const hp2393a::StatusFormat format = parseStatusFormat(connection);
     return openHp2393aWithSink(openTerminalByteStream(connection), format);
 }
 
@@ -746,13 +755,18 @@ std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(
 
 std::unique_ptr<gks::Workstation> gks::openHp2397a(const Gconn *connection)
 {
-    return openHp2397aWithSink(openTerminalByteStream(connection));
+    const hp2393a::StatusFormat format = parseStatusFormat(connection);
+    return openHp2397aWithSink(openTerminalByteStream(connection), format);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2397aWithSink(
     std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format)
 {
-    const Gipoint raster{hp2393aWidth, hp2393aHeight};
+    if (!sink)
+    {
+        return nullptr;
+    }
+    const Gipoint raster = readRaster(*sink, format);
     return openCharacterTerminal(std::move(sink),
         std::make_unique<Hp2397aProtocol>(raster, format, false), raster);
 }

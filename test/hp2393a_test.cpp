@@ -902,3 +902,62 @@ TEST_F(TestHp2397aType, advertisesTheNativeDefaultRaster)
     EXPECT_EQ(390, size.raster.y);
 }
 }
+
+namespace
+{
+class TestHp2397aRaster : public TestHp2397a, public testing::WithParamInterface<bool> {};
+
+TEST_P(TestHp2397aRaster, adoptsTheReportedRaster)
+{
+    const bool high = GetParam();
+    const char *reply = high ? "+00000,+00000,+00639,+00399,00003.,00003.,"
+        : "+00000,+00000,+00511,+00389,00002.,00002.";
+
+    ASSERT_NO_FATAL_FAILURE(open({reply, "\r\n"}, true, {"\r\n", false}));
+    const std::optional<Gipoint> raster = workstation->rasterSize();
+
+    ASSERT_TRUE(raster);
+    EXPECT_EQ(high ? 640 : 512, raster->x);
+    EXPECT_EQ(high ? 400 : 390, raster->y);
+}
+
+INSTANTIATE_TEST_SUITE_P(RasterModes, TestHp2397aRaster, testing::Bool());
+
+TEST_F(TestHp2397a, usesTheConfiguredStatusHandshake)
+{
+    ASSERT_NO_FATAL_FAILURE(open({"+00000,+00000,+00639,+00399,00003.,00003.,\x1e"},
+        true, {"\x1e", true}));
+
+    EXPECT_EQ(0u, stream->output.find("\x1b*s5^\x11\r\x1b*dC"));
+}
+
+TEST_F(TestHp2397a, usesTheDefaultRasterWithoutAStatusChannel)
+{
+    const std::optional<Gipoint> raster = workstation->rasterSize();
+
+    ASSERT_TRUE(raster);
+    EXPECT_EQ(512, raster->x);
+    EXPECT_EQ(390, raster->y);
+}
+
+TEST_F(TestHp2397aType, allowsTheReportedHighRasterViewport)
+{
+    gks::setWorkstationFactoryForTest([]([[maybe_unused]] const Gconn *connection)
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        sink->duplex = true;
+        sink->replies = {"+00000,+00000,+00639,+00399,00003.,00003.,\r"};
+        return gks::openHp2397aWithSink(std::move(sink));
+    });
+    const Gint opened = gopenws(1, nullptr, GWSTYPE_HP2397A);
+    gks::setWorkstationFactoryForTest({});
+    ASSERT_EQ(0, opened);
+    Glimit viewport{512, 639, 390, 399};
+
+    const Gint status = gsetwsviewport(1, &viewport);
+
+    EXPECT_EQ(0, status);
+
+    EXPECT_EQ(0, gclosews(1));
+}
+}
