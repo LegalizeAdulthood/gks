@@ -2661,9 +2661,21 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
             gks::forEachClippedPolyline(stroke, *markers.clip, drawStroke);
         };
     }
-    for (const Gpoint &center : markers.centers)
+    const Glimit *clip = markers.clip ? &*markers.clip : nullptr;
+    for (std::size_t index = 0; index < markers.centers.size();)
     {
-        if (!backend.drawMarker(center, transform, markers.clip ? &*markers.clip : nullptr,
+        if (markers.type == GMK_DOT)
+        {
+            const std::size_t drawn = backend.drawDotBatch(markers.centers.data() + index,
+                markers.centers.size() - index, transform, clip, markers.colorIndex);
+            if (drawn != 0)
+            {
+                index += drawn;
+                continue;
+            }
+        }
+        const Gpoint &center = markers.centers[index++];
+        if (!backend.drawMarker(center, transform, clip,
                 markers.type, markers.size, markers.colorIndex, deviceRadius))
         {
             gks::forEachMarkerStroke(center, markers.type, radius, submitStroke);

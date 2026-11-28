@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <filesystem>
 
 namespace
@@ -134,6 +135,42 @@ TEST_F(TestAed1024, clipsAndConnectsNativeVectorsAtTheRightEdge)
 
     EXPECT_EQ(std::string("C\x09Q\x32\xe8\x58" "A\x32\xff\x58" "A\x32\xf2\x8a", 14),
         stream->output);
+}
+
+TEST_F(TestAed1024, batchesSameColorDotsAcrossTheAed767Edge)
+{
+    const std::array<Gpoint, 3> dots{{{760, 520}, {768, 521}, {770, 523}}};
+    stream->output.clear();
+
+    EXPECT_EQ(dots.size(), workstation->drawDotBatch(dots.data(), dots.size(), pixels, nullptr, 9));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("Q\x22\xf8\x08T\x09" "C\x09k\x08\x01\x02\x02\0\0", 15), stream->output);
+}
+
+TEST_F(TestAed1024, splitsNativeDotBatchesAtTheClip)
+{
+    const std::array<Gpoint, 4> dots{{{760, 520}, {768, 521}, {770, 523}, {800, 524}}};
+    const Glimit clip{700, 780, 400, 600};
+    stream->output.clear();
+
+    const std::size_t count = workstation->drawDotBatch(dots.data(), dots.size(), pixels, &clip, 9);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(3u, count);
+}
+
+TEST_F(TestAed1024, continuesVectorsFromTheEndOfTheDotBatch)
+{
+    const std::array<Gpoint, 3> dots{{{760, 520}, {768, 521}, {770, 523}}};
+    ASSERT_EQ(dots.size(), workstation->drawDotBatch(dots.data(), dots.size(), pixels, nullptr, 9));
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    workstation->polyline({dots.back(), {772, 524}}, pixels, GLN_SOLID, 9, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("A\x32\x04\x0c", 4), stream->output);
 }
 
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)

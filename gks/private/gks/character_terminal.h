@@ -146,6 +146,9 @@ public:
     virtual bool drawScaledMarker([[maybe_unused]] const Gpoint &deviceCenter,
         [[maybe_unused]] Gint type, [[maybe_unused]] Gint colorIndex,
         [[maybe_unused]] Gfloat radius, [[maybe_unused]] std::string &output) { return false; }
+    virtual bool supportsDotBatch() const { return false; }
+    virtual void drawDots([[maybe_unused]] const std::vector<Gpoint> &positions,
+        [[maybe_unused]] Gint colorIndex, [[maybe_unused]] std::string &output) {}
     // A null output requests the same realization for an extent inquiry.
     virtual bool graphicText([[maybe_unused]] const Text &text,
         [[maybe_unused]] const Gtran &transform, [[maybe_unused]] Gextent &extent,

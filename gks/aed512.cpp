@@ -105,6 +105,13 @@ bool appendDelta(std::string &output, Position first, Position last)
     return true;
 }
 
+bool appendPixelStep(std::string &output, Position first, Position last)
+{
+    // Use signed deltas common to the documented WMP range and the wire byte.
+    return last[0] - first[0] != -128 && last[1] - first[1] != -128
+        && appendDelta(output, first, last);
+}
+
 Rgb encodeColor(const Gcobundl &color)
 {
     const auto convert = [](Gfloat component) {
@@ -269,6 +276,48 @@ public:
                 position[0] + radius + 1, position[1] + radius + 1);
         }
         return true;
+    }
+
+    bool supportsDotBatch() const override { return profile.model == gks::aed::Model::Aed1024; }
+
+    void drawDots(const std::vector<Gpoint> &positions, Gint color, std::string &output) override
+    {
+        for (std::size_t first = 0; first < positions.size();)
+        {
+            drawNativeMarker(positions[first], color, 0, output);
+            Position previous = point(positions[first]);
+            std::string steps;
+            std::size_t next = first + 1;
+            for (; next < positions.size(); ++next)
+            {
+                const Position current = point(positions[next]);
+                if (!appendPixelStep(steps, previous, current))
+                {
+                    break;
+                }
+                previous = current;
+            }
+            const std::size_t count = next - first - 1;
+            const std::size_t overhead = graphicsColor.current() == color ? 3 : 5;
+            if (overhead + steps.size() < count * 6)
+            {
+                selectColor(color, output);
+                output.push_back('k');
+                output += steps;
+                output.append(2, '\0');
+                cap.select(previous);
+                for (std::size_t i = first + 1; i < next; ++i)
+                {
+                    const Position pixel = point(positions[i]);
+                    shadow.fill(pixel[0], pixel[1], pixel[0] + 1, pixel[1] + 1, color);
+                }
+                first = next;
+            }
+            else
+            {
+                ++first;
+            }
+        }
     }
 
     bool supportsRequests() const override { return true; }

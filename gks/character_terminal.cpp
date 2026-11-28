@@ -341,6 +341,38 @@ public:
         return true;
     }
 
+    std::size_t drawDotBatch(const Gpoint *centers, std::size_t count, const Gtran &transform,
+        const Glimit *clip, Gint colorIndex) override
+    {
+        if (!protocol->supportsDotBatch() || !raster || count < 2)
+        {
+            return 0;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Glimit deviceBounds{0, raster->x - 1.0f, 0, raster->y - 1.0f};
+        std::vector<Gpoint> positions;
+        positions.reserve(count);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const Gpoint &center = centers[i];
+            const Gpoint mapped = gks::mapWorkstationPoint(center, transform, scale);
+            if (!containsExtent(transform.w, center, 0) || (clip && !containsExtent(*clip, center, 0))
+                || !containsExtent(deviceBounds, mapped, 0))
+            {
+                break;
+            }
+            positions.push_back(mapped);
+        }
+        if (positions.size() < 2)
+        {
+            return 0;
+        }
+        prepareOutput();
+        protocol->drawDots(positions, colorIndex, pending);
+        hasDrawing = true;
+        return positions.size();
+    }
+
     void fillArea(const gks::FillArea &area, const Gtran &transform) override
     {
         if (!protocol->supportsVectorFill())

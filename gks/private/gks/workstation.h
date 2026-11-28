@@ -86,6 +86,9 @@ public:
         [[maybe_unused]] const Gtran &transform, [[maybe_unused]] const Glimit *clip,
         [[maybe_unused]] Gint type, [[maybe_unused]] Gfloat size,
         [[maybe_unused]] Gint colorIndex, [[maybe_unused]] Gfloat deviceRadius) { return false; }
+    virtual std::size_t drawDotBatch([[maybe_unused]] const Gpoint *centers,
+        [[maybe_unused]] std::size_t count, [[maybe_unused]] const Gtran &transform,
+        [[maybe_unused]] const Glimit *clip, [[maybe_unused]] Gint colorIndex) { return 0; }
     virtual void fillArea([[maybe_unused]] const FillArea &area,
         [[maybe_unused]] const Gtran &transform) {}
     virtual void cellArray([[maybe_unused]] const CellArray &array,
