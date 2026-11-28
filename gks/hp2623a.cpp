@@ -83,7 +83,11 @@ public:
     explicit Hp2623aProtocol(gks::hp2393a::StatusFormat format) : statusFormat(format) {}
 
     void open(std::string &output) override { output.append(gks::hp::showGraphics); }
-    void clear(std::string &output) override { output.append(gks::hp::clearGraphics); }
+    void clear(std::string &output) override
+    {
+        raster.clear();
+        output.append(gks::hp::clearGraphics);
+    }
     void close(std::string &output) override { output.append(gks::hp::hideGraphics); }
 
     void resynchronize(std::string &output) override { open(output); }
@@ -91,6 +95,7 @@ public:
     void outputCompleted(bool written) override
     {
         pointBatch.reset();
+        raster.outputCompleted(written);
         drawingMode.outputCompleted(written);
         linePattern.outputCompleted(written);
         labelSize.outputCompleted(written);
@@ -103,6 +108,7 @@ public:
         std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
         pointBatch.reset();
+        raster.invalidate();
         selectDrawing(colorIndex, gks::hp::linePattern(lineType) - '0', output);
         gks::hp::appendVector(devicePoints, output);
     }
@@ -114,6 +120,9 @@ public:
         {
             return false;
         }
+        const Gint x = std::lround(deviceCenter.x);
+        const Gint y = std::lround(deviceCenter.y);
+        raster.fill(x, y, x + 1, y + 1, colorIndex != 0);
         appendDot(deviceCenter, colorIndex, output);
         return true;
     }
@@ -130,6 +139,7 @@ public:
         }
         if (output)
         {
+            raster.invalidate();
             std::string parameters;
             selectMode(text.colorIndex == 0 ? '1' : '2', parameters);
             selectPattern(1, parameters);
@@ -185,6 +195,14 @@ public:
                 output.push_back('D');
             }
             appendFill(pixels, '4', 3, output);
+            for (int y = pixels.bottom; y <= pixels.top; ++y)
+            {
+                for (int x = pixels.left; x <= pixels.right; ++x)
+                {
+                    const Gint color = ((*rows)[y % 8] >> (7 - x % 8)) & 1u;
+                    raster.fill(x, y, x + 1, y + 1, color);
+                }
+            }
             return true;
         }
         if (area.interior != GSOLID)
@@ -192,6 +210,7 @@ public:
             return false;
         }
         appendFill(pixels, area.colorIndex == 0 ? '1' : '2', 1, output);
+        recordRectangle(pixels, area.colorIndex);
         return true;
     }
 
@@ -202,12 +221,25 @@ public:
             [&](const gks::CellPixelRect &cell, Gint color) { appendCell(cell, color, output); });
     }
 
+    bool supportsPixelReadback() const override { return true; }
+
+    bool readPixels(Gipoint upperLeft, Gipoint size, Gint *colors, std::size_t stride) const override
+    {
+        return raster.read(upperLeft, size, colors, stride);
+    }
+
 private:
+    void recordRectangle(const PixelRectangle &pixels, Gint color)
+    {
+        raster.fill(pixels.left, pixels.bottom, pixels.right + 1, pixels.top + 1, color != 0);
+    }
+
     void appendCell(const gks::CellPixelRect &cell, Gint color, std::string &output)
     {
         constexpr int bottomRow = gks::hp2623aHeight - 1;
         const PixelRectangle pixels{cell.left, bottomRow - (cell.bottom - 1),
             cell.right - 1, bottomRow - cell.top};
+        recordRectangle(pixels, color);
         const Gpoint lower = lowerLeft(pixels);
         if (cell.width() == 1 && cell.height() == 1)
         {
@@ -302,6 +334,7 @@ private:
     }
 
     const gks::hp2393a::StatusFormat statusFormat;
+    mutable gks::TerminalRasterShadow raster{gks::hp2623aWidth, gks::hp2623aHeight};
     mutable gks::TerminalAttribute<char> drawingMode;
     mutable gks::TerminalAttribute<int> linePattern;
     mutable gks::TerminalAttribute<int> labelSize;
