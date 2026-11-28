@@ -288,6 +288,50 @@ TEST_F(TestHp2627a, batchesOnlyDotsWithMatchingRealizedPens)
         "\x1b*m2x1B\x1b*pfa50,50D", stream->output);
 }
 
+class TestHp2627aText : public TestHp2627a
+{
+protected:
+    gks::Text label{{0.5f, 0.5f}, {0, 0.07f}, {-0.07f, 0}, "AB", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 4, 1, 0};
+
+    void drawLabel()
+    {
+        workstation->drawText(label, transform);
+        ASSERT_TRUE(workstation->update());
+    }
+};
+
+TEST_F(TestHp2627aText, usesTheIndependentTextPenForRotatedLabels)
+{
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawLabel());
+
+    EXPECT_EQ("\x1b*n4X\x1b*m2a1b1m2np1Q\x1b*pfa50,50Z\x1b*lAB\r", stream->output);
+}
+
+TEST_F(TestHp2627aText, measuresUsingNativeLabelGeometry)
+{
+    Gextent extent{};
+
+    const bool measured = workstation->textExtent(label, transform, extent);
+
+    ASSERT_TRUE(measured);
+    EXPECT_FLOAT_EQ(0.64f, extent.concat.y);
+    EXPECT_FLOAT_EQ(0.4f, extent.corner_3.x);
+}
+
+TEST_F(TestHp2627aText, strokesLabelsBeyondTheNativeRecordLimit)
+{
+    label.string.assign(74, 'A');
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawLabel());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*l"));
+}
+
 TEST_F(TestHp2627a, hidesGraphicsOnClose)
 {
     stream->output.clear();

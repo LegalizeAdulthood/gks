@@ -168,6 +168,9 @@ public:
 
     void outputCompleted(bool written) override
     {
+        labelSize.outputCompleted(written);
+        labelDirection.outputCompleted(written);
+        labelDefaults.outputCompleted(written);
         pointBatch.reset();
         if (!written)
         {
@@ -177,6 +180,22 @@ public:
 
 protected:
     virtual void selectDrawing(Gint color, Gint pattern, std::string &output) const = 0;
+
+    void appendLabelSettings(const gks::hp::NativeLabel &label, std::string &parameters) const
+    {
+        if (labelSize.select(label.size))
+        {
+            parameters.append(std::to_string(label.size)).push_back('m');
+        }
+        if (labelDirection.select(label.orientation))
+        {
+            parameters.append(std::to_string(label.orientation)).push_back('n');
+        }
+        if (labelDefaults.select(true))
+        {
+            parameters.append("p1q");
+        }
+    }
 
     void appendDot(const Gpoint &point, Gint colorIndex, std::string &output)
     {
@@ -219,6 +238,11 @@ protected:
         bool multiple;
     };
     std::optional<PointBatch> pointBatch;
+
+private:
+    mutable gks::TerminalAttribute<int> labelSize;
+    mutable gks::TerminalAttribute<int> labelDirection;
+    mutable gks::TerminalAttribute<bool> labelDefaults;
 };
 
 class Hp2627aProtocol : public Hp262xProtocol
@@ -259,6 +283,7 @@ public:
         mode.outputCompleted(written);
         primary.outputCompleted(written);
         linePattern.outputCompleted(written);
+        textPen.outputCompleted(written);
     }
 
     void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint color,
@@ -290,6 +315,33 @@ public:
         return true;
     }
 
+    bool supportsStrokeText() const override { return true; }
+
+    bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
+        std::string *output) const override
+    {
+        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(text, transform, extent);
+        if (!label)
+        {
+            return false;
+        }
+        if (output)
+        {
+            interruptCursorRead();
+            if (textPen.select(pens[text.colorIndex]))
+            {
+                output->append("\x1b*n").append(std::to_string(pens[text.colorIndex])).push_back('X');
+            }
+            std::string parameters;
+            selectAttribute(mode, 2, 'a', parameters);
+            selectAttribute(linePattern, 1, 'b', parameters);
+            appendLabelSettings(*label, parameters);
+            gks::hp::appendModeCommand(parameters, *output);
+            gks::hp::appendLabel(label->origin, text.string, *output);
+        }
+        return true;
+    }
+
 private:
     void selectDrawing(Gint pen, Gint pattern, std::string &output) const override
     {
@@ -311,6 +363,7 @@ private:
     mutable gks::TerminalAttribute<Gint> mode;
     mutable gks::TerminalAttribute<Gint> primary;
     mutable gks::TerminalAttribute<Gint> linePattern;
+    mutable gks::TerminalAttribute<Gint> textPen;
     std::array<Gint, gks::hp2627a::colors.size()> pens{0, 1, 2, 3, 4, 5, 6, 7};
     gks::TerminalAttribute<Gint> background;
 };
@@ -334,9 +387,6 @@ public:
         raster.outputCompleted(written);
         drawingMode.outputCompleted(written);
         linePattern.outputCompleted(written);
-        labelSize.outputCompleted(written);
-        labelDirection.outputCompleted(written);
-        labelDefaults.outputCompleted(written);
         areaPattern.outputCompleted(written);
     }
 
@@ -395,18 +445,7 @@ public:
             std::string parameters;
             selectMode(text.colorIndex == 0 ? '1' : '2', parameters);
             selectPattern(1, parameters);
-            if (labelSize.select(label->size))
-            {
-                parameters.append(std::to_string(label->size)).push_back('m');
-            }
-            if (labelDirection.select(label->orientation))
-            {
-                parameters.append(std::to_string(label->orientation)).push_back('n');
-            }
-            if (labelDefaults.select(true))
-            {
-                parameters.append("p1q");
-            }
+            appendLabelSettings(*label, parameters);
             gks::hp::appendModeCommand(parameters, *output);
             gks::hp::appendLabel(label->origin, text.string, *output);
         }
@@ -561,9 +600,6 @@ private:
     mutable gks::TerminalRasterShadow raster{gks::hp2623aWidth, gks::hp2623aHeight};
     mutable gks::TerminalAttribute<char> drawingMode;
     mutable gks::TerminalAttribute<int> linePattern;
-    mutable gks::TerminalAttribute<int> labelSize;
-    mutable gks::TerminalAttribute<int> labelDirection;
-    mutable gks::TerminalAttribute<bool> labelDefaults;
     gks::TerminalAttribute<PatternRows> areaPattern;
 };
 }
