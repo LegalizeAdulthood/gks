@@ -352,6 +352,133 @@ TEST_F(TestAed512, rejectsATruncatedRasterWithoutPublishingPartialPixels)
     EXPECT_EQ((std::array<Gint, 2>{5, 6}), pixels);
 }
 
+class TestAed512Requests : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 21;
+    Hp2393aStream *stream = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            sink->duplex = true;
+            stream = sink.get();
+            return gks::openAed512WithSink(std::move(sink));
+        });
+        const Gint status = gopenws(wsId, nullptr, GWSTYPE_AED512);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        Glimit viewport{0, 96, 0, 96};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        TestGKSOpen::TearDown();
+    }
+
+    static std::string position(Gipoint value)
+    {
+        std::string bytes;
+        gks::aed::appendPoint(bytes, value);
+        return bytes;
+    }
+};
+
+TEST_F(TestAed512Requests, returnsTheEchoedJoystickPosition)
+{
+    stream->replies = {"a", position({48, 48})};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.y);
+    EXPECT_NE(std::string::npos, stream->output.find("Ujd5"));
+}
+
+TEST_F(TestAed512Requests, collectsMultipleStrokePositions)
+{
+    stream->replies = {"a", position({30, 40}), ".", position({48, 48})};
+    Gpoint points[3]{};
+    Gqstroke result{};
+
+    ASSERT_EQ(GERROR_NONE, greqstroke(wsId, 1, points, 3, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_EQ(2u, result.count);
+}
+
+TEST_F(TestAed512Requests, acceptsKeyboardValuator)
+{
+    stream->replies = {"0.25\r"};
+    Gqval result{};
+
+    ASSERT_EQ(GERROR_NONE, greqval(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.25f, result.value);
+}
+
+TEST_F(TestAed512Requests, acceptsKeyboardChoice)
+{
+    stream->replies = {"3\r"};
+    Gchoice result{};
+
+    ASSERT_EQ(GERROR_NONE, greqchoice(wsId, 1, &result));
+
+    ASSERT_EQ(GC_OK, result.status);
+    EXPECT_EQ(3, result.choice);
+}
+
+TEST_F(TestAed512Requests, acceptsKeyboardString)
+{
+    stream->replies = {"ab\r"};
+    char result[3]{};
+    Gistat status = GNONE;
+
+    ASSERT_EQ(GERROR_NONE, greqstring(wsId, 1, result, sizeof(result), &status));
+
+    ASSERT_EQ(GOK, status);
+    EXPECT_STREQ("ab", result);
+}
+
+TEST_F(TestAed512Requests, picksTheRetainedSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetdet(1, GDETECTABLE));
+    stream->replies = {"a", position({48, 48})};
+    Gqpick result{};
+
+    ASSERT_EQ(GERROR_NONE, greqpick(wsId, 1, &result));
+
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(1, result.pick.segment);
+}
+
+TEST_F(TestAed512Requests, cancelsAnEchoedRequest)
+{
+    stream->replies = {"\x03"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_EQ(GNONE, result.status);
+    EXPECT_NE(std::string::npos, stream->output.find("Ud5"));
+}
+
 TEST(TestAedWire, packsTheManualMoveExample)
 {
     std::string bytes = "Q";

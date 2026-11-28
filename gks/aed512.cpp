@@ -1,4 +1,5 @@
 #include <gks/aed512.h>
+#include <gks/aed_cursor.h>
 #include <gks/aed_wire.h>
 #include <gks/character_terminal.h>
 #include <gks/terminal_stroke.h>
@@ -111,7 +112,8 @@ class Aed512Protocol : public gks::TerminalProtocol
 {
 public:
     explicit Aed512Protocol(Gint rasterHeight)
-        : height(rasterHeight), shadow(gks::aed512Width, height)
+        : height(rasterHeight), shadow(gks::aed512Width, height),
+          cursor({gks::aed512Width, height})
     {
         std::transform(gks::aed512Palette.begin(), gks::aed512Palette.end(), sent.begin(), encodeColor);
         desired = sent;
@@ -219,6 +221,25 @@ public:
                 position[0] + radius + 1, position[1] + radius + 1);
         }
         return true;
+    }
+
+    bool supportsRequests() const override { return true; }
+
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        cursor.begin(prompt, output);
+        cap.outputCompleted(false);
+    }
+
+    std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
+    {
+        return cursor.decode(bytes, output);
+    }
+
+    void endInput(std::string &output) override
+    {
+        cursor.end(output);
+        cap.outputCompleted(false);
     }
 
     bool supportsPixelReadback() const override { return true; }
@@ -628,6 +649,7 @@ private:
     mutable gks::TerminalAttribute<Gint> graphicsColor;
     mutable gks::TerminalAttribute<const LabelFont *> alphaFont;
     gks::TerminalAttribute<std::array<unsigned int, 2>> lineStyle;
+    gks::aed::CursorInput cursor;
     std::array<Rgb, 256> desired{};
     std::array<Rgb, 256> sent{};
     std::array<bool, 256> dirty{};
