@@ -9,4 +9,9 @@ struct TabletMapping
     unsigned int xScale;
     unsigned int yScale;
 };
+
+struct TabletMode
+{
+    bool multipleHits = false;
+};
 }

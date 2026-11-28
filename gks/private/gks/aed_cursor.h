@@ -13,8 +13,9 @@ class CursorInput
 {
 public:
     CursorInput(Gipoint dimensions, Gipoint memorySize, std::optional<TabletMapping> mapping,
-        bool useKeyboardCursor)
-        : raster(dimensions), memory(memorySize), tablet(mapping), keyboardCursor(useKeyboardCursor) {}
+        bool useKeyboardCursor, std::optional<TabletMode> mode)
+        : raster(dimensions), memory(memorySize), tablet(mapping), tabletMode(mode),
+          keyboardCursor(useKeyboardCursor) {}
 
     void begin(const InputPrompt &prompt, std::string &output)
     {
@@ -29,6 +30,11 @@ public:
         }
         if (tablet)
         {
+            if (tabletMode && tabletSettings.select(tabletMode->multipleHits ? 1u : 0u))
+            {
+                appendByte(output, 0x86); // STP selects the bitpad and hit policy.
+                appendByte(output, *tabletSettings.current());
+            }
             if (tabletCalibration.select(true))
             {
                 output.push_back('2');
@@ -37,7 +43,7 @@ public:
                 appendByte(output, tablet->xScale);
                 appendByte(output, tablet->yScale);
             }
-            output.push_back('3');
+            appendByte(output, tabletMode && sampling ? 0x85 : '3');
             output.push_back(tabletId);
             return;
         }
@@ -106,6 +112,10 @@ public:
     {
         if (tablet && graphics)
         {
+            if (tabletMode && sampling)
+            {
+                output.append("\x85\0", 2);
+            }
             output.append("3\0", 2);
         }
         disarmEcho(output);
@@ -117,7 +127,11 @@ public:
         sampling = false;
     }
 
-    void outputCompleted(bool written) { tabletCalibration.outputCompleted(written); }
+    void outputCompleted(bool written)
+    {
+        tabletCalibration.outputCompleted(written);
+        tabletSettings.outputCompleted(written);
+    }
 
     bool canReadPixels() const
     {
@@ -222,7 +236,9 @@ private:
     Gipoint raster;
     Gipoint memory;
     std::optional<TabletMapping> tablet;
+    std::optional<TabletMode> tabletMode;
     TerminalAttribute<bool> tabletCalibration;
+    TerminalAttribute<unsigned int> tabletSettings;
     Glimit area{};
     const bool keyboardCursor;
     bool graphics = false;

@@ -496,6 +496,63 @@ TEST_F(TestAed1024, cancelsAndRemovesTheEchoedKeyboardCursor)
     EXPECT_EQ(std::string("p\x32\xb6\x99Ud5", 7), stream->output);
 }
 
+class TestAed1024Bitpad : public TestAed1024
+{
+protected:
+    std::unique_ptr<gks::Workstation> open(std::unique_ptr<gks::TerminalByteSink> sink) override
+    {
+        return gks::openAed1024WithSink(std::move(sink), gks::aed1024StandardRaster.y, false,
+            gks::aed::TabletMapping{100, 200, 7, 8}, gks::aed::TabletMode{true});
+    }
+};
+
+TEST_F(TestAed1024Bitpad, configuresBitpadHitPolicyAndMappingBeforeEnablingReports)
+{
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    stream->output.clear();
+
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+
+    EXPECT_EQ(std::string("\x86\x01" "2\0\x64\0\xc8\x07\x08" "3\x1d", 11), stream->output);
+
+    input->end();
+}
+
+TEST_F(TestAed1024Bitpad, mapsAFragmentedHighCoordinateReportAfterRejectingOutOfAreaInput)
+{
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    stream->replies = {std::string("\x1d\x11\0\x15\0\x10", 6),
+        std::string("\x1d\x01\x03", 3), std::string("\xb6\x02\x99", 3)};
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+
+    const gks::InputEvent position = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_FLOAT_EQ(950, position.position.x);
+    EXPECT_FLOAT_EQ(665, position.position.y);
+
+    input->end();
+}
+
+TEST_F(TestAed1024Bitpad, selectsPolledReportingForSamples)
+{
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    stream->output.clear();
+    stream->replies = {std::string("\x1d\0\x03\xb6\x02\x99", 6)};
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GSAMPLE, GNOECHO));
+    input->selectPollDevice(GFN_REQUEST_LOCATOR);
+
+    const gks::InputEvent position = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("\x85\x1d|", 3)));
+
+    input->stopContinuousInput();
+}
+
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

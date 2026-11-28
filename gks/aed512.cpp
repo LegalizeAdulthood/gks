@@ -125,7 +125,8 @@ class AedProtocol : public gks::TerminalProtocol
 public:
     AedProtocol(gks::aed::Profile model, std::optional<gks::aed::TabletMapping> tablet)
         : profile(model), shadow(profile.raster.x, profile.raster.y),
-          cursor(profile.raster, profile.memory, tablet, profile.model == gks::aed::Model::Aed1024)
+          cursor(profile.raster, profile.memory, tablet, profile.model == gks::aed::Model::Aed1024,
+              profile.tabletMode)
     {
         std::transform(gks::aedPalette.begin(), gks::aedPalette.end(), sent.begin(), encodeColor);
         desired = sent;
@@ -1359,12 +1360,24 @@ std::unique_ptr<gks::Workstation> gks::openAed1024(const Gconn *connection)
         return nullptr;
     }
     const bool legacyDfp = consumePrefix(address, "dfp=legacy:");
-    return openAed1024WithSink(openTerminalByteStream(address.data()), raster.y, legacyDfp);
+    std::optional<aed::TabletMapping> tablet;
+    if (!consumeTablet(address, tablet))
+    {
+        return nullptr;
+    }
+    const bool multipleHits = consumePrefix(address, "hits=both:");
+    if (multipleHits && !tablet)
+    {
+        return nullptr;
+    }
+    return openAed1024WithSink(openTerminalByteStream(address.data()), raster.y, legacyDfp,
+        tablet, aed::TabletMode{multipleHits});
 }
 
 std::unique_ptr<gks::Workstation> gks::openAed1024WithSink(
-    std::unique_ptr<TerminalByteSink> sink, Gint height, bool legacyDfp)
+    std::unique_ptr<TerminalByteSink> sink, Gint height, bool legacyDfp,
+    std::optional<aed::TabletMapping> tablet, aed::TabletMode mode)
 {
     return height == aed1024StandardRaster.y || height == aed1024AlternateHeight
-        ? openAed(std::move(sink), aed::profile1024(height, legacyDfp), std::nullopt) : nullptr;
+        ? openAed(std::move(sink), aed::profile1024(height, legacyDfp, mode), tablet) : nullptr;
 }
