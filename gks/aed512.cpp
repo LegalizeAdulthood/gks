@@ -424,6 +424,15 @@ public:
         {
             const Gint *first = pixels.data() + row * width;
             const Gint *last = first + width;
+            if (profile.model == gks::aed::Model::Aed767)
+            {
+                const Gint rows = writeUniformRows(first, profile.raster.y - row, output);
+                if (rows > 1)
+                {
+                    row += rows - 1;
+                    continue;
+                }
+            }
             for (const Gint *pixel = first; pixel != last;)
             {
                 const Gint *start = std::find_if(pixel, last, [](Gint color) { return color >= 0; });
@@ -600,6 +609,57 @@ private:
             length -= result.count;
         }
         return true;
+    }
+
+    Gint writeUniformRows(const Gint *row, Gint remainingRows, std::string &output)
+    {
+        if (remainingRows < 2)
+        {
+            return 1;
+        }
+        const Gint width = profile.raster.x;
+        const Gint *last = row + width;
+        const Gint *start = std::find_if(row, last, [](Gint color) { return color >= 0; });
+        if (start == last)
+        {
+            return 1;
+        }
+        const Gint color = *start;
+        const Gint *end = std::find_if(start, last, [color](Gint next) { return next != color; });
+        if (!std::all_of(end, last, [](Gint colorIndex) { return colorIndex == -1; }))
+        {
+            return 1;
+        }
+        Gint rows = 1;
+        while (rows < remainingRows && std::equal(row, last, row + rows * width))
+        {
+            ++rows;
+        }
+        if (rows == 1)
+        {
+            return 1;
+        }
+        const Gint span = static_cast<Gint>(end - start);
+        const Gint pixels = span * rows;
+        const Gint perRow = std::min(3 + span, 6 + 2 * ((span + 254) / 255));
+        if (10 + 2 * ((pixels + 254) / 255) >= (4 + perRow) * rows)
+        {
+            return 1;
+        }
+
+        suspendCursor(output);
+        move({static_cast<Gint>(start - row), remainingRows - 1}, output);
+        output.push_back('r');
+        gks::aed::appendPoint(output, {static_cast<Gint>(end - row) - 1, remainingRows - rows});
+        output.push_back('\\');
+        for (Gint count = pixels; count > 0; count -= 255)
+        {
+            gks::aed::appendByte(output, static_cast<unsigned int>(std::min(count, 255)));
+            gks::aed::appendByte(output, static_cast<unsigned int>(color));
+        }
+        output.push_back('\0');
+        cap.outputCompleted(false);
+        return rows;
     }
 
     void writeRow(Position start, const Gint *first, const Gint *last, std::string &output)

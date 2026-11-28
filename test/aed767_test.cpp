@@ -381,6 +381,41 @@ TEST_F(TestAed767Stipple, recordsTheSolidBackgroundAndPatternPixels)
     EXPECT_EQ(0, indices[1]);
 }
 
+TEST_F(TestAed767, batchesUniformRowsAcrossBothQuadrantBoundaries)
+{
+    const gks::CellArray cells{{{500, 512}, {540, 510}}, {1, 1}, 1, {200}, {}};
+    stream->output.clear();
+
+    workstation->cellArray(cells, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("Q\x12\xf4\0r\x21\x1b\xff\\\x50\xc8\0", 12), stream->output);
+}
+
+TEST_F(TestAed767, writesRawIndexedBytesAcrossTheHorizontalBoundary)
+{
+    const gks::CellArray cells{{{510, 520}, {514, 519}}, {4, 1}, 4, {0, 255, 27, 128}, {}};
+    stream->output.clear();
+
+    workstation->cellArray(cells, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("Q\x12\xfe\x08u\0\x04\0\xff\x1b\x80", 11), stream->output);
+}
+
+TEST_F(TestAed767, retainsExactCellCoverageOnWriteOnlyConnections)
+{
+    const gks::CellArray cells{{{510, 520}, {514, 519}}, {4, 1}, 4, {0, 255, 27, 128}, {}};
+    stream->duplex = false;
+    std::array<Gint, 4> indices{};
+
+    workstation->cellArray(cells, pixels);
+    ASSERT_TRUE(workstation->update());
+    ASSERT_TRUE(workstation->readPixels({510, 520}, {4, 1}, indices.data(), indices.size()));
+
+    EXPECT_EQ((std::array<Gint, 4>{0, 255, 27, 128}), indices);
+}
+
 TEST_F(TestAed767, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();
