@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/hp2648a.h>
+#include <gks/hp_graphics.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
 
@@ -34,7 +35,7 @@ class Hp2648aProtocol : public gks::TerminalProtocol
 public:
     void open(std::string &output) override
     {
-        output.append("\x1b*dC");
+        output.append(gks::hp::showGraphics);
     }
 
     bool supportsRequests() const override { return true; }
@@ -279,12 +280,12 @@ public:
     {
         raster.clear();
         resetAttributes(false);
-        output.append("\x1b*dA");
+        output.append(gks::hp::clearGraphics);
     }
 
     void close(std::string &output) override
     {
-        output.append("\x1b*dD");
+        output.append(gks::hp::hideGraphics);
     }
 
 private:

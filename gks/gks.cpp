@@ -1,3 +1,4 @@
+#include <gks/hp2393a.h>
 #include <gks/hp2648a.h>
 #include <gks/regis.h>
 #include <gks/whizzard.h>
@@ -582,6 +583,8 @@ static const WorkstationType g_workstationTypes[] =
     tekStorageWorkstationType(GWSTYPE_TEK4010, gks::tek4010Width,
         gks::tek4010Height, gks::openTek4010),
     hp2648aWorkstationType(),
+    polylineWorkstation(GWSTYPE_HP2393A, gks::hp2393aWidth, gks::hp2393aHeight,
+        gks::openHp2393a),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
