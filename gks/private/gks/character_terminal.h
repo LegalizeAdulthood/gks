@@ -110,6 +110,7 @@ public:
     virtual bool supportsEventInput() const { return supportsContinuousInput(); }
     virtual void pollInput([[maybe_unused]] std::string &output) {}
     virtual bool pollsNativeEvents() const { return false; }
+    virtual bool staysArmedAfterTrigger() const { return false; }
     virtual void changeContinuousInput([[maybe_unused]] GFunction function,
         [[maybe_unused]] Gimode mode, [[maybe_unused]] Gesw echo,
         [[maybe_unused]] std::string &output) {}

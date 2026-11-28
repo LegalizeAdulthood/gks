@@ -702,7 +702,8 @@ public:
         {
             event.target = gks::inputRequests[*activeDevice];
         }
-        if ((event.kind == InputEventKind::Break || event.kind == InputEventKind::Trigger)
+        if ((event.kind == InputEventKind::Break
+                || (event.kind == InputEventKind::Trigger && !keepEventSession()))
             && !finishContinuousSession())
         {
             return {InputEventKind::Failed, {}};
@@ -809,6 +810,13 @@ private:
             }
         }
         return std::nullopt;
+    }
+
+    bool keepEventSession() const
+    {
+        return protocol->staysArmedAfterTrigger() && subscriptions[*activeDevice]->mode == GEVENT
+            && std::count_if(subscriptions.begin(), subscriptions.end(),
+                   [](const std::optional<Subscription> &entry) { return entry.has_value(); }) == 1;
     }
 
     bool finishContinuousSession()

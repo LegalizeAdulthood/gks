@@ -256,6 +256,7 @@ public:
     bool supportsRequests() const override { return true; }
     bool supportsContinuousInput() const override { return true; }
     bool pollsNativeEvents() const override { return true; }
+    bool staysArmedAfterTrigger() const override { return profile.model == gks::aed::Model::Aed767; }
 
     void pollInput(std::string &output) override
     {
