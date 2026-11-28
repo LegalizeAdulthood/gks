@@ -389,6 +389,49 @@ TEST_F(TestHp2623aFill, drawsNonrectangularSolidFillsWithSpans)
     EXPECT_EQ(std::string::npos, stream->output.find('E'));
 }
 
+class TestHp2623aPattern : public TestHp2623aFill
+{
+protected:
+    void SetUp() override
+    {
+        TestHp2623aFill::SetUp();
+        area.interior = GPATTERN;
+        area.patternWidth = {0.02f, 0};
+        area.patternHeight = {0, 0.02f};
+        area.patternReference = {0.01f, 0};
+        area.indexedPattern = std::make_shared<gks::IndexedPattern>(
+            gks::IndexedPattern{{2, 2}, {1, 0, 0, 0}});
+        stream->output.clear();
+    }
+};
+
+TEST_F(TestHp2623aPattern, programsTheDisplayPhaseOfARepeatingTile)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m85 0 85 0 85 0 85 0D\x1b*m4a3b25,25 75,75E", stream->output);
+}
+
+TEST_F(TestHp2623aPattern, reusesTheDownloadedTile)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m25,25 75,75E", stream->output);
+}
+
+TEST_F(TestHp2623aPattern, fallsBackForAWidthThatDoesNotRepeatWithinTheTile)
+{
+    area.patternWidth = {0.03f, 0};
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("3b"));
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pf"));
+}
+
 class TestHp2393a : public testing::Test
 {
 protected:

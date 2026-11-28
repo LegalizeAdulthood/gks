@@ -1,9 +1,35 @@
 #include <gks/character_terminal.h>
 #include <gks/hp2623a.h>
 #include <gks/hp_graphics.h>
+#include <gks/raster_pattern.h>
 
 namespace
 {
+using PatternRows = std::array<unsigned, 8>;
+
+std::optional<PatternRows> nativePattern(const gks::FillArea &area, const Gtran &transform,
+    Gfloat scale)
+{
+    const gks::RasterPattern grid = gks::realizeIndexedPattern(area, transform, scale, 0);
+    constexpr int period = 8;
+    if (period % grid.width != 0 || period % grid.height != 0)
+    {
+        return std::nullopt;
+    }
+    PatternRows rows{};
+    const auto wrap = [](int value, int size) { return (value % size + size) % size; };
+    for (int y = 0; y < period; ++y)
+    {
+        for (int x = 0; x < period; ++x)
+        {
+            const Gint color = gks::indexedPatternColor(*area.indexedPattern, grid,
+                wrap(x - grid.xOrigin, grid.width), wrap(-y - grid.yOrigin, grid.height));
+            rows[y] |= static_cast<unsigned>(color != 0) << (period - 1 - x);
+        }
+    }
+    return rows;
+}
+
 struct PixelRectangle
 {
     int left;
@@ -70,6 +96,7 @@ public:
         labelSize.outputCompleted(written);
         labelDirection.outputCompleted(written);
         labelDefaults.outputCompleted(written);
+        areaPattern.outputCompleted(written);
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType, Gint colorIndex,
@@ -130,16 +157,41 @@ public:
         std::string &output) override
     {
         const Gfloat scale = gks::workstationScale(transform);
-        if (area.interior != GSOLID || !(scale > 0) || !std::isfinite(scale)
-            || !isRectangle(area.points))
+        if (!(scale > 0) || !std::isfinite(scale) || !isRectangle(area.points))
         {
             return false;
         }
         const PixelRectangle pixels = clipRectangle(area, transform, scale);
-        if (pixels.left <= pixels.right && pixels.bottom <= pixels.top)
+        if (pixels.left > pixels.right || pixels.bottom > pixels.top)
         {
-            appendFill(pixels, area.colorIndex == 0 ? '1' : '2', 1, output);
+            return true;
         }
+        if (area.indexedPattern)
+        {
+            const std::optional<PatternRows> rows = nativePattern(area, transform, scale);
+            if (!rows)
+            {
+                return false;
+            }
+            if (areaPattern.select(*rows))
+            {
+                output.append("\x1b*m");
+                const char *separator = "";
+                for (unsigned row : *rows)
+                {
+                    output.append(separator).append(std::to_string(row));
+                    separator = " ";
+                }
+                output.push_back('D');
+            }
+            appendFill(pixels, '4', 3, output);
+            return true;
+        }
+        if (area.interior != GSOLID)
+        {
+            return false;
+        }
+        appendFill(pixels, area.colorIndex == 0 ? '1' : '2', 1, output);
         return true;
     }
 
@@ -217,6 +269,7 @@ private:
     mutable gks::TerminalAttribute<int> labelSize;
     mutable gks::TerminalAttribute<int> labelDirection;
     mutable gks::TerminalAttribute<bool> labelDefaults;
+    gks::TerminalAttribute<PatternRows> areaPattern;
     struct PointBatch
     {
         Gpoint first;
