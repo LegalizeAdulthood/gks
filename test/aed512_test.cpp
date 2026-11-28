@@ -370,6 +370,22 @@ TEST(TestAedWire, preservesCoordinateHighNibbles)
     EXPECT_EQ(std::string("\x11\xff\xe2", 3), bytes);
 }
 
+TEST(TestAedWire, decodesPackedPositionOnlyAfterAllBytesArrive)
+{
+    const std::string bytes("\x11\xff\xe2", 3);
+
+    const std::optional<Gipoint> position = gks::aed::decodePoint(bytes);
+
+    ASSERT_TRUE(position);
+    EXPECT_EQ(511, position->x);
+    EXPECT_EQ(482, position->y);
+}
+
+TEST(TestAedWire, rejectsAFragmentOfAPosition)
+{
+    EXPECT_FALSE(gks::aed::decodePoint(std::string("\x11\xff", 2)));
+}
+
 TEST(TestAedWire, writesCountsAndPixelsWithoutEscaping)
 {
     std::string bytes;
