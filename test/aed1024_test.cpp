@@ -461,6 +461,41 @@ TEST_F(TestAed1024, rejectsRowsOutsideTheVisibleWindow)
     EXPECT_TRUE(stream->output.empty());
 }
 
+TEST_F(TestAed1024, queriesNativeKeyboardCapWithoutDisplayingACursor)
+{
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    stream->replies = {"a", std::string("\x32", 1), std::string("\xb6\x99", 2)};
+    stream->output.clear();
+    ASSERT_TRUE(input->begin({GNOECHO, {}, {}, GFN_REQUEST_LOCATOR,
+        false, GREQUEST, Gpoint{900, 600}}));
+
+    const gks::InputEvent position = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_FLOAT_EQ(950, position.position.x);
+    EXPECT_FLOAT_EQ(665, position.position.y);
+    EXPECT_EQ(std::string("Q\x32\x84\x58j", 5), stream->output);
+
+    input->end();
+}
+
+TEST_F(TestAed1024, cancelsAndRemovesTheEchoedKeyboardCursor)
+{
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    stream->replies = {"\x03"};
+    stream->output.clear();
+    ASSERT_TRUE(input->begin({GECHO, {}, {}, GFN_REQUEST_LOCATOR,
+        false, GREQUEST, Gpoint{950, 665}}));
+
+    const gks::InputEvent event = input->read();
+    input->end();
+
+    EXPECT_EQ(gks::InputEventKind::Break, event.kind);
+    EXPECT_EQ(std::string("p\x32\xb6\x99Ud5", 7), stream->output);
+}
+
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

@@ -12,8 +12,9 @@ namespace gks::aed
 class CursorInput
 {
 public:
-    CursorInput(Gipoint dimensions, Gipoint memorySize, std::optional<TabletMapping> mapping)
-        : raster(dimensions), memory(memorySize), tablet(mapping) {}
+    CursorInput(Gipoint dimensions, Gipoint memorySize, std::optional<TabletMapping> mapping,
+        bool useKeyboardCursor)
+        : raster(dimensions), memory(memorySize), tablet(mapping), keyboardCursor(useKeyboardCursor) {}
 
     void begin(const InputPrompt &prompt, std::string &output)
     {
@@ -40,9 +41,9 @@ public:
             output.push_back(tabletId);
             return;
         }
-        if (echo && prompt.initialPosition && inRaster(*prompt.initialPosition))
+        if (usesMemoryPosition() && prompt.initialPosition && inRaster(*prompt.initialPosition))
         {
-            output.push_back('p');
+            output.push_back(echo ? 'p' : 'Q');
             appendPoint(output, {static_cast<Gint>(std::lround(prompt.initialPosition->x)),
                 static_cast<Gint>(std::lround(prompt.initialPosition->y))});
         }
@@ -185,7 +186,7 @@ private:
 
     void requestPosition(std::string &output)
     {
-        output.push_back(tablet ? '|' : echo ? 'j' : 'q');
+        output.push_back(tablet ? '|' : usesMemoryPosition() ? 'j' : 'q');
         waiting = true;
     }
 
@@ -195,10 +196,12 @@ private:
             && point.y >= 0 && point.y <= raster.y - 1.0f;
     }
 
+    bool usesMemoryPosition() const { return echo || keyboardCursor; }
+
     std::optional<Gpoint> mapPosition(Gipoint position) const
     {
         const Gpoint point{static_cast<Gfloat>(position.x), static_cast<Gfloat>(position.y)};
-        if (echo)
+        if (usesMemoryPosition())
         {
             if (position.x >= memory.x || position.y >= memory.y)
             {
@@ -221,6 +224,7 @@ private:
     std::optional<TabletMapping> tablet;
     TerminalAttribute<bool> tabletCalibration;
     Glimit area{};
+    const bool keyboardCursor;
     bool graphics = false;
     bool waiting = false;
     bool sampling = false;

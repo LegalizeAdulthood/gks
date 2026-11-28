@@ -125,7 +125,7 @@ class AedProtocol : public gks::TerminalProtocol
 public:
     AedProtocol(gks::aed::Profile model, std::optional<gks::aed::TabletMapping> tablet)
         : profile(model), shadow(profile.raster.x, profile.raster.y),
-          cursor(profile.raster, profile.memory, tablet)
+          cursor(profile.raster, profile.memory, tablet, profile.model == gks::aed::Model::Aed1024)
     {
         std::transform(gks::aedPalette.begin(), gks::aedPalette.end(), sent.begin(), encodeColor);
         desired = sent;
