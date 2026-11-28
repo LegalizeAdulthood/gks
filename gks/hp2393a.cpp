@@ -99,13 +99,21 @@ std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &tran
 class Hp2393aProtocol : public gks::TerminalProtocol
 {
 public:
+    explicit Hp2393aProtocol(Gipoint dimensions)
+        : dimensions(dimensions), raster(dimensions.x, dimensions.y) {}
+
     void open(std::string &output) override { output.append(gks::hp::showGraphics); }
-    void clear(std::string &output) override { output.append(gks::hp::clearGraphics); }
+    void clear(std::string &output) override
+    {
+        raster.clear();
+        output.append(gks::hp::clearGraphics);
+    }
     void resynchronize(std::string &output) override { open(output); }
     void close(std::string &output) override { output.append(gks::hp::hideGraphics); }
 
     void outputCompleted(bool written) override
     {
+        raster.outputCompleted(written);
         drawingMode.outputCompleted(written);
         linePattern.outputCompleted(written);
         labelSize.outputCompleted(written);
@@ -118,6 +126,7 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
+        raster.invalidate();
         selectVector(colorIndex, gks::hp::linePattern(lineType) - '0', output);
         gks::hp::appendVector(devicePoints, output);
     }
@@ -129,11 +138,8 @@ public:
         {
             return false;
         }
-        constexpr Gint pointPlot = 11;
-        selectVector(colorIndex, pointPlot, output);
-        output.append("\x1b*pfb");
-        gks::hp::appendPosition(deviceCenter, output);
-        output.push_back('Z');
+        raster.invalidate();
+        appendPoint(deviceCenter, colorIndex, output);
         return true;
     }
 
@@ -149,6 +155,7 @@ public:
         }
         if (output)
         {
+            raster.invalidate();
             std::string parameters;
             selectDrawingMode(text.colorIndex, parameters);
             selectLinePattern(1, parameters);
@@ -188,12 +195,64 @@ public:
         {
             return false;
         }
+        raster.invalidate();
         selectFill(area.colorIndex, 1, output);
         appendPolygon(area.points, transform, scale, output);
         return true;
     }
 
+    bool supportsPixelReadback() const override { return true; }
+
+    bool readPixels(Gipoint upperLeft, Gipoint size, Gint *colors, std::size_t stride) const override
+    {
+        return raster.read(upperLeft, size, colors, stride);
+    }
+
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform,
+        std::string &output) override
+    {
+        gks::hp::forEachCell(array, transform, dimensions,
+            [&](const gks::CellPixelRect &cell, Gint color) { appendCell(cell, color, output); });
+    }
+
 private:
+    void appendPoint(const Gpoint &point, Gint color, std::string &output)
+    {
+        constexpr Gint pointPlot = 11;
+        selectVector(color, pointPlot, output);
+        output.append("\x1b*pfb");
+        gks::hp::appendPosition(point, output);
+        output.push_back('Z');
+    }
+
+    void appendCell(const gks::CellPixelRect &cell, Gint color, std::string &output)
+    {
+        const Gint bottomRow = dimensions.y - 1;
+        const Gpoint lower{static_cast<Gfloat>(cell.left),
+            static_cast<Gfloat>(bottomRow - (cell.bottom - 1))};
+        const Gpoint upper{static_cast<Gfloat>(cell.right - 1),
+            static_cast<Gfloat>(bottomRow - cell.top)};
+        if (cell.width() > 1 && cell.height() > 1)
+        {
+            std::string parameters;
+            selectDrawingMode(color, parameters);
+            selectAreaPattern(1, parameters);
+            output.append("\x1b*m").append(parameters);
+            gks::hp::appendRectangle(lower, upper, output);
+        }
+        else if (cell.width() > 1 || cell.height() > 1)
+        {
+            selectVector(color, 1, output);
+            gks::hp::appendVector({lower, upper}, output);
+        }
+        else
+        {
+            appendPoint(lower, color, output);
+        }
+        raster.fill(cell.left, bottomRow - cell.bottom + 1, cell.right,
+            bottomRow - cell.top + 1, color == 0 ? 0 : 1);
+    }
+
     bool fillIndexedPolygon(const gks::FillArea &area, const Gtran &transform,
         Gfloat scale, std::string &output)
     {
@@ -215,6 +274,7 @@ private:
                 rows[y] |= static_cast<unsigned>(color != 0) << (period - 1 - x);
             }
         }
+        raster.invalidate();
         if (patternRows.select(rows))
         {
             output.append("\x1b*m");
@@ -305,6 +365,8 @@ private:
         }
     }
 
+    const Gipoint dimensions;
+    mutable gks::TerminalRasterShadow raster;
     mutable gks::TerminalAttribute<char> drawingMode;
     mutable gks::TerminalAttribute<Gint> linePattern;
     mutable gks::TerminalAttribute<int> labelSize;
@@ -480,5 +542,5 @@ std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(
         return nullptr;
     }
     const Gipoint raster = readRaster(*sink, format);
-    return openCharacterTerminal(std::move(sink), std::make_unique<Hp2393aProtocol>(), raster);
+    return openCharacterTerminal(std::move(sink), std::make_unique<Hp2393aProtocol>(raster), raster);
 }

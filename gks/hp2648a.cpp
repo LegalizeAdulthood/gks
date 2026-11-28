@@ -148,32 +148,8 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
-        const Gfloat scale = gks::workstationScale(transform);
-        if (!(scale > 0) || !std::isfinite(scale))
-        {
-            return;
-        }
-
-        const Glimit *clip = array.clip ? &*array.clip : nullptr;
-        const gks::MarkerPixelClip bounds = gks::markerPixelClip(
-            transform, clip, scale, gks::hp2648aWidth, gks::hp2648aHeight);
-        if (bounds.left > bounds.right || bounds.top > bounds.bottom)
-        {
-            return;
-        }
-
-        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
-        {
-            for (Guint column = 0; column < array.dimensions.x_dim; ++column)
-            {
-                const std::optional<gks::CellPixelRect> cell = gks::mapCellToPixels(
-                    array.cellRectangle(column, row), transform, scale, bottomRow, bounds);
-                if (cell)
-                {
-                    appendCell(*cell, array.colorAt(column, row), output);
-                }
-            }
-        }
+        gks::hp::forEachCell(array, transform, {gks::hp2648aWidth, gks::hp2648aHeight},
+            [&](const gks::CellPixelRect &cell, Gint color) { appendCell(cell, color, output); });
     }
 
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
@@ -300,10 +276,7 @@ private:
             output.append("\x1b*m");
             selectDrawingColor(color, output);
             selectSolidAreaPattern(output);
-            gks::hp::appendPosition(lower, output);
-            output.push_back(' ');
-            gks::hp::appendPosition(upper, output);
-            output.push_back('E');
+            gks::hp::appendRectangle(lower, upper, output);
         }
         else if (cell.width() > 1 || cell.height() > 1)
         {

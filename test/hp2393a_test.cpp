@@ -539,3 +539,64 @@ TEST_F(TestHp2393aType, reportsTheDocumentedCheckerboard)
     EXPECT_EQ(0, colors[8]);
 }
 }
+
+namespace
+{
+class TestHp2393aCells : public TestHp2393a
+{
+protected:
+    const Gtran transform{{0, 1, 0, 1}, {0, 16, 0, 16}};
+    gks::CellArray cell{{{0.125f, 0.375f}, {0.375f, 0.125f}}, {1, 1}, 1, {1}, {}};
+};
+
+TEST_F(TestHp2393aCells, emitsAnInclusiveMonochromeRectangle)
+{
+    stream->output.clear();
+
+    workstation->cellArray(cell, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m2a1g2,3 5,6E", stream->output);
+}
+
+TEST_F(TestHp2393aCells, readsClippedCellRowsInTopToBottomOrder)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    cell.dimensions = {1, 2};
+    cell.colors = {1, 0};
+    cell.clip = Glimit{0.1875f, 1, 0, 1};
+    Gint pixels[2]{-1, -1};
+
+    workstation->cellArray(cell, transform);
+    ASSERT_TRUE(workstation->update());
+    const bool read = workstation->readPixels({3, 5}, {1, 2}, pixels, 1);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(1, pixels[0]);
+    EXPECT_EQ(0, pixels[1]);
+}
+
+TEST_F(TestHp2393aCells, readsTheClearedBackground)
+{
+    Gint pixel = -1;
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    const bool read = workstation->readPixels({511, 389}, {1, 1}, &pixel, 1);
+
+    ASSERT_TRUE(read);
+    EXPECT_EQ(0, pixel);
+}
+
+TEST_F(TestHp2393aCells, discardsPixelKnowledgeAfterAPartialWrite)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    Gint pixel = -1;
+    stream->failNextWrite = true;
+
+    workstation->cellArray(cell, transform);
+    ASSERT_FALSE(workstation->update());
+    const bool read = workstation->readPixels({3, 5}, {1, 1}, &pixel, 1);
+
+    EXPECT_FALSE(read);
+}
+}
