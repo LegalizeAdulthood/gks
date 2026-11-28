@@ -134,6 +134,8 @@ public:
         tabletSettings.outputCompleted(written);
     }
 
+    bool controlsGraphicsCursor() const { return graphics; }
+
     bool canReadPixels() const
     {
         return !waiting && (!tablet || !graphics);

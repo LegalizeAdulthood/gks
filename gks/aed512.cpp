@@ -334,7 +334,10 @@ public:
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
         cursor.begin(prompt, output);
-        cap.outputCompleted(false);
+        if (profile.model != gks::aed::Model::Aed1024 || cursor.controlsGraphicsCursor())
+        {
+            cap.outputCompleted(false);
+        }
     }
 
     std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
@@ -344,8 +347,13 @@ public:
 
     void endInput(std::string &output) override
     {
+        const bool invalidateCap = profile.model != gks::aed::Model::Aed1024
+            || cursor.controlsGraphicsCursor();
         cursor.end(output);
-        cap.outputCompleted(false);
+        if (invalidateCap)
+        {
+            cap.outputCompleted(false);
+        }
     }
 
     gks::ColorRead readColors(gks::TerminalByteSink &sink, Gint first, std::size_t count,

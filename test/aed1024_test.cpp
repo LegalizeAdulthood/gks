@@ -1,4 +1,5 @@
 #include <gks/aed1024.h>
+#include <gks/aed_wire.h>
 
 #include <TestGKSOpen.h>
 #include <error.h>
@@ -8,6 +9,7 @@
 
 #include <array>
 #include <filesystem>
+#include <ostream>
 
 namespace
 {
@@ -612,6 +614,220 @@ TEST_F(TestAed1024Mouse, completesAStrokeOnTheButtonRelease)
 
     input->end();
 }
+
+TEST_F(TestAed1024, preservesCapAcrossAKeyboardOnlyInputRequest)
+{
+    ASSERT_TRUE(workstation->drawMarker({900, 600}, pixels, nullptr, GMK_DOT, 1, 7, 0));
+    ASSERT_TRUE(workstation->update());
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    stream->replies = {"\r"};
+    ASSERT_TRUE(input->begin({GNOECHO, {}, {}, GFN_REQUEST_STRING}));
+    ASSERT_EQ(gks::InputEventKind::Trigger, input->read().kind);
+    input->end();
+    stream->output.clear();
+
+    workstation->polyline({{900, 600}, {905, 605}}, pixels, GLN_SOLID, 7, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("C\x07" "A\x32\x89\x5d", 6), stream->output);
+}
+
+TEST_F(TestAed1024Gks, editsKeyboardTextAcrossFragmentedReads)
+{
+    stream->replies = {"ab", std::string("\x7f", 1), "c\r"};
+    Gchar value[8]{};
+    Gistat status{};
+
+    ASSERT_EQ(GERROR_NONE, greqstring(wsId, 1, value, sizeof(value), &status));
+
+    EXPECT_EQ(GOK, status);
+    EXPECT_STREQ("ac", value);
+}
+
+TEST_F(TestAed1024Gks, deliversTwoKeyboardTriggersFromOneReadInOrder)
+{
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(wsId, 1, GEVENT, GNOECHO));
+    stream->replies = {"3\r4\r"};
+    Gevent event{};
+    Gchoice first{};
+    Gchoice second{};
+
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+    ASSERT_EQ(GERROR_NONE, ggetchoice(&first));
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+    ASSERT_EQ(GERROR_NONE, ggetchoice(&second));
+
+    EXPECT_EQ(3, first.choice);
+    EXPECT_EQ(4, second.choice);
+}
+
+struct AedInputCase
+{
+    Giclass type;
+    const char *name;
+    Gint (*setMode)(Gint wsId, Gint device, Gimode mode, Gesw echo);
+    const char *keys;
+};
+
+void PrintTo(const AedInputCase &input, std::ostream *output)
+{
+    *output << input.name;
+}
+
+class TestAed1024Input : public TestAed1024Gks, public testing::WithParamInterface<AedInputCase>
+{
+protected:
+    void enqueue(Gimode mode)
+    {
+        const AedInputCase &input = GetParam();
+        if (input.type == GPICK)
+        {
+            ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+            ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+            Gpoint path[]{{0, 0}, {1, 1}};
+            ASSERT_EQ(GERROR_NONE, gpolyline(2, path));
+            ASSERT_EQ(GERROR_NONE, gcloseseg());
+            ASSERT_EQ(GERROR_NONE, gsetdet(1, GDETECTABLE));
+        }
+        ASSERT_EQ(GERROR_NONE, input.setMode(wsId, 1, mode, GECHO));
+        if (input.keys)
+        {
+            const std::string keys(input.keys);
+            stream->replies = {mode == GSAMPLE ? keys : keys + '\r'};
+            return;
+        }
+        if (mode != GSAMPLE)
+        {
+            stream->replies.push_back(".");
+        }
+        std::string reply;
+        gks::aed::appendPoint(reply, {700, 700});
+        stream->replies.push_back(reply.substr(0, 1));
+        stream->replies.push_back(reply.substr(1));
+    }
+
+    bool requestedMeasure(Giclass type)
+    {
+        switch (type)
+        {
+        case GLOCATOR:
+        {
+            Gqloc value{};
+            return greqloc(wsId, 1, &value) == GERROR_NONE && value.status == GOK
+                && value.loc.position.x > 0.9f;
+        }
+        case GISTROKE:
+        {
+            Gpoint point[2]{};
+            Gqstroke value{};
+            return greqstroke(wsId, 1, point, 2, &value) == GERROR_NONE
+                && value.status == GOK && value.count == 1;
+        }
+        case GVALUATOR:
+        {
+            Gqval value{};
+            return greqval(wsId, 1, &value) == GERROR_NONE
+                && value.status == GOK && value.value == 0.25f;
+        }
+        case GCHOICE:
+        {
+            Gchoice value{};
+            return greqchoice(wsId, 1, &value) == GERROR_NONE && value.choice == 3;
+        }
+        case GPICK:
+        {
+            Gqpick value{};
+            return greqpick(wsId, 1, &value) == GERROR_NONE
+                && value.status == GP_OK && value.pick.segment == 1;
+        }
+        case GISTRING:
+        {
+            char value[3]{};
+            Gistat status{};
+            return greqstring(wsId, 1, value, sizeof(value), &status) == GERROR_NONE
+                && status == GOK && std::string_view(value) == "ab";
+        }
+        default:
+            return false;
+        }
+    }
+
+    bool sampledMeasure(Giclass type)
+    {
+        switch (type)
+        {
+        case GLOCATOR:
+        {
+            Gloc value{};
+            return gsampleloc(wsId, 1, &value) == GERROR_NONE && value.position.x > 0.9f;
+        }
+        case GISTROKE:
+        {
+            Gpoint point[2]{};
+            Gqstroke value{};
+            return gsamplestroke(wsId, 1, point, 2, &value) == GERROR_NONE && value.count == 1;
+        }
+        case GVALUATOR:
+        {
+            Gfloat value{};
+            return gsampleval(wsId, 1, &value) == GERROR_NONE && value == 0.25f;
+        }
+        case GCHOICE:
+        {
+            Gchoice value{};
+            return gsamplechoice(wsId, 1, &value) == GERROR_NONE && value.choice == 3;
+        }
+        case GPICK:
+        {
+            Gqpick value{};
+            return gsamplepick(wsId, 1, &value) == GERROR_NONE
+                && value.status == GP_OK && value.pick.segment == 1;
+        }
+        case GISTRING:
+        {
+            char value[3]{};
+            return gsamplestring(wsId, 1, value, sizeof(value)) == GERROR_NONE
+                && std::string_view(value) == "ab";
+        }
+        default:
+            return false;
+        }
+    }
+};
+
+TEST_P(TestAed1024Input, requestsTheLogicalMeasure)
+{
+    enqueue(GREQUEST);
+
+    EXPECT_TRUE(requestedMeasure(GetParam().type));
+}
+
+TEST_P(TestAed1024Input, samplesTheLogicalMeasure)
+{
+    enqueue(GSAMPLE);
+
+    EXPECT_TRUE(sampledMeasure(GetParam().type));
+}
+
+TEST_P(TestAed1024Input, queuesTheSubscribedClass)
+{
+    enqueue(GEVENT);
+    Gevent event{};
+
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+
+    EXPECT_EQ(GetParam().type, event.inputClass);
+}
+
+INSTANTIATE_TEST_SUITE_P(Classes, TestAed1024Input, testing::Values(
+    AedInputCase{GLOCATOR, "Locator", gsetlocmode, nullptr},
+    AedInputCase{GISTROKE, "Stroke", gsetstrokemode, nullptr},
+    AedInputCase{GVALUATOR, "Valuator", gsetvalmode, "0.25"},
+    AedInputCase{GCHOICE, "Choice", gsetchoicemode, "3"},
+    AedInputCase{GPICK, "Pick", gsetpickmode, nullptr},
+    AedInputCase{GISTRING, "String", gsetstringmode, "ab"}),
+    [](const testing::TestParamInfo<AedInputCase> &info) { return info.param.name; });
 
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)
 {
