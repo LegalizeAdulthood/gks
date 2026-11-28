@@ -16,6 +16,7 @@ add_library(gks
     tek4014.cpp
     tek_color.cpp
     private/gks/character_terminal.h
+    private/gks/whizzard_wire.h
     private/gks/hp2648a.h
     private/gks/input_queue.h
     private/gks/marker.h
