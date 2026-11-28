@@ -103,6 +103,39 @@ TEST_F(TestAed1024, leavesTheFramebufferIntactOnClose)
     EXPECT_EQ("\r", stream->output);
 }
 
+TEST_F(TestAed1024, selectsANativeScaledCirclePastTheAed767Edge)
+{
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({950, 665}, pixels, nullptr, GMK_CIRCLE, 2, 4, 6));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("Q\x32\xb6\x99" "C\x04O\x06", 8), stream->output);
+}
+
+TEST_F(TestAed1024, leavesClippedCirclesToSharedStrokes)
+{
+    const Glimit clip{948, 960, 650, 690};
+    stream->output.clear();
+
+    EXPECT_FALSE(workstation->drawMarker({950, 665}, pixels, &clip, GMK_CIRCLE, 2, 4, 6));
+
+    ASSERT_TRUE(workstation->update());
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestAed1024, clipsAndConnectsNativeVectorsAtTheRightEdge)
+{
+    stream->output.clear();
+
+    workstation->polyline({{1000, 600}, {1040, 600}}, pixels, GLN_SOLID, 9, 1, nullptr);
+    workstation->polyline({{1023, 600}, {1010, 650}}, pixels, GLN_SOLID, 9, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("C\x09Q\x32\xe8\x58" "A\x32\xff\x58" "A\x32\xf2\x8a", 14),
+        stream->output);
+}
+
 TEST_F(TestAed1024, returnsTheVisibleRasterForADuplexConnection)
 {
     const std::optional<Gipoint> size = workstation->rasterSize();

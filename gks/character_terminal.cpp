@@ -322,15 +322,18 @@ public:
         const Gfloat scale = gks::workstationScale(transform);
         const bool dot = type == GMK_DOT;
         const Gfloat radius = dot ? 0.0f : deviceRadius / scale;
-        if ((!dot && size != 1.0f) || !containsExtent(transform.w, center, radius)
+        if (!containsExtent(transform.w, center, radius)
             || (clip && !containsExtent(*clip, center, radius)))
         {
             return false;
         }
 
         prepareOutput();
-        if (!protocol->drawMarker(gks::mapWorkstationPoint(center, transform,
-                scale), type, colorIndex, pending))
+        const Gpoint position = gks::mapWorkstationPoint(center, transform, scale);
+        const bool drawn = dot || size == 1.0f
+            ? protocol->drawMarker(position, type, colorIndex, pending)
+            : protocol->drawScaledMarker(position, type, colorIndex, deviceRadius, pending);
+        if (!drawn)
         {
             return false;
         }

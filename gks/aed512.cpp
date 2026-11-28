@@ -231,8 +231,21 @@ public:
         {
             return false;
         }
+        return drawNativeMarker(center, color, type == GMK_CIRCLE ? radius : 0, output);
+    }
+
+    bool drawScaledMarker(const Gpoint &center, Gint type, Gint color, Gfloat radius,
+        std::string &output) override
+    {
+        return profile.model == gks::aed::Model::Aed1024 && type == GMK_CIRCLE
+            && radius >= 1 && radius <= 127 && std::round(radius) == radius
+            && drawNativeMarker(center, color, static_cast<Gint>(radius), output);
+    }
+
+    bool drawNativeMarker(const Gpoint &center, Gint color, Gint radius, std::string &output)
+    {
         const Position position = point(center);
-        const Gint margin = type == GMK_CIRCLE ? radius : 0;
+        const Gint margin = radius;
         if (position[0] < margin || position[0] >= profile.raster.x - margin
             || position[1] < margin || position[1] >= profile.raster.y - margin)
         {
@@ -240,7 +253,7 @@ public:
         }
         suspendCursor(output);
         move(position, output);
-        if (type == GMK_DOT)
+        if (radius == 0)
         {
             output.push_back('T');
             gks::aed::appendByte(output, static_cast<unsigned int>(color));
