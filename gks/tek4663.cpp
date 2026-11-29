@@ -9,6 +9,7 @@
 #include <gks/polyline.h>
 
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <memory>
 #include <utility>
@@ -83,11 +84,43 @@ std::optional<Gipoint> parsePage(std::string_view &path)
     return vertical ? Gipoint{shortAxis, 4096} : Gipoint{4096, shortAxis};
 }
 
+struct MediaChange
+{
+    bool sheet = false;
+    std::optional<Gint> roll;
+};
+
+bool parseMediaChange(std::string_view &path, MediaChange &change)
+{
+    change.sheet = consumePrefix(path, "sheet-change:");
+    if (!consumePrefix(path, "roll="))
+    {
+        return true;
+    }
+    const std::size_t separator = path.find(':');
+    if (change.sheet || separator == std::string_view::npos)
+    {
+        return false;
+    }
+    Gint increments = 0;
+    const char *end = path.data() + separator;
+    const std::from_chars_result parsed = std::from_chars(path.data(), end, increments);
+    // The out-of-media sensor needs two sprocket holes (approximately two inches).
+    if (parsed.ec != std::errc{} || parsed.ptr != end || increments < 128 || increments > 65535)
+    {
+        return false;
+    }
+    change.roll = increments;
+    path.remove_prefix(separator + 1);
+    return true;
+}
+
 class Tek4663Protocol : public gks::TerminalProtocol
 {
 public:
     Tek4663Protocol(char address, Gipoint raster, bool native, std::array<Gcobundl, 3> inks,
-        bool circles) : address(address), raster(raster), native(native), inks(inks), circles(circles) {}
+        bool circles, MediaChange change)
+        : address(address), raster(raster), native(native), inks(inks), circles(circles), change(change) {}
 
     void open(std::string &output) override
     {
@@ -309,6 +342,14 @@ public:
         if (sheet.marked() || sheet.pending())
         {
             emitMove(position.current().value_or(Position{0, 0}), output);
+            if (change.roll)
+            {
+                control("BF" + std::to_string(*change.roll) + "\r", output);
+            }
+            if (change.sheet || change.roll)
+            {
+                control("BC", output);
+            }
         }
         control("F", output);
     }
@@ -464,6 +505,7 @@ private:
     const bool native;
     const std::array<Gcobundl, 3> inks;
     const bool circles;
+    const MediaChange change;
     std::array<Gint, 3> slots{0, 1, 2};
     mutable gks::PlotterSheet sheet;
     mutable gks::TerminalAttribute<Gint> pen;
@@ -507,10 +549,11 @@ std::unique_ptr<gks::Workstation> gks::openTek4663(const Gconn *connection)
         inks[2] = *second;
     }
     const bool circles = consumePrefix(path, "option31:");
-    if (!raster || !isPlotterCapturePath(path))
+    MediaChange change;
+    if (!raster || !parseMediaChange(path, change) || !isPlotterCapturePath(path))
     {
         return nullptr;
     }
     return openCharacterTerminal(openTerminalByteStream(path.data()),
-        std::make_unique<Tek4663Protocol>(address, *raster, native, inks, circles), raster);
+        std::make_unique<Tek4663Protocol>(address, *raster, native, inks, circles, change), raster);
 }

@@ -380,4 +380,41 @@ TEST_F(TestTek4663Capture, raisesThePenBeforeDeviceOff)
     ASSERT_GE(bytes.size(), sequence.size());
     EXPECT_EQ(sequence, std::string_view(bytes).substr(bytes.size() - sequence.size()));
 }
+
+TEST_F(TestTek4663Capture, writesTheOptionalRollAdvanceAtClose)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:roll=960:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint points[]{{0, 0}, {0.08f, 0.08f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+
+    closePlotter();
+
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "ABF960\x1a\x1b" "ABC\x1b" "AF"));
+}
+
+TEST_F(TestTek4663Capture, usesPageChangeForAnExplicitSheetJob)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("sheet-change:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint points[]{{0, 0}, {0.08f, 0.08f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+
+    closePlotter();
+
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "ABC\x1b" "AF"));
+}
+
+TEST_F(TestTek4663Capture, leavesTheRollStillWhenClearingUnsentWork)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("roll=960:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint points[]{{0, 0}, {0.08f, 0.08f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    closePlotter();
+
+    EXPECT_EQ(std::string::npos, capture().find("\x1b" "ABC"));
+}
 } // namespace
