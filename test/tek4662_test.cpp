@@ -742,4 +742,35 @@ TEST_F(TestTek4662, turnsOffThePromptWhenInputEnds)
     EXPECT_EQ("\x1b" "AK\x1b" "AL", stream->output);
 }
 
+
+TEST_F(TestTek4662Gks, sendsDigitizeForAnExplicitSample)
+{
+    gks::Tek4662Setup setup;
+    setup.locator = true;
+    setup.continuousLocator = true;
+    openPlotter(setup);
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    Gloc position{};
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &position));
+
+    EXPECT_EQ("\x1b" "AM", stream->output);
+}
+
+TEST_F(TestTek4662Gks, armsTheCallPanelForAnEvent)
+{
+    gks::Tek4662Setup setup;
+    setup.locator = true;
+    setup.continuousLocator = true;
+    openPlotter(setup);
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    Gevent event{};
+    stream->replies = {" !92  @\r"};
+
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b" "AK"));
+}
+
 } // namespace

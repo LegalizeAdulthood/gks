@@ -34,6 +34,7 @@ struct Tek4662Setup
     bool verifyPage = false;
     bool block = false;
     bool locator = false;
+    bool continuousLocator = false;
     char signature = 0;
     char prompt = 0;
     Tek4662ReplyEnd replyEnd = Tek4662ReplyEnd::Cr;

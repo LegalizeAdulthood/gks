@@ -113,6 +113,8 @@ bool parseSetup(std::string_view &path, gks::Tek4662Setup &setup)
     setup.verifyPage = consumePrefix(path, "verify:");
     setup.block = consumePrefix(path, "block:");
     setup.locator = consumePrefix(path, "locator:");
+    setup.continuousLocator = consumePrefix(path, "locator-modes:");
+    setup.locator = setup.locator || setup.continuousLocator;
     if (consumePrefix(path, "reply=none:"))
     {
         setup.replyEnd = gks::Tek4662ReplyEnd::None;
@@ -190,10 +192,28 @@ public:
     }
 
     bool supportsRequests() const override { return setup.locator; }
+    bool supportsContinuousInput() const override { return setup.continuousLocator && !setup.block; }
+    bool staysArmedAfterTrigger() const override { return inputMode == GEVENT; }
+
+    void pollInput(std::string &output) override
+    {
+        if (inputMode == GSAMPLE && inputPhase == InputPhase::Idle)
+        {
+            control("M", output);
+            inputPhase = InputPhase::Waiting;
+            inputDeadline = std::chrono::steady_clock::now() + setup.timeout;
+            inputPromptPending = setup.prompt != 0;
+        }
+    }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
         if (!setup.locator || prompt.function != GFN_REQUEST_LOCATOR)
+        {
+            return;
+        }
+        inputMode = prompt.mode;
+        if (inputMode == GSAMPLE)
         {
             return;
         }
@@ -219,7 +239,7 @@ public:
         using gks::InputEventKind;
         if (inputPhase == InputPhase::Trigger)
         {
-            inputPhase = InputPhase::Done;
+            inputPhase = inputMode == GEVENT ? InputPhase::Waiting : InputPhase::Done;
             return InputEvent{InputEventKind::Trigger, {}};
         }
         if (inputPhase != InputPhase::Waiting)
@@ -229,7 +249,7 @@ public:
         const std::optional<gks::Tek4662Reply> reply = gks::takeTek4662Reply(incoming, setup);
         if (!reply)
         {
-            if (std::chrono::steady_clock::now() >= inputDeadline)
+            if (inputMode != GEVENT && std::chrono::steady_clock::now() >= inputDeadline)
             {
                 return InputEvent{InputEventKind::Break, {}};
             }
@@ -249,17 +269,29 @@ public:
             return InputEvent{InputEventKind::Failed, {}};
         }
         position = {};
-        control("L", output);
-        inputPhase = InputPhase::Trigger;
+        if (inputMode == GSAMPLE)
+        {
+            inputPhase = InputPhase::Idle;
+        }
+        else
+        {
+            if (inputMode == GREQUEST)
+            {
+                control("L", output);
+            }
+            inputPhase = InputPhase::Trigger;
+            inputPromptPending = inputMode == GEVENT && setup.prompt != 0;
+        }
         return InputEvent{InputEventKind::Position, point};
     }
 
     void endInput(std::string &output) override
     {
-        if (inputPhase == InputPhase::Waiting)
+        if (inputMode == GEVENT || (inputMode == GREQUEST && inputPhase == InputPhase::Waiting))
         {
             control("L", output);
         }
+        inputMode = GREQUEST;
         inputPhase = InputPhase::Idle;
         position = {};
     }
@@ -689,6 +721,7 @@ private:
     bool graphOnWire = false;
     enum class InputPhase { Idle, Waiting, Trigger, Done };
     InputPhase inputPhase = InputPhase::Idle;
+    Gimode inputMode = GREQUEST;
     std::chrono::steady_clock::time_point inputDeadline;
     bool inputPromptPending = false;
     mutable gks::PlotterSheet sheet;
