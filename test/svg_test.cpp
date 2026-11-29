@@ -249,4 +249,36 @@ TEST_F(TestSvg, writesDecimalPointsUnderACommaLocale)
 
     EXPECT_NE(std::string::npos, capture().find("M25.25 "));
 }
+TEST_F(TestSvg, reusesAClipAfterDrawingUnderADifferentClip)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    Glimit bounded{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &bounded));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+
+    ASSERT_EQ(GERROR_NONE, gsetclip(GNOCLIP));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_EQ(2, count(file, "<clipPath "));
+    EXPECT_EQ(2, count(file, "url(#clip1)"));
+}
+
+TEST_F(TestSvg, leavesTheFrameEmptyForAHiddenStroke)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(line({0.5f, 2}, {2, 0.5f}));
+    close();
+
+    EXPECT_EQ(std::string::npos, capture().find("<path"));
+}
 } // namespace

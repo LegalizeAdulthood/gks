@@ -1,7 +1,9 @@
 #include <gks/file_output.h>
 #include <gks/polyline.h>
+#include <gks/postscript_bounds.h>
 #include <gks/svg.h>
 
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <limits>
@@ -46,6 +48,33 @@ std::vector<Gpoint> mapPath(const std::vector<Gpoint> &points, const Gtran &tran
     return path;
 }
 
+Glimit intersect(const Glimit &left, const Glimit &right)
+{
+    return {std::max(left.xmin, right.xmin), std::min(left.xmax, right.xmax),
+        std::max(left.ymin, right.ymin), std::min(left.ymax, right.ymax)};
+}
+
+bool usable(const Glimit &bounds)
+{
+    return bounds.xmin < bounds.xmax && bounds.ymin < bounds.ymax
+        && finite({bounds.xmin, bounds.ymin}) && finite({bounds.xmax, bounds.ymax});
+}
+
+bool equalBounds(const Glimit &left, const Glimit &right)
+{
+    return left.xmin == right.xmin && left.xmax == right.xmax
+        && left.ymin == right.ymin && left.ymax == right.ymax;
+}
+
+constexpr Glimit canvas{0, gks::svgCanvasSize, 0, gks::svgCanvasSize};
+
+void writeRect(std::ostream &out, const Glimit &bounds, std::string_view attributes = {})
+{
+    out << "<rect x=\"" << bounds.xmin << "\" y=\"" << bounds.ymin
+        << "\" width=\"" << bounds.xmax - bounds.xmin << "\" height=\""
+        << bounds.ymax - bounds.ymin << '"' << attributes << "/>\n";
+}
+
 void writePath(std::ostream &out, const std::vector<Gpoint> &path)
 {
     const char *command = "M";
@@ -69,19 +98,22 @@ public:
         : output(std::move(output)), nextFrame(std::move(nextFrame))
     {
         svgNumbers(body);
+        svgNumbers(defs);
     }
 
     std::optional<Gipoint> rasterSize() const override { return gks::svgRaster; }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
-        [[maybe_unused]] Gfloat widthScale, [[maybe_unused]] const Glimit *clip) override
+        [[maybe_unused]] Gfloat widthScale, const Glimit *clip) override
     {
         const std::vector<Gpoint> path = mapPath(points, transform);
-        if (path.size() < 2)
+        const std::optional<Glimit> bounds = clipBounds(transform, clip);
+        if (!bounds || path.size() < 2 || !gks::epsStrokeBounds(path, GLN_SOLID, 1, *bounds))
         {
             return;
         }
+        selectClip(*bounds);
         body << "<path fill=\"none\" stroke=\"#000000\" d=\"";
         writePath(body, path);
         body << "\"/>\n";
@@ -98,6 +130,51 @@ public:
     }
 
 private:
+    static std::optional<Glimit> clipBounds(const Gtran &transform, const Glimit *clip)
+    {
+        const Glimit window = clip ? intersect(transform.w, *clip) : transform.w;
+        if (!usable(window))
+        {
+            return std::nullopt;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint first = svgPoint({window.xmin, window.ymax}, transform, scale);
+        const Gpoint last = svgPoint({window.xmax, window.ymin}, transform, scale);
+        const Glimit bounds = intersect({first.x, last.x, first.y, last.y}, canvas);
+        return usable(bounds) ? std::optional<Glimit>{bounds} : std::nullopt;
+    }
+
+    void endClip()
+    {
+        if (activeClip)
+        {
+            body << "</g>\n";
+            activeClip = 0;
+        }
+    }
+
+    void selectClip(const Glimit &bounds)
+    {
+        const auto existing = std::find_if(clips.begin(), clips.end(), [&](const Glimit &item)
+        {
+            return equalBounds(item, bounds);
+        });
+        const std::size_t id = static_cast<std::size_t>(existing - clips.begin()) + 1;
+        if (existing == clips.end())
+        {
+            clips.push_back(bounds);
+            defs << "<clipPath id=\"clip" << id << "\" clipPathUnits=\"userSpaceOnUse\">\n";
+            writeRect(defs, bounds);
+            defs << "</clipPath>\n";
+        }
+        if (activeClip != id)
+        {
+            endClip();
+            body << "<g clip-path=\"url(#clip" << id << ")\">\n";
+            activeClip = id;
+        }
+    }
+
     bool commit()
     {
         if (!output)
@@ -109,7 +186,13 @@ private:
             return false;
         }
         std::ostream &file = output->stream();
-        file << documentStart << body.str() << "</svg>\n";
+        endClip();
+        file << documentStart;
+        if (!clips.empty())
+        {
+            file << "<defs>\n" << defs.str() << "</defs>\n";
+        }
+        file << body.str() << "</svg>\n";
         const bool written = static_cast<bool>(file);
         const bool closed = output->close();
         output.reset();
@@ -119,12 +202,17 @@ private:
         }
         ++frame;
         body.str({});
+        defs.str({});
+        clips.clear();
         return true;
     }
 
     std::unique_ptr<gks::FileOutput> output;
     gks::FileFrameFactory nextFrame;
     std::ostringstream body;
+    std::ostringstream defs;
+    std::vector<Glimit> clips;
+    std::size_t activeClip = 0;
     unsigned frame = 1;
 };
 } // namespace
