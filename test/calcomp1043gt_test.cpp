@@ -4,6 +4,7 @@
 #include <TestGKSOpen.h>
 #include <hp_test_stream.h>
 
+#include <algorithm>
 #include <filesystem>
 
 namespace
@@ -153,11 +154,11 @@ TEST(TestCalcompPciMotion, fitsTheLargestMoveInOneCommand)
 class TestCalcomp1043gt : public testing::Test
 {
 protected:
-    void open()
+    void open(gks::Calcomp1043gtSheet sheet = gks::calcomp1043gtDefaultSheet)
     {
         std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
         stream = sink.get();
-        workstation = gks::openCalcomp1043gtWithSink(std::move(sink));
+        workstation = gks::openCalcomp1043gtWithSink(std::move(sink), sheet);
         ASSERT_TRUE(workstation);
     }
 
@@ -202,5 +203,35 @@ TEST_F(TestCalcomp1043gt, leavesPaperUnmarked)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_TRUE(stream->output.empty());
+}
+TEST_F(TestCalcomp1043gt, clipsNativeVectorsBeforeMovingThePen)
+{
+    open();
+    const Glimit clip{5, 15, 0, 100};
+
+    line({0, 0}, {20, 0}, 1, GLN_SOLID, 1, &clip);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x02$!F%\"F*#\x03", stream->output);
+}
+
+TEST_F(TestCalcomp1043gt, travelsWithThePenRaisedBetweenDashes)
+{
+    open({{0, 0}, {100, 100}, 100, false});
+
+    line({0, 0}, {30, 0}, 1, GLN_DASHED);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x02$!\"F(#F%\"F(#F%\"F$#\x03", stream->output);
+}
+
+TEST_F(TestCalcomp1043gt, drawsAdditionalSpansForWideLines)
+{
+    open();
+
+    line({10, 50}, {80, 50}, 1, GLN_SOLID, 2);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_GT(std::count(stream->output.begin(), stream->output.end(), '"'), 1);
 }
 } // namespace

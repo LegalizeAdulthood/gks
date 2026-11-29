@@ -599,6 +599,9 @@ WorkstationType calcomp1043gtWorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_CALCOMP1043GT, size.x, size.y,
         gks::openCalcomp1043gt, {colors, GCOLOR, colors}, gks::calcomp1043gtInks.data());
     type.realizeColor = gks::realizeCalcomp1043gtInk;
+    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.lineFacilities.widths = 8;
+    type.description.lineFacilities.max_width = 8;
     type.description.displaySpaceSize = {GDC_METERS, gks::calcomp1043gtDefaultSheet.meters(), size};
     type.category = GOUTPUT;
     type.classification = GVECTOR;

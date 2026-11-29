@@ -1,5 +1,6 @@
 #include <gks/calcomp1043gt.h>
 #include <gks/plotter_pen.h>
+#include <gks/plotter_raster.h>
 
 #include <algorithm>
 #include <array>
@@ -102,8 +103,32 @@ public:
 
     void open([[maybe_unused]] std::string &output) override {}
 
-    void polyline(const std::vector<Gpoint> &devicePoints, [[maybe_unused]] Gint lineType,
+    void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint color, std::string &output, [[maybe_unused]] Gfloat width) override
+    {
+        const Gipoint size = sheet.raster();
+        const Glimit bounds{0, size.x - 1.0f, 0, size.y - 1.0f};
+        gks::forEachClippedPolyline(devicePoints, bounds, [&](const std::vector<Gpoint> &clipped) {
+            gks::forEachDashedPolyline(clipped, lineType,
+                [&](const std::vector<Gpoint> &path) { drawPath(path, color, output); },
+                static_cast<Gfloat>(nib()));
+        });
+    }
+
+    bool usesSoftwareLineWidths() const override { return true; }
+
+    bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
+    {
+        return gks::strokePlotterPolyline(points, transform, lineType, width, clip,
+            sheet.raster(), nib(), 8,
+            [&](const std::vector<Gpoint> &path) { drawPath(path, color, output); });
+    }
+
+private:
+    Gint nib() const { return std::max(1, sheet.stepsPerInch / 100); }
+
+    void drawPath(const std::vector<Gpoint> &devicePoints, Gint color, std::string &output)
     {
         if (devicePoints.size() < 2 || !selectPen(color, output))
         {
@@ -117,6 +142,7 @@ public:
         }
     }
 
+public:
     void setColor(Gint index, const Gcobundl &color,
         [[maybe_unused]] std::string &output) override
     {
