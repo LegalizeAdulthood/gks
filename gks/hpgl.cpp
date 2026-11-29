@@ -966,6 +966,11 @@ std::optional<gks::Ibm7372Connection> gks::parseIbm7372Connection(std::string_vi
     {
         return std::nullopt;
     }
+    options.locator = consumePrefix(address, "locator:");
+    if (options.locator && address.substr(0, 7) != "duplex:")
+    {
+        return std::nullopt;
+    }
     return Ibm7372Connection{*paper, options, address};
 }
 
@@ -987,8 +992,12 @@ std::unique_ptr<gks::Workstation> gks::openIbm7372(const Gconn *connection)
 std::unique_ptr<gks::Workstation> gks::openIbm7372WithSink(
     std::unique_ptr<TerminalByteSink> sink, HpglPaper paper, Ibm7372Options options)
 {
+    if (options.locator && (!sink || !sink->supportsRead()))
+    {
+        return nullptr;
+    }
     const Gipoint size = hpglRaster(paper);
-    HpglOptions profile;
+    HpglOptions profile{options.locator, options.locatorTimeout};
     profile.inks = options.inks;
     return openCharacterTerminal(std::move(sink),
         std::make_unique<HpglProtocol>(size, false, HpglModel::Ibm7372, profile), size);

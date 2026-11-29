@@ -25,11 +25,12 @@ TEST_F(TestIbm7372Type, registersAsAVectorWorkstation)
 class TestIbm7372 : public testing::Test
 {
 protected:
-    void open(gks::HpglPaper paper = gks::HpglPaper::A)
+    void open(gks::HpglPaper paper = gks::HpglPaper::A, gks::Ibm7372Options options = {})
     {
         std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        sink->duplex = options.locator;
         stream = sink.get();
-        workstation = gks::openIbm7372WithSink(std::move(sink), paper);
+        workstation = gks::openIbm7372WithSink(std::move(sink), paper, options);
         ASSERT_TRUE(workstation);
     }
 
@@ -415,12 +416,15 @@ TEST_F(TestIbm7372, clipsCellsAtTheLargeSheetBoundary)
 class TestIbm7372Gks : public TestGKSOpen
 {
 protected:
-    void openPlotter(gks::HpglPaper paper = gks::HpglPaper::A)
+    void openPlotter(gks::HpglPaper paper = gks::HpglPaper::A, bool locator = false)
     {
         gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
             std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            sink->duplex = locator;
             stream = sink.get();
-            return gks::openIbm7372WithSink(std::move(sink), paper);
+            gks::Ibm7372Options options;
+            options.locator = locator;
+            return gks::openIbm7372WithSink(std::move(sink), paper, options);
         });
         const Gint result = gopenws(wsId, nullptr, GWSTYPE_IBM7372);
         gks::setWorkstationFactoryForTest({});
@@ -573,5 +577,126 @@ TEST_P(TestIbm7372FamilyCredit, boundsTheSharedFamilyReply)
 INSTANTIATE_TEST_SUITE_P(ReferenceReplies, TestIbm7372FamilyCredit, testing::Values(
     FamilyCreditReply{"0", 0}, FamilyCreditReply{"1024", 1024},
     FamilyCreditReply{"1025", std::nullopt}, FamilyCreditReply{"10x", std::nullopt}));
+
+
+TEST(TestIbm7372ConnectionOptions, acceptsAnOptInDuplexLocator)
+{
+    constexpr std::string_view address = "paper=B:locator:duplex:COM1";
+
+    const std::optional<gks::Ibm7372Connection> connection = gks::parseIbm7372Connection(address);
+
+    ASSERT_TRUE(connection);
+    EXPECT_EQ("duplex:COM1", connection->transport);
+}
+
+TEST(TestIbm7372ConnectionOptions, rejectsLocatorOnAWriteOnlyCapture)
+{
+    constexpr std::string_view address = "locator:plot.plt";
+
+    const std::optional<gks::Ibm7372Connection> connection = gks::parseIbm7372Connection(address);
+
+    EXPECT_FALSE(connection);
+}
+
+struct Ibm7372LocatorSheet
+{
+    gks::HpglPaper paper;
+    Gfloat extent;
+    const char *point;
+    const char *trace;
+};
+
+void PrintTo(const Ibm7372LocatorSheet &sheet, std::ostream *output)
+{
+    *output << (sheet.paper == gks::HpglPaper::B ? "ANSI B" : "ANSI A");
+}
+
+class TestIbm7372Locator : public TestIbm7372Gks,
+    public testing::WithParamInterface<Ibm7372LocatorSheet>
+{
+protected:
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        const Ibm7372LocatorSheet &sheet = GetParam();
+        openPlotter(sheet.paper, true);
+        Glimit viewport{0, sheet.extent, 0, sheet.extent};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        stream->output.clear();
+        stream->replies = {"4\r", sheet.point};
+    }
+};
+
+TEST_P(TestIbm7372Locator, mapsThePanelPointBackToWorldSpace)
+{
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.25f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.6f, result.loc.position.y);
+}
+
+INSTANTIATE_TEST_SUITE_P(Sheets, TestIbm7372Locator, testing::Values(
+    Ibm7372LocatorSheet{gks::HpglPaper::A, 100, "25,60,0\r", "PU;PA50,50;DP;OS;OD;DC;PU;"},
+    Ibm7372LocatorSheet{gks::HpglPaper::B, 10000, "2500,6000,0\r", "PU;PA5000,5000;DP;OS;OD;DC;PU;"}));
+
+TEST_P(TestIbm7372Locator, restoresThePenUpAfterThePointReply)
+{
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_EQ(GetParam().trace, stream->output);
+}
+
+class TestIbm7372LocatorMode : public TestIbm7372Gks,
+    public testing::WithParamInterface<Gimode> {};
+
+TEST_P(TestIbm7372LocatorMode, offersRequestModeOnly)
+{
+    openPlotter(gks::HpglPaper::A, true);
+
+    const Gint status = gsetlocmode(wsId, 1, GetParam(), GNOECHO);
+
+    EXPECT_EQ(GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE, status);
+}
+
+INSTANTIATE_TEST_SUITE_P(Continuous, TestIbm7372LocatorMode, testing::Values(GSAMPLE, GEVENT));
+
+TEST_F(TestIbm7372, boundsAnUnansweredPanelRequest)
+{
+    gks::Ibm7372Options options;
+    options.locator = true;
+    options.locatorTimeout = std::chrono::milliseconds::zero();
+    open(gks::HpglPaper::A, options);
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+
+    const gks::InputEvent event = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Failed, event.kind);
+
+    input->end();
+}
+
+TEST_F(TestIbm7372, cancelsDigitizingAfterARejectedPointReply)
+{
+    gks::Ibm7372Options options;
+    options.locator = true;
+    open(gks::HpglPaper::B, options);
+    stream->output.clear();
+    stream->replies = {"4\r", "25,60,7\r"};
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+    ASSERT_EQ(gks::InputEventKind::Failed, input->read().kind);
+
+    input->end();
+
+    EXPECT_EQ("PU;DP;OS;OD;DC;PU;", stream->output);
+}
 
 } // namespace
