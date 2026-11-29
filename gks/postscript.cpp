@@ -172,6 +172,23 @@ void writePoint(std::ostream &out, Gpoint point)
     out << point.x << ' ' << point.y;
 }
 
+std::vector<Gpoint> mapPath(const std::vector<Gpoint> &points, const Gtran &transform)
+{
+    const Gfloat scale = gks::workstationScale(transform);
+    std::vector<Gpoint> path;
+    path.reserve(points.size());
+    for (Gpoint point : points)
+    {
+        const Gpoint mapped = gks::mapWorkstationPoint(point, transform, scale);
+        if (!finitePoint(mapped))
+        {
+            return {};
+        }
+        path.push_back(mapped);
+    }
+    return path;
+}
+
 void writePath(std::ostream &out, const std::vector<Gpoint> &path)
 {
     out << "newpath\n";
@@ -207,19 +224,8 @@ public:
         {
             return;
         }
-        const Gfloat scale = gks::workstationScale(transform);
-        std::vector<Gpoint> path;
-        path.reserve(points.size());
-        for (Gpoint point : points)
-        {
-            const Gpoint mapped = gks::mapWorkstationPoint(point, transform, scale);
-            if (!finitePoint(mapped))
-            {
-                return;
-            }
-            path.push_back(mapped);
-        }
-        if (selectClip(transform, clip))
+        const std::vector<Gpoint> path = mapPath(points, transform);
+        if (!path.empty() && selectClip(transform, clip))
         {
             selectColor(colorIndex);
             selectStroke(lineType, widthScale);
@@ -259,6 +265,22 @@ public:
         const Gfloat radius = type == GMK_DOT ? 0.5f : std::min(64.0f, deviceRadius * factor);
         body << "1 setlinewidth\n[] 0 setdash\n" << radius << ' ' << procedure << "\ngrestore\n";
         return true;
+    }
+
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        const std::vector<Gpoint> path = mapPath(area.points, transform);
+        if (path.size() < 3 || !selectClip(transform, area.clip ? &*area.clip : nullptr))
+        {
+            return;
+        }
+        selectColor(area.colorIndex);
+        if (area.interior == GHOLLOW)
+        {
+            selectStroke(GLN_SOLID, 1);
+        }
+        writePath(body, path);
+        body << "closepath\n" << (area.interior == GHOLLOW ? "stroke\n" : "eofill\n");
     }
 
     void drawText(const gks::Text &text, const Gtran &transform) override

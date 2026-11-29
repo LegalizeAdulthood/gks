@@ -33,6 +33,14 @@ protected:
         ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     }
 
+    void drawArea(Gflinter interior)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(interior));
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.25f},
+            {0.75f, 0.75f}, {0.25f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gfillarea(4, points));
+    }
+
     static std::size_t count(std::string_view document, std::string_view command)
     {
         std::size_t occurrences = 0;
@@ -383,5 +391,26 @@ TEST_F(TestPostScript, usesStrokesForVerticalText)
     close();
 
     EXPECT_GT(count(capture(), "stroke\n"), 0);
+}
+TEST_F(TestPostScript, fillsASolidNativePathUsingTheEvenOddRule)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(drawArea(GSOLID));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("closepath\neofill\n"));
+}
+
+TEST_F(TestPostScript, outlinesAHollowNativePath)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(drawArea(GHOLLOW));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("closepath\nstroke\n"));
 }
 } // namespace

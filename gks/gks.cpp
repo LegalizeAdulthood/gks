@@ -723,6 +723,8 @@ WorkstationType postScriptWorkstationType()
     lines.widths = 64;
     lines.max_width = 64;
     type.description.textFacilities = gks::terminalTextFacilities();
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID};
+    describeFill(type, {numOf(interiors), interiors, {0, nullptr}, 1});
     type.description.displaySpaceSize = {GDC_METERS,
         {(page.x - 1) * gks::metersPerPostScriptPoint,
             (page.y - 1) * gks::metersPerPostScriptPoint}, page};
