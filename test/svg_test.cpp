@@ -7,6 +7,7 @@
 #endif
 
 #include <TestGKSOpen.h>
+#include <postscript_test_output.h>
 
 #include <filesystem>
 #include <fstream>
@@ -24,6 +25,19 @@ protected:
     {
         const std::string connection = std::string(options) + path;
         const Gint status = gopenws(wsId, connection.c_str(), GWSTYPE_SVG);
+        opened = status == GERROR_NONE;
+        ASSERT_EQ(GERROR_NONE, status);
+    }
+
+    void openWithOutput(gks::FileFrameFactory nextFrame = {})
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection)
+        {
+            return gks::openSvgOutput(std::make_unique<postscript_test::ScriptedOutput>(outputState),
+                std::move(nextFrame));
+        });
+        const Gint status = gopenws(wsId, path.c_str(), GWSTYPE_SVG);
+        gks::setWorkstationFactoryForTest({});
         opened = status == GERROR_NONE;
         ASSERT_EQ(GERROR_NONE, status);
     }
@@ -145,6 +159,8 @@ protected:
     const std::string path = capturePath();
     bool opened = false;
     bool active = false;
+    postscript_test::OutputState outputState;
+    unsigned successorAttempts = 0;
 };
 
 TEST_F(TestSvg, registersAsVectorOutput)
@@ -867,5 +883,81 @@ TEST_F(TestSvg, writesOnePatternForRepeatedRetainedUpdates)
     const std::string file = capture();
     EXPECT_EQ(1, count(file, "<pattern "));
     EXPECT_EQ(1, count(file, "url(#pattern1)"));
+}
+TEST_F(TestSvg, reportsAnUpdateFlushFailure)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    outputState.failFlush = true;
+
+    const Gint status = gupdatews(wsId, GPOSTPONE);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closeResult());
+}
+
+TEST_F(TestSvg, latchesAPartialFrameWrite)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    outputState.remaining = 35;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gclearws(wsId, GCONDITIONALLY));
+    const std::string partial = outputState.bytes;
+    outputState.remaining = 10000;
+
+    const Gint status = closeResult();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+    EXPECT_EQ(partial, outputState.bytes);
+    EXPECT_TRUE(outputState.closed);
+}
+
+TEST_F(TestSvg, reportsFinalizationCloseFailure)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    outputState.failClose = true;
+
+    const Gint status = closeResult();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+}
+
+TEST_F(TestSvg, preservesAnExistingSuccessor)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    {
+        std::ofstream existing(successor(), std::ios::binary);
+        ASSERT_TRUE(existing << "prior document");
+    }
+
+    const Gint status = gclearws(wsId, GCONDITIONALLY);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+    EXPECT_EQ("prior document", capture(successor()));
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closeResult());
+}
+
+TEST_F(TestSvg, attemptsSuccessorCreationOnlyOnceAfterFailure)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput([this]([[maybe_unused]] unsigned number)
+    {
+        ++successorAttempts;
+        return std::unique_ptr<gks::FileOutput>{};
+    }));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gclearws(wsId, GCONDITIONALLY));
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closeResult());
+
+    EXPECT_EQ(1u, successorAttempts);
 }
 } // namespace

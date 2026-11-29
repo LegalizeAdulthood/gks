@@ -399,18 +399,40 @@ public:
 
     bool clear([[maybe_unused]] Gclrflag flag) override
     {
-        return body.str().empty() || commit();
+        return !failed && (body.tellp() == 0 || commit());
     }
 
     bool clearForRegeneration() override
     {
+        if (failed)
+        {
+            return false;
+        }
         resetPendingFrame();
         return true;
     }
 
+    bool update() override
+    {
+        if (!failed && output)
+        {
+            failed = !output->stream().flush();
+        }
+        return !failed;
+    }
+
     bool close() override
     {
-        return (frame > 1 && body.str().empty()) || commit();
+        if (failed)
+        {
+            if (output)
+            {
+                output->close();
+                output.reset();
+            }
+            return false;
+        }
+        return (frame > 1 && body.tellp() == 0) || commit();
     }
 
 private:
@@ -602,12 +624,13 @@ private:
 
     bool commit()
     {
-        if (!output)
+        if (!output && nextFrame)
         {
             output = nextFrame(frame);
         }
-        if (!output || !output->stream())
+        if (!output)
         {
+            failed = true;
             return false;
         }
         std::ostream &file = output->stream();
@@ -623,10 +646,11 @@ private:
             writeRect(file, canvas, " fill=\"" + color + '"');
         }
         file << body.str() << "</svg>\n";
-        const bool written = static_cast<bool>(file);
+        const bool written = body.good() && defs.good() && static_cast<bool>(file.flush());
         const bool closed = output->close();
         output.reset();
-        if (!written || !closed)
+        failed = !written || !closed;
+        if (failed)
         {
             return false;
         }
@@ -662,6 +686,7 @@ private:
     bool grayscale;
     gks::SvgPngEncoder encoder;
     unsigned frame = 1;
+    bool failed = false;
 };
 } // namespace
 
