@@ -5,6 +5,7 @@
 #include <gks/gkserror.h>
 
 #include <TestGKSOpen.h>
+#include <error.h>
 #include <hp_test_stream.h>
 
 #include <algorithm>
@@ -671,6 +672,74 @@ TEST_F(TestTek4662, neverRetransmitsWithoutACompleteAcknowledgement)
 
     EXPECT_FALSE(written);
     EXPECT_EQ(1U, std::count(stream->output.begin(), stream->output.end(), '('));
+}
+
+
+class TestTek4662Gks : public TestGKSOpen
+{
+protected:
+    void openPlotter(gks::Tek4662Setup setup)
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            sink->duplex = true;
+            stream = sink.get();
+            return gks::openTek4662WithSink(std::move(sink), setup);
+        });
+        const Gint status = gopenws(wsId, nullptr, GWSTYPE_TEK4662);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        opened = true;
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (opened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    static constexpr Gint wsId = 42;
+    Hp2393aStream *stream = nullptr;
+    bool opened = false;
+};
+
+TEST_F(TestTek4662Gks, mapsTheFrontPanelPositionToWorldSpace)
+{
+    gks::Tek4662Setup setup;
+    setup.locator = true;
+    openPlotter(setup);
+    Glimit viewport{0, 400, 0, 400};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    stream->replies = {" !9", "2  @\r"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.25f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.y);
+}
+
+TEST_F(TestTek4662, turnsOffThePromptWhenInputEnds)
+{
+    gks::Tek4662Setup setup;
+    setup.locator = true;
+    open(setup, true);
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+
+    input->end();
+
+    EXPECT_EQ("\x1b" "AK\x1b" "AL", stream->output);
 }
 
 } // namespace

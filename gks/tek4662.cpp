@@ -112,6 +112,7 @@ bool parseSetup(std::string_view &path, gks::Tek4662Setup &setup)
     setup.flagging = consumePrefix(path, "flagging:");
     setup.verifyPage = consumePrefix(path, "verify:");
     setup.block = consumePrefix(path, "block:");
+    setup.locator = consumePrefix(path, "locator:");
     if (consumePrefix(path, "reply=none:"))
     {
         setup.replyEnd = gks::Tek4662ReplyEnd::None;
@@ -153,6 +154,16 @@ public:
 
     bool writeOutput(gks::TerminalByteSink &sink, std::string_view bytes) override
     {
+        if (!writeCommands(sink, bytes))
+        {
+            return false;
+        }
+        return !std::exchange(inputPromptPending, false)
+            || gks::writeTerminalBytes(sink, {&setup.prompt, 1});
+    }
+
+    bool writeCommands(gks::TerminalByteSink &sink, std::string_view bytes)
+    {
         if (opened && setup.block)
         {
             return writeBlocks(sink, bytes);
@@ -176,6 +187,81 @@ public:
             && reply->first == (15 << 8) + 10
             && ((reply->second & 0x8000) != 0) == setup.option31
             && (!setup.firmware || (reply->second & 15) == setup.firmware);
+    }
+
+    bool supportsRequests() const override { return setup.locator; }
+
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        if (!setup.locator || prompt.function != GFN_REQUEST_LOCATOR)
+        {
+            return;
+        }
+        std::optional<Position> starting = position.current();
+        if (prompt.initialPosition && contains(bounds(), *prompt.initialPosition))
+        {
+            starting = quantize(*prompt.initialPosition);
+        }
+        position = {};
+        if (starting)
+        {
+            moveTo(*starting, output);
+        }
+        control("K", output);
+        inputPhase = InputPhase::Waiting;
+        inputDeadline = std::chrono::steady_clock::now() + setup.timeout;
+        inputPromptPending = setup.prompt != 0 && !setup.block;
+    }
+
+    std::optional<gks::InputEvent> decodeInput(std::string &incoming, std::string &output) override
+    {
+        using gks::InputEvent;
+        using gks::InputEventKind;
+        if (inputPhase == InputPhase::Trigger)
+        {
+            inputPhase = InputPhase::Done;
+            return InputEvent{InputEventKind::Trigger, {}};
+        }
+        if (inputPhase != InputPhase::Waiting)
+        {
+            return std::nullopt;
+        }
+        const std::optional<gks::Tek4662Reply> reply = gks::takeTek4662Reply(incoming, setup);
+        if (!reply)
+        {
+            if (std::chrono::steady_clock::now() >= inputDeadline)
+            {
+                return InputEvent{InputEventKind::Break, {}};
+            }
+            return std::nullopt;
+        }
+        if (reply->kind == gks::Tek4662ReplyKind::Invalid)
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+        if (reply->kind != gks::Tek4662ReplyKind::Point)
+        {
+            return InputEvent{InputEventKind::Idle, {}};
+        }
+        const Gpoint point{static_cast<Gfloat>(reply->first), static_cast<Gfloat>(reply->second)};
+        if (!contains(bounds(), point))
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+        position = {};
+        control("L", output);
+        inputPhase = InputPhase::Trigger;
+        return InputEvent{InputEventKind::Position, point};
+    }
+
+    void endInput(std::string &output) override
+    {
+        if (inputPhase == InputPhase::Waiting)
+        {
+            control("L", output);
+        }
+        inputPhase = InputPhase::Idle;
+        position = {};
     }
 
     void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint color,
@@ -601,6 +687,10 @@ private:
     std::string replies;
     bool opened = false;
     bool graphOnWire = false;
+    enum class InputPhase { Idle, Waiting, Trigger, Done };
+    InputPhase inputPhase = InputPhase::Idle;
+    std::chrono::steady_clock::time_point inputDeadline;
+    bool inputPromptPending = false;
     mutable gks::PlotterSheet sheet;
     mutable gks::TerminalAttribute<Position> position;
     mutable gks::TerminalAttribute<Position> alphaSize;
@@ -624,7 +714,8 @@ std::unique_ptr<gks::Workstation> gks::openTek4662(const Gconn *connection)
         return nullptr;
     }
     const bool duplex = path.substr(0, 7) == "duplex:";
-    if (!duplex && (setup.flagging || setup.verifyPage || setup.block || !isPlotterCapturePath(path)))
+    if (!duplex && (setup.flagging || setup.verifyPage || setup.block || setup.locator
+        || !isPlotterCapturePath(path)))
     {
         return nullptr;
     }
@@ -638,7 +729,7 @@ std::unique_ptr<gks::Workstation> gks::openTek4662WithSink(
     {
         return nullptr;
     }
-    if ((setup.verifyPage || setup.block) && (!sink || !sink->supportsRead()))
+    if ((setup.verifyPage || setup.block || setup.locator) && (!sink || !sink->supportsRead()))
     {
         return nullptr;
     }
