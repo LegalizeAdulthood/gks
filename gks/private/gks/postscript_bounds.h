@@ -1,0 +1,15 @@
+#pragma once
+
+#include <gks/gks.h>
+
+#include <optional>
+#include <vector>
+
+namespace gks
+{
+std::optional<Glimit> epsPolygonBounds(const std::vector<Gpoint> &path, const Glimit &clip);
+std::optional<Glimit> epsStrokeBounds(const std::vector<Gpoint> &path, Gint lineType,
+    Gfloat width, const Glimit &clip);
+std::optional<Glimit> epsMarkerBounds(Gpoint center, Gint type, Gfloat radius,
+    double radians, const Glimit &clip);
+}

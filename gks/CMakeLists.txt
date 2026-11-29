@@ -22,6 +22,8 @@ add_library(gks
     tek4663_serial.cpp
     private/gks/postscript.h
     postscript.cpp
+    postscript_bounds.cpp
+    private/gks/postscript_bounds.h
     private/gks/tek4662.h
     private/gks/tek4662_serial.h
     tek4662_serial.cpp

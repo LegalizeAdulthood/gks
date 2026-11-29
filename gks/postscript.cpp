@@ -1,4 +1,5 @@
 #include <gks/postscript.h>
+#include <gks/postscript_bounds.h>
 #include <gks/polyline.h>
 #include <gks/stroke_text.h>
 
@@ -433,7 +434,17 @@ public:
         {
             selectColor(colorIndex);
             selectStroke(lineType, widthScale);
-            includeMark(pointBounds(path, *activeWidth / 2));
+            if (encapsulated)
+            {
+                if (!includeInk(gks::epsStrokeBounds(path, lineType, *activeWidth, *activeClip)))
+                {
+                    return;
+                }
+            }
+            else
+            {
+                includeMark(pointBounds(path, *activeWidth / 2));
+            }
             writePath(body, path);
             body << "stroke\n";
         }
@@ -456,22 +467,33 @@ public:
             return true;
         }
 
+        const Gfloat radius = type == GMK_DOT ? 0.5f : std::min(64.0f, deviceRadius * factor);
+        const double radians = std::atan2(-static_cast<double>(markerUp.x),
+            static_cast<double>(markerUp.y));
+        if (encapsulated)
+        {
+            if (!includeInk(gks::epsMarkerBounds(position, type, radius, radians, *activeClip)))
+            {
+                return true;
+            }
+        }
+        else
+        {
+            const Gfloat reach = (type == GMK_STAR || type == GMK_DIAGONAL_CROSS)
+                ? radius * std::sqrt(2.0f) : radius;
+            includeMark({position.x - reach - 0.5f, position.x + reach + 0.5f,
+                position.y - reach - 0.5f, position.y + reach + 0.5f});
+        }
+
         selectColor(colorIndex);
         body << "gsave\n";
         writePoint(body, position);
         body << " translate\n";
-        if (markerUp.x != 0 || markerUp.y < 0)
+        if (radians != 0)
         {
             constexpr double degreesPerRadian = 57.29577951308232;
-            const double radians = std::atan2(-static_cast<double>(markerUp.x),
-                static_cast<double>(markerUp.y));
             body << radians * degreesPerRadian << " rotate\n";
         }
-        const Gfloat radius = type == GMK_DOT ? 0.5f : std::min(64.0f, deviceRadius * factor);
-        const Gfloat reach = (type == GMK_STAR || type == GMK_DIAGONAL_CROSS)
-            ? radius * std::sqrt(2.0f) : radius;
-        includeMark({position.x - reach - 0.5f, position.x + reach + 0.5f,
-            position.y - reach - 0.5f, position.y + reach + 0.5f});
         body << "1 setlinewidth\n[] 0 setdash\n" << radius << ' ' << procedure << "\ngrestore\n";
         return true;
     }
@@ -770,6 +792,16 @@ private:
         {
             body << ' ' << color.green << ' ' << color.blue << " setrgbcolor\n";
         }
+    }
+
+    bool includeInk(const std::optional<Glimit> &bounds)
+    {
+        if (!bounds)
+        {
+            return false;
+        }
+        include(pageBounds, *bounds);
+        return true;
     }
 
     void includeMark(const Glimit &bounds)

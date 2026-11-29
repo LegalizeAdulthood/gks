@@ -225,7 +225,7 @@ TEST_F(TestEps, rotatesTheLandscapeDrawingInEpsCoordinates)
 
     const std::string file = capture();
     EXPECT_NE(std::string::npos, file.find("543 0 translate\n90 rotate\n"));
-    EXPECT_NE(std::string::npos, file.find("%%BoundingBox: 492 24 494 76\n"));
+    EXPECT_NE(std::string::npos, file.find("%%BoundingBox: 492 25 494 75\n"));
 }
 
 TEST_F(TestEps, usesTheSharedGrayscaleRealization)
@@ -238,5 +238,54 @@ TEST_F(TestEps, usesTheSharedGrayscaleRealization)
     EXPECT_FLOAT_EQ(0.3f, ink.red);
     EXPECT_FLOAT_EQ(ink.red, ink.green);
     EXPECT_FLOAT_EQ(ink.red, ink.blue);
+}
+TEST_F(TestEps, boundsAButtCappedStrokeAtItsEndpoints)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(setViewport({0, 100, 0, 100}));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.5f}, {0.75f, 0.5f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 25 49 75 51\n"));
+}
+
+TEST_F(TestEps, omitsAStrokeThatMissesTheClip)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(line({0.5f, 2}, {2, 0.5f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 0 0 0 0\n"));
+}
+
+TEST_F(TestEps, excludesTheTrailingDashGapFromBounds)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(setViewport({0, 100, 0, 100}));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.5f}, {0.5f, 0.5f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 25 49 46 51\n"));
+}
+
+TEST_F(TestEps, boundsTheActualDiagonalMarkerStroke)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(setViewport({0, 100, 0, 100}));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DIAGONAL_CROSS));
+    Gpoint center[]{{0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, center));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 46 46 54 54\n"));
 }
 } // namespace
