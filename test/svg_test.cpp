@@ -325,4 +325,48 @@ TEST_F(TestSvg, placesColorZeroUnderTheDrawing)
     ASSERT_NE(std::string::npos, background);
     EXPECT_LT(background, file.find("<path"));
 }
+TEST_F(TestSvg, emitsWidthScaledNativeDashes)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(2));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("stroke-width=\"2\""));
+    EXPECT_NE(std::string::npos, file.find("stroke-dasharray=\"16 10\""));
+}
+
+TEST_F(TestSvg, reusesTheLineStyleForSuccessivePaths)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_EQ(2, count(file, "<path "));
+    EXPECT_EQ(1, count(file, "stroke-width="));
+}
+
+TEST_F(TestSvg, returnsToASolidLine)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DOTTED));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_SOLID));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_EQ(1, count(file, "stroke-dasharray="));
+    EXPECT_NE(std::string::npos, file.find("</g>\n<g fill=\"none\""));
+}
 } // namespace

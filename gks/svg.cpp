@@ -106,6 +106,13 @@ void svgNumbers(std::ostream &out)
     out << std::setprecision(std::numeric_limits<Gfloat>::max_digits10);
 }
 
+struct LineStyle
+{
+    std::string color;
+    Gfloat width;
+    Gint type;
+};
+
 class SvgWorkstation : public gks::Workstation
 {
 public:
@@ -120,17 +127,20 @@ public:
     std::optional<Gipoint> rasterSize() const override { return gks::svgRaster; }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        [[maybe_unused]] Gint lineType, Gint colorIndex,
-        [[maybe_unused]] Gfloat widthScale, const Glimit *clip) override
+        Gint lineType, Gint colorIndex,
+        Gfloat widthScale, const Glimit *clip) override
     {
         const std::vector<Gpoint> path = mapPath(points, transform);
         const std::optional<Glimit> bounds = clipBounds(transform, clip);
-        if (!bounds || path.size() < 2 || !gks::epsStrokeBounds(path, GLN_SOLID, 1, *bounds))
+        const Gfloat width = std::isfinite(widthScale) ? std::clamp(widthScale, 1.0f, 64.0f) : 1.0f;
+        if (!bounds || path.size() < 2 || !gks::epsStrokeBounds(path, lineType, width, *bounds))
         {
             return;
         }
         selectClip(*bounds);
-        body << "<path fill=\"none\" stroke=\"" << colorHex(realizedColor(colorIndex)) << "\" d=\"";
+        const std::string color = colorHex(realizedColor(colorIndex));
+        selectLineStyle({color, width, lineType});
+        body << "<path d=\"";
         writePath(body, path);
         body << "\"/>\n";
     }
@@ -176,8 +186,44 @@ private:
         return usable(bounds) ? std::optional<Glimit>{bounds} : std::nullopt;
     }
 
+    void endLineStyle()
+    {
+        if (activeLine)
+        {
+            body << "</g>\n";
+            activeLine.reset();
+        }
+    }
+
+    void selectLineStyle(const LineStyle &style)
+    {
+        if (activeLine && activeLine->color == style.color && activeLine->width == style.width
+            && activeLine->type == style.type)
+        {
+            return;
+        }
+        endLineStyle();
+        body << "<g fill=\"none\" stroke=\"" << style.color << "\" stroke-width=\""
+            << style.width << "\" stroke-linecap=\"butt\" stroke-linejoin=\"round\"";
+        const std::initializer_list<Gint> dash = gks::lineDashPattern(style.type);
+        if (dash.size() > 0)
+        {
+            body << " stroke-dasharray=\"";
+            const char *separator = "";
+            for (Gint length : dash)
+            {
+                body << separator << length * style.width;
+                separator = " ";
+            }
+            body << '"';
+        }
+        body << ">\n";
+        activeLine = style;
+    }
+
     void endClip()
     {
+        endLineStyle();
         if (activeClip)
         {
             body << "</g>\n";
@@ -255,6 +301,7 @@ private:
     std::ostringstream defs;
     std::vector<Glimit> clips;
     std::size_t activeClip = 0;
+    std::optional<LineStyle> activeLine;
     std::optional<std::string> background;
     std::vector<Gcobundl> palette = gks::makeWorkstationColorTable(gks::postScriptColorCount,
         gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()));
