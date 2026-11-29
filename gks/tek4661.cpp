@@ -76,7 +76,7 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
-        const Glimit bounds{0, gks::tek4661Raster.x - 1.0f, 0, gks::tek4661Raster.y - 1.0f};
+        const Glimit bounds = drawingBounds();
         gks::forEachClippedPolyline(devicePoints, bounds, [&](const std::vector<Gpoint> &path) {
             gks::forEachDashedPolyline(path, lineType,
                 [&](const std::vector<Gpoint> &dash) { drawPath(dash, colorIndex, output); },
@@ -92,6 +92,24 @@ public:
         return gks::strokePlotterPolyline(points, transform, lineType, width, clip,
             gks::tek4661Raster, gks::tek4661NibSteps, gks::tek4661MaxLineWidth,
             [&](const std::vector<Gpoint> &stroke) { drawPath(stroke, color, output); });
+    }
+
+    bool drawMarker(const Gpoint &point, Gint type, Gint color, std::string &output) override
+    {
+        if (type != GMK_DOT)
+        {
+            return false;
+        }
+        const Glimit bounds = drawingBounds();
+        if (color == 1 && point.x >= bounds.xmin && point.x <= bounds.xmax
+            && point.y >= bounds.ymin && point.y <= bounds.ymax)
+        {
+            setPenUp(true, output);
+            moveTo(point, output);
+            setPenUp(false, output);
+            setPenUp(true, output);
+        }
+        return true;
     }
 
     gks::ColorRead realizedColors(Gint first, std::size_t count, Gcobundl *colors) const override
@@ -118,6 +136,11 @@ public:
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
+    static constexpr Glimit drawingBounds()
+    {
+        return {0, gks::tek4661Raster.x - 1.0f, 0, gks::tek4661Raster.y - 1.0f};
+    }
+
     char addressDigit() const { return static_cast<char>('0' + setup.addressGroup); }
 
     void remote(Gint function, std::string &output) const

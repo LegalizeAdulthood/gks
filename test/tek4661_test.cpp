@@ -307,4 +307,35 @@ TEST_F(TestTek4661, leavesThePaperIndexUnmarked)
     EXPECT_TRUE(stream->output.empty());
 }
 
+
+TEST_F(TestTek4661, drawsADotWithAPenDownAndPenUpPair)
+{
+    open();
+
+    ASSERT_TRUE(workstation->drawMarker({10, 20}, coordinates, nullptr, GMK_DOT, 1, 1, 3));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\nREMOTE 34\n", stream->output);
+}
+
+TEST_F(TestTek4661, clipsDotsBeyondThePhysicalGrid)
+{
+    open();
+    const Gtran edge{{0, 100, 0, 100}, {2990, 3090, 0, 100}};
+
+    workstation->drawMarker({20, 30}, edge, nullptr, GMK_DOT, 1, 1, 3);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestTek4661, leavesScaledMarkerOutlinesToTheVectorRenderer)
+{
+    open();
+
+    const bool native = workstation->drawMarker({20, 30}, coordinates, nullptr, GMK_PLUS, 2, 1, 6);
+
+    EXPECT_FALSE(native);
+}
+
 } // namespace
