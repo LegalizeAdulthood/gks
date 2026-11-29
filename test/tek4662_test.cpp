@@ -1,8 +1,10 @@
 #include <gks/gks.h>
 #include <gks/tek_coordinates.h>
+#include <gks/tek4662.h>
 #include <gks/gkserror.h>
 
 #include <TestGKSOpen.h>
+#include <hp_test_stream.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -116,6 +118,65 @@ TEST(TestTek4662Coordinates, packsTheInclusivePageEndpoint)
     gks::appendTekCoordinate(4095, 2730, true, false, bytes);
 
     EXPECT_EQ("5kj?_", bytes);
+}
+
+
+constexpr char graphMode = '\x1d';
+
+class TestTek4662 : public testing::Test
+{
+protected:
+    void open(gks::Tek4662Setup setup = {}, bool duplex = false)
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        stream->duplex = duplex;
+        workstation = gks::openTek4662WithSink(std::move(sink), setup);
+        ASSERT_TRUE(workstation);
+        stream->output.clear();
+    }
+
+    void line(Gpoint first, Gpoint last, Gint type = GLN_SOLID, Gint color = 1, Gfloat width = 1)
+    {
+        workstation->polyline({first, last}, coordinates, type, color, width, nullptr);
+    }
+
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+};
+
+TEST_F(TestTek4662, keepsAConnectedPathInGraphMode)
+{
+    open();
+
+    line({0, 0}, {4, 4});
+    line({4, 4}, {8, 8});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string(1, graphMode) + " `` @ `a A `b B", stream->output);
+}
+
+TEST_F(TestTek4662, startsADisconnectedPathWithAMove)
+{
+    open();
+
+    line({0, 0}, {4, 4});
+    line({8, 8}, {12, 12});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(2, std::count(stream->output.begin(), stream->output.end(), graphMode));
+}
+
+TEST_F(TestTek4662, ignoresAPathTouchingOnlyThePageCorner)
+{
+    open();
+    const Gtran shifted{{0, 100, 0, 100}, {-10, 90, -10, 90}};
+
+    workstation->polyline({{5, 15}, {15, 5}}, shifted, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
 }
 
 } // namespace

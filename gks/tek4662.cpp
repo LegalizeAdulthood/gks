@@ -1,6 +1,11 @@
 #include <gks/plotter_capture.h>
+#include <gks/polyline.h>
+#include <gks/tek_coordinates.h>
 #include <gks/tek4662.h>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <utility>
 
 namespace
@@ -36,15 +41,65 @@ public:
 
     void open(std::string &output) override { control("E", output); }
 
-    void polyline([[maybe_unused]] const std::vector<Gpoint> &points,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint color,
-        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat width) override {}
+    void polyline(const std::vector<Gpoint> &points, [[maybe_unused]] Gint lineType,
+        Gint color, std::string &output, [[maybe_unused]] Gfloat width) override
+    {
+        gks::forEachClippedPolyline(points, bounds(),
+            [&](const std::vector<Gpoint> &path) { drawPath(path, color, output); });
+    }
+
+    void outputCompleted(bool written) override { position.outputCompleted(written); }
 
     void clear([[maybe_unused]] std::string &output) override {}
     void close([[maybe_unused]] std::string &output) override {}
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
+    using Position = std::array<Gint, 2>;
+
+    static Glimit bounds()
+    {
+        return {0, gks::tek4662Raster.x - 1.0f, 0, gks::tek4662Raster.y - 1.0f};
+    }
+
+    static Position quantize(Gpoint point)
+    {
+        return {static_cast<Gint>(std::lround(point.x)), static_cast<Gint>(std::lround(point.y))};
+    }
+
+    void address(const Position &point, std::string &output) const
+    {
+        gks::appendTekCoordinate(point[0], point[1], true, false, output);
+    }
+
+    void drawPath(const std::vector<Gpoint> &path, Gint color, std::string &output)
+    {
+        if (path.size() < 2 || color != 1)
+        {
+            return;
+        }
+        const Position start = quantize(path.front());
+        const auto firstDraw = std::find_if(path.begin() + 1, path.end(),
+            [&](Gpoint point) { return quantize(point) != start; });
+        if (firstDraw == path.end())
+        {
+            return;
+        }
+        if (position.select(start))
+        {
+            output.push_back('\x1d');
+            address(start, output);
+        }
+        for (auto point = firstDraw; point != path.end(); ++point)
+        {
+            const Position next = quantize(*point);
+            if (position.select(next))
+            {
+                address(next, output);
+            }
+        }
+    }
+
     void control(std::string_view command, std::string &output) const
     {
         output.push_back('\x1b');
@@ -53,6 +108,7 @@ private:
     }
 
     const gks::Tek4662Setup setup;
+    mutable gks::TerminalAttribute<Position> position;
 };
 } // namespace
 
