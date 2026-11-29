@@ -24,6 +24,11 @@ std::optional<Tek4662Reply> takeTek4662Reply(std::string &bytes, const Tek4662Se
 std::optional<Tek4662Reply> readTek4662Reply(TerminalByteSink &sink, std::string &bytes,
     const Tek4662Setup &setup);
 
+std::string frameTekPlotterBlock(char address, std::string_view payload,
+    std::size_t payloadLimit, bool ignoreDel);
+std::optional<std::vector<std::string>> splitTekPlotterBlocks(std::string_view bytes,
+    bool &graph, std::size_t payloadLimit, char argumentEnd);
+
 std::string frameTek4662Block(char address, std::string_view payload, bool ignoreDel = false);
 std::optional<std::vector<std::string>> splitTek4662Blocks(std::string_view bytes, bool &graph);
 

@@ -4,7 +4,7 @@ namespace
 {
 constexpr std::size_t maxPayload = 113;
 
-std::size_t commandSize(std::string_view bytes, bool &graph)
+std::size_t commandSize(std::string_view bytes, bool &graph, char argumentEnd)
 {
     switch (bytes.front())
     {
@@ -17,7 +17,11 @@ std::size_t commandSize(std::string_view bytes, bool &graph)
         {
             return 3;
         }
-        if (const std::size_t end = bytes.find('\x1a', 3); end != std::string_view::npos)
+        if (bytes.substr(2, 2) == "BC" || bytes.substr(2, 2) == "CV")
+        {
+            return 4;
+        }
+        if (const std::size_t end = bytes.find(argumentEnd, 3); end != std::string_view::npos)
         {
             return end + 1;
         }
@@ -34,9 +38,10 @@ std::size_t commandSize(std::string_view bytes, bool &graph)
 }
 } // namespace
 
-std::string gks::frameTek4662Block(char address, std::string_view payload, bool ignoreDel)
+std::string gks::frameTekPlotterBlock(char address, std::string_view payload,
+    std::size_t payloadLimit, bool ignoreDel)
 {
-    if (payload.size() > maxPayload || address < 'A' || address > 'D')
+    if (payload.size() > payloadLimit || address < 'A' || address > 'H')
     {
         return {};
     }
@@ -59,18 +64,29 @@ std::string gks::frameTek4662Block(char address, std::string_view payload, bool 
     return block + std::to_string(checksum) + '\r';
 }
 
+std::string gks::frameTek4662Block(char address, std::string_view payload, bool ignoreDel)
+{
+    return address <= 'D' ? frameTekPlotterBlock(address, payload, maxPayload, ignoreDel) : std::string{};
+}
+
 std::optional<std::vector<std::string>> gks::splitTek4662Blocks(std::string_view bytes, bool &graph)
+{
+    return splitTekPlotterBlocks(bytes, graph, maxPayload, '\x1a');
+}
+
+std::optional<std::vector<std::string>> gks::splitTekPlotterBlocks(std::string_view bytes,
+    bool &graph, std::size_t payloadLimit, char argumentEnd)
 {
     std::vector<std::string> payloads;
     bool nextGraph = graph;
     while (!bytes.empty())
     {
-        const std::size_t count = commandSize(bytes, nextGraph);
-        if (!count || count > maxPayload || count > bytes.size())
+        const std::size_t count = commandSize(bytes, nextGraph, argumentEnd);
+        if (!count || count > payloadLimit || count > bytes.size())
         {
             return std::nullopt;
         }
-        if (payloads.empty() || payloads.back().size() + count > maxPayload)
+        if (payloads.empty() || payloads.back().size() + count > payloadLimit)
         {
             payloads.emplace_back();
         }

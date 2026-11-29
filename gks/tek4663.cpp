@@ -128,6 +128,7 @@ struct Connection
     bool flagging = false;
     bool duplex = false;
     bool verify = false;
+    Gint blockSize = 0;
     char signature = 0;
     char prompt = 0;
     std::string_view ending = "\r";
@@ -145,6 +146,27 @@ bool parseReplyCharacter(std::string_view &path, std::string_view prefix, char &
     }
     value = path.front();
     path.remove_prefix(2);
+    return true;
+}
+
+bool parseBlockSize(std::string_view &path, Gint &size)
+{
+    if (!consumePrefix(path, "block="))
+    {
+        return true;
+    }
+    const std::size_t separator = path.find(':');
+    if (separator == std::string_view::npos)
+    {
+        return false;
+    }
+    const char *end = path.data() + separator;
+    const std::from_chars_result result = std::from_chars(path.data(), end, size);
+    if (result.ec != std::errc{} || result.ptr != end || size < 16 || size > 512)
+    {
+        return false;
+    }
+    path.remove_prefix(separator + 1);
     return true;
 }
 
@@ -184,6 +206,10 @@ std::optional<Connection> parseConnection(std::string_view &path)
     }
     settings.flagging = consumePrefix(path, "flagging:");
     settings.verify = consumePrefix(path, "verify:");
+    if (!parseBlockSize(path, settings.blockSize))
+    {
+        return std::nullopt;
+    }
     if (consumePrefix(path, "reply=cr-eot:"))
     {
         settings.ending = "\r\x04";
@@ -198,7 +224,7 @@ std::optional<Connection> parseConnection(std::string_view &path)
         return std::nullopt;
     }
     settings.duplex = path.substr(0, 7) == "duplex:";
-    if (((settings.flagging || settings.verify || settings.signature || settings.prompt) && !settings.duplex)
+    if (((settings.flagging || settings.verify || settings.blockSize || settings.signature || settings.prompt) && !settings.duplex)
         || ((settings.verify || (settings.duplex && settings.change.roll)) && !settings.native))
     {
         return std::nullopt;
@@ -224,10 +250,18 @@ public:
             control("BV0\r", output);
             control("BO0\r", output);
         }
+        if (serial.blockSize)
+        {
+            control("H" + std::to_string(serial.blockSize) + "\r", output);
+        }
     }
 
     bool writeOutput(gks::TerminalByteSink &sink, std::string_view bytes) override
     {
+        if (started && serial.blockSize)
+        {
+            return writeBlocks(sink, bytes);
+        }
         if (!gks::writeTerminalBytes(sink, bytes))
         {
             return false;
@@ -460,6 +494,80 @@ public:
     }
 
 private:
+    enum class Acknowledgement { Accepted, Rejected, Invalid };
+
+    Acknowledgement blockReply(gks::TerminalByteSink &sink)
+    {
+        if (native)
+        {
+            const std::optional<gks::Tek4663Reply> reply = readAscii(sink);
+            if (reply && reply->kind == gks::Tek4663ReplyKind::Accepted)
+            {
+                return Acknowledgement::Accepted;
+            }
+            return reply && reply->kind == gks::Tek4663ReplyKind::Rejected
+                ? Acknowledgement::Rejected : Acknowledgement::Invalid;
+        }
+        gks::Tek4662Setup replySetup;
+        replySetup.signature = serial.signature;
+        replySetup.prompt = serial.prompt;
+        replySetup.replyEnd = serial.ending.empty() ? gks::Tek4662ReplyEnd::None
+            : serial.ending.size() == 1 ? gks::Tek4662ReplyEnd::Cr : gks::Tek4662ReplyEnd::CrEot;
+        const std::optional<gks::Tek4662Reply> reply =
+            gks::readTek4662Reply(sink, replyBytes, replySetup);
+        if (!reply || !reply->messageEnd)
+        {
+            return Acknowledgement::Invalid;
+        }
+        if (reply->kind == gks::Tek4662ReplyKind::Accepted)
+        {
+            return Acknowledgement::Accepted;
+        }
+        return reply->kind == gks::Tek4662ReplyKind::Rejected
+            ? Acknowledgement::Rejected : Acknowledgement::Invalid;
+    }
+
+    bool sendBlock(gks::TerminalByteSink &sink, std::string_view payload)
+    {
+        const std::string frame = gks::frameTekPlotterBlock(address, payload, serial.blockSize, false);
+        for (Gint attempt = 0; attempt < 3; ++attempt)
+        {
+            if (!gks::writeTerminalBytes(sink, frame))
+            {
+                return false;
+            }
+            switch (blockReply(sink))
+            {
+            case Acknowledgement::Accepted: return true;
+            case Acknowledgement::Rejected: break;
+            case Acknowledgement::Invalid: return false;
+            }
+        }
+        return false;
+    }
+
+    bool writeBlocks(gks::TerminalByteSink &sink, std::string_view bytes)
+    {
+        std::string off;
+        control("F", off);
+        const bool closing = bytes.size() >= off.size()
+            && bytes.substr(bytes.size() - off.size()) == off;
+        if (closing)
+        {
+            bytes.remove_suffix(off.size());
+        }
+        bool graph = graphOnWire;
+        const std::optional<std::vector<std::string>> blocks =
+            gks::splitTekPlotterBlocks(bytes, graph, serial.blockSize, '\x1a');
+        if (!blocks || !std::all_of(blocks->begin(), blocks->end(),
+                [&](const std::string &payload) { return sendBlock(sink, payload); }))
+        {
+            return false;
+        }
+        graphOnWire = graph;
+        return !closing || gks::writeTerminalBytes(sink, off);
+    }
+
     std::optional<gks::Tek4663Reply> readAscii(gks::TerminalByteSink &sink)
     {
         if (serial.prompt && replyBytes.find(',') == std::string::npos
@@ -688,6 +796,7 @@ private:
     const MediaChange change;
     const Connection serial;
     bool started = false;
+    bool graphOnWire = false;
     std::string replyBytes;
     std::array<Gint, 3> slots{0, 1, 2};
     mutable gks::PlotterSheet sheet;

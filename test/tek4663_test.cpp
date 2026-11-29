@@ -508,4 +508,33 @@ TEST(TestTek4663Replies, rejectsOutOfMediaInTheLiveRollProfile)
 
     EXPECT_FALSE(plotter);
 }
+
+TEST_F(TestTek4663Serial, retriesOneExplicitlyRejectedBlock)
+{
+    ASSERT_NO_FATAL_FAILURE(open("format=2:block=128:duplex:"));
+    stream->output.clear();
+    stream->replies = {"I\r", "A\r"};
+    line({0, 0}, {8, 8});
+
+    ASSERT_TRUE(workstation->update());
+
+    const std::string &wire = stream->output;
+    ASSERT_FALSE(wire.empty());
+    ASSERT_EQ(0, wire.size() % 2);
+    const std::string block = wire.substr(0, wire.size() / 2);
+    EXPECT_EQ(block + block, wire);
+}
+
+TEST_F(TestTek4663Serial, buildsChecksummedBlocksForAddressH)
+{
+    ASSERT_NO_FATAL_FAILURE(open("address=H:format=2:block=128:duplex:"));
+    stream->output.clear();
+    stream->replies = {"A\r"};
+    line({0, 0}, {8, 8});
+
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b" "H(\x1b" "HBP1\x1a\x1b" "HBL0\x1a\x1b" "HX0,0\x1a\x1b" "HY8,8\x1a\x1b" "H)1538\r",
+        stream->output);
+}
 } // namespace
