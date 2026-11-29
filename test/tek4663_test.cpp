@@ -85,7 +85,7 @@ TEST_F(TestTek4663Capture, recordsAddressedFormat3Startup)
 
     closePlotter();
 
-    EXPECT_EQ("\x1b" "CE\x1b" "CCC3\x1a", capture());
+    EXPECT_EQ("\x1b" "CE\x1b" "CCC3\x1a\x1b" "CF", capture());
 }
 
 TEST_F(TestTek4663Capture, rejectsAnInvalidPlotterAddress)
@@ -141,7 +141,7 @@ TEST_F(TestTek4663Capture, writesAConnectedFormat3Path)
     ASSERT_EQ(GERROR_NONE, gpolyline(3, line));
     closePlotter();
 
-    EXPECT_EQ(std::string(format3Startup) + "\x1b" "ABP1\x1a\x1d" " \x60\x60 @ \x60""a A \x60""b B", capture());
+    EXPECT_EQ(std::string(format3Startup) + "\x1b" "ABP1\x1a\x1d" " \x60\x60 @ \x60""a A \x60""b B\x1d" " \x60""b B\x1b" "AF", capture());
 }
 
 TEST_F(TestTek4663Capture, startsDisconnectedPathsWithPenUp)
@@ -156,7 +156,7 @@ TEST_F(TestTek4663Capture, startsDisconnectedPathsWithPenUp)
     closePlotter();
 
     const std::string bytes = capture();
-    EXPECT_EQ(2, std::count(bytes.begin(), bytes.end(), '\x1d'));
+    EXPECT_EQ(3, std::count(bytes.begin(), bytes.end(), '\x1d'));
 }
 
 TEST_F(TestTek4663Capture, writesAddressedNativeVectors)
@@ -323,7 +323,7 @@ TEST_F(TestTek4663Capture, mergesCellsRealizedByTheSamePen)
     closePlotter();
 
     const std::string bytes = capture();
-    EXPECT_EQ(1, std::count(bytes.begin(), bytes.end(), '\x1d'));
+    EXPECT_EQ(2, std::count(bytes.begin(), bytes.end(), '\x1d'));
 }
 
 TEST_F(TestTek4663Capture, leavesPaperCellsUnmarked)
@@ -337,6 +337,47 @@ TEST_F(TestTek4663Capture, leavesPaperCellsUnmarked)
     ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
     closePlotter();
 
-    EXPECT_EQ(format3Startup, capture());
+    EXPECT_EQ(std::string(format3Startup) + "\x1b" "AF", capture());
+}
+
+TEST_F(TestTek4663Capture, refusesToClearAMarkedSheet)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter());
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint points[]{{0, 0}, {0.08f, 0.08f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const Gint result = gclearws(wsId, GALWAYS);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+}
+
+TEST_F(TestTek4663Capture, discardsAnUnsentSheet)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter());
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint points[]{{0, 0}, {0.08f, 0.08f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    closePlotter();
+
+    EXPECT_EQ(std::string(format3Startup) + "\x1b" "AF", capture());
+}
+
+TEST_F(TestTek4663Capture, raisesThePenBeforeDeviceOff)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint points[]{{0, 0}, {0.08f, 0.08f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+
+    closePlotter();
+
+    const std::string bytes = capture();
+    const std::string_view sequence = "\x1b" "AX8,8\x1a\x1b" "AF";
+    ASSERT_GE(bytes.size(), sequence.size());
+    EXPECT_EQ(sequence, std::string_view(bytes).substr(bytes.size() - sequence.size()));
 }
 } // namespace

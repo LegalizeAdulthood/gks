@@ -3,6 +3,7 @@
 #include <gks/plotter_capture.h>
 #include <gks/plotter_pen.h>
 #include <gks/plotter_raster.h>
+#include <gks/plotter_sheet.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek_plotter_alpha.h>
 #include <gks/polyline.h>
@@ -109,6 +110,7 @@ public:
         alphaSize.outputCompleted(written);
         alphaRotation.outputCompleted(written);
         alphaFont.outputCompleted(written);
+        sheet.outputCompleted(written);
     }
 
     void setColor(Gint index, const Gcobundl &color, [[maybe_unused]] std::string &output) override
@@ -196,6 +198,7 @@ public:
             selectPen(color, output);
             selectLineMode(0, output);
             emitMove(quantize(point), output);
+            sheet.mark();
             control("AC" + std::to_string(static_cast<Gint>(std::lround(radius))) + "\r", output);
             position = {};
         }
@@ -236,6 +239,7 @@ public:
                 control("T" + std::to_string(label->font) + "\r", *output);
             }
             output->append(text.string);
+            sheet.mark();
             position = {};
         }
         return true;
@@ -282,8 +286,32 @@ public:
                 });
             });
     }
-    void clear([[maybe_unused]] std::string &output) override {}
-    void close([[maybe_unused]] std::string &output) override {}
+    bool canClear() const override { return !sheet.marked(); }
+
+    void clear(std::string &output) override
+    {
+        if (sheet.pending())
+        {
+            output.clear();
+            sheet.discard();
+            position.discardQueued();
+            pen.discardQueued();
+            lineMode.discardQueued();
+            dashType.discardQueued();
+            alphaSize.discardQueued();
+            alphaRotation.discardQueued();
+            alphaFont.discardQueued();
+        }
+    }
+
+    void close(std::string &output) override
+    {
+        if (sheet.marked() || sheet.pending())
+        {
+            emitMove(position.current().value_or(Position{0, 0}), output);
+        }
+        control("F", output);
+    }
 
 private:
     using Position = std::array<Gint, 2>;
@@ -317,6 +345,7 @@ private:
     void drawPoint(Gpoint point, Gint slot, std::string &output)
     {
         selectPenSlot(slot, output);
+        sheet.mark();
         selectLineMode(3, output);
         const Position target = quantize(point);
         emitMove({target[0] == 0 ? 1 : target[0] - 1, target[1]}, output);
@@ -367,6 +396,7 @@ private:
             return;
         }
         selectPenSlot(physicalInk ? color : slots[color], output);
+        sheet.mark();
         if (type == GLN_SOLID)
         {
             // The packed profile begins with normal solid output.
@@ -435,6 +465,7 @@ private:
     const std::array<Gcobundl, 3> inks;
     const bool circles;
     std::array<Gint, 3> slots{0, 1, 2};
+    mutable gks::PlotterSheet sheet;
     mutable gks::TerminalAttribute<Gint> pen;
     mutable gks::TerminalAttribute<Gint> lineMode;
     gks::TerminalAttribute<Gint> dashType;
