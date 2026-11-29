@@ -528,4 +528,50 @@ TEST_F(TestIbm7372Connection, writesTheBinaryLabelTerminatorToACapture)
     EXPECT_EQ("IN;PU;PA;SP1;DI1,0;SI0.0150,0.0250;PA20,20;LBAB\x03PU;PU;SP0;", bytes);
 }
 
+
+TEST(TestIbm7372ConnectionOptions, rejectsUnqualifiedSoftwareCreditPolling)
+{
+    constexpr std::string_view address = "paper=B:buffer:duplex:COM1";
+
+    const std::optional<gks::Ibm7372Connection> connection = gks::parseIbm7372Connection(address);
+
+    EXPECT_FALSE(connection);
+}
+
+TEST(TestIbm7372ConnectionOptions, preservesTheExplicitTransport)
+{
+    constexpr std::string_view address = "paper=B:duplex:COM1";
+
+    const std::optional<gks::Ibm7372Connection> connection = gks::parseIbm7372Connection(address);
+
+    ASSERT_TRUE(connection);
+    EXPECT_EQ("duplex:COM1", connection->transport);
+}
+
+struct FamilyCreditReply
+{
+    std::string_view bytes;
+    std::optional<std::size_t> expected;
+};
+
+void PrintTo(const FamilyCreditReply &reply, std::ostream *output)
+{
+    *output << testing::PrintToString(reply.bytes);
+}
+
+class TestIbm7372FamilyCredit : public testing::TestWithParam<FamilyCreditReply> {};
+
+TEST_P(TestIbm7372FamilyCredit, boundsTheSharedFamilyReply)
+{
+    const FamilyCreditReply &reply = GetParam();
+
+    const std::optional<std::size_t> credit = gks::parseHpglCredit(reply.bytes, 1024);
+
+    EXPECT_EQ(reply.expected, credit);
+}
+
+INSTANTIATE_TEST_SUITE_P(ReferenceReplies, TestIbm7372FamilyCredit, testing::Values(
+    FamilyCreditReply{"0", 0}, FamilyCreditReply{"1024", 1024},
+    FamilyCreditReply{"1025", std::nullopt}, FamilyCreditReply{"10x", std::nullopt}));
+
 } // namespace

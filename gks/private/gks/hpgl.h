@@ -62,6 +62,14 @@ struct Ibm7372Options
     std::array<Gcobundl, hpglColors.size()> inks = hpglColors;
 };
 
+struct Ibm7372Connection
+{
+    HpglPaper paper;
+    Ibm7372Options options;
+    std::string_view transport;
+};
+
+std::optional<Ibm7372Connection> parseIbm7372Connection(std::string_view address);
 std::unique_ptr<Workstation> openIbm7372(const Gconn *connection);
 std::unique_ptr<Workstation> openIbm7372WithSink(std::unique_ptr<TerminalByteSink> sink,
     HpglPaper paper = HpglPaper::A, Ibm7372Options options = {});

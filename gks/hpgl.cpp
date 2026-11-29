@@ -956,24 +956,32 @@ std::unique_ptr<gks::Workstation> gks::openIbm7371WithSink(
         std::make_unique<HpglProtocol>(size, false, HpglModel::Ibm7371, profile), size);
 }
 
+std::optional<gks::Ibm7372Connection> gks::parseIbm7372Connection(std::string_view address)
+{
+    const std::optional<HpglPaper> paper = consumePaper(address);
+    Ibm7372Options options;
+    // IBM pacing is configured in the transport until its credit reply is known.
+    if (!paper || !consumeSixPens(address, options)
+        || address.empty() || address.substr(0, 7) == "buffer:")
+    {
+        return std::nullopt;
+    }
+    return Ibm7372Connection{*paper, options, address};
+}
+
 std::unique_ptr<gks::Workstation> gks::openIbm7372(const Gconn *connection)
 {
     if (!connection)
     {
         return nullptr;
     }
-    std::string_view address(connection);
-    const std::optional<HpglPaper> paper = consumePaper(address);
-    if (!paper)
+    const std::optional<Ibm7372Connection> config = parseIbm7372Connection(connection);
+    if (!config)
     {
         return nullptr;
     }
-    Ibm7372Options options;
-    if (!consumeSixPens(address, options))
-    {
-        return nullptr;
-    }
-    return openIbm7372WithSink(openTerminalByteStream(address.data()), *paper, options);
+    return openIbm7372WithSink(openTerminalByteStream(config->transport.data()),
+        config->paper, config->options);
 }
 
 std::unique_ptr<gks::Workstation> gks::openIbm7372WithSink(
