@@ -1,6 +1,7 @@
 #include <gks/hpgl.h>
 
 #include <TestGKSOpen.h>
+#include <error.h>
 #include <hp_test_stream.h>
 
 namespace
@@ -232,5 +233,77 @@ TEST_F(TestIbm7371, mergesReversedCellsWithIdenticalRealizedInk)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_EQ("SP1;PA20,59;PD39,59;PU;", stream->output);
+}
+class TestIbm7371Gks : public TestGKSOpen
+{
+protected:
+    void openPlotter(bool duplex = false)
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            sink->duplex = duplex;
+            stream = sink.get();
+            return gks::openIbm7371WithSink(std::move(sink));
+        });
+        const Gint result = gopenws(wsId, nullptr, GWSTYPE_IBM7371);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, result);
+        opened = true;
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (opened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    static constexpr Gint wsId = 41;
+    Hp2393aStream *stream = nullptr;
+    bool opened = false;
+};
+
+TEST_F(TestIbm7371Gks, replaysUnsentDrawingWithTheNewViewport)
+{
+    openPlotter();
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit before{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &before));
+    Gpoint line[]{{0, 0}, {0.5f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    Glimit after{0, 40, 0, 40};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &after));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, stream->output.find("PD20,20;PU;"));
+}
+
+TEST_F(TestIbm7371, preservesAMarkedSheet)
+{
+    open();
+    line({10, 20}, {30, 40});
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
+}
+
+TEST_F(TestIbm7371, returnsThePenToItsStationOnClose)
+{
+    open();
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_EQ("PU;SP0;", stream->output);
 }
 } // namespace

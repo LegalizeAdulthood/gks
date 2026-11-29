@@ -640,6 +640,7 @@ WorkstationType ibm7371WorkstationType()
     type.description.tableSizes.color = colors;
     type.defaultColors = gks::ibm7371Inks.data();
     type.realizeColor = gks::realizeIbm7371Ink;
+    type.defaultDeferral = {GASTI, GSUPPRESSED};
     static Gint styles[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
     type.description.lineFacilities.types = {numOf(styles), styles};
     constexpr Gipoint size = gks::ibm7371Raster(gks::HpglPaper::A);
