@@ -4,11 +4,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <iomanip>
 #include <limits>
 #include <locale>
 #include <sstream>
+#include <unordered_map>
 #include <utility>
 
 namespace
@@ -169,30 +171,151 @@ void writeLiteral(std::ostream &out, std::string_view text)
     out << ')';
 }
 
-class HexImage
+class Ascii85
 {
 public:
-    explicit HexImage(std::ostream &out) : out(out) {}
+    explicit Ascii85(std::ostream &out) : out(out) {}
 
     void write(unsigned char byte)
     {
-        constexpr char digits[] = "0123456789abcdef";
-        out << digits[byte >> 4] << digits[byte & 15];
-        if (++column == 36)
+        word = (word << 8) | byte;
+        if (++count == 4)
         {
-            out << '\n';
-            column = 0;
+            writeTuple();
         }
     }
 
     void close()
     {
-        out << ">\n";
+        if (count != 0)
+        {
+            word <<= (4 - count) * 8;
+            writeTuple();
+        }
+        out << "~>\n";
     }
 
 private:
+    void put(char value)
+    {
+        if (column == 72)
+        {
+            out.put('\n');
+            column = 0;
+        }
+        out.put(value);
+        ++column;
+    }
+
+    void writeTuple()
+    {
+        if (word == 0 && count == 4)
+        {
+            put('z');
+        }
+        else
+        {
+            std::array<char, 5> digits{};
+            for (auto digit = digits.rbegin(); digit != digits.rend(); ++digit)
+            {
+                *digit = static_cast<char>('!' + word % 85);
+                word /= 85;
+            }
+            for (unsigned index = 0; index <= count; ++index)
+            {
+                put(digits[index]);
+            }
+        }
+        word = 0;
+        count = 0;
+    }
+
     std::ostream &out;
+    std::uint32_t word = 0;
+    unsigned count = 0;
     unsigned column = 0;
+};
+
+class LzwImage
+{
+public:
+    explicit LzwImage(std::ostream &out) : encoder(out)
+    {
+        code(clearCode);
+    }
+
+    void write(unsigned char byte)
+    {
+        if (!pending)
+        {
+            pending = byte;
+            return;
+        }
+
+        const unsigned key = (*pending << 8) | byte;
+        const auto match = dictionary.find(key);
+        if (match != dictionary.end())
+        {
+            pending = match->second;
+            return;
+        }
+        code(*pending);
+        dictionary.emplace(key, nextCode++);
+        if (nextCode == 4096)
+        {
+            code(clearCode);
+            dictionary.clear();
+            nextCode = 258;
+            width = 9;
+        }
+        else if (nextCode == (1u << width))
+        {
+            ++width;
+        }
+        pending = byte;
+    }
+
+    void close()
+    {
+        if (pending)
+        {
+            code(*pending);
+            // The decoder adds the last entry before it reads EOD.
+            if (width < 12 && nextCode == (1u << width) - 1)
+            {
+                ++width;
+            }
+        }
+        code(endCode);
+        if (bits != 0)
+        {
+            encoder.write(static_cast<unsigned char>(buffer << (8 - bits)));
+        }
+        encoder.close();
+    }
+
+private:
+    void code(unsigned value)
+    {
+        buffer = (buffer << width) | value;
+        bits += width;
+        while (bits >= 8)
+        {
+            bits -= 8;
+            encoder.write(static_cast<unsigned char>(buffer >> bits));
+        }
+        buffer &= (1u << bits) - 1;
+    }
+
+    static constexpr unsigned clearCode = 256;
+    static constexpr unsigned endCode = 257;
+    Ascii85 encoder;
+    std::unordered_map<unsigned, unsigned> dictionary;
+    std::optional<unsigned> pending;
+    unsigned nextCode = 258;
+    unsigned width = 9;
+    unsigned bits = 0;
+    unsigned buffer = 0;
 };
 
 void writePoint(std::ostream &out, Gpoint point)
@@ -346,13 +469,14 @@ public:
         body << " translate\n";
         writePoint(body, span);
         body << " scale\n/" << (grayscale ? "DeviceGray" : "DeviceRGB") << " setcolorspace\n"
-            "{ 1 dict begin /samples currentfile /ASCIIHexDecode filter def\n"
+            "{ 2 dict begin /encoded currentfile /ASCII85Decode filter def\n"
+            "/samples encoded << /EarlyChange 1 >> /LZWDecode filter def\n"
             "<< /ImageType 1 /Width " << width << " /Height " << height
             << " /BitsPerComponent 8\n/Decode " << (grayscale ? "[0 1]" : "[0 1 0 1 0 1]")
             << " /ImageMatrix [" << width << " 0 0 " << height << " 0 0]\n"
-            "/DataSource samples >> image\nsamples flushfile end } exec\n";
+            "/DataSource samples >> image\nsamples closefile encoded flushfile end } exec\n";
 
-        HexImage image(body);
+        LzwImage image(body);
         for (Guint row = 0; row < height; ++row)
         {
             for (Guint column = 0; column < width; ++column)

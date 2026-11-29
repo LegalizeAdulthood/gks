@@ -458,7 +458,7 @@ TEST_F(TestPostScript, writesCellRowsInTheOriginalGridOrder)
     ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, cells));
     close();
 
-    EXPECT_NE(std::string::npos, capture().find("ff000000ff000000ffffffff000000ffff00>\n"));
+    EXPECT_NE(std::string::npos, capture().find("J3Ug\\3\"uu)#D%CK&.e~>\n"));
 }
 
 TEST_F(TestPostScript, skipsRowPaddingWhenWritingImages)
@@ -471,7 +471,7 @@ TEST_F(TestPostScript, skipsRowPaddingWhenWritingImages)
     backend->cellArray(array, transform);
     ASSERT_TRUE(backend->close());
 
-    EXPECT_NE(std::string::npos, capture().find("ff00000000ff00ff00000000>\n"));
+    EXPECT_NE(std::string::npos, capture().find("J3Ug\\0E_^d\"Fu\"~>\n"));
 }
 
 TEST_F(TestPostScript, preservesTheDirectedCellRectangle)
@@ -488,5 +488,22 @@ TEST_F(TestPostScript, preservesTheDirectedCellRectangle)
     close();
 
     EXPECT_NE(std::string::npos, capture().find("75 25 translate\n-50 50 scale\n"));
+}
+TEST_F(TestPostScript, closesEachCompressedImageBeforeTheNextPath)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Grect rectangle{{0.25f, 0.75f}, {0.75f, 0.25f}};
+    Gidim dimensions{1, 1};
+    Gint cell[]{2};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, cell));
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, cell));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    close();
+
+    const std::string document = capture();
+    EXPECT_EQ(2, count(document, "~>\ngrestore\n"));
+    EXPECT_LT(document.rfind("~>\ngrestore\n"), document.find("stroke\n", document.rfind("~>")));
 }
 } // namespace
