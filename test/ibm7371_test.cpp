@@ -516,4 +516,36 @@ TEST_F(TestIbm7371Connection, reportsTheConfiguredSecondInk)
 
     EXPECT_FLOAT_EQ(1.0f, color.blue);
 }
+TEST_F(TestIbm7371, stopsWritingAfterAnInterruptedLocatorReply)
+{
+    open(gks::HpglPaper::A, {true});
+    stream->replies = {"4\r", "25,6"};
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+    ASSERT_EQ(gks::InputEventKind::Closed, input->read().kind);
+    input->end();
+    stream->output.clear();
+
+    line({10, 20}, {30, 40});
+    const bool updated = workstation->update();
+
+    EXPECT_FALSE(updated);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestIbm7371, stopsWritingAfterAnInterruptedDrawingCommand)
+{
+    open();
+    line({10, 20}, {30, 40});
+    stream->failNextWrite = true;
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    line({20, 30}, {40, 50});
+    const bool updated = workstation->update();
+
+    EXPECT_FALSE(updated);
+    EXPECT_TRUE(stream->output.empty());
+}
 } // namespace

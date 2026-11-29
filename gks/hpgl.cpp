@@ -536,6 +536,7 @@ public:
             output.append("PU;DP;OS;");
             locatorDeadline = HpglClock::now() + options.locatorTimeout;
             locatorPhase = LocatorPhase::Status;
+            locatorReplyOutstanding = true;
         }
     }
 
@@ -567,6 +568,7 @@ public:
         }
         const std::string reply = bytes.substr(0, terminator);
         bytes.clear();
+        locatorReplyOutstanding = false;
         if (locatorPhase == LocatorPhase::Status)
         {
             return readLocatorStatus(reply, output);
@@ -576,16 +578,23 @@ public:
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
+        restoreAfterDigitizing(output);
         locatorPhase = LocatorPhase::Trigger;
         return InputEvent{InputEventKind::Position, *position};
     }
 
     void endInput(std::string &output) override
     {
-        if (std::exchange(locatorPhase, LocatorPhase::Idle) != LocatorPhase::Idle)
+        const LocatorPhase previous = std::exchange(locatorPhase, LocatorPhase::Idle);
+        if (std::exchange(locatorReplyOutstanding, false))
         {
-            output.append("DC;PU;");
-            penPosition = {};
+            // A late reply could be mistaken for the response to the next query.
+            outputCompleted(false);
+            return;
+        }
+        if (previous == LocatorPhase::Status || previous == LocatorPhase::Point)
+        {
+            restoreAfterDigitizing(output);
         }
     }
 
@@ -647,7 +656,14 @@ private:
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
             output.append("OS;");
         }
+        locatorReplyOutstanding = true;
         return InputEvent{InputEventKind::Idle, {}};
+    }
+
+    void restoreAfterDigitizing(std::string &output)
+    {
+        output.append("DC;PU;");
+        penPosition = {};
     }
 
     void selectLabelDirection(const std::array<Gint, 2> &direction, std::string &output) const
@@ -750,6 +766,7 @@ private:
     std::array<Gcobundl, gks::ibm7371Inks.size()> requestedIbmInks = gks::ibm7371Inks;
     LocatorPhase locatorPhase = LocatorPhase::Idle;
     HpglClock::time_point locatorDeadline;
+    bool locatorReplyOutstanding = false;
     mutable gks::PlotterSheet sheet;
     gks::TerminalAttribute<Gint> linePattern;
     gks::TerminalAttribute<bool> solidFill;
