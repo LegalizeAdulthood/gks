@@ -128,4 +128,26 @@ TEST_F(TestIbm7371, keepsThePenRaisedBetweenDisconnectedRuns)
 
     EXPECT_EQ("SP1;PA5,5;PD10,10;PU;PA20,20;PD30,30;PU;", stream->output);
 }
+TEST_F(TestIbm7371, cachesTheNativeLongDashSelection)
+{
+    open();
+    stream->output.clear();
+
+    line({5, 5}, {10, 5}, GLN_LONG_DASHED);
+    line({20, 5}, {30, 5}, GLN_LONG_DASHED);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;LT3;PA5,5;PD10,5;PU;PA20,5;PD30,5;PU;", stream->output);
+}
+
+TEST_F(TestIbm7371, rendersWideLinesWithPenSpacedStrokes)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 48}, {80, 48}, GLN_SOLID, 1, 2);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("PA10,36;PD80,36;"));
+}
 } // namespace

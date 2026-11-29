@@ -436,6 +436,7 @@ private:
         case GLN_DOTTED: pattern = 1; break;
         case GLN_DASHED: pattern = 2; break;
         case GLN_DASHDOT: pattern = 4; break;
+        case GLN_LONG_DASHED: pattern = model == HpglModel::Ibm7371 ? 3 : 0; break;
         }
         if (linePattern.select(pattern))
         {
