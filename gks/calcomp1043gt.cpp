@@ -1,4 +1,5 @@
 #include <gks/calcomp1043gt.h>
+#include <gks/plotter_pen.h>
 
 #include <algorithm>
 #include <array>
@@ -104,36 +105,98 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, [[maybe_unused]] Gint lineType,
         Gint color, std::string &output, [[maybe_unused]] Gfloat width) override
     {
-        if (devicePoints.size() < 2 || color == 0)
+        if (devicePoints.size() < 2 || !selectPen(color, output))
         {
             return;
         }
-        records.append("\x03", output);
-        moveTo(devicePoints.front(), output);
-        records.append("\x02", output);
+        travelTo(devicePoints.front(), output);
+        lift(false, output);
         for (std::size_t index = 1; index < devicePoints.size(); ++index)
         {
-            moveTo(devicePoints[index], output);
+            moveTo(sheet.pciPoint(devicePoints[index]), output);
         }
-        records.append("\x03", output);
     }
 
-    void prepareUpdate(std::string &output) override { records.flush(output); }
+    void setColor(Gint index, const Gcobundl &color,
+        [[maybe_unused]] std::string &output) override
+    {
+        if (index > 0 && index < static_cast<Gint>(slots.size()))
+        {
+            slots[index] = gks::nearestPlotterInk(color, gks::calcomp1043gtInks);
+        }
+    }
+
+    void prepareUpdate(std::string &output) override
+    {
+        if (penUp.current() == false)
+        {
+            lift(true, output);
+        }
+        records.flush(output);
+    }
+
+    void outputCompleted(bool written) override
+    {
+        penUp.outputCompleted(written);
+        position.outputCompleted(written);
+        pen.outputCompleted(written);
+    }
     void clear([[maybe_unused]] std::string &output) override {}
     void close([[maybe_unused]] std::string &output) override {}
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
-    void moveTo(Gpoint point, std::string &output)
+    using Position = std::array<Gint, 2>;
+
+    bool selectPen(Gint color, std::string &output)
+    {
+        if (color <= 0 || color >= static_cast<Gint>(slots.size()))
+        {
+            return false;
+        }
+        if (pen.select(slots[color]))
+        {
+            const char command[]{'\x04', static_cast<char>(slots[color])};
+            records.append({command, sizeof command}, output);
+            // PenSelect raises the pen as part of the device operation.
+            penUp.select(true);
+        }
+        return true;
+    }
+
+    void lift(bool up, std::string &output)
+    {
+        if (penUp.select(up))
+        {
+            records.append(up ? "\x03" : "\x02", output);
+        }
+    }
+
+    void travelTo(Gpoint point, std::string &output)
     {
         const Gipoint target = sheet.pciPoint(point);
-        records.move(position, target, output);
-        position = target;
+        if (position.current().value_or(Position{}) != Position{target.x, target.y})
+        {
+            lift(true, output);
+            moveTo(target, output);
+        }
+    }
+
+    void moveTo(Gipoint target, std::string &output)
+    {
+        const Position previous = position.current().value_or(Position{});
+        if (position.select({target.x, target.y}))
+        {
+            records.move({previous[0], previous[1]}, target, output);
+        }
     }
 
     const gks::Calcomp1043gtSheet sheet;
     gks::CalcompPciRecords records;
-    Gipoint position{0, 0};
+    std::array<Gint, gks::calcomp1043gtInks.size()> slots{0, 1, 2, 3, 4, 5, 6, 7, 8};
+    gks::TerminalAttribute<bool> penUp;
+    gks::TerminalAttribute<Gint> pen;
+    gks::TerminalAttribute<Position> position;
 };
 } // namespace
 
@@ -147,14 +210,23 @@ bool gks::CalcompPciRecords::append(std::string_view command, std::string &outpu
     {
         return false;
     }
-    if (payload.size() + command.size() > capacity)
+    if (command.empty())
+    {
+        return true;
+    }
+    if (payloadSize + command.size() > capacity)
     {
         flush(output);
     }
+    if (payloadSize == 0)
+    {
+        output.push_back('\x02');
+    }
     for (unsigned char value : command)
     {
-        payload.push_back(static_cast<char>(0x20 + value));
+        output.push_back(static_cast<char>(0x20 + value));
     }
+    payloadSize += command.size();
     return true;
 }
 
@@ -174,13 +246,16 @@ void gks::CalcompPciRecords::move(Gipoint from, Gipoint to, std::string &output)
 
 void gks::CalcompPciRecords::flush(std::string &output)
 {
-    if (!payload.empty())
+    if (payloadSize != 0)
     {
-        output.push_back('\x02');
-        output.append(payload);
         output.push_back('\x03');
-        payload.clear();
+        payloadSize = 0;
     }
+}
+
+Gcobundl gks::realizeCalcomp1043gtInk(const Gcobundl &color)
+{
+    return calcomp1043gtInks[nearestPlotterInk(color, calcomp1043gtInks)];
 }
 
 Gpoint gks::Calcomp1043gtSheet::meters() const

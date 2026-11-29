@@ -150,4 +150,57 @@ TEST(TestCalcompPciMotion, fitsTheLargestMoveInOneCommand)
 
     EXPECT_EQ("\x02>___\x03", output);
 }
+class TestCalcomp1043gt : public testing::Test
+{
+protected:
+    void open()
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        workstation = gks::openCalcomp1043gtWithSink(std::move(sink));
+        ASSERT_TRUE(workstation);
+    }
+
+    void line(Gpoint first, Gpoint last, Gint color = 1, Gint style = GLN_SOLID,
+        Gfloat width = 1, const Glimit *clip = nullptr)
+    {
+        workstation->polyline({first, last}, units, style, color, width, clip);
+    }
+
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+    const Gtran units{{0, 100, 0, 100}, {0, 100, 0, 100}};
+};
+
+TEST_F(TestCalcomp1043gt, keepsThePenDownAcrossConnectedPaths)
+{
+    open();
+
+    line({0, 0}, {10, 0});
+    line({10, 0}, {20, 0});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x02$!\"F*F*#\x03", stream->output);
+}
+
+TEST_F(TestCalcomp1043gt, selectsTheNearestInstalledInkForAColorIndex)
+{
+    open();
+    workstation->setColor(2, {0.1f, 0.1f, 0.9f});
+
+    line({0, 0}, {10, 0}, 2);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x02$$\"F*#\x03", stream->output);
+}
+
+TEST_F(TestCalcomp1043gt, leavesPaperUnmarked)
+{
+    open();
+
+    line({0, 0}, {10, 0}, 0);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
 } // namespace

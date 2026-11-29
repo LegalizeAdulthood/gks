@@ -2,6 +2,8 @@
 
 #include <gks/character_terminal.h>
 
+#include <array>
+
 namespace gks
 {
 class CalcompPciRecords
@@ -12,7 +14,7 @@ public:
     void flush(std::string &output);
 
 private:
-    std::string payload;
+    std::size_t payloadSize = 0;
 };
 
 struct Calcomp1043gtSheet
@@ -31,6 +33,13 @@ struct Calcomp1043gtSheet
     Gipoint pciPoint(Gpoint point) const;
     bool valid() const;
 };
+
+inline constexpr std::array<Gcobundl, 9> calcomp1043gtInks{{
+    {1, 1, 1}, {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+    {1, 1, 0}, {0, 1, 1}, {1, 0, 1}, {0.5f, 0.5f, 0.5f}
+}};
+
+Gcobundl realizeCalcomp1043gtInk(const Gcobundl &color);
 
 // Conservative file profile. The loaded sheet's actual limits are configurable.
 inline constexpr Calcomp1043gtSheet calcomp1043gtDefaultSheet{{0, 0},

@@ -595,8 +595,10 @@ WorkstationType calcomp81WorkstationType()
 WorkstationType calcomp1043gtWorkstationType()
 {
     constexpr Gipoint size = gks::calcomp1043gtDefaultSheet.raster();
+    constexpr Gint colors = static_cast<Gint>(gks::calcomp1043gtInks.size());
     WorkstationType type = polylineWorkstation(GWSTYPE_CALCOMP1043GT, size.x, size.y,
-        gks::openCalcomp1043gt);
+        gks::openCalcomp1043gt, {colors, GCOLOR, colors}, gks::calcomp1043gtInks.data());
+    type.realizeColor = gks::realizeCalcomp1043gtInk;
     type.description.displaySpaceSize = {GDC_METERS, gks::calcomp1043gtDefaultSheet.meters(), size};
     type.category = GOUTPUT;
     type.classification = GVECTOR;
@@ -3431,7 +3433,8 @@ Gint ginqcolorrepvalue(Gint wsId, Gint index, Ginqtype type, Gcobundl *value)
             return state->colorTable[index];
         }
         const WorkstationType &profile = *findWorkstationType(state->type);
-        if (index == 0 && (state->type == GWSTYPE_HPGL || state->type == GWSTYPE_CALCOMP81))
+        if (index == 0 && (state->type == GWSTYPE_HPGL || state->type == GWSTYPE_CALCOMP81
+            || state->type == GWSTYPE_CALCOMP1043GT))
         {
             return profile.defaultColors[0];
         }
