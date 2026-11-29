@@ -1,5 +1,6 @@
 #include <gks/courier_layout.h>
 #include <gks/courier_metrics.h>
+#include <gks/file_samples.h>
 #include <gks/postscript.h>
 #include <gks/postscript_bounds.h>
 #include <gks/polyline.h>
@@ -485,19 +486,9 @@ public:
             "/DataSource samples >> image\nsamples closefile encoded flushfile end } exec\n";
 
         LzwImage image(body);
-        for (Guint row = 0; row < height; ++row)
-        {
-            for (Guint column = 0; column < width; ++column)
-            {
-                const Gcobundl color = realizedColor(array.colorAt(column, row));
-                image.write(colorSample(color.red));
-                if (!grayscale)
-                {
-                    image.write(colorSample(color.green));
-                    image.write(colorSample(color.blue));
-                }
-            }
-        }
+        gks::forEachCellSample(array, grayscale,
+            [&](Gint index) { return realizedColor(index); },
+            [&](unsigned char sample) { image.write(sample); });
         image.close();
         body << "grestore\n";
     }
@@ -696,11 +687,6 @@ private:
         }
         activeWidth = width;
         activeLine = lineType;
-    }
-
-    static unsigned char colorSample(Gfloat component)
-    {
-        return static_cast<unsigned char>(std::lround(component * 255.0f));
     }
 
     Gcobundl realizedColor(Gint index) const

@@ -1,4 +1,5 @@
 #include <gks/courier_layout.h>
+#include <gks/file_samples.h>
 #include <gks/pdf.h>
 #include <gks/pdf_writer.h>
 #include <gks/polyline.h>
@@ -352,6 +353,41 @@ public:
         content << (hollow ? "h\nS\nQ\n" : "h\nf*\n");
     }
 
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        const std::optional<Glimit> clip = clipBounds(transform, array.clip ? &*array.clip : nullptr);
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint first = gks::mapWorkstationPoint(array.rectangle.ul, transform, scale);
+        const Gpoint last = gks::mapWorkstationPoint(array.rectangle.lr, transform, scale);
+        if (!clip || !finitePoint(first) || !finitePoint(last)
+            || !usable(intersect({std::min(first.x, last.x), std::max(first.x, last.x),
+                std::min(first.y, last.y), std::max(first.y, last.y)}, *clip)))
+        {
+            return;
+        }
+
+        const Guint width = array.dimensions.x_dim;
+        const Guint height = array.dimensions.y_dim;
+        const std::size_t channels = grayscale ? 1 : 3;
+        StreamResource image;
+        if (width == 0 || height == 0 || image.bytes.max_size() / channels / width < height)
+        {
+            return;
+        }
+        image.entries = "/Type /XObject /Subtype /Image /Width " + std::to_string(width)
+            + " /Height " + std::to_string(height) + " /BitsPerComponent 8 /ColorSpace /"
+            + (grayscale ? "DeviceGray " : "DeviceRGB ");
+        image.bytes.reserve(static_cast<std::size_t>(width) * height * channels);
+        gks::forEachCellSample(array, grayscale, [&](Gint index) { return realizedColor(index); },
+            [&](unsigned char sample) { image.bytes.push_back(static_cast<char>(sample)); });
+        images.push_back(std::move(image));
+
+        selectClip(*clip);
+        content << "q\n";
+        writeMatrix(content, {last.x - first.x, 0, 0, first.y - last.y, first.x, last.y}, "cm");
+        content << "/I" << images.size() << " Do\nQ\n";
+    }
+
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
 
     gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
@@ -617,7 +653,8 @@ private:
 
     std::string resources()
     {
-        return "<< " + fontResources() + streamResources("Pattern", 'P', patterns) + ">>";
+        return "<< " + fontResources() + streamResources("Pattern", 'P', patterns)
+            + streamResources("XObject", 'I', images) + ">>";
     }
 
     bool commitPage(bool allowBlank)
@@ -653,6 +690,7 @@ private:
         activeClip.reset();
         usesCourier = false;
         patterns.clear();
+        images.clear();
         resetAttributes();
         return writer.flush();
     }
@@ -687,6 +725,7 @@ private:
     bool usesCourier = false;
     gks::PdfObject courierFont = 0;
     std::vector<StreamResource> patterns;
+    std::vector<StreamResource> images;
 };
 } // namespace
 

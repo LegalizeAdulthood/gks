@@ -28,6 +28,7 @@ add_library(gks
     pdf_writer.cpp
     private/gks/pdf_writer.h
     private/gks/courier_layout.h
+    private/gks/file_samples.h
     private/gks/pdf.h
     postscript_bounds.cpp
     private/gks/postscript_bounds.h

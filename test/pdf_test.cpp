@@ -1,5 +1,6 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
+#include <gks/pdf.h>
 #include <gks/pdf_writer.h>
 
 #include <TestGKSOpen.h>
@@ -96,9 +97,19 @@ protected:
         TestGKSOpen::TearDown();
     }
 
+    static std::string capturePath()
+    {
+        std::string name = testing::UnitTest::GetInstance()->current_test_info()->name();
+        const std::size_t suffix = name.find('/');
+        if (suffix != std::string::npos)
+        {
+            name[suffix] = '-';
+        }
+        return "gks-pdf-" + name + ".pdf";
+    }
+
     static constexpr Gint wsId = 42;
-    const std::string path = std::string("gks-pdf-")
-        + testing::UnitTest::GetInstance()->current_test_info()->name() + ".pdf";
+    const std::string path = capturePath();
     bool opened = false;
     bool active = false;
 };
@@ -593,5 +604,72 @@ TEST_F(TestPdf, usesSharedHatchStrokes)
     close();
 
     EXPECT_GT(count(capture(), "\nS\n"), 0);
+}
+TEST_F(TestPdf, writesCellArraysAsPageImageObjects)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    Grect corners{{0.25f, 0.75f}, {0.75f, 0.25f}};
+    Gidim dimensions{3, 2};
+    Gint colors[]{2, 3, 4, 0, 1, 7};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&corners, &dimensions, colors));
+    close();
+
+    const std::string file = capture();
+    constexpr char rgb[] = "\377\0\0\0\377\0\0\0\377\377\377\377\0\0\0\377\377\0";
+    EXPECT_NE(std::string::npos, file.find("/Subtype /Image /Width 3 /Height 2 "));
+    EXPECT_NE(std::string::npos, file.find("50 0 0 50 25 25 cm\n/I1 Do\nQ\n"));
+    EXPECT_NE(std::string::npos, file.find("/Length 18 >>\nstream\n"
+        + std::string(rgb, sizeof(rgb) - 1) + "\nendstream"));
+}
+
+struct CellAxes
+{
+    const char *name;
+    Grect corners;
+    const char *matrix;
+};
+
+class TestPdfCellAxes : public TestPdf, public testing::WithParamInterface<CellAxes> {};
+
+TEST_P(TestPdfCellAxes, placesTheCellGridWithItsDirectedAxes)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    Grect corners = GetParam().corners;
+    Gidim dimensions{2, 1};
+    Gint colors[]{2, 4};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&corners, &dimensions, colors));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find(std::string(GetParam().matrix) + " cm\n/I1 Do\n"));
+}
+
+INSTANTIATE_TEST_SUITE_P(DirectedCells, TestPdfCellAxes, testing::Values(
+    CellAxes{"Forward", {{0.25f, 0.75f}, {0.75f, 0.25f}}, "50 0 0 50 25 25"},
+    CellAxes{"ReflectedX", {{0.75f, 0.75f}, {0.25f, 0.25f}}, "-50 0 0 50 75 25"},
+    CellAxes{"ReflectedY", {{0.25f, 0.25f}, {0.75f, 0.75f}}, "50 0 0 -50 25 75"},
+    CellAxes{"ReflectedBoth", {{0.75f, 0.25f}, {0.25f, 0.75f}}, "-50 0 0 -50 75 75"}),
+    [](const testing::TestParamInfo<CellAxes> &info) { return info.param.name; });
+
+TEST_F(TestPdf, skipsThePaddingOfGrayCellRows)
+{
+    const std::string connection = "gray:" + path;
+    std::unique_ptr<gks::Workstation> workstation = gks::openPdf(connection.c_str());
+    ASSERT_TRUE(workstation);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::CellArray array{{{0, 1}, {1, 0}}, {2, 2}, 3, {2, 4, 7, 3, 1, 7}, std::nullopt};
+
+    workstation->cellArray(array, transform);
+    ASSERT_TRUE(workstation->close());
+
+    const std::string file = capture();
+    constexpr char gray[] = "\115\034\226\0";
+    EXPECT_NE(std::string::npos, file.find("/DeviceGray /Length 4 >>\nstream\n"
+        + std::string(gray, sizeof(gray) - 1) + "\nendstream"));
 }
 } // namespace
