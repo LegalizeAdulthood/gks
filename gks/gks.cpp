@@ -729,6 +729,11 @@ WorkstationType postScriptWorkstationType(Gwstype id = GWSTYPE_POSTSCRIPT,
     describeFill(type, {numOf(interiors), interiors, {numOf(hatches), hatches}, 1});
     type.predefinedPatterns = 1;
     type.predefinedPattern = gks::postScriptPredefinedPattern;
+    if (id == GWSTYPE_EPS)
+    {
+        type.realizeColor = [](const Gcobundl &color) { return color; };
+        type.redrawOnColorChange = true;
+    }
     type.description.displaySpaceSize = {GDC_METERS,
         {(page.x - 1) * gks::metersPerPostScriptPoint,
             (page.y - 1) * gks::metersPerPostScriptPoint}, page};

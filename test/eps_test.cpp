@@ -100,6 +100,7 @@ protected:
         std::filesystem::remove(path, error);
         std::filesystem::remove(successor(), error);
         std::filesystem::remove(successor(3), error);
+        std::filesystem::remove(path + ".peer.eps", error);
         TestGKSOpen::TearDown();
     }
 
@@ -531,5 +532,63 @@ TEST_F(TestEps, preservesAFileAtTheGeneratedName)
 
     EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
     EXPECT_EQ("prior", capture(successor()));
+}
+TEST_F(TestEps, replaysChangedColorRepresentationsWithinTheFrame)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.5f}, {0.75f, 0.5f}));
+    Gcobundl blue{0, 0, 1};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &blue));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("0 0 1 setrgbcolor\n"));
+    EXPECT_EQ(std::string::npos, file.find("1 0 0 setrgbcolor\n"));
+    EXPECT_FALSE(std::filesystem::exists(successor()));
+}
+
+TEST_F(TestEps, dropsTheFontResourceOnDeferredRegeneration)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint position{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gtext(&position, "EPS"));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetvis(1, GINVISIBLE));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.5f}, {0.75f, 0.5f}));
+    close();
+
+    EXPECT_EQ(std::string::npos, capture().find("Courier"));
+}
+
+TEST_F(TestEps, opensIndependentIllustrations)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    const std::string peer = path + ".peer.eps";
+    constexpr Gint other = wsId + 1;
+    ASSERT_EQ(GERROR_NONE, gopenws(other, peer.c_str(), GWSTYPE_EPS));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.5f}, {0.75f, 0.5f}));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+    active = false;
+
+    ASSERT_EQ(GERROR_NONE, gactivatews(other));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(4));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.5f}, {0.75f, 0.5f}));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(other));
+    ASSERT_EQ(GERROR_NONE, gclosews(other));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("1 0 0 setrgbcolor\n"));
+    EXPECT_NE(std::string::npos, capture(peer).find("0 0 1 setrgbcolor\n"));
 }
 } // namespace
