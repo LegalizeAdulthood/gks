@@ -4,6 +4,7 @@
 #include <gks/pdf_writer.h>
 
 #include <TestGKSOpen.h>
+#include <postscript_test_output.h>
 
 #ifdef GKS_HAVE_PDF_FLATE
 #include <zlib.h>
@@ -27,6 +28,30 @@ protected:
         const Gint status = gopenws(wsId, connection.c_str(), GWSTYPE_PDF);
         opened = status == GERROR_NONE;
         ASSERT_EQ(GERROR_NONE, status);
+    }
+
+    void openWithOutput()
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection)
+        {
+            return gks::openPdfOutput(std::make_unique<postscript_test::ScriptedOutput>(outputState));
+        });
+        const Gint result = gopenws(wsId, path.c_str(), GWSTYPE_PDF);
+        gks::setWorkstationFactoryForTest({});
+        opened = result == GERROR_NONE;
+        ASSERT_EQ(GERROR_NONE, result);
+    }
+
+    Gint closeResult()
+    {
+        if (active)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+            active = false;
+        }
+        const Gint result = gclosews(wsId);
+        opened = false;
+        return result;
     }
 
     void activate()
@@ -74,14 +99,7 @@ protected:
 
     void close()
     {
-        if (active)
-        {
-            ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
-            active = false;
-        }
-        const Gint status = gclosews(wsId);
-        opened = false;
-        ASSERT_EQ(GERROR_NONE, status);
+        ASSERT_EQ(GERROR_NONE, closeResult());
     }
 
     std::string capture() const
@@ -116,6 +134,7 @@ protected:
     const std::string path = capturePath();
     bool opened = false;
     bool active = false;
+    postscript_test::OutputState outputState;
 };
 
 TEST_F(TestPdf, registersAsVectorOutput)
@@ -884,5 +903,68 @@ TEST_F(TestPdf, assignsObjectNumbersIndependentlyToOpenDocuments)
 
     input.close();
     std::filesystem::remove(otherPath);
+}
+TEST_F(TestPdf, refusesToRewriteAPageAfterAPartialWrite)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    outputState.remaining = 35;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gclearws(wsId, GCONDITIONALLY));
+    const std::string partial = outputState.bytes;
+    outputState.remaining = 100000;
+
+    const Gint result = gclearws(wsId, GCONDITIONALLY);
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closeResult());
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+    EXPECT_EQ(partial, outputState.bytes);
+}
+
+TEST_F(TestPdf, reportsAnUpdateFlushFailure)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    outputState.failFlush = true;
+
+    const Gint result = gupdatews(wsId, GPOSTPONE);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closeResult());
+}
+
+TEST_F(TestPdf, releasesTheSinkWhenCrossReferenceWritingFails)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    outputState.failOnPrefix = "xref\n";
+
+    const Gint result = closeResult();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+    EXPECT_TRUE(outputState.closed);
+    EXPECT_EQ(std::string::npos, outputState.bytes.find("%%EOF"));
+}
+
+TEST_F(TestPdf, reportsFailureToCloseTheSink)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    outputState.failClose = true;
+
+    const Gint result = closeResult();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+}
+
+TEST(TestPdfWriter, checksReferencesBeforeWritingCrossReferences)
+{
+    std::ostringstream bytes;
+    gks::PdfWriter writer(bytes);
+    const gks::PdfObject root = writer.reserveObject();
+    writer.reserveObject();
+    ASSERT_TRUE(writer.object(root, "<< /Type /Catalog >>"));
+
+    ASSERT_FALSE(writer.finish(root));
+
+    EXPECT_EQ(std::string::npos, bytes.str().find("xref\n"));
 }
 } // namespace

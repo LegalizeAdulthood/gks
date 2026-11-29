@@ -1,6 +1,6 @@
 #include <gks/pdf_writer.h>
 
-#include <iomanip>
+#include <algorithm>
 #include <limits>
 #include <locale>
 #include <optional>
@@ -68,7 +68,7 @@ gks::PdfObject gks::PdfWriter::reserveObject()
 
 bool gks::PdfWriter::startObject(PdfObject number)
 {
-    if (number == 0 || number >= offsets.size() || offsets[number] != 0)
+    if (failed || finished || number == 0 || number >= offsets.size() || offsets[number] != 0)
     {
         failed = true;
         return false;
@@ -99,8 +99,10 @@ bool gks::PdfWriter::streamObject(PdfObject number, std::string_view entries,
 
 bool gks::PdfWriter::finish(PdfObject root)
 {
-    if (!good() || finished || root == 0 || root >= offsets.size())
+    if (!good() || finished || root == 0 || root >= offsets.size()
+        || std::find(offsets.begin() + 1, offsets.end(), 0) != offsets.end())
     {
+        failed = true;
         return false;
     }
     const std::uint64_t xref = position;
@@ -111,11 +113,6 @@ bool gks::PdfWriter::finish(PdfObject root)
 
     for (PdfObject number = 1; number < offsets.size(); ++number)
     {
-        if (offsets[number] == 0)
-        {
-            failed = true;
-            return false;
-        }
         const std::string offset = std::to_string(offsets[number]);
         if (!write(std::string(10 - offset.size(), '0') + offset + " 00000 n \n"))
         {

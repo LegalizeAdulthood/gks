@@ -7,6 +7,7 @@
 #include <ostream>
 #include <streambuf>
 #include <string>
+#include <string_view>
 
 namespace postscript_test
 {
@@ -15,6 +16,7 @@ class OutputState : public std::streambuf
 public:
     std::string bytes;
     std::streamsize remaining = std::numeric_limits<std::streamsize>::max();
+    std::string_view failOnPrefix;
     bool failFlush = false;
     bool failClose = false;
     bool closed = false;
@@ -22,6 +24,12 @@ public:
 protected:
     std::streamsize xsputn(const char *data, std::streamsize size) override
     {
+        if (!failOnPrefix.empty()
+            && std::string_view(data, static_cast<std::size_t>(size)).substr(0, failOnPrefix.size())
+                == failOnPrefix)
+        {
+            return 0;
+        }
         const std::streamsize written = std::min(size, remaining);
         remaining -= written;
         bytes.append(data, static_cast<std::size_t>(written));

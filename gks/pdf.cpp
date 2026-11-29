@@ -411,7 +411,7 @@ public:
         return true;
     }
 
-    bool update() override { return writer.flush(); }
+    bool update() override { return content && writer.flush(); }
 
     bool close() override
     {
@@ -664,13 +664,16 @@ private:
 
     std::string resources()
     {
-        return "<< " + fontResources() + streamResources("Pattern", 'P', patterns)
-            + streamResources("XObject", 'I', images) + ">>";
+        std::string entries = "<< ";
+        entries += fontResources();
+        entries += streamResources("Pattern", 'P', patterns);
+        entries += streamResources("XObject", 'I', images);
+        return entries + ">>";
     }
 
     bool commitPage(bool allowBlank)
     {
-        if (!writer.good())
+        if (!writer.good() || !content)
         {
             return false;
         }
@@ -764,13 +767,18 @@ std::unique_ptr<gks::Workstation> gks::openPdf(const Gconn *connection)
         return {};
     }
 
-    std::unique_ptr<FileOutput> output = openBinaryFile(std::string(path));
-    if (!output->stream())
+    return openPdfOutput(openBinaryFile(std::string(path)), file->landscape, file->grayscale, compression);
+}
+
+std::unique_ptr<gks::Workstation> gks::openPdfOutput(std::unique_ptr<FileOutput> output,
+    bool landscape, bool grayscale, bool compression)
+{
+    if (!output || !output->stream() || (compression && !pdfSupportsFlate()))
     {
         return {};
     }
     std::unique_ptr<PdfWorkstation> workstation = std::make_unique<PdfWorkstation>(
-        std::move(output), file->landscape, file->grayscale, compression);
+        std::move(output), landscape, grayscale, compression);
     if (!workstation->ready())
     {
         return {};
