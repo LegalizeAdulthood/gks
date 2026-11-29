@@ -448,13 +448,12 @@ private:
     std::ostream output;
 };
 
-using FrameFactory = std::function<std::unique_ptr<gks::PostScriptOutput>(unsigned number)>;
-
 class PostScriptWorkstation : public gks::Workstation
 {
 public:
     PostScriptWorkstation(std::unique_ptr<gks::PostScriptOutput> output,
-        bool landscape, bool grayscale, bool encapsulated = false, FrameFactory nextFrame = {})
+        bool landscape, bool grayscale, bool encapsulated = false,
+        gks::PostScriptFrameFactory nextFrame = {})
         : output(std::move(output)), nextFrame(std::move(nextFrame)),
           palette(gks::makeWorkstationColorTable(gks::postScriptColorCount,
               gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()))),
@@ -1026,22 +1025,28 @@ private:
             bounds.xmin, bounds.xmax};
     }
 
+    bool openIllustration()
+    {
+        if (failed || output)
+        {
+            return !failed;
+        }
+        output = nextFrame ? nextFrame(pages + 1) : nullptr;
+        failed = !output || !output->stream();
+        if (!failed)
+        {
+            output->stream().imbue(std::locale::classic());
+        }
+        return !failed;
+    }
+
     bool completeIllustration()
     {
         if (!output && !pageBounds)
         {
             return !failed;
         }
-        if (!failed && !output)
-        {
-            output = nextFrame ? nextFrame(pages + 1) : nullptr;
-            failed = !output || !output->stream();
-            if (!failed)
-            {
-                output->stream().imbue(std::locale::classic());
-            }
-        }
-        if (!failed)
+        if (openIllustration())
         {
             std::ostream &stream = output->stream();
             stream << "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: ";
@@ -1141,7 +1146,7 @@ private:
     }
 
     std::unique_ptr<gks::PostScriptOutput> output;
-    FrameFactory nextFrame;
+    gks::PostScriptFrameFactory nextFrame;
     std::ostringstream body;
     std::optional<Glimit> activeClip;
     std::optional<Glimit> pageBounds;
@@ -1217,19 +1222,25 @@ std::unique_ptr<gks::Workstation> gks::openEps(const Gconn *connection)
     {
         return {};
     }
-    std::unique_ptr<FileOutput> output = std::make_unique<FileOutput>(file->path);
-    if (!output->stream())
-    {
-        return {};
-    }
-    FrameFactory next = [path = std::filesystem::path(file->path)](unsigned number)
+    gks::PostScriptFrameFactory next = [path = std::filesystem::path(file->path)](unsigned number)
     {
         const std::filesystem::path name = path.parent_path()
             / (path.stem().string() + "-" + std::to_string(number) + path.extension().string());
         return std::make_unique<FileOutput>(name.string(), true);
     };
-    return std::make_unique<PostScriptWorkstation>(std::move(output), file->landscape,
-        file->grayscale, true, std::move(next));
+    return openEpsOutput(std::make_unique<FileOutput>(file->path), std::move(next),
+        file->landscape, file->grayscale);
+}
+
+std::unique_ptr<gks::Workstation> gks::openEpsOutput(std::unique_ptr<PostScriptOutput> output,
+    PostScriptFrameFactory nextFrame, bool landscape, bool grayscale)
+{
+    if (!output || !output->stream())
+    {
+        return {};
+    }
+    return std::make_unique<PostScriptWorkstation>(std::move(output), landscape,
+        grayscale, true, std::move(nextFrame));
 }
 
 std::unique_ptr<gks::Workstation> gks::openPostScriptOutput(std::unique_ptr<PostScriptOutput> output,

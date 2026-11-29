@@ -42,6 +42,11 @@ public:
     virtual bool close() = 0;
 };
 
+using PostScriptFrameFactory = std::function<std::unique_ptr<PostScriptOutput>(unsigned number)>;
+
+std::unique_ptr<Workstation> openEpsOutput(std::unique_ptr<PostScriptOutput> output,
+    PostScriptFrameFactory nextFrame, bool landscape = false, bool grayscale = false);
+
 std::unique_ptr<Workstation> openPostScriptOutput(std::unique_ptr<PostScriptOutput> output,
     bool landscape = false, bool grayscale = false);
 

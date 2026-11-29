@@ -2,6 +2,7 @@
 #include <gks/gkserror.h>
 
 #include <TestGKSOpen.h>
+#include <postscript_test_output.h>
 
 #include <algorithm>
 #include <array>
@@ -14,6 +15,9 @@
 
 namespace
 {
+using postscript_test::OutputState;
+using postscript_test::ScriptedOutput;
+
 class TestEps : public TestGKSOpen
 {
 protected:
@@ -22,6 +26,36 @@ protected:
         const std::string connection = std::string(options) + path;
         ASSERT_EQ(GERROR_NONE, gopenws(wsId, connection.c_str(), GWSTYPE_EPS));
         opened = true;
+    }
+
+    void openWithOutput()
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection)
+        {
+            return gks::openEpsOutput(std::make_unique<ScriptedOutput>(outputState),
+                [&](unsigned number) -> std::unique_ptr<gks::PostScriptOutput>
+                {
+                    generatedFrame = number;
+                    ++rollovers;
+                    return {};
+                });
+        });
+        const Gint status = gopenws(wsId, path.c_str(), GWSTYPE_EPS);
+        gks::setWorkstationFactoryForTest({});
+        opened = status == GERROR_NONE;
+        ASSERT_EQ(GERROR_NONE, status);
+    }
+
+    Gint closeResult()
+    {
+        if (active)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+            active = false;
+        }
+        const Gint result = gclosews(wsId);
+        opened = false;
+        return result;
     }
 
     void activate()
@@ -67,14 +101,7 @@ protected:
 
     void close()
     {
-        if (active)
-        {
-            ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
-            active = false;
-        }
-        const Gint status = gclosews(wsId);
-        opened = false;
-        ASSERT_EQ(GERROR_NONE, status);
+        ASSERT_EQ(GERROR_NONE, closeResult());
     }
 
     std::string successor(unsigned number = 2) const
@@ -109,6 +136,9 @@ protected:
         + testing::UnitTest::GetInstance()->current_test_info()->name() + ".eps";
     bool opened = false;
     bool active = false;
+    OutputState outputState;
+    unsigned generatedFrame = 0;
+    unsigned rollovers = 0;
 };
 
 TEST_F(TestEps, registersAsVectorOutput)
@@ -590,5 +620,62 @@ TEST_F(TestEps, opensIndependentIllustrations)
 
     EXPECT_NE(std::string::npos, capture().find("1 0 0 setrgbcolor\n"));
     EXPECT_NE(std::string::npos, capture(peer).find("0 0 1 setrgbcolor\n"));
+}
+TEST_F(TestEps, refusesToReplayAPartiallyWrittenIllustration)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    outputState.remaining = 90;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gclearws(wsId, GCONDITIONALLY));
+    const std::string partial = outputState.bytes;
+    outputState.remaining = 4096;
+
+    const Gint result = gclearws(wsId, GCONDITIONALLY);
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closeResult());
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+    EXPECT_EQ(partial, outputState.bytes);
+}
+
+TEST_F(TestEps, reportsAFailedOutputFlush)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    outputState.failFlush = true;
+
+    const Gint result = gupdatews(wsId, GPOSTPONE);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closeResult());
+}
+
+TEST_F(TestEps, reportsAFailedOutputClose)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    outputState.failClose = true;
+
+    const Gint result = closeResult();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+    EXPECT_TRUE(outputState.closed);
+}
+
+TEST_F(TestEps, doesNotRetrySuccessorCreation)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    const std::string first = outputState.bytes;
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+
+    const Gint result = gclearws(wsId, GCONDITIONALLY);
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closeResult());
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+    EXPECT_EQ(2u, generatedFrame);
+    EXPECT_EQ(1u, rollovers);
+    EXPECT_EQ(first, outputState.bytes);
 }
 } // namespace
