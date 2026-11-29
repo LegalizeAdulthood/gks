@@ -5,6 +5,7 @@
 #include <gks/polyline.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek4662.h>
+#include <gks/tek4662_serial.h>
 
 #include <algorithm>
 #include <array>
@@ -48,6 +49,7 @@ bool parseNumber(std::string_view &path, std::string_view prefix, Gint &value)
 bool validSetup(const gks::Tek4662Setup &setup)
 {
     return setup.address >= 'A' && setup.address <= 'D'
+        && (!setup.flagging || setup.option31)
         && (!setup.modifiedUnits || (setup.option31 && setup.firmware >= 5))
         && (setup.speed == 0 || (setup.option31 && setup.firmware >= 5
             && setup.speed >= 10 && setup.speed <= 570 && setup.speed % 10 == 0));
@@ -92,6 +94,7 @@ bool parseSetup(std::string_view &path, gks::Tek4662Setup &setup)
         return false;
     }
     setup.modifiedUnits = consumePrefix(path, "units=modified:");
+    setup.flagging = consumePrefix(path, "flagging:");
     return validSetup(setup);
 }
 
@@ -509,7 +512,12 @@ std::unique_ptr<gks::Workstation> gks::openTek4662(const Gconn *connection)
     }
     std::string_view path(connection);
     Tek4662Setup setup;
-    if (!parseSetup(path, setup) || !isPlotterCapturePath(path))
+    if (!parseSetup(path, setup))
+    {
+        return nullptr;
+    }
+    const bool duplex = path.substr(0, 7) == "duplex:";
+    if (!duplex && (setup.flagging || !isPlotterCapturePath(path)))
     {
         return nullptr;
     }
@@ -522,6 +530,14 @@ std::unique_ptr<gks::Workstation> gks::openTek4662WithSink(
     if (!validSetup(setup))
     {
         return nullptr;
+    }
+    if (setup.flagging)
+    {
+        if (!sink || !sink->supportsRead())
+        {
+            return nullptr;
+        }
+        sink = std::make_unique<Tek4662FlaggedSink>(std::move(sink), setup.timeout);
     }
     return openCharacterTerminal(std::move(sink), std::make_unique<Tek4662Protocol>(setup),
         plotterRaster(setup));

@@ -3,6 +3,7 @@
 #include <gks/character_terminal.h>
 
 #include <array>
+#include <chrono>
 
 namespace gks
 {
@@ -27,6 +28,8 @@ struct Tek4662Setup
     Gint firmware = 0;
     Gint speed = 0;
     bool modifiedUnits = false;
+    bool flagging = false;
+    std::chrono::milliseconds timeout{30000};
     std::array<Gcobundl, 9> turretInks = tek4662TurretInks;
 };
 

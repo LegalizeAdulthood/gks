@@ -505,4 +505,46 @@ TEST_F(TestTek4662, turnsOffWithThePenRaisedAtClose)
         stream->output);
 }
 
+
+TEST_F(TestTek4662Capture, opensAnExplicitDuplexEndpoint)
+{
+    std::ofstream endpoint(path, std::ios::binary);
+    ASSERT_TRUE(endpoint);
+    endpoint.close();
+
+    openPlotter("duplex:" + path);
+
+    EXPECT_TRUE(opened);
+}
+
+TEST_F(TestTek4662, waitsForDc1AfterDc3)
+{
+    gks::Tek4662Setup setup;
+    setup.option31 = true;
+    setup.flagging = true;
+    open(setup, true);
+    stream->replies = {"\x13", "\x11"};
+
+    line({10, 20}, {30, 40});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->replies.empty());
+}
+
+TEST_F(TestTek4662, refusesDrawingWhileThePlotterRemainsPaused)
+{
+    gks::Tek4662Setup setup;
+    setup.option31 = true;
+    setup.flagging = true;
+    setup.timeout = std::chrono::milliseconds::zero();
+    open(setup, true);
+    stream->replies = {"\x13"};
+    line({10, 20}, {30, 40});
+
+    const bool written = workstation->update();
+
+    EXPECT_FALSE(written);
+    EXPECT_TRUE(stream->output.empty());
+}
+
 } // namespace

@@ -17,6 +17,7 @@ add_library(gks
     private/gks/tek4661.h
     tek4662.cpp
     private/gks/tek4662.h
+    private/gks/tek4662_serial.h
     private/gks/hpgl.h
     private/gks/hp2623a.h
     private/gks/hp2627a.h
