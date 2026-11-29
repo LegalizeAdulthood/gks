@@ -318,4 +318,34 @@ TEST_F(TestTek4662, strokesAnUnrepresentableLabel)
     EXPECT_EQ(std::string::npos, stream->output.find('\x1f'));
 }
 
+
+gks::FillArea fillBox(Gflinter interior)
+{
+    return {{{10, 12}, {22, 12}, {22, 18}, {10, 18}}, {},
+        interior, -1, 1, {}, {}, {}, {}};
+}
+
+class TestTek4662Fill : public TestTek4662, public testing::WithParamInterface<Gflinter> {};
+
+TEST_P(TestTek4662Fill, drawsTheSelectedFillInterior)
+{
+    open();
+    gks::FillArea area = fillBox(GetParam());
+    if (area.interior == GPATTERN)
+    {
+        area.patternWidth = {4, 0};
+        area.patternHeight = {0, 4};
+        area.patternReference = {10, 12};
+        area.indexedPattern = std::make_shared<gks::IndexedPattern>(gks::IndexedPattern{{2, 1}, {0, 1}});
+    }
+
+    workstation->fillArea(area, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find(graphMode));
+}
+
+INSTANTIATE_TEST_SUITE_P(Interiors, TestTek4662Fill,
+    testing::Values(GHOLLOW, GSOLID, GHATCH, GPATTERN));
+
 } // namespace
