@@ -33,6 +33,20 @@ bool parseSetup(std::string_view &path, gks::Tek4662Setup &setup)
         setup.address = path.front();
         path.remove_prefix(2);
     }
+    setup.option31 = consumePrefix(path, "option31:");
+    if (setup.option31 && consumePrefix(path, "pens="))
+    {
+        for (std::size_t slot = 1; slot < setup.turretInks.size(); ++slot)
+        {
+            const char separator = slot + 1 == setup.turretInks.size() ? ':' : ',';
+            const std::optional<Gcobundl> ink = gks::consumePlotterInk(path, separator);
+            if (!ink)
+            {
+                return false;
+            }
+            setup.turretInks[slot] = *ink;
+        }
+    }
     if (consumePrefix(path, "ink="))
     {
         const std::optional<Gcobundl> ink = gks::consumePlotterInk(path, ':');
@@ -69,12 +83,13 @@ public:
             return false;
         }
         const Glimit page = bounds();
-        if (color != 1 || !contains(page, point))
+        if (!drawableColor(color) || !contains(page, point))
         {
             return true;
         }
         if (setup.stationaryDot)
         {
+            selectPen(color, output);
             const Position target = quantize(point);
             moveTo(target, output);
             output.append("\x1d\x07");
@@ -88,15 +103,30 @@ public:
         return true;
     }
 
+    std::optional<Gint> realizableColorCount() const override { return activeColors(); }
+
+    void setColor(Gint index, const Gcobundl &color, [[maybe_unused]] std::string &output) override
+    {
+        if (setup.option31 && drawableColor(index))
+        {
+            slots[index] = gks::nearestPlotterInk(color, setup.turretInks);
+        }
+    }
+
     gks::ColorRead realizedColors(Gint first, std::size_t count, Gcobundl *colors) const override
     {
-        const std::array<Gcobundl, 2> inks{gks::tek4662StandardInks[0], setup.ink};
-        if (first < 0 || static_cast<std::size_t>(first) > inks.size()
-            || count > inks.size() - static_cast<std::size_t>(first))
+        const std::size_t size = static_cast<std::size_t>(activeColors());
+        if (first < 0 || static_cast<std::size_t>(first) > size
+            || count > size - static_cast<std::size_t>(first))
         {
             return gks::ColorRead::Unavailable;
         }
-        std::copy_n(inks.begin() + first, count, colors);
+        for (std::size_t offset = 0; offset < count; ++offset)
+        {
+            const std::size_t index = static_cast<std::size_t>(first) + offset;
+            colors[offset] = setup.option31 ? setup.turretInks[slots[index]]
+                : (index == 0 ? gks::tek4662StandardInks[0] : setup.ink);
+        }
         return gks::ColorRead::Complete;
     }
 
@@ -108,8 +138,9 @@ public:
         {
             return false;
         }
-        if (output && text.colorIndex == 1)
+        if (output && drawableColor(text.colorIndex))
         {
+            selectPen(text.colorIndex, *output);
             writeLabel(text, *label, *output);
         }
         return true;
@@ -119,7 +150,8 @@ public:
     {
         gks::plotIndexedCells(array, transform, raster(), nib(),
             [&](const std::vector<Gpoint> &span, Gint color) { drawPath(span, color, output); },
-            [&](Gpoint point, Gint color) { drawMarker(point, GMK_DOT, color, output); });
+            [&](Gpoint point, Gint color) { drawMarker(point, GMK_DOT, color, output); },
+            [&](Gint color) { return cellInk(color); });
     }
 
     bool supportsVectorFill() const override { return true; }
@@ -155,10 +187,17 @@ public:
         alphaSize.outputCompleted(written);
         alphaFont.outputCompleted(written);
         alphaRotation.outputCompleted(written);
+        selectedPen.outputCompleted(written);
     }
 
     void clear([[maybe_unused]] std::string &output) override {}
-    void close([[maybe_unused]] std::string &output) override {}
+    void close(std::string &output) override
+    {
+        if (selectedPen.current())
+        {
+            control("BP0\r", output);
+        }
+    }
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
@@ -188,6 +227,29 @@ private:
         gks::appendTekCoordinate(point[0], point[1], true, false, output);
     }
 
+    Gint activeColors() const { return setup.option31 ? 9 : 2; }
+
+    bool drawableColor(Gint color) const { return color > 0 && color < activeColors(); }
+
+    Gint cellInk(Gint color) const
+    {
+        if (!drawableColor(color))
+        {
+            return 0;
+        }
+        const auto last = slots.begin() + color;
+        return static_cast<Gint>(std::find(slots.begin() + 1, last, slots[color]) - slots.begin());
+    }
+
+    void selectPen(Gint color, std::string &output) const
+    {
+        if (setup.option31 && selectedPen.select(slots[color]))
+        {
+            control("BP" + std::to_string(slots[color]) + "\r", output);
+            position = {};
+        }
+    }
+
     void moveTo(const Position &point, std::string &output) const
     {
         if (position.select(point))
@@ -199,7 +261,7 @@ private:
 
     void drawPath(const std::vector<Gpoint> &path, Gint color, std::string &output)
     {
-        if (path.size() < 2 || color != 1)
+        if (path.size() < 2 || !drawableColor(color))
         {
             return;
         }
@@ -210,6 +272,7 @@ private:
         {
             return;
         }
+        selectPen(color, output);
         moveTo(start, output);
         for (auto point = firstDraw; point != path.end(); ++point)
         {
@@ -354,6 +417,8 @@ private:
     mutable gks::TerminalAttribute<Position> alphaSize;
     mutable gks::TerminalAttribute<Gint> alphaFont;
     mutable gks::TerminalAttribute<Gint> alphaRotation;
+    mutable gks::TerminalAttribute<Gint> selectedPen;
+    std::array<Gint, 9> slots{0, 1, 2, 3, 4, 5, 6, 7, 8};
 };
 } // namespace
 

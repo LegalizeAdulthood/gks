@@ -102,6 +102,7 @@ public:
     {
         return ColorRead::Unavailable;
     }
+    virtual std::optional<Gint> realizableColorCount() const { return std::nullopt; }
     virtual bool supportsPenExchange() const { return false; }
     virtual GError exchangePen([[maybe_unused]] TerminalByteSink &sink,
         [[maybe_unused]] const Gcobundl &ink, [[maybe_unused]] Gibm7371penhandler handler,

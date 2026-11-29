@@ -693,7 +693,7 @@ WorkstationType tek4662WorkstationType()
 {
     constexpr Gipoint size = gks::tek4662Raster;
     WorkstationType type = polylineWorkstation(GWSTYPE_TEK4662, size.x, size.y, gks::openTek4662,
-        {2, GMONOCHROME, 2}, gks::tek4662StandardInks);
+        {9, GCOLOR, 9}, gks::tek4662TurretInks.data());
     describeFill(type, tekColorFillFacilities());
     type.description.textFacilities = gks::terminalTextFacilities();
     static Gint styles[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
@@ -2581,9 +2581,6 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     {
         state.lineBundles[index] = lineBundle(*type, index);
     }
-    state.colorCount = type->description.colorFacilities.colors;
-    state.colorTable = gks::makeWorkstationColorTable(state.colorCount,
-        type->defaultColors, type->description.colorFacilities.predefined);
     const gks::WorkstationFactory &open = g_testWorkstationFactory && type->category != GWISS
         ? g_testWorkstationFactory : type->open;
     state.backend = open(state.hasConnection ? state.connection.c_str() : nullptr);
@@ -2594,6 +2591,9 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
         return GERROR_WS_CANT_OPEN;
     }
 
+    state.colorCount = state.backend->realizableColorCount().value_or(type->description.colorFacilities.colors);
+    state.colorTable = gks::makeWorkstationColorTable(state.colorCount,
+        type->defaultColors, type->description.colorFacilities.predefined);
     state.deviceViewport = type->defaultViewport;
     if (const std::optional<Gipoint> size = state.backend->rasterSize())
     {

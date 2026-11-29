@@ -107,6 +107,7 @@ public:
     {
         return ColorRead::Unavailable;
     }
+    virtual std::optional<Gint> realizableColorCount() const { return std::nullopt; }
     virtual std::optional<Gipoint> rasterSize() const { return std::nullopt; }
     virtual bool supportsInteractiveInput() const { return false; }
     virtual RequestInput *requestInput() { return nullptr; }

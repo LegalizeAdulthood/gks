@@ -653,6 +653,7 @@ public:
         return protocol->readPixels(upperLeft, dimensions, colors, stride);
     }
 
+    std::optional<Gint> realizableColorCount() const override { return protocol->realizableColorCount(); }
     std::optional<Gipoint> rasterSize() const override { return raster; }
 
     bool supportsInteractiveInput() const override

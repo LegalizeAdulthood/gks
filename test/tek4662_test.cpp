@@ -371,4 +371,58 @@ TEST_F(TestTek4662, leavesPaperCellsBlank)
     EXPECT_TRUE(stream->output.empty());
 }
 
+
+TEST_F(TestTek4662Capture, exposesAllOption31InkSlots)
+{
+    openPlotter("option31:" + path);
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 8, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(0.5f, realized.red);
+}
+
+TEST_F(TestTek4662, cachesTheTurretSelection)
+{
+    gks::Tek4662Setup setup;
+    setup.option31 = true;
+    open(setup);
+
+    line({10, 20}, {20, 20}, GLN_SOLID, 8);
+    line({20, 20}, {30, 20}, GLN_SOLID, 8);
+    ASSERT_TRUE(workstation->update());
+
+    const std::string selection = "\x1b" "ABP8\r";
+    const std::size_t first = stream->output.find(selection);
+    ASSERT_NE(std::string::npos, first);
+    EXPECT_EQ(std::string::npos, stream->output.find(selection, first + selection.size()));
+}
+
+TEST_F(TestTek4662, unloadsTheTurretPenOnClose)
+{
+    gks::Tek4662Setup setup;
+    setup.option31 = true;
+    open(setup);
+    line({10, 20}, {20, 20}, GLN_SOLID, 2);
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b" "ABP0\r"));
+}
+
+
+TEST_F(TestTek4662, selectsTheNearestConfiguredTurretInk)
+{
+    gks::Tek4662Setup setup;
+    setup.option31 = true;
+    setup.turretInks[8] = {0.4f, 0.4f, 0.4f};
+    open(setup);
+    workstation->setColor(2, {0.4f, 0.4f, 0.4f});
+
+    line({10, 20}, {20, 20}, GLN_SOLID, 2);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(0U, stream->output.find("\x1b" "ABP8\r"));
+}
+
 } // namespace
