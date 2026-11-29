@@ -335,7 +335,8 @@ public:
         viewportWidth = viewport.xmax - viewport.xmin;
     }
 
-    bool canClear() const override { return !sheet.marked() || feedDistance() > 0; }
+    bool canWrite() const override { return sheet.canWrite(); }
+    bool canClear() const override { return canWrite() && (!sheet.marked() || feedDistance() > 0); }
 
     void clear(std::string &output) override
     {
@@ -359,7 +360,8 @@ public:
         }
         output.append("H F0 ");
     }
-    void resynchronize(std::string &output) override { open(output); }
+    // A partial label or feed leaves the parser and media state uncertain.
+    void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
     Gint feedDistance() const
@@ -419,7 +421,7 @@ private:
 
     bool selectPen(Gint color, std::string &output) const
     {
-        if (color <= 0 || color >= static_cast<Gint>(slots.size()))
+        if (!canWrite() || color <= 0 || color >= static_cast<Gint>(slots.size()))
         {
             return false;
         }

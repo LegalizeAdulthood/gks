@@ -10,9 +10,11 @@ public:
     void advance() { queuedAdvance = true; }
     bool pending() const { return queuedInk; }
     bool marked() const { return hasInk; }
+    bool canWrite() const { return !outputLost; }
 
     void outputCompleted(bool written)
     {
+        outputLost = outputLost || !written;
         if (written)
         {
             hasInk = queuedInk || (hasInk && !queuedAdvance);
@@ -22,6 +24,7 @@ public:
     }
 
 private:
+    bool outputLost = false;
     bool hasInk = false;
     bool queuedInk = false;
     bool queuedAdvance = false;

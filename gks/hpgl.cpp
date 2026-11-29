@@ -331,11 +331,10 @@ public:
         labelSize.outputCompleted(written);
         solidFill.outputCompleted(written);
         penPosition.outputCompleted(written);
-        outputLost = !written;
         sheet.outputCompleted(written);
     }
 
-    bool canWrite() const override { return !outputLost; }
+    bool canWrite() const override { return sheet.canWrite(); }
     bool canClear() const override { return canWrite() && (!sheet.marked() || automaticFeed); }
 
     void clear(std::string &output) override
@@ -428,7 +427,6 @@ private:
 
     const Gipoint size;
     const bool automaticFeed;
-    bool outputLost = false;
     mutable gks::PlotterSheet sheet;
     gks::TerminalAttribute<Gint> linePattern;
     gks::TerminalAttribute<bool> solidFill;

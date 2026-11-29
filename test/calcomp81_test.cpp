@@ -591,4 +591,52 @@ TEST(TestCalcomp81File, timesOutWhenTheDuplexPeerDoesNotReply)
     EXPECT_FALSE(workstation);
 }
 
+TEST_F(TestCalcomp81, stopsSendingAfterAPartialVector)
+{
+    open();
+    workstation->polyline({{10, 20}, {30, 40}}, units, GLN_SOLID, 1, 1, nullptr);
+    stream->failNextWrite = true;
+    stream->acceptedBeforeFailure = std::string_view("F1 10/20K I 30").size();
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    const bool updated = workstation->update();
+
+    EXPECT_FALSE(updated);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestCalcomp81, sendsNoCommandsThatCouldExtendAPartialLabel)
+{
+    open();
+    const gks::Text label{{30, 40}, {24, 0}, {0, 24}, "A", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+    workstation->drawText(label, units);
+    stream->failNextWrite = true;
+    stream->acceptedBeforeFailure = std::string_view("F1 #0 Z24,0,12 30/40K BA").size();
+    ASSERT_FALSE(workstation->update());
+    ASSERT_EQ('A', stream->output.back());
+    stream->output.clear();
+
+    const bool closed = workstation->close();
+
+    EXPECT_FALSE(closed);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestCalcomp81, doesNotRepeatAnUncertainRollAdvance)
+{
+    open(gks::Calcomp81Media::RollA4);
+    line({10, 20}, {30, 40});
+    stream->failNextWrite = true;
+    stream->acceptedBeforeFailure = std::string_view("H F0 F0 0/0K U").size();
+    ASSERT_FALSE(workstation->clear(GALWAYS));
+    stream->output.clear();
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
+    EXPECT_TRUE(stream->output.empty());
+}
+
 } // namespace
