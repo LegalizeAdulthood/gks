@@ -29,6 +29,13 @@ protected:
         ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     }
 
+    void useCourier()
+    {
+        Gtxfp font{1, GP_STRING};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
+    }
+
     void viewport(Glimit bounds)
     {
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &bounds));
@@ -418,5 +425,46 @@ TEST_F(TestSvg, keepsMarkerPaintOutsideTheLineStyle)
     const std::string file = capture();
     EXPECT_NE(std::string::npos, file.find("</g>\n<circle cx=\"250\" cy=\"250\" r=\"0.5\" fill=\"#ff0000\""));
     EXPECT_EQ(2, count(file, "stroke-dasharray="));
+}
+TEST_F(TestSvg, writesNativeTextWithAnAffineTransform)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint point{0.25f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "A  B"));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("<text xml:space=\"preserve\" transform=\"matrix("));
+    EXPECT_NE(std::string::npos, file.find(" 125 250)\""));
+    EXPECT_NE(std::string::npos, file.find(">A  B</text>"));
+}
+
+TEST_F(TestSvg, reportsNativeCourierAdvance)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint point{0.25f, 0.5f};
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &point, "AB", &extent));
+
+    EXPECT_NEAR(0.25f + 0.1f * 1.2f / 0.562f, extent.concat.x, 1e-6f);
+}
+
+TEST_F(TestSvg, keepsInkOverhangingTheClip)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint point{1.002f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "_"));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find(">_</text>"));
 }
 } // namespace

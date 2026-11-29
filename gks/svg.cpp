@@ -1,3 +1,4 @@
+#include <gks/courier_layout.h>
 #include <gks/file_output.h>
 #include <gks/polyline.h>
 #include <gks/postscript.h>
@@ -113,6 +114,43 @@ void writeMarkerAxes(std::ostream &out, Gint type, Gfloat radius)
     }
 }
 
+std::optional<gks::NativeText> nativeLayout(const gks::Text &text)
+{
+    if (std::any_of(text.string.begin(), text.string.end(), [](unsigned char byte)
+        { return byte >= 127; }))
+    {
+        return std::nullopt;
+    }
+    return gks::courierLayout(text);
+}
+
+void writeXmlText(std::ostream &out, std::string_view text)
+{
+    for (char byte : text)
+    {
+        switch (byte)
+        {
+        case '&': out << "&amp;"; break;
+        case '<': out << "&lt;"; break;
+        case '>': out << "&gt;"; break;
+        default: out << byte; break;
+        }
+    }
+}
+
+bool visibleText(const gks::NativeText &layout, std::string_view text,
+    const Gtran &transform, const Glimit &clip)
+{
+    bool visible = false;
+    gks::visitCourierInk(layout, text, [&](const std::array<Gpoint, 4> &glyph)
+    {
+        const std::vector<Gpoint> ink = mapPath(std::vector<Gpoint>(glyph.begin(), glyph.end()), transform);
+        visible = gks::epsPolygonBounds(ink, clip).has_value();
+        return !visible;
+    });
+    return visible;
+}
+
 void svgNumbers(std::ostream &out)
 {
     out.imbue(std::locale::classic());
@@ -200,6 +238,46 @@ public:
             << radians * degreesPerRadian << ")\" fill=\"none\" stroke=\"" << color << "\" d=\"";
         writeMarkerAxes(body, type, radius);
         body << "\"/>\n";
+        return true;
+    }
+
+    void drawText(const gks::Text &text, const Gtran &transform) override
+    {
+        const Glimit *clip = text.clip ? &*text.clip : nullptr;
+        const std::optional<gks::NativeText> layout = nativeLayout(text);
+        const std::optional<Glimit> bounds = clipBounds(transform, clip);
+        if (!layout || !bounds || !visibleText(*layout, text.string, transform, *bounds))
+        {
+            return;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint origin = svgPoint(layout->origin, transform, scale);
+        const Gpoint x{layout->x.x * scale, -layout->x.y * scale};
+        const Gpoint y{-layout->y.x * scale, layout->y.y * scale};
+        if (!finite(origin) || !finite(x) || !finite(y))
+        {
+            return;
+        }
+        selectClip(*bounds);
+        endLineStyle();
+        body << "<text xml:space=\"preserve\" transform=\"matrix(" << x.x << ' ' << x.y
+            << ' ' << y.x << ' ' << y.y << ' ' << origin.x << ' ' << origin.y
+            << ")\" font-family=\"'Courier New', Courier, monospace\" font-size=\"1\" textLength=\""
+            << layout->advance << "\" lengthAdjust=\"spacingAndGlyphs\" fill=\""
+            << colorHex(realizedColor(text.colorIndex)) << "\">";
+        writeXmlText(body, text.string);
+        body << "</text>\n";
+    }
+
+    bool textExtent(const gks::Text &text, [[maybe_unused]] const Gtran &transform,
+        Gextent &extent) const override
+    {
+        const std::optional<gks::NativeText> layout = nativeLayout(text);
+        if (!layout)
+        {
+            return false;
+        }
+        extent = layout->extent();
         return true;
     }
 
