@@ -7,10 +7,12 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <ostream>
+#include <thread>
 
 namespace
 {
@@ -73,7 +75,7 @@ protected:
     std::unique_ptr<gks::Workstation> workstation;
     const Gtran units{{0, 100, 0, 100}, {0, 100, 0, 100}};
 
-    void openFramed(std::deque<std::string> replies = {})
+    void openFramed(std::deque<std::string> replies = {"A\r", "A\r", "A\r", "A\r", "A\r"})
     {
         std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
         stream = sink.get();
@@ -541,6 +543,52 @@ TEST_F(TestCalcomp81, keepsTheNativeLabelTerminatorInsideTheFrame)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_NE(std::string::npos, stream->output.find("BA\r\x11\r\x03"));
+}
+
+TEST_F(TestCalcomp81, pollsAFullBufferWithoutResendingTheDrawing)
+{
+    openFramed({"G\r", "A", "\r"});
+    ASSERT_TRUE(workstation);
+
+    EXPECT_EQ("\x01P & 17 13 255 0 13 0 0 65 71 L0,5 H F0 0/0K \x11\r\x11\r\x03",
+        stream->output);
+}
+
+TEST_F(TestCalcomp81, rejectsAnUnknownDuplexReply)
+{
+    openFramed({"X\r"});
+
+    EXPECT_FALSE(workstation);
+}
+
+TEST_F(TestCalcomp81, rejectsADisconnectMidReply)
+{
+    openFramed({"A"});
+
+    EXPECT_FALSE(workstation);
+}
+
+class UnresponsiveCalcomp81Stream : public Hp2393aStream
+{
+public:
+    bool supportsRead() const override { return true; }
+
+    gks::TerminalReadResult readSome([[maybe_unused]] char *bytes,
+        [[maybe_unused]] std::size_t capacity) override
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        return {gks::TerminalReadStatus::Timeout, 0};
+    }
+};
+
+TEST(TestCalcomp81File, timesOutWhenTheDuplexPeerDoesNotReply)
+{
+    std::unique_ptr<UnresponsiveCalcomp81Stream> sink = std::make_unique<UnresponsiveCalcomp81Stream>();
+
+    std::unique_ptr<gks::Workstation> workstation =
+        gks::openCalcomp81WithSink(std::move(sink), gks::Calcomp81Media::SheetA4, true);
+
+    EXPECT_FALSE(workstation);
 }
 
 } // namespace

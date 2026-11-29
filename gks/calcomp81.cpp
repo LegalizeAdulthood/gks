@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <thread>
 #include <utility>
 
 namespace
@@ -108,8 +110,8 @@ public:
             frame.append("& 17 13 255 0 13 0 0 65 71 ");
         }
         frame.append(bytes.substr(0, payload));
-        frame.append("\x11\r");
-        if (!gks::writeTerminalBytes(*sink, frame) || !gks::writeTerminalBytes(*sink, "\x03"))
+        if (!gks::writeTerminalBytes(*sink, frame) || !awaitReady()
+            || !gks::writeTerminalBytes(*sink, "\x03"))
         {
             return {0, true};
         }
@@ -118,6 +120,51 @@ public:
     }
 
 private:
+    using Clock = std::chrono::steady_clock;
+
+    bool awaitReady()
+    {
+        const Clock::time_point deadline = Clock::now() + std::chrono::seconds(3);
+        while (Clock::now() < deadline)
+        {
+            if (!gks::writeTerminalBytes(*sink, "\x11\r"))
+            {
+                return false;
+            }
+            const std::optional<char> status = readByte(deadline);
+            if (!status || (*status != 'A' && *status != 'G') || readByte(deadline) != '\r')
+            {
+                return false;
+            }
+            // The Starlink profile uses A for low occupancy and G for full.
+            if (*status == 'A')
+            {
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return false;
+    }
+
+    std::optional<char> readByte(Clock::time_point deadline)
+    {
+        while (Clock::now() < deadline)
+        {
+            char value = 0;
+            const gks::TerminalReadResult result = sink->readSome(&value, 1);
+            if (result.status == gks::TerminalReadStatus::Timeout)
+            {
+                continue;
+            }
+            if (result.status != gks::TerminalReadStatus::Data || result.count != 1)
+            {
+                return std::nullopt;
+            }
+            return value;
+        }
+        return std::nullopt;
+    }
+
     static std::size_t blockSize(std::string_view bytes)
     {
         constexpr std::size_t limit = 64;
@@ -440,11 +487,18 @@ std::unique_ptr<gks::Workstation> gks::openCalcomp81(const Gconn *connection)
         else if (paper != "A4") { return nullptr; }
         connection += separator + 1;
     }
-    if (std::string_view(connection).substr(0, 7) == "duplex:" )
+    constexpr std::string_view starlink = "starlink:";
+    constexpr std::string_view duplex = "duplex:";
+    const bool framed = std::string_view(connection).substr(0, starlink.size()) == starlink;
+    if (framed)
+    {
+        connection += starlink.size();
+    }
+    if (framed != (std::string_view(connection).substr(0, duplex.size()) == duplex))
     {
         return nullptr;
     }
-    return openCalcomp81WithSink(openTerminalByteStream(connection), media);
+    return openCalcomp81WithSink(openTerminalByteStream(connection), media, framed);
 }
 
 std::unique_ptr<gks::Workstation> gks::openCalcomp81WithSink(
