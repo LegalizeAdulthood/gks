@@ -1,6 +1,9 @@
 #include <gks/plotter_capture.h>
+#include <gks/polyline.h>
 #include <gks/tek4661.h>
 
+#include <array>
+#include <cmath>
 #include <utility>
 
 namespace
@@ -52,13 +55,24 @@ public:
         output.push_back(addressDigit());
         output.append(" SCALE ").append(setup.halfX ? "HALF," : "FULL,");
         output.append(setup.halfY ? "HALF\n" : "FULL\n");
-        remote(4, output);
-        output.push_back('\n');
+        setPenUp(true, output);
     }
 
-    void polyline([[maybe_unused]] const std::vector<Gpoint> &devicePoints,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
-        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat widthScale) override {}
+    void polyline(const std::vector<Gpoint> &devicePoints,
+        [[maybe_unused]] Gint lineType, Gint colorIndex, std::string &output,
+        [[maybe_unused]] Gfloat widthScale) override
+    {
+        const Glimit bounds{0, gks::tek4661Raster.x - 1.0f, 0, gks::tek4661Raster.y - 1.0f};
+        gks::forEachClippedPolyline(devicePoints, bounds,
+            [&](const std::vector<Gpoint> &path) { drawPath(path, colorIndex, output); });
+    }
+
+    void outputCompleted(bool written) override
+    {
+        penUp.outputCompleted(written);
+        position.outputCompleted(written);
+        xOperand.outputCompleted(written);
+    }
 
     void clear([[maybe_unused]] std::string &output) override {}
     void close([[maybe_unused]] std::string &output) override {}
@@ -74,7 +88,64 @@ private:
         output.push_back(static_cast<char>('0' + function));
     }
 
+
+    void appendCoordinate(Gint function, Gint steps, bool halfScale, std::string &output) const
+    {
+        const Gint thousandths = steps * (1000 / gks::tek4661StepsPerInch) * (halfScale ? 2 : 1);
+        const Gint fraction = thousandths % 1000;
+        remote(function, output);
+        output.push_back(' ');
+        output.append(std::to_string(thousandths / 1000));
+        output.push_back('.');
+        output.push_back(static_cast<char>('0' + fraction / 100));
+        output.push_back(static_cast<char>('0' + (fraction / 10) % 10));
+        output.push_back(static_cast<char>('0' + fraction % 10));
+        output.push_back('\n');
+    }
+
+    void setPenUp(bool up, std::string &output)
+    {
+        if (penUp.select(up))
+        {
+            remote(up ? 4 : 3, output);
+            output.push_back('\n');
+        }
+    }
+
+    void moveTo(Gpoint point, std::string &output)
+    {
+        const Gint x = static_cast<Gint>(std::lround(point.x));
+        const Gint y = static_cast<Gint>(std::lround(point.y));
+        if (position.select({x, y}))
+        {
+            if (xOperand.select(x))
+            {
+                appendCoordinate(1, x, setup.halfX, output);
+            }
+            appendCoordinate(2, y, setup.halfY, output);
+        }
+    }
+
+    void drawPath(const std::vector<Gpoint> &path, Gint color, std::string &output)
+    {
+        if (path.size() < 2 || color != 1)
+        {
+            return;
+        }
+        setPenUp(true, output);
+        moveTo(path.front(), output);
+        setPenUp(false, output);
+        for (std::size_t index = 1; index < path.size(); ++index)
+        {
+            moveTo(path[index], output);
+        }
+        setPenUp(true, output);
+    }
+
     const gks::Tek4661Setup setup;
+    gks::TerminalAttribute<bool> penUp;
+    gks::TerminalAttribute<std::array<Gint, 2>> position;
+    gks::TerminalAttribute<Gint> xOperand;
 };
 } // namespace
 

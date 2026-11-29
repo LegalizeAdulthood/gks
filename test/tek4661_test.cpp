@@ -1,7 +1,10 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 
+#include <gks/tek4661.h>
+
 #include <TestGKSOpen.h>
+#include <hp_test_stream.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -144,5 +147,87 @@ TEST_P(TestTek4661InvalidSetup, refusesAnInvalidCaptureSetup)
 
 INSTANTIATE_TEST_SUITE_P(Connections, TestTek4661InvalidSetup, testing::Values(
     "address=10:", "address=-1:", "scale=half:", "scale=half,other:", "duplex:"));
+
+
+class TestTek4661 : public testing::Test
+{
+protected:
+    void open(gks::Tek4661Setup setup = {})
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        workstation = gks::openTek4661WithSink(std::move(sink), setup);
+        ASSERT_TRUE(workstation);
+        stream->output.clear();
+    }
+
+    void line(Gpoint from, Gpoint to, Gint type = GLN_SOLID,
+        Gint color = 1, Gfloat width = 1)
+    {
+        workstation->polyline({from, to}, coordinates, type, color, width, nullptr);
+    }
+
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+};
+
+TEST_F(TestTek4661, writesXBeforeYAndKeepsDisjointTravelPenUp)
+{
+    open();
+
+    line({10, 20}, {20, 30});
+    line({25, 35}, {30, 40});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
+        "REMOTE 31 0.100\nREMOTE 32 0.150\nREMOTE 34\n"
+        "REMOTE 31 0.125\nREMOTE 32 0.175\nREMOTE 33\n"
+        "REMOTE 31 0.150\nREMOTE 32 0.200\nREMOTE 34\n", stream->output);
+}
+
+TEST_F(TestTek4661, retainsTheAbsoluteXOperandForVerticalMotion)
+{
+    open();
+    line({10, 20}, {10, 30});
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    line({10, 30}, {10, 40});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("REMOTE 33\nREMOTE 32 0.200\nREMOTE 34\n", stream->output);
+}
+
+TEST_F(TestTek4661, clipsBothEndsBeforeConvertingToInches)
+{
+    open();
+    const Gtran limits{{0, 3010, 0, 2000}, {-5, 3005, 0, 2000}};
+
+    workstation->polyline({{0, 20}, {3010, 20}}, limits, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("REMOTE 31 0.000\nREMOTE 32 0.100\nREMOTE 33\n"
+        "REMOTE 31 15.000\nREMOTE 32 0.100\nREMOTE 34\n", stream->output);
+}
+
+class TestTek4661HalfScale : public TestTek4661,
+    public testing::WithParamInterface<bool> {};
+
+TEST_P(TestTek4661HalfScale, doublesOnlyTheHalfScaleAxisOperand)
+{
+    const bool halfX = GetParam();
+    open({4, halfX, !halfX});
+
+    line({10, 20}, {10, 30});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(halfX ? "REMOTE 41 0.100\nREMOTE 42 0.100\nREMOTE 43\n"
+        "REMOTE 42 0.150\nREMOTE 44\n"
+        : "REMOTE 41 0.050\nREMOTE 42 0.200\nREMOTE 43\n"
+        "REMOTE 42 0.300\nREMOTE 44\n", stream->output);
+}
+
+INSTANTIATE_TEST_SUITE_P(Axes, TestTek4661HalfScale, testing::Bool());
 
 } // namespace
