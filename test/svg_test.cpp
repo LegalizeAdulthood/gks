@@ -29,6 +29,18 @@ protected:
         ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     }
 
+    void selectTestPattern()
+    {
+        Gint indices[]{2, 4};
+        Gptbundl pattern{{2, 1}, indices};
+        ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 2, 2, &pattern));
+        ASSERT_EQ(GERROR_NONE, gsetfillstyleind(2));
+        Gpoint basis{0.25f, 0.125f};
+        Gpoint origin{0.125f, 0.25f};
+        ASSERT_EQ(GERROR_NONE, gsetpatsize(&basis));
+        ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+    }
+
     void fill(Gflinter interior)
     {
         ASSERT_EQ(GERROR_NONE, gsetfillstyle(interior));
@@ -545,5 +557,82 @@ TEST_F(TestSvg, outlinesHollowContoursWithTheirOwnPaint)
     const std::string file = capture();
     EXPECT_NE(std::string::npos, file.find(" Z\" fill=\"none\" stroke=\"#0000ff\""));
     EXPECT_EQ(2, count(file, "stroke-dasharray="));
+}
+TEST_F(TestSvg, reusesAnUnchangedSvgPattern)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    ASSERT_NO_FATAL_FAILURE(selectTestPattern());
+
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    close();
+
+    const std::string file = capture();
+    EXPECT_EQ(1, count(file, "<pattern "));
+    EXPECT_EQ(2, count(file, "url(#pattern1)"));
+}
+
+TEST_F(TestSvg, positionsTheTileWithTheGksReferenceAndBasis)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    ASSERT_NO_FATAL_FAILURE(selectTestPattern());
+
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("matrix(25 0 0 -12.5 12.5 475)"));
+}
+
+TEST_F(TestSvg, reflectsThePatternBasisWithItsSegment)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    ASSERT_NO_FATAL_FAILURE(selectTestPattern());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    const Gfloat reflection[2][3]{{-1, 0, 1}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(1, reflection));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("matrix(-25 0 0 -12.5 87.5 475)"));
+}
+
+TEST_F(TestSvg, makesANewTileWhenItsPaletteChanges)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(selectTestPattern());
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    Gcobundl green{0, 1, 0};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &green));
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("url(#pattern2)"));
+    EXPECT_NE(std::string::npos, file.find("fill=\"#00ff00\""));
+}
+
+TEST_F(TestSvg, rendersHatchesAsClippedGksStrokes)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(-6));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GHATCH));
+    close();
+
+    const std::string file = capture();
+    EXPECT_GT(count(file, "<path "), 1);
+    EXPECT_NE(std::string::npos, file.find("clip-path=\"url(#clip1)\""));
 }
 } // namespace

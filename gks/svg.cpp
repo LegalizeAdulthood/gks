@@ -290,12 +290,18 @@ public:
 
     void fillArea(const gks::FillArea &area, const Gtran &transform) override
     {
-        const bool hollow = area.interior == GHOLLOW;
-        if (!hollow && area.interior != GSOLID)
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        if (area.interior == GHATCH)
         {
+            gks::forEachGliHatchSpan(area.points, transform.w, clip, area.styleIndex,
+                [&](const std::vector<Gpoint> &span)
+                {
+                    polyline(span, transform, GLN_SOLID, area.colorIndex, 1, clip);
+                });
             return;
         }
-        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+
+        const bool hollow = area.interior == GHOLLOW;
         const std::optional<Glimit> bounds = clipBounds(transform, clip);
         std::vector<Gpoint> path = mapPath(area.points, transform);
         if (!bounds || path.size() < 3)
@@ -321,7 +327,9 @@ public:
         body << "<path d=\"";
         writePath(body, path);
         body << " Z\"";
-        const std::string color = colorHex(realizedColor(area.colorIndex));
+        const std::size_t pattern = area.interior == GPATTERN ? selectPattern(area, transform) : 0;
+        const std::string color = pattern ? "url(#pattern" + std::to_string(pattern) + ')'
+            : colorHex(realizedColor(area.colorIndex));
         if (hollow)
         {
             body << " fill=\"none\" stroke=\"" << color << "\" stroke-linejoin=\"round\"";
@@ -445,6 +453,47 @@ private:
         }
     }
 
+    std::size_t selectPattern(const gks::FillArea &area, const Gtran &transform)
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint origin = svgPoint(area.patternReference, transform, scale);
+        const Gpoint x{area.patternWidth.x * scale, -area.patternWidth.y * scale};
+        const Gpoint y{area.patternHeight.x * scale, -area.patternHeight.y * scale};
+        if (!finite(origin) || !finite(x) || !finite(y) || x.x * y.y == x.y * y.x)
+        {
+            return 0;
+        }
+        const gks::IndexedPattern &tile = area.indexedPattern ? *area.indexedPattern : gks::fileDefaultPattern();
+        std::ostringstream markup;
+        svgNumbers(markup);
+        const auto axis = [](Gfloat value) { return value == 0 ? 0 : value; };
+        markup << " patternUnits=\"userSpaceOnUse\" width=\"1\" height=\"1\" patternTransform=\"matrix("
+            << axis(x.x) << ' ' << axis(x.y) << ' ' << axis(y.x) << ' ' << axis(y.y)
+            << ' ' << origin.x << ' ' << origin.y << ")\">\n";
+        const Gfloat width = 1.0f / tile.dimensions.x_dim;
+        const Gfloat height = 1.0f / tile.dimensions.y_dim;
+        for (Guint row = 0; row < tile.dimensions.y_dim; ++row)
+        {
+            const Gfloat low = 1 - (row + 1) * height;
+            for (Guint column = 0; column < tile.dimensions.x_dim; ++column)
+            {
+                const std::size_t index = static_cast<std::size_t>(row) * tile.dimensions.x_dim + column;
+                const Glimit rect{column * width, (column + 1) * width, low, low + height};
+                writeRect(markup, rect, " fill=\"" + colorHex(realizedColor(tile.colors[index])) + '"');
+            }
+        }
+        markup << "</pattern>\n";
+        std::string definition = markup.str();
+        const auto found = std::find(patterns.begin(), patterns.end(), definition);
+        const std::size_t id = static_cast<std::size_t>(found - patterns.begin()) + 1;
+        if (found == patterns.end())
+        {
+            defs << "<pattern id=\"pattern" << id << '"' << definition;
+            patterns.push_back(std::move(definition));
+        }
+        return id;
+    }
+
     bool commit()
     {
         if (!output)
@@ -479,6 +528,7 @@ private:
         body.str({});
         defs.str({});
         clips.clear();
+        patterns.clear();
         background.reset();
         return true;
     }
@@ -488,6 +538,7 @@ private:
     std::ostringstream body;
     std::ostringstream defs;
     std::vector<Glimit> clips;
+    std::vector<std::string> patterns;
     std::size_t activeClip = 0;
     std::optional<LineStyle> activeLine;
     std::optional<std::string> background;
