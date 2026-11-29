@@ -630,6 +630,14 @@ WorkstationType hpglWorkstationType()
     return type;
 }
 
+WorkstationType ibm7371WorkstationType()
+{
+    WorkstationType type = hpglWorkstationType();
+    type.id = GWSTYPE_IBM7371;
+    type.open = gks::openIbm7371;
+    return type;
+}
+
 WorkstationType wy370WorkstationType()
 {
     constexpr Gipoint raster = gks::wy370Profile(false).raster;
@@ -754,6 +762,7 @@ static const WorkstationType g_workstationTypes[] =
     hpglWorkstationType(),
     calcomp81WorkstationType(),
     calcomp1043gtWorkstationType(),
+    ibm7371WorkstationType(),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,

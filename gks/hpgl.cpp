@@ -171,10 +171,14 @@ private:
     std::size_t credit = 0;
 };
 
+enum class HpglModel { Classic, Ibm7371 };
+
 class HpglProtocol : public gks::TerminalProtocol
 {
 public:
-    HpglProtocol(Gipoint size, bool automaticFeed) : size(size), automaticFeed(automaticFeed) {}
+    HpglProtocol(Gipoint size, bool automaticFeed, HpglModel model)
+        : size(size), automaticFeed(automaticFeed), model(model) {}
+
 
     void open(std::string &output) override
     {
@@ -427,6 +431,7 @@ private:
 
     const Gipoint size;
     const bool automaticFeed;
+    const HpglModel model;
     mutable gks::PlotterSheet sheet;
     gks::TerminalAttribute<Gint> linePattern;
     gks::TerminalAttribute<bool> solidFill;
@@ -522,5 +527,23 @@ std::unique_ptr<gks::Workstation> gks::openHpglWithSink(
         sink = std::make_unique<BufferedHpglSink>(std::move(sink));
     }
     const Gipoint size = hpglRaster(paper);
-    return openCharacterTerminal(std::move(sink), std::make_unique<HpglProtocol>(size, automaticFeed), size);
+    return openCharacterTerminal(std::move(sink),
+        std::make_unique<HpglProtocol>(size, automaticFeed, HpglModel::Classic), size);
+}
+
+std::unique_ptr<gks::Workstation> gks::openIbm7371(const Gconn *connection)
+{
+    if (!connection || std::string_view(connection).substr(0, 7) == "duplex:")
+    {
+        return nullptr;
+    }
+    return openIbm7371WithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openIbm7371WithSink(
+    std::unique_ptr<TerminalByteSink> sink, HpglPaper paper)
+{
+    const Gipoint size = hpglRaster(paper);
+    return openCharacterTerminal(std::move(sink),
+        std::make_unique<HpglProtocol>(size, false, HpglModel::Ibm7371), size);
 }

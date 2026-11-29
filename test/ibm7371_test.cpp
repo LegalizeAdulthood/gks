@@ -1,0 +1,47 @@
+#include <gks/hpgl.h>
+
+#include <TestGKSOpen.h>
+#include <hp_test_stream.h>
+
+namespace
+{
+class TestIbm7371Type : public TestGKSOpen {};
+
+TEST_F(TestIbm7371Type, registersThePlotterCategory)
+{
+    Gwscat category{};
+
+    ASSERT_EQ(GERROR_NONE, ginqwscategory(GWSTYPE_IBM7371, &category));
+
+    EXPECT_EQ(GOUTPUT, category);
+}
+
+class TestIbm7371 : public testing::Test
+{
+protected:
+    void open(gks::HpglPaper paper = gks::HpglPaper::A)
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        workstation = gks::openIbm7371WithSink(std::move(sink), paper);
+        ASSERT_TRUE(workstation);
+    }
+
+    void line(Gpoint first, Gpoint last, Gint type = GLN_SOLID,
+        Gint color = 1, Gfloat width = 1)
+    {
+        workstation->polyline({first, last}, coordinates, type, color, width, nullptr);
+    }
+
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+};
+
+TEST_F(TestIbm7371, initializesTheCaptureThroughTheSharedEncoder)
+{
+    open();
+
+    EXPECT_EQ("IN;PU;PA;", stream->output);
+}
+} // namespace
