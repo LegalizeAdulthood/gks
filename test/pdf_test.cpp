@@ -460,4 +460,34 @@ TEST_F(TestPdf, reportsTheCourierAdvanceFromItsLayout)
 
     EXPECT_NEAR(0.25f + 0.1f * 1.2f / 0.562f, extent.concat.x, 1e-6f);
 }
+TEST_F(TestPdf, includesAUnicodeMappingForTheNativeFont)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint point{0.25f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "caf\351"));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("/ToUnicode "));
+    EXPECT_NE(std::string::npos, file.find("<A0> <FF> <00A0>\n"));
+}
+
+TEST_F(TestPdf, writesUnsupportedTextPathsAsStrokes)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    ASSERT_EQ(GERROR_NONE, gsettextpath(GTP_UP));
+    Gpoint point{0.25f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "AB"));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find(" l\nS\n"));
+    EXPECT_EQ(std::string::npos, file.find("/BaseFont /Courier"));
+}
 } // namespace

@@ -4,6 +4,7 @@
 #include <gks/polyline.h>
 #include <gks/postscript.h>
 #include <gks/postscript_bounds.h>
+#include <gks/stroke_text.h>
 
 #include <algorithm>
 #include <array>
@@ -160,6 +161,30 @@ void writeMarkerStrokes(std::ostream &out, Gint type, Gfloat radius)
     }
 }
 
+constexpr std::string_view latin1CMap = R"PDF(/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /GksLatin1 def
+/CMapType 2 def
+1 begincodespacerange
+<00> <FF>
+endcodespacerange
+2 beginbfrange
+<20> <7E> <0020>
+<A0> <FF> <00A0>
+endbfrange
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+)PDF";
+
+std::optional<gks::NativeText> nativeLayout(const gks::Text &text)
+{
+    return text.string.size() <= 32767 ? gks::courierLayout(text) : std::nullopt;
+}
+
 class PdfWorkstation : public gks::Workstation
 {
 public:
@@ -240,9 +265,18 @@ public:
 
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
-        const std::optional<Glimit> area = clipBounds(transform, text.clip ? &*text.clip : nullptr);
-        const std::optional<gks::NativeText> layout = gks::courierLayout(text);
-        if (!area || !layout || text.string.empty())
+        const Glimit *clip = text.clip ? &*text.clip : nullptr;
+        const std::optional<gks::NativeText> layout = nativeLayout(text);
+        if (!layout)
+        {
+            gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &path)
+            {
+                polyline(path, transform, GLN_SOLID, text.colorIndex, 1, clip);
+            });
+            return;
+        }
+        const std::optional<Glimit> area = clipBounds(transform, clip);
+        if (!area || text.string.empty())
         {
             return;
         }
@@ -273,12 +307,8 @@ public:
     bool textExtent(const gks::Text &text, [[maybe_unused]] const Gtran &transform,
         Gextent &extent) const override
     {
-        const std::optional<gks::NativeText> layout = gks::courierLayout(text);
-        if (!layout)
-        {
-            return false;
-        }
-        extent = layout->extent();
+        const std::optional<gks::NativeText> layout = nativeLayout(text);
+        extent = layout ? layout->extent() : gks::strokeTextExtent(text);
         return true;
     }
 
@@ -440,11 +470,14 @@ private:
         }
         if (!courierFont)
         {
+            const gks::PdfObject unicode = writer.reserveObject();
             courierFont = writer.reserveObject();
+            writer.streamObject(unicode, {}, latin1CMap);
             writer.object(courierFont,
                 "<< /Type /Font /Subtype /Type1 /BaseFont /Courier "
                 "/Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding "
-                "/Differences [39 /quoteright 45 /minus 96 /quoteleft 160 /space] >> >>");
+                "/Differences [39 /quoteright 45 /minus 96 /quoteleft 160 /space] >> /ToUnicode "
+                + reference(unicode) + " >>");
         }
         return "<< /Font << /F1 " + reference(courierFont) + " >> >>";
     }
