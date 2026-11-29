@@ -669,6 +669,10 @@ WorkstationType ibm7372WorkstationType()
     type.description.displaySpaceSize = {GDC_METERS,
         {(size.x - 1) * gks::hpglMetersPerStep, (size.y - 1) * gks::hpglMetersPerStep}, size};
     type.realizeColor = gks::realizeHpglInk;
+    static Gtxfp fonts[]{{1, GP_STROKE}, {1, GP_STRING}, {1, GP_CHAR}};
+    type.description.textFacilities = gks::terminalTextFacilities();
+    type.description.textFacilities.fps = numOf(fonts);
+    type.description.textFacilities.fp_list = fonts;
     type.category = GOUTPUT;
     type.classification = GVECTOR;
     type.inputDevices = {};

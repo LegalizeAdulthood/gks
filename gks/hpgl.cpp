@@ -418,7 +418,8 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const std::optional<HpglLabel> label = realizeLabel(text, transform, size, model == HpglModel::Ibm7371, extent);
+        const bool allowRotation = model != HpglModel::Classic;
+        const std::optional<HpglLabel> label = realizeLabel(text, transform, size, allowRotation, extent);
         if (!label)
         {
             return false;
