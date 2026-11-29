@@ -753,6 +753,7 @@ TEST_F(TestTek4662Gks, sendsDigitizeForAnExplicitSample)
     ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
     Gloc position{};
     stream->output.clear();
+    stream->replies = {" !92  @\r"};
 
     ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &position));
 
@@ -944,6 +945,55 @@ TEST_F(TestTek4662GpibInput, endsCallOnASingleStatusValue)
     const gks::InputEvent event = input->read();
 
     EXPECT_EQ(gks::InputEventKind::Break, event.kind);
+}
+
+
+TEST_F(TestTek4662, emitsNoMoreCommandsAfterAPartialDraw)
+{
+    open();
+    line({10, 20}, {20, 20});
+    stream->failNextWrite = true;
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    line({20, 20}, {30, 20});
+    const bool written = workstation->update();
+
+    EXPECT_FALSE(written);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestTek4662, refusesOutputAfterAnIncompleteLocatorReply)
+{
+    gks::Tek4662Setup setup;
+    setup.locator = true;
+    open(setup, true);
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+    stream->replies = {" !9"};
+    ASSERT_EQ(gks::InputEventKind::Closed, input->read().kind);
+    stream->output.clear();
+
+    input->end();
+    line({10, 20}, {30, 40});
+    ASSERT_FALSE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestTek4662, refusesReplayAfterAnAmbiguousBlock)
+{
+    gks::Tek4662Setup setup;
+    setup.block = true;
+    open(setup, true);
+    stream->replies = {"A"};
+    line({10, 20}, {30, 40});
+    ASSERT_FALSE(workstation->update());
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
 }
 
 } // namespace

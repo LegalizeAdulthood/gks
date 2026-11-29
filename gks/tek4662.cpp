@@ -213,10 +213,11 @@ public:
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
-        if (!setup.locator || prompt.function != GFN_REQUEST_LOCATOR)
+        if (!canWrite() || !setup.locator || prompt.function != GFN_REQUEST_LOCATOR)
         {
             return;
         }
+        inputPartial = false;
         inputMode = prompt.mode;
         if (inputMode == GSAMPLE)
         {
@@ -261,6 +262,7 @@ public:
         if (gpib)
         {
             const gks::Tek4662GpibPoint reply = gks::takeTek4662GpibPoint(incoming);
+            inputPartial = !incoming.empty();
             if (reply.complete)
             {
                 if (reply.endOfCall && !setup.gpibImmediate)
@@ -269,13 +271,18 @@ public:
                     inputPhase = InputPhase::Idle;
                     return InputEvent{InputEventKind::Break, {}};
                 }
-                return reply.valid && contains(bounds(), reply.position)
-                    ? acceptPoint(reply.position, output) : InputEvent{InputEventKind::Failed, {}};
+                if (reply.valid && contains(bounds(), reply.position))
+                {
+                    return acceptPoint(reply.position, output);
+                }
+                outputCompleted(false);
+                return InputEvent{InputEventKind::Failed, {}};
             }
             return std::chrono::steady_clock::now() >= inputDeadline
                 ? std::optional<InputEvent>{InputEvent{InputEventKind::Break, {}}} : std::nullopt;
         }
         const std::optional<gks::Tek4662Reply> reply = gks::takeTek4662Reply(incoming, setup);
+        inputPartial = !incoming.empty();
         if (!reply)
         {
             if (inputMode != GEVENT && std::chrono::steady_clock::now() >= inputDeadline)
@@ -286,7 +293,14 @@ public:
         }
         if (reply->kind == gks::Tek4662ReplyKind::Invalid)
         {
+            outputCompleted(false);
             return InputEvent{InputEventKind::Failed, {}};
+        }
+        if (reply->kind == gks::Tek4662ReplyKind::Status && inputMode != GSAMPLE)
+        {
+            turnOffPrompt(output);
+            inputPhase = InputPhase::Done;
+            return InputEvent{InputEventKind::Break, {}};
         }
         if (reply->kind != gks::Tek4662ReplyKind::Point)
         {
@@ -321,10 +335,16 @@ public:
 
     void endInput(std::string &output) override
     {
-        if (inputMode == GEVENT || (inputMode == GREQUEST && inputPhase == InputPhase::Waiting))
+        if (inputPartial || (inputPhase == InputPhase::Waiting && (gpib || inputMode == GSAMPLE)))
+        {
+            outputCompleted(false);
+        }
+        if (canWrite() && (inputMode == GEVENT
+                || (inputMode == GREQUEST && inputPhase == InputPhase::Waiting)))
         {
             turnOffPrompt(output);
         }
+        inputPartial = false;
         inputMode = GREQUEST;
         inputPhase = InputPhase::Idle;
         position = {};
@@ -362,7 +382,7 @@ public:
             return false;
         }
         const Glimit page = bounds();
-        if (!drawableColor(color) || !contains(page, point))
+        if (!canWrite() || !drawableColor(color) || !contains(page, point))
         {
             return true;
         }
@@ -418,7 +438,7 @@ public:
         {
             return false;
         }
-        if (output && drawableColor(text.colorIndex))
+        if (output && canWrite() && drawableColor(text.colorIndex))
         {
             selectPen(text.colorIndex, *output);
             writeLabel(text, *label, *output);
@@ -472,7 +492,8 @@ public:
         sheet.outputCompleted(written);
     }
 
-    bool canClear() const override { return !sheet.marked(); }
+    bool canWrite() const override { return sheet.canWrite(); }
+    bool canClear() const override { return canWrite() && !sheet.marked(); }
 
     void clear(std::string &output) override
     {
@@ -490,6 +511,10 @@ public:
 
     void close(std::string &output) override
     {
+        if (!canWrite())
+        {
+            return;
+        }
         if (position.current())
         {
             emitMove(*position.current(), output);
@@ -613,7 +638,7 @@ private:
 
     void drawPath(const std::vector<Gpoint> &path, Gint color, std::string &output)
     {
-        if (path.size() < 2 || !drawableColor(color))
+        if (!canWrite() || path.size() < 2 || !drawableColor(color))
         {
             return;
         }
@@ -826,6 +851,7 @@ private:
     Gimode inputMode = GREQUEST;
     std::chrono::steady_clock::time_point inputDeadline;
     bool inputPromptPending = false;
+    bool inputPartial = false;
     mutable gks::PlotterSheet sheet;
     mutable gks::TerminalAttribute<Position> position;
     mutable gks::TerminalAttribute<Position> alphaSize;
