@@ -5,6 +5,7 @@
 #include <gks/polyline.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek4662.h>
+#include <gks/tek4662_gpib.h>
 #include <gks/tek4662_serial.h>
 
 #include <algorithm>
@@ -127,18 +128,22 @@ bool parseSetup(std::string_view &path, gks::Tek4662Setup &setup)
         && parseReplyCharacter(path, "prompt=", setup.prompt) && validSetup(setup);
 }
 
-Gipoint plotterRaster(const gks::Tek4662Setup &setup)
+Gipoint plotterRaster(const gks::Tek4662Setup &setup, bool gpib = false)
 {
-    return setup.modifiedUnits ? Gipoint{3001, 2001} : gks::tek4662Raster;
+    return setup.modifiedUnits || gpib ? Gipoint{3001, 2001} : gks::tek4662Raster;
 }
 
 class Tek4662Protocol : public gks::TerminalProtocol
 {
 public:
-    explicit Tek4662Protocol(gks::Tek4662Setup setup) : setup(setup) {}
+    explicit Tek4662Protocol(gks::Tek4662Setup setup, bool gpib = false) : setup(setup), gpib(gpib) {}
 
     void open(std::string &output) override
     {
+        if (gpib)
+        {
+            return;
+        }
         control("E", output);
         if (setup.modifiedUnits)
         {
@@ -317,7 +322,7 @@ public:
         {
             return true;
         }
-        if (setup.stationaryDot)
+        if (setup.stationaryDot && !gpib)
         {
             selectPen(color, output);
             const Position target = quantize(point);
@@ -364,7 +369,7 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const std::optional<Alpha> label = realizeAlpha(text, transform, extent);
+        const std::optional<Alpha> label = gpib ? std::nullopt : realizeAlpha(text, transform, extent);
         if (!label)
         {
             return false;
@@ -443,14 +448,16 @@ public:
     {
         if (position.current())
         {
-            output.push_back('\x1d');
-            address(*position.current(), output);
+            emitMove(*position.current(), output);
         }
         if (selectedPen.current())
         {
             control("BP0\r", output);
         }
-        control("F", output);
+        if (!gpib)
+        {
+            control("F", output);
+        }
     }
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
@@ -504,8 +511,8 @@ private:
 
     using Position = std::array<Gint, 2>;
 
-    Gipoint raster() const { return plotterRaster(setup); }
-    Gint nib() const { return setup.modifiedUnits ? 2 : gks::tek4662Nib; }
+    Gipoint raster() const { return plotterRaster(setup, gpib); }
+    Gint nib() const { return setup.modifiedUnits || gpib ? 2 : gks::tek4662Nib; }
 
     Glimit bounds() const
     {
@@ -556,8 +563,7 @@ private:
     {
         if (position.select(point))
         {
-            output.push_back('\x1d');
-            address(point, output);
+            emitMove(point, output);
         }
     }
 
@@ -582,7 +588,7 @@ private:
             const Position next = quantize(*point);
             if (position.select(next))
             {
-                address(next, output);
+                emitDraw(next, output);
             }
         }
     }
@@ -708,14 +714,66 @@ private:
         position = {};
     }
 
+    static std::string gdu(Gint steps)
+    {
+        std::string number = std::to_string(steps / 20);
+        const Gint hundredths = (steps % 20) * 5;
+        if (hundredths)
+        {
+            number.push_back('.');
+            number.push_back(static_cast<char>('0' + hundredths / 10));
+            if (hundredths % 10 != 0)
+            {
+                number.push_back(static_cast<char>('0' + hundredths % 10));
+            }
+        }
+        return number;
+    }
+
+    static void gpibVector(char command, const Position &point, std::string &output)
+    {
+        output.push_back(command);
+        output.append(gdu(point[0])).push_back(',');
+        output.append(gdu(point[1])).push_back('\r');
+    }
+
+    void emitMove(const Position &point, std::string &output) const
+    {
+        if (gpib)
+        {
+            gpibVector('M', point, output);
+        }
+        else
+        {
+            output.push_back('\x1d');
+            address(point, output);
+        }
+    }
+
+    void emitDraw(const Position &point, std::string &output) const
+    {
+        if (gpib)
+        {
+            gpibVector('D', point, output);
+        }
+        else
+        {
+            address(point, output);
+        }
+    }
+
     void control(std::string_view command, std::string &output) const
     {
-        output.push_back('\x1b');
-        output.push_back(setup.address);
+        if (!gpib)
+        {
+            output.push_back('\x1b');
+            output.push_back(setup.address);
+        }
         output.append(command);
     }
 
     const gks::Tek4662Setup setup;
+    const bool gpib;
     std::string replies;
     bool opened = false;
     bool graphOnWire = false;
@@ -776,4 +834,16 @@ std::unique_ptr<gks::Workstation> gks::openTek4662WithSink(
     }
     return openCharacterTerminal(std::move(sink), std::make_unique<Tek4662Protocol>(setup),
         plotterRaster(setup));
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4662WithController(
+    std::unique_ptr<Tek4662GpibController> controller, Guint address, bool msa, Tek4662Setup setup)
+{
+    if (!validSetup(setup) || setup.flagging || setup.block || setup.verifyPage
+        || setup.modifiedUnits || setup.speed || setup.locator)
+    {
+        return nullptr;
+    }
+    return openCharacterTerminal(openTek4662GpibStream(std::move(controller), address, msa),
+        std::make_unique<Tek4662Protocol>(setup, true), plotterRaster(setup, true));
 }

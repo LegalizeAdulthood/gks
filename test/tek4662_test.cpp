@@ -2,6 +2,7 @@
 #include <gks/tek_coordinates.h>
 #include <gks/tek4662.h>
 #include <gks/tek4662_serial.h>
+#include <gks/tek4662_gpib.h>
 #include <gks/gkserror.h>
 
 #include <TestGKSOpen.h>
@@ -772,5 +773,56 @@ TEST_F(TestTek4662Gks, armsTheCallPanelForAnEvent)
 
     EXPECT_NE(std::string::npos, stream->output.find("\x1b" "AK"));
 }
+
+
+class TestTek4662Controller : public gks::Tek4662GpibController
+{
+public:
+    bool listen(Guint address, std::optional<Guint> secondary) override
+    {
+        events.push_back("L" + std::to_string(address)
+            + (secondary ? "/" + std::to_string(*secondary) : ""));
+        return true;
+    }
+
+    bool write(std::string_view data, bool eoi) override
+    {
+        events.push_back(std::string(data) + (eoi ? " [EOI]" : ""));
+        return true;
+    }
+
+    bool unaddress() override
+    {
+        events.emplace_back("UNT/UNL");
+        return true;
+    }
+
+    std::vector<std::string> events;
+};
+
+class TestTek4662GpibOutput : public testing::TestWithParam<bool> {};
+
+TEST_P(TestTek4662GpibOutput, writesTheMoveWithItsCommandAddressAndEoi)
+{
+    const bool msa = GetParam();
+    std::unique_ptr<TestTek4662Controller> controller = std::make_unique<TestTek4662Controller>();
+    TestTek4662Controller *trace = controller.get();
+    std::unique_ptr<gks::Workstation> workstation =
+        gks::openTek4662WithController(std::move(controller), 1, msa);
+    ASSERT_TRUE(workstation);
+    const Gtran coordinates{{0, 3000, 0, 2000}, {0, 3000, 0, 2000}};
+
+    workstation->polyline({{1000, 1000}, {1010, 1020}}, coordinates, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    const std::vector<std::string> expected = msa
+        ? std::vector<std::string>{"L1/21", "50,50 [EOI]", "UNT/UNL",
+            "L1/20", "50.5,51 [EOI]", "UNT/UNL"}
+        : std::vector<std::string>{"L1", "M50,50 [EOI]", "UNT/UNL",
+            "L1", "D50.5,51 [EOI]", "UNT/UNL"};
+    EXPECT_EQ(expected, trace->events);
+}
+
+INSTANTIATE_TEST_SUITE_P(CommandForms, TestTek4662GpibOutput, testing::Bool());
 
 } // namespace
