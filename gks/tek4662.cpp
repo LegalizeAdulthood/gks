@@ -62,6 +62,32 @@ public:
         });
     }
 
+    bool drawMarker(const Gpoint &point, Gint type, Gint color, std::string &output) override
+    {
+        if (type != GMK_DOT)
+        {
+            return false;
+        }
+        const Glimit page = bounds();
+        if (color != 1 || !contains(page, point))
+        {
+            return true;
+        }
+        if (setup.stationaryDot)
+        {
+            const Position target = quantize(point);
+            moveTo(target, output);
+            output.append("\x1d\x07");
+            address(target, output);
+        }
+        else
+        {
+            const Gfloat x = std::clamp(point.x - 1.0f, 0.0f, page.xmax - 2.0f);
+            drawPath({{x, point.y}, {x + 2.0f, point.y}}, color, output);
+        }
+        return true;
+    }
+
     gks::ColorRead realizedColors(Gint first, std::size_t count, Gcobundl *colors) const override
     {
         const std::array<Gcobundl, 2> inks{gks::tek4662StandardInks[0], setup.ink};
@@ -101,6 +127,12 @@ private:
         return {0, gks::tek4662Raster.x - 1.0f, 0, gks::tek4662Raster.y - 1.0f};
     }
 
+    static bool contains(const Glimit &clip, Gpoint point)
+    {
+        return point.x >= clip.xmin && point.x <= clip.xmax
+            && point.y >= clip.ymin && point.y <= clip.ymax;
+    }
+
     static Position quantize(Gpoint point)
     {
         return {static_cast<Gint>(std::lround(point.x)), static_cast<Gint>(std::lround(point.y))};
@@ -109,6 +141,15 @@ private:
     void address(const Position &point, std::string &output) const
     {
         gks::appendTekCoordinate(point[0], point[1], true, false, output);
+    }
+
+    void moveTo(const Position &point, std::string &output) const
+    {
+        if (position.select(point))
+        {
+            output.push_back('\x1d');
+            address(point, output);
+        }
     }
 
     void drawPath(const std::vector<Gpoint> &path, Gint color, std::string &output)
@@ -124,11 +165,7 @@ private:
         {
             return;
         }
-        if (position.select(start))
-        {
-            output.push_back('\x1d');
-            address(start, output);
-        }
+        moveTo(start, output);
         for (auto point = firstDraw; point != path.end(); ++point)
         {
             const Position next = quantize(*point);

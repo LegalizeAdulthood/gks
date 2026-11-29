@@ -225,4 +225,27 @@ TEST_F(TestTek4662, leavesPaperColorUnmarked)
     EXPECT_TRUE(stream->output.empty());
 }
 
+
+TEST_F(TestTek4662, drawsADotWithAShortStrokeByDefault)
+{
+    open();
+
+    ASSERT_TRUE(workstation->drawMarker({4, 4}, coordinates, nullptr, GMK_DOT, 1, 1, 3));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string(1, graphMode) + " ca @ aa A", stream->output);
+}
+
+TEST_F(TestTek4662, emitsDrawFirstForAQualifiedStationaryDot)
+{
+    gks::Tek4662Setup setup;
+    setup.stationaryDot = true;
+    open(setup);
+
+    ASSERT_TRUE(workstation->drawMarker({4, 4}, coordinates, nullptr, GMK_DOT, 1, 1, 3));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string(1, graphMode) + " `a A" + graphMode + "\x07 `a A", stream->output);
+}
+
 } // namespace

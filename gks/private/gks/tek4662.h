@@ -15,6 +15,7 @@ struct Tek4662Setup
 {
     char address = 'A';
     Gcobundl ink = tek4662StandardInks[1];
+    bool stationaryDot = false;
 };
 
 std::unique_ptr<Workstation> openTek4662(const Gconn *connection);
