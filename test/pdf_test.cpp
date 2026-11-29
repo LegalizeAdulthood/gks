@@ -52,6 +52,14 @@ protected:
         return total;
     }
 
+    void fill(Gflinter interior)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(interior));
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.5f, 0.5f},
+            {0.75f, 0.75f}, {0.25f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gfillarea(5, points));
+    }
+
     void useCourier()
     {
         Gtxfp font{1, GP_STRING};
@@ -489,5 +497,35 @@ TEST_F(TestPdf, writesUnsupportedTextPathsAsStrokes)
     const std::string file = capture();
     EXPECT_NE(std::string::npos, file.find(" l\nS\n"));
     EXPECT_EQ(std::string::npos, file.find("/BaseFont /Courier"));
+}
+TEST_F(TestPdf, usesTheEvenOddPdfFillOperator)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(2));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GSOLID));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("1 0 0 rg\n"));
+    EXPECT_NE(std::string::npos, file.find("h\nf*\n"));
+}
+
+TEST_F(TestPdf, isolatesAHollowPathFromTheNextDash)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(2));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GHOLLOW));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("h\nS\nQ\n"));
+    EXPECT_EQ(1, count(file, "[16 10] 0 d\n"));
 }
 } // namespace

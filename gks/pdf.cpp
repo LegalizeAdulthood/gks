@@ -242,14 +242,7 @@ public:
         writeMatrix(content, {cosine, sine, -sine, cosine, position.x, position.y}, "cm");
         if (!dot)
         {
-            if (activeWidth != 1)
-            {
-                content << "1 w\n";
-            }
-            if (activeLine && *activeLine != GLN_SOLID)
-            {
-                content << "[] 0 d\n";
-            }
+            localSolidStroke();
         }
         if (dot || type == GMK_CIRCLE)
         {
@@ -310,6 +303,38 @@ public:
         const std::optional<gks::NativeText> layout = nativeLayout(text);
         extent = layout ? layout->extent() : gks::strokeTextExtent(text);
         return true;
+    }
+
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        const bool hollow = area.interior == GHOLLOW;
+        if (!hollow && area.interior != GSOLID)
+        {
+            return;
+        }
+
+        const std::optional<Glimit> clip = clipBounds(transform, area.clip ? &*area.clip : nullptr);
+        const std::vector<Gpoint> path = mapPath(area.points, transform);
+        if (!clip || path.size() < 3)
+        {
+            return;
+        }
+        const std::optional<Glimit> ink = hollow
+            ? gks::epsOutlineBounds(path, *clip) : gks::epsPolygonBounds(path, *clip);
+        if (!ink)
+        {
+            return;
+        }
+
+        selectClip(*clip);
+        selectColor(area.colorIndex, hollow);
+        if (hollow)
+        {
+            content << "q\n";
+            localSolidStroke();
+        }
+        writePath(content, path);
+        content << (hollow ? "h\nS\nQ\n" : "h\nf*\n");
     }
 
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
@@ -401,6 +426,18 @@ private:
             out << ' ';
             writeNumber(out, color.blue);
             out << (stroke ? " RG\n" : " rg\n");
+        }
+    }
+
+    void localSolidStroke()
+    {
+        if (activeWidth != 1)
+        {
+            content << "1 w\n";
+        }
+        if (activeLine && *activeLine != GLN_SOLID)
+        {
+            content << "[] 0 d\n";
         }
     }
 
