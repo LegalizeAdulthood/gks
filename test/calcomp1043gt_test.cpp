@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <ostream>
 
 namespace
 {
@@ -466,6 +467,11 @@ TEST(TestCalcomp1043gtFile, writesTheDocumentedFramingToACapture)
 }
 enum class PciWritePhase { Drawing, Completion };
 
+void PrintTo(PciWritePhase phase, std::ostream *output)
+{
+    *output << (phase == PciWritePhase::Drawing ? "drawing" : "completion");
+}
+
 class TestCalcomp1043gtInterrupted : public TestCalcomp1043gt,
     public testing::WithParamInterface<PciWritePhase> {};
 
@@ -492,4 +498,134 @@ TEST_P(TestCalcomp1043gtInterrupted, refusesToSendAnyMoreBytesAfterAPartialRecor
 
 INSTANTIATE_TEST_SUITE_P(Phases, TestCalcomp1043gtInterrupted,
     testing::Values(PciWritePhase::Drawing, PciWritePhase::Completion));
+struct PciMark
+{
+    Gint pen;
+    Gipoint from;
+    Gipoint to;
+};
+
+bool operator==(const PciMark &left, const PciMark &right)
+{
+    return left.pen == right.pen && left.from.x == right.from.x && left.from.y == right.from.y
+        && left.to.x == right.to.x && left.to.y == right.to.y;
+}
+
+void PrintTo(const PciMark &mark, std::ostream *output)
+{
+    *output << "pen " << mark.pen << " (" << mark.from.x << ", " << mark.from.y
+        << ") to (" << mark.to.x << ", " << mark.to.y << ")";
+}
+
+// Decode the subset used by this drawing directly from the Oce opcode table.
+// The fixture interprets independent absolute marks and never calls the encoder.
+std::vector<PciMark> decodeFixtureMarks(std::string_view job)
+{
+    std::vector<PciMark> marks;
+    Gint pen = 0;
+    Gipoint current{};
+    bool down = false;
+    bool moved = false;
+    const auto raise = [&] {
+        if (down && !moved)
+        {
+            marks.push_back({pen, current, current});
+        }
+        down = false;
+    };
+    const auto move = [&](Gint x, Gint y) {
+        const Gipoint next{current.x + x, current.y + y};
+        if (down)
+        {
+            marks.push_back({pen, current, next});
+            moved = true;
+        }
+        current = next;
+    };
+
+    while (!job.empty())
+    {
+        const std::size_t end = job.find('\x03');
+        if (job.front() != '\x02' || end == std::string_view::npos || end > 118)
+        {
+            ADD_FAILURE() << "Invalid PCI fixture record";
+            break;
+        }
+        std::string_view record = job.substr(1, end - 1);
+        job.remove_prefix(end + 1);
+        const auto byte = [&] {
+            if (record.empty())
+            {
+                ADD_FAILURE() << "Truncated PCI fixture command";
+                return 0;
+            }
+            const int value = record.front() - ' ';
+            record.remove_prefix(1);
+            return value;
+        };
+        while (!record.empty())
+        {
+            const Gint command = byte();
+            switch (command)
+            {
+            case 0x02:
+                down = true;
+                moved = false;
+                break;
+            case 0x03:
+                raise();
+                break;
+            case 0x04:
+                raise();
+                pen = byte();
+                break;
+            case 0x18:
+            case 0x19:
+            {
+                const Gint x = byte();
+                const Gint y = byte();
+                move(command == 0x19 ? -x : x, y);
+                break;
+            }
+            case 0x26:
+                move(byte(), 0);
+                break;
+            case 0x0F:
+                EXPECT_TRUE(record.empty());
+                EXPECT_TRUE(job.empty());
+                break;
+            default:
+                ADD_FAILURE() << "Unknown PCI fixture command " << command;
+                return marks;
+            }
+        }
+    }
+    return marks;
+}
+
+TEST_F(TestCalcomp1043gt, decodesAMixedPrimitiveJob)
+{
+    open();
+    line({0, 0}, {10, 0});
+    ASSERT_TRUE(workstation->drawMarker({5, 6}, units, nullptr, GMK_DOT, 1, 3, 0));
+    const gks::CellArray row{{{40, 60}, {10, 57}}, {3, 1}, 3, {1, 1, 0}, {}};
+    workstation->cellArray(row, units);
+    ASSERT_TRUE(workstation->close());
+    const std::vector<PciMark> expected{{1, {0, 0}, {10, 0}},
+        {3, {5, 6}, {5, 6}}, {1, {20, 59}, {39, 59}}};
+
+    const std::vector<PciMark> marks = decodeFixtureMarks(stream->output);
+
+    EXPECT_EQ(expected, marks);
+}
+
+TEST_F(TestCalcomp1043gt, endsWithAStandaloneEndOfPlotRecord)
+{
+    open();
+    line({0, 0}, {10, 0});
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_EQ("\x02$!\"F*#\x03\x02/\x03", stream->output);
+}
 } // namespace

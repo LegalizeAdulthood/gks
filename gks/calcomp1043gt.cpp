@@ -217,24 +217,6 @@ public:
             [&](const std::vector<Gpoint> &path) { drawPath(path, color, output); });
     }
 
-private:
-    Gint nib() const { return std::max(1, sheet.stepsPerInch / 100); }
-
-    void drawPath(const std::vector<Gpoint> &devicePoints, Gint color, std::string &output)
-    {
-        if (devicePoints.size() < 2 || !selectPen(color, output))
-        {
-            return;
-        }
-        travelTo(devicePoints.front(), output);
-        lift(false, output);
-        for (std::size_t index = 1; index < devicePoints.size(); ++index)
-        {
-            moveTo(sheet.pciPoint(devicePoints[index]), output);
-        }
-    }
-
-public:
     void setColor(Gint index, const Gcobundl &color,
         [[maybe_unused]] std::string &output) override
     {
@@ -282,6 +264,7 @@ public:
         if (canWrite() && (job.marked() || job.pending()))
         {
             lift(true, output);
+            records.flush(output);
             // The 906/PCI EndOfPlot code terminates the job's final record.
             records.append("\x0f", output);
             job.discard();
@@ -291,6 +274,22 @@ public:
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
+    Gint nib() const { return std::max(1, sheet.stepsPerInch / 100); }
+
+    void drawPath(const std::vector<Gpoint> &devicePoints, Gint color, std::string &output)
+    {
+        if (devicePoints.size() < 2 || !selectPen(color, output))
+        {
+            return;
+        }
+        travelTo(devicePoints.front(), output);
+        lift(false, output);
+        for (std::size_t index = 1; index < devicePoints.size(); ++index)
+        {
+            moveTo(sheet.pciPoint(devicePoints[index]), output);
+        }
+    }
+
     using Position = std::array<Gint, 2>;
 
     bool selectPen(Gint color, std::string &output)

@@ -24,6 +24,36 @@ directory, configure, build, and test:
 cmake --workflow --preset win32
 ```
 
+## CalComp 1043 GT plotter workstation
+
+Open `GWSTYPE_CALCOMP1043GT` with a filename to capture integrated
+CalComp PCI bytes. The OrCAD profile uses STX and ETX framing, radix 64,
+and no checksum. The encoder limits records to 119 bytes including
+framing. The receiver should use the capture's coordinate step size.
+Live serial connections require the hardware checks tracked in plan
+slice 20.36.
+
+The default file profile uses an 8 by 10 inch drawable rectangle and
+2032 PCI steps per inch. Set bounds for the loaded sheet with
+`sheet=x,y,width,height,steps,orientation:filename`. Give the origin
+and spans in PCI steps and the scale in steps per inch. Orientation
+is `portrait` or `landscape`. Type-level display size reports the
+default profile. An open workstation uses its selected drawable bounds.
+
+The nominal palette assumes black, red, green, blue, yellow, cyan,
+magenta and gray in slots 1 through 8. Color index zero leaves paper
+unmarked. Lines and positioned dots use PCI pen motion. Wide lines,
+dashes, outline markers, text, fills and indexed cells use shared
+software rendering.
+
+Drawing is deferred. Update writes pending marks and close ends a
+marked job. Clear or regeneration can replace unsent drawing. Once
+a job sends ink, open a new job on a fresh sheet before replaying
+it. An interrupted record also requires a new job.
+
+[OrCAD setup, Appendix E](https://www.bitsavers.org/pdf/orcad/OR9063C_OrCAD_Schematic_Design_Tools_Reference_Guide_V4.10_Aug91.pdf)
+[Oce PCI command reference](https://files.lfpp.csa.canon.com/media/Assets/PDFs/TSS/external/9700_9800/98PGMR3_v1_m56577569830529457.PDF)
+
 ## CalComp 81 plotter workstation
 
 Open `GWSTYPE_CALCOMP81` with a filename for a raw CalComp drawing
