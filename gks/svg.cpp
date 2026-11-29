@@ -1,5 +1,6 @@
 #include <gks/courier_layout.h>
 #include <gks/file_output.h>
+#include <gks/file_samples.h>
 #include <gks/polyline.h>
 #include <gks/postscript.h>
 #include <gks/postscript_bounds.h>
@@ -56,6 +57,12 @@ Glimit intersect(const Glimit &left, const Glimit &right)
 {
     return {std::max(left.xmin, right.xmin), std::min(left.xmax, right.xmax),
         std::max(left.ymin, right.ymin), std::min(left.ymax, right.ymax)};
+}
+
+Glimit boundsOf(Gpoint first, Gpoint last)
+{
+    return {std::min(first.x, last.x), std::max(first.x, last.x),
+        std::min(first.y, last.y), std::max(first.y, last.y)};
 }
 
 bool usable(const Glimit &bounds)
@@ -341,6 +348,24 @@ public:
         body << "/>\n";
     }
 
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        const Glimit *clip = array.clip ? &*array.clip : nullptr;
+        const std::optional<Glimit> bounds = clipBounds(transform, clip);
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint first = svgPoint(array.rectangle.ul, transform, scale);
+        const Gpoint last = svgPoint(array.rectangle.lr, transform, scale);
+        if (!bounds || !finite(first) || !finite(last) || !usable(intersect(boundsOf(first, last), *bounds))
+            || array.dimensions.x_dim == 0 || array.dimensions.y_dim == 0)
+        {
+            return;
+        }
+
+        selectClip(*bounds);
+        endLineStyle();
+        writeCellRuns(array, transform, scale);
+    }
+
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
 
     gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
@@ -492,6 +517,36 @@ private:
             patterns.push_back(std::move(definition));
         }
         return id;
+    }
+
+    void writeCellRuns(const gks::CellArray &array, const Gtran &transform, Gfloat scale)
+    {
+        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+        {
+            Guint start = 0;
+            std::string paint;
+            const auto drawRun = [&](Guint end)
+            {
+                const Gpoint first = svgPoint(array.cellRectangle(start, row).ul, transform, scale);
+                const Gpoint last = svgPoint(array.cellRectangle(end - 1, row).lr, transform, scale);
+                writeRect(body, boundsOf(first, last), " fill=\"" + paint + '"');
+            };
+            gks::forEachCellColorInRow(array, row, [&](Gint index) { return realizedColor(index); },
+                [&](Guint column, const Gcobundl &color)
+                {
+                    std::string desired = colorHex(color);
+                    if (desired != paint)
+                    {
+                        if (column != 0)
+                        {
+                            drawRun(column);
+                        }
+                        start = column;
+                        paint = std::move(desired);
+                    }
+                });
+            drawRun(array.dimensions.x_dim);
+        }
     }
 
     bool commit()

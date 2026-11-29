@@ -6,6 +6,15 @@
 
 namespace gks
 {
+template<typename Realize, typename Visit>
+void forEachCellColorInRow(const CellArray &array, Guint row, const Realize &realize, const Visit &visit)
+{
+    for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+    {
+        visit(column, realize(array.colorAt(column, row)));
+    }
+}
+
 template<typename Realize, typename Write>
 void forEachCellSample(const CellArray &array, bool grayscale, const Realize &realize,
     const Write &write)
@@ -16,16 +25,15 @@ void forEachCellSample(const CellArray &array, bool grayscale, const Realize &re
     };
     for (Guint row = 0; row < array.dimensions.y_dim; ++row)
     {
-        for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+        forEachCellColorInRow(array, row, realize, [&]([[maybe_unused]] Guint column, const Gcobundl &color)
         {
-            const Gcobundl color = realize(array.colorAt(column, row));
             write(sample(color.red));
             if (!grayscale)
             {
                 write(sample(color.green));
                 write(sample(color.blue));
             }
-        }
+        });
     }
 }
 }

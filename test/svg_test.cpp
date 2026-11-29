@@ -1,5 +1,6 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
+#include <gks/svg.h>
 
 #include <TestGKSOpen.h>
 
@@ -634,5 +635,95 @@ TEST_F(TestSvg, rendersHatchesAsClippedGksStrokes)
     const std::string file = capture();
     EXPECT_GT(count(file, "<path "), 1);
     EXPECT_NE(std::string::npos, file.find("clip-path=\"url(#clip1)\""));
+}
+TEST_F(TestSvg, combinesAdjacentCellsOfTheSameColor)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    Grect corners{{0.25f, 0.75f}, {0.75f, 0.25f}};
+    Gidim size{4, 2};
+    Gint colors[]{2, 2, 4, 4, 3, 3, 3, 3};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&corners, &size, colors));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find(
+        "<rect x=\"25\" y=\"425\" width=\"25\" height=\"25\" fill=\"#ff0000\""));
+    EXPECT_EQ(1, count(file, "fill=\"#ff0000\""));
+    EXPECT_NE(std::string::npos, file.find(
+        "<rect x=\"25\" y=\"450\" width=\"50\" height=\"25\" fill=\"#00ff00\""));
+}
+
+struct SvgAxes
+{
+    const char *name;
+    Grect corners;
+    const char *firstCell;
+};
+
+void PrintTo(const SvgAxes &axes, std::ostream *output)
+{
+    *output << axes.name << " (" << axes.firstCell << ')';
+}
+
+class TestSvgAxes : public TestSvg, public testing::WithParamInterface<SvgAxes> {};
+
+TEST_P(TestSvgAxes, placesTheFirstCellUsingBothDirectedAxes)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    Grect corners = GetParam().corners;
+    Gidim size{2, 2};
+    Gint colors[]{2, 3, 4, 1};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&corners, &size, colors));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find(std::string(GetParam().firstCell)
+        + " width=\"25\" height=\"25\" fill=\"#ff0000\""));
+}
+
+INSTANTIATE_TEST_SUITE_P(DirectedCells, TestSvgAxes, testing::Values(
+    SvgAxes{"Forward", {{0.25f, 0.75f}, {0.75f, 0.25f}}, "x=\"25\" y=\"425\""},
+    SvgAxes{"ReflectedX", {{0.75f, 0.75f}, {0.25f, 0.25f}}, "x=\"50\" y=\"425\""},
+    SvgAxes{"ReflectedY", {{0.25f, 0.25f}, {0.75f, 0.75f}}, "x=\"25\" y=\"450\""},
+    SvgAxes{"ReflectedBoth", {{0.75f, 0.25f}, {0.25f, 0.75f}}, "x=\"50\" y=\"450\""}),
+    [](const testing::TestParamInfo<SvgAxes> &info) { return info.param.name; });
+
+TEST_F(TestSvg, clipsTheDrawingWithoutResamplingTheCells)
+{
+    std::unique_ptr<gks::Workstation> svg = gks::openSvg(path.c_str());
+    ASSERT_TRUE(svg);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::CellArray cells{{{0.25f, 0.75f}, {0.75f, 0.25f}}, {2, 1}, 2,
+        {2, 4}, Glimit{0.375f, 0.625f, 0.25f, 0.75f}};
+
+    svg->cellArray(cells, transform);
+    ASSERT_TRUE(svg->close());
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("<rect x=\"37.5\" y=\"425\" width=\"25\" height=\"50\"/>"));
+    EXPECT_NE(std::string::npos, file.find(
+        "<rect x=\"25\" y=\"425\" width=\"25\" height=\"50\" fill=\"#ff0000\""));
+}
+
+TEST_F(TestSvg, skipsPaddedCellsInGrayscale)
+{
+    const std::string connection = "gray:" + path;
+    std::unique_ptr<gks::Workstation> svg = gks::openSvg(connection.c_str());
+    ASSERT_TRUE(svg);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::CellArray cells{{{0, 1}, {1, 0}}, {2, 2}, 3, {2, 4, 7, 3, 1, 7}, std::nullopt};
+
+    svg->cellArray(cells, transform);
+    ASSERT_TRUE(svg->close());
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("fill=\"#4d4d4d\""));
+    EXPECT_NE(std::string::npos, file.find("fill=\"#969696\""));
+    EXPECT_EQ(std::string::npos, file.find("fill=\"#e3e3e3\""));
 }
 } // namespace
