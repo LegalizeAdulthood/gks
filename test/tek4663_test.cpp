@@ -158,4 +158,16 @@ TEST_F(TestTek4663Capture, startsDisconnectedPathsWithPenUp)
     const std::string bytes = capture();
     EXPECT_EQ(2, std::count(bytes.begin(), bytes.end(), '\x1d'));
 }
+
+TEST_F(TestTek4663Capture, writesAddressedNativeVectors)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint points[]{{0.04f, 0.08f}, {0.20f, 0.24f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    closePlotter();
+
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "AX4,8\x1a\x1b" "AY20,24\x1a"));
+}
 } // namespace

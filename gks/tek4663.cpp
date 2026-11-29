@@ -81,12 +81,19 @@ std::optional<Gipoint> parsePage(std::string_view &path)
 class Tek4663Protocol : public gks::TerminalProtocol
 {
 public:
-    Tek4663Protocol(char address, Gipoint raster) : address(address), raster(raster) {}
+    Tek4663Protocol(char address, Gipoint raster, bool native)
+        : address(address), raster(raster), native(native) {}
 
     void open(std::string &output) override
     {
         control("E", output);
-        control("CC3\x1a", output);
+        control(native ? "CC2\r" : "CC3\r", output);
+        if (native)
+        {
+            control("BW1,1\r", output);
+            control("BV0\r", output);
+            control("BO0\r", output);
+        }
     }
 
     void outputCompleted(bool written) override { position.outputCompleted(written); }
@@ -149,12 +156,32 @@ private:
 
     void emitMove(const Position &point, std::string &output) const
     {
-        gks::appendTekPlotterMove(point[0], point[1], output);
+        if (native)
+        {
+            vector('X', point, output);
+        }
+        else
+        {
+            gks::appendTekPlotterMove(point[0], point[1], output);
+        }
     }
 
     void emitDraw(const Position &point, std::string &output) const
     {
-        gks::appendTekCoordinate(point[0], point[1], true, false, output);
+        if (native)
+        {
+            vector('Y', point, output);
+        }
+        else
+        {
+            gks::appendTekCoordinate(point[0], point[1], true, false, output);
+        }
+    }
+
+    void vector(char command, const Position &point, std::string &output) const
+    {
+        control(std::string(1, command) + std::to_string(point[0]) + ","
+            + std::to_string(point[1]) + "\r", output);
     }
 
     void control(std::string_view command, std::string &output) const
@@ -164,6 +191,7 @@ private:
 
     const char address;
     const Gipoint raster;
+    const bool native;
     mutable gks::TerminalAttribute<Position> position;
 };
 } // namespace
@@ -181,10 +209,15 @@ std::unique_ptr<gks::Workstation> gks::openTek4663(const Gconn *connection)
         return nullptr;
     }
     const std::optional<Gipoint> raster = parsePage(path);
+    const bool native = consumePrefix(path, "format=2:");
+    if (!native)
+    {
+        consumePrefix(path, "format=3:");
+    }
     if (!raster || !isPlotterCapturePath(path))
     {
         return nullptr;
     }
     return openCharacterTerminal(openTerminalByteStream(path.data()),
-        std::make_unique<Tek4663Protocol>(address, *raster), raster);
+        std::make_unique<Tek4663Protocol>(address, *raster, native), raster);
 }
