@@ -358,7 +358,7 @@ public:
         {
             return true;
         }
-        if (gks::isAxisAlignedRectangle(area.points)
+        if (model == HpglModel::Classic && gks::isAxisAlignedRectangle(area.points)
             && std::all_of(area.points.begin(), area.points.end(), [&](Gpoint point) {
                 return inside(point, transform.w) && (!area.clip || inside(point, *area.clip));
             }))

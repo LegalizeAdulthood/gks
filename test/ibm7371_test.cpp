@@ -196,4 +196,29 @@ TEST_F(TestIbm7371, reportsTheRotatedNativeLabelAdvance)
 
     EXPECT_FLOAT_EQ(38, extent.concat.y);
 }
+TEST_F(TestIbm7371, fillsARectangleWithPenSpacedSpans)
+{
+    open();
+    stream->output.clear();
+    const gks::FillArea box{{{10, 12}, {70, 12}, {70, 48}, {10, 48}}, {},
+        GSOLID, 1, 1, {}, {}, {}, {}};
+
+    workstation->fillArea(box, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(0, stream->output.find("SP1;PA10,12;PD70,12;PU;"));
+}
+
+TEST_F(TestIbm7371, doesNotFillInThePaperColor)
+{
+    open();
+    stream->output.clear();
+    const gks::FillArea box{{{10, 12}, {70, 12}, {70, 48}, {10, 48}}, {},
+        GSOLID, 1, 0, {}, {}, {}, {}};
+
+    workstation->fillArea(box, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
 } // namespace
