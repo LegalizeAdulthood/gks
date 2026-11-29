@@ -3,6 +3,7 @@
 #include <gks/workstation.h>
 
 #include <array>
+#include <iosfwd>
 
 namespace gks
 {
@@ -22,6 +23,17 @@ inline constexpr Gipoint postScriptRaster(bool landscape)
     return { (landscape ? letterHeight : letterWidth) - 2 * postScriptMargin + 1,
         (landscape ? letterWidth : letterHeight) - 2 * postScriptMargin + 1 };
 }
+
+class PostScriptOutput
+{
+public:
+    virtual ~PostScriptOutput() = default;
+    virtual std::ostream &stream() = 0;
+    virtual bool close() = 0;
+};
+
+std::unique_ptr<Workstation> openPostScriptOutput(std::unique_ptr<PostScriptOutput> output,
+    bool landscape = false, bool grayscale = false);
 
 void postScriptPredefinedPattern(Gint index, Gint count, Gptbundl &pattern);
 std::unique_ptr<Workstation> openPostScript(const Gconn *connection);

@@ -352,11 +352,29 @@ void writePath(std::ostream &out, const std::vector<Gpoint> &path)
     }
 }
 
+class FileOutput : public gks::PostScriptOutput
+{
+public:
+    explicit FileOutput(const std::string &path) : output(path, std::ios::binary) {}
+
+    std::ostream &stream() override { return output; }
+
+    bool close() override
+    {
+        output.close();
+        return static_cast<bool>(output);
+    }
+
+private:
+    std::ofstream output;
+};
+
 class PostScriptWorkstation : public gks::Workstation
 {
 public:
-    PostScriptWorkstation(std::ofstream output, bool landscape, bool grayscale)
-        : stream(std::move(output)),
+    PostScriptWorkstation(std::unique_ptr<gks::PostScriptOutput> output,
+        bool landscape, bool grayscale)
+        : output(std::move(output)), stream(this->output->stream()),
           palette(gks::makeWorkstationColorTable(gks::postScriptColorCount,
               gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()))),
           landscape(landscape), grayscale(grayscale)
@@ -367,6 +385,8 @@ public:
         stream << "%!PS-Adobe-3.0\n%%LanguageLevel: 2\n%%Pages: (atend)\n"
             "%%EndComments\n%%BeginProlog\n" << markerProcedures << fontProcedure << "%%EndProlog\n";
     }
+
+    bool ready() const { return static_cast<bool>(stream); }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
@@ -565,22 +585,33 @@ public:
 
     bool clearForRegeneration() override
     {
+        if (failed)
+        {
+            return false;
+        }
         resetPendingPage();
         return true;
     }
 
     bool update() override
     {
-        stream.flush();
-        return static_cast<bool>(stream);
+        if (!failed)
+        {
+            stream.flush();
+            failed = !stream;
+        }
+        return !failed;
     }
 
     bool close() override
     {
-        completePage();
-        stream << "%%Trailer\n%%Pages: " << pages << "\n%%EOF\n";
-        stream.close();
-        return static_cast<bool>(stream);
+        if (completePage())
+        {
+            stream << "%%Trailer\n%%Pages: " << pages << "\n%%EOF\n";
+            update();
+        }
+        const bool closed = output->close();
+        return !failed && closed;
     }
 
 private:
@@ -698,7 +729,7 @@ private:
     bool selectClip(const Gtran &transform, const Glimit *clip)
     {
         const Glimit window = clip ? intersect(*clip, transform.w) : transform.w;
-        if (!nonempty(window))
+        if (failed || !nonempty(window))
         {
             return false;
         }
@@ -734,6 +765,10 @@ private:
 
     bool completePage()
     {
+        if (failed)
+        {
+            return false;
+        }
         const std::string commands = body.str();
         if (commands.empty())
         {
@@ -752,8 +787,12 @@ private:
             stream << "grestore\n";
         }
         stream << "grestore\nshowpage\n";
+        if (!update())
+        {
+            return false;
+        }
         resetPendingPage();
-        return static_cast<bool>(stream);
+        return true;
     }
 
     void resetPendingPage()
@@ -766,7 +805,8 @@ private:
         courierSelected = false;
     }
 
-    std::ofstream stream;
+    std::unique_ptr<gks::PostScriptOutput> output;
+    std::ostream &stream;
     std::ostringstream body;
     std::optional<Glimit> activeClip;
     std::optional<Gcobundl> activeColor;
@@ -777,6 +817,7 @@ private:
     bool landscape;
     bool grayscale;
     bool courierSelected = false;
+    bool failed = false;
 };
 } // namespace
 
@@ -805,10 +846,21 @@ std::unique_ptr<gks::Workstation> gks::openPostScript(const Gconn *connection)
     {
         path.remove_prefix(grayscaleOption.size());
     }
-    std::ofstream stream(std::string(path), std::ios::binary);
-    if (!stream)
+    return openPostScriptOutput(std::make_unique<FileOutput>(std::string(path)), landscape, grayscale);
+}
+
+std::unique_ptr<gks::Workstation> gks::openPostScriptOutput(std::unique_ptr<PostScriptOutput> output,
+    bool landscape, bool grayscale)
+{
+    if (!output || !output->stream())
     {
         return {};
     }
-    return std::make_unique<PostScriptWorkstation>(std::move(stream), landscape, grayscale);
+    std::unique_ptr<PostScriptWorkstation> workstation =
+        std::make_unique<PostScriptWorkstation>(std::move(output), landscape, grayscale);
+    if (!workstation->ready())
+    {
+        return {};
+    }
+    return workstation;
 }

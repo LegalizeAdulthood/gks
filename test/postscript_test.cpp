@@ -4,14 +4,66 @@
 
 #include <TestGKSOpen.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
+#include <streambuf>
 #include <string>
 #include <string_view>
 
 namespace
 {
+class OutputState : public std::streambuf
+{
+public:
+    std::string bytes;
+    std::streamsize remaining = std::numeric_limits<std::streamsize>::max();
+    bool failFlush = false;
+    bool failClose = false;
+    bool closed = false;
+
+protected:
+    std::streamsize xsputn(const char *data, std::streamsize size) override
+    {
+        const std::streamsize written = std::min(size, remaining);
+        remaining -= written;
+        bytes.append(data, static_cast<std::size_t>(written));
+        return written;
+    }
+
+    int_type overflow(int_type data) override
+    {
+        if (traits_type::eq_int_type(data, traits_type::eof()))
+        {
+            return traits_type::not_eof(data);
+        }
+        const char value = traits_type::to_char_type(data);
+        return xsputn(&value, 1) ? data : traits_type::eof();
+    }
+
+    int sync() override { return failFlush ? -1 : 0; }
+};
+
+class ScriptedOutput : public gks::PostScriptOutput
+{
+public:
+    explicit ScriptedOutput(OutputState &state) : state(state), output(&state) {}
+
+    std::ostream &stream() override { return output; }
+
+    bool close() override
+    {
+        state.closed = true;
+        return !state.failClose;
+    }
+
+private:
+    OutputState &state;
+    std::ostream output;
+};
+
 class TestPostScript : public TestGKSOpen
 {
 protected:
@@ -20,6 +72,30 @@ protected:
         const std::string connection = std::string(options) + path;
         ASSERT_EQ(GERROR_NONE, gopenws(wsId, connection.c_str(), GWSTYPE_POSTSCRIPT));
         opened = true;
+    }
+
+    void openWithOutput(OutputState &state)
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection)
+        {
+            return gks::openPostScriptOutput(std::make_unique<ScriptedOutput>(state));
+        });
+        const Gint status = gopenws(wsId, path.c_str(), GWSTYPE_POSTSCRIPT);
+        gks::setWorkstationFactoryForTest({});
+        opened = status == GERROR_NONE;
+        ASSERT_EQ(GERROR_NONE, status);
+    }
+
+    Gint closeExpectingError()
+    {
+        if (active)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+            active = false;
+        }
+        const Gint status = gclosews(wsId);
+        opened = false;
+        return status;
     }
 
     void activate()
@@ -86,6 +162,7 @@ protected:
         + testing::UnitTest::GetInstance()->current_test_info()->name() + ".ps";
     bool opened = false;
     bool active = false;
+    OutputState outputState;
 };
 
 TEST_F(TestPostScript, registersAsAVectorWorkstation)
@@ -535,5 +612,45 @@ TEST_F(TestPostScript, preservesCommittedPagesAcrossRepeatedUpdates)
     close();
 
     EXPECT_EQ(2, count(capture(), "\nstroke\n"));
+}
+TEST_F(TestPostScript, refusesToReplayAfterAPartialPageWrite)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput(outputState));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    outputState.remaining = 24;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gclearws(wsId, GCONDITIONALLY));
+    const std::string partial = outputState.bytes;
+    outputState.remaining = 65536;
+
+    const Gint result = gclearws(wsId, GCONDITIONALLY);
+    const Gint closing = closeExpectingError();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closing);
+    EXPECT_EQ(partial, outputState.bytes);
+}
+
+TEST_F(TestPostScript, reportsAnOutputFlushFailure)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput(outputState));
+    outputState.failFlush = true;
+
+    const Gint result = gupdatews(wsId, GPOSTPONE);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+
+    closeExpectingError();
+}
+
+TEST_F(TestPostScript, reportsAnOutputCloseFailure)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput(outputState));
+    outputState.failClose = true;
+
+    const Gint closing = closeExpectingError();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closing);
+    EXPECT_TRUE(outputState.closed);
 }
 } // namespace
