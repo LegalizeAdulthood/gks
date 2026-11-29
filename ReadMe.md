@@ -99,6 +99,25 @@ Courier text uses glyph bounds that cover Adobe Courier and the
 Ghostscript substitute. These bounds can be conservative for rotated
 glyph outlines or other font substitutions.
 
+## PDF file workstation
+
+Open `GWSTYPE_PDF` with an output filename. The workstation writes
+PDF 1.4 with a classic cross-reference table. The default is color,
+portrait US Letter with an 18-point drawable margin. The
+`landscape:` and `gray:` prefixes select landscape and grayscale.
+A nonempty GKS clear commits a page. Close finishes the document.
+Closing an unused connection writes one blank page.
+
+The renderer uses native paths, markers, tiling patterns, and image
+XObjects. Native Courier string text has a Latin-1 Unicode mapping.
+Other text uses GKS strokes. Hatch fills use shared hatch geometry.
+
+Add `pdf-flate` to `VCPKG_MANIFEST_FEATURES` to build with zlib.
+For example, a Win32 configure preset can specify `win32;pdf-flate`.
+In an enabled build, use `flate:` to request compressed streams.
+Combine prefixes in order, for example `landscape:gray:flate:output.pdf`.
+Streams that would grow under compression are written uncompressed.
+
 ## Tektronix 4663 interactive digital plotter workstation
 
 Open `GWSTYPE_TEK4663` with a filename to record an addressed serial

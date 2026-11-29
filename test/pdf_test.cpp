@@ -655,6 +655,11 @@ struct CellAxes
     const char *matrix;
 };
 
+void PrintTo(const CellAxes &axes, std::ostream *output)
+{
+    *output << axes.name << " (" << axes.matrix << ')';
+}
+
 class TestPdfCellAxes : public TestPdf, public testing::WithParamInterface<CellAxes> {};
 
 TEST_P(TestPdfCellAxes, placesTheCellGridWithItsDirectedAxes)
@@ -966,5 +971,33 @@ TEST(TestPdfWriter, checksReferencesBeforeWritingCrossReferences)
     ASSERT_FALSE(writer.finish(root));
 
     EXPECT_EQ(std::string::npos, bytes.str().find("xref\n"));
+}
+TEST_F(TestPdf, preservesGlyphInkThatOverhangsIntoTheClip)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint point{1.002f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "_"));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("(_) Tj\n"));
+}
+TEST_F(TestPdf, reusesTheActiveFontAcrossTextObjects)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint left{0.25f, 0.25f};
+    Gpoint right{0.65f, 0.25f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&left, "First"));
+    ASSERT_EQ(GERROR_NONE, gtext(&right, "Second"));
+    close();
+
+    const std::string file = capture();
+    EXPECT_EQ(2, count(file, " Tj\n"));
+    EXPECT_EQ(1, count(file, "/F1 1 Tf\n"));
 }
 } // namespace

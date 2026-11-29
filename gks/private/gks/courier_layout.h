@@ -1,8 +1,10 @@
 #pragma once
 
+#include <gks/courier_metrics.h>
 #include <gks/text.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <ostream>
 #include <string_view>
@@ -83,6 +85,29 @@ inline std::optional<NativeText> courierLayout(const gks::Text &text)
         return std::nullopt;
     }
     return NativeText{origin, x, y, advance, concat};
+}
+
+template<typename Visit>
+void visitCourierInk(const NativeText &layout, std::string_view text, const Visit &visit)
+{
+    for (std::size_t index = 0; index < text.size(); ++index)
+    {
+        const CourierInk glyph = courierInk[static_cast<unsigned char>(text[index])];
+        if (glyph.left == glyph.right || glyph.bottom == glyph.top)
+        {
+            continue;
+        }
+        const Gfloat origin = static_cast<Gfloat>(index) * courierAdvance;
+        const Gfloat left = origin + glyph.left / 1000.0f;
+        const Gfloat right = origin + glyph.right / 1000.0f;
+        const Gfloat bottom = glyph.bottom / 1000.0f;
+        const Gfloat top = glyph.top / 1000.0f;
+        if (!visit(std::array<Gpoint, 4>{layout.map(left, bottom), layout.map(right, bottom),
+                layout.map(right, top), layout.map(left, top)}))
+        {
+            return;
+        }
+    }
 }
 
 inline void writeLiteral(std::ostream &out, std::string_view text)

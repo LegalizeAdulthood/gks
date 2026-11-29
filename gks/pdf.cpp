@@ -281,10 +281,14 @@ public:
         {
             return;
         }
-        const Gextent extent = layout->extent();
-        const std::vector<Gpoint> ink = mapPath(
-            {extent.corner_1, extent.corner_2, extent.corner_3, extent.corner_4}, transform);
-        if (!gks::epsPolygonBounds(ink, *area))
+        bool visible = false;
+        gks::visitCourierInk(*layout, text.string, [&](const std::array<Gpoint, 4> &glyph)
+        {
+            const std::vector<Gpoint> ink = mapPath(std::vector<Gpoint>(glyph.begin(), glyph.end()), transform);
+            visible = gks::epsPolygonBounds(ink, *area).has_value();
+            return !visible;
+        });
+        if (!visible)
         {
             return;
         }
@@ -299,7 +303,12 @@ public:
         selectClip(*area);
         selectColor(text.colorIndex, false);
         usesCourier = true;
-        content << "BT\n/F1 1 Tf\n";
+        content << "BT\n";
+        if (!activeFont)
+        {
+            content << "/F1 1 Tf\n";
+            activeFont = true;
+        }
         writeMatrix(content, {x.x, x.y, y.x, y.y, origin.x, origin.y}, "Tm");
         gks::writeLiteral(content, text.string);
         content << " Tj\nET\n";
@@ -528,6 +537,7 @@ private:
 
     void resetAttributes()
     {
+        activeFont = false;
         strokeColor.reset();
         fillColor.reset();
         activeWidth.reset();
@@ -742,6 +752,7 @@ private:
     bool landscape;
     bool grayscale;
     bool usesCourier = false;
+    bool activeFont = false;
     gks::PdfObject courierFont = 0;
     std::vector<StreamResource> patterns;
     std::vector<StreamResource> images;

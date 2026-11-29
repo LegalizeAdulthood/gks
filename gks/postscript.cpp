@@ -1,5 +1,4 @@
 #include <gks/courier_layout.h>
-#include <gks/courier_metrics.h>
 #include <gks/file_samples.h>
 #include <gks/postscript.h>
 #include <gks/postscript_bounds.h>
@@ -734,27 +733,15 @@ private:
     bool includeGlyphs(std::string_view text, const NativeText &layout, const Gtran &transform)
     {
         bool visible = false;
-        for (std::size_t index = 0; index < text.size(); ++index)
+        gks::visitCourierInk(layout, text, [&](const std::array<Gpoint, 4> &glyph)
         {
-            const gks::CourierInk glyph = gks::courierInk[static_cast<unsigned char>(text[index])];
-            if (glyph.left == glyph.right || glyph.bottom == glyph.top)
-            {
-                continue;
-            }
-            const Gfloat origin = static_cast<Gfloat>(index) * courierAdvance;
-            const Gfloat left = origin + glyph.left / 1000.0f;
-            const Gfloat right = origin + glyph.right / 1000.0f;
-            const Gfloat bottom = glyph.bottom / 1000.0f;
-            const Gfloat top = glyph.top / 1000.0f;
-            const std::vector<Gpoint> box = mapPath({
-                layout.map(left, bottom), layout.map(right, bottom),
-                layout.map(right, top), layout.map(left, top)
-            }, transform);
+            const std::vector<Gpoint> box = mapPath({glyph.begin(), glyph.end()}, transform);
             if (includeInk(gks::epsPolygonBounds(box, *activeClip)))
             {
                 visible = true;
             }
-        }
+            return true;
+        });
         return visible;
     }
 
