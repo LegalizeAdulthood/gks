@@ -96,6 +96,11 @@ if(GKS_ENABLE_WIN32)
     target_link_libraries(gks PRIVATE gdi32 user32)
 endif()
 
+if(GKS_ENABLE_PDF_FLATE)
+    set_source_files_properties(pdf_writer.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_PDF_FLATE)
+    target_link_libraries(gks PRIVATE ZLIB::ZLIB)
+endif()
+
 add_library(gks-error gkserror.cpp)
 target_link_libraries(gks-error PUBLIC gks)
 target_folder(gks-error "Libraries")

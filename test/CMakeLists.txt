@@ -39,6 +39,11 @@ target_include_directories(test-gks PRIVATE . ../gks/private)
 target_link_libraries(test-gks PUBLIC gks GTest::gtest_main)
 target_folder(test-gks "Tests")
 
+if(GKS_ENABLE_PDF_FLATE)
+    set_source_files_properties(pdf_test.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_PDF_FLATE)
+    target_link_libraries(test-gks PRIVATE ZLIB::ZLIB)
+endif()
+
 gtest_discover_tests(test-gks)
 
 if(GKS_ENABLE_X11)

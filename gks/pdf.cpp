@@ -195,8 +195,9 @@ struct StreamResource
 class PdfWorkstation : public gks::Workstation
 {
 public:
-    PdfWorkstation(std::unique_ptr<gks::FileOutput> output, bool landscape, bool grayscale)
-        : output(std::move(output)), writer(this->output->stream()),
+    PdfWorkstation(std::unique_ptr<gks::FileOutput> output, bool landscape, bool grayscale,
+        bool compression)
+        : output(std::move(output)), writer(this->output->stream(), compression),
           palette(gks::makeWorkstationColorTable(gks::postScriptColorCount,
               gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()))),
           landscape(landscape), grayscale(grayscale) {}
@@ -736,12 +737,25 @@ std::unique_ptr<gks::Workstation> gks::openPdf(const Gconn *connection)
     {
         return {};
     }
-    std::unique_ptr<FileOutput> output = openBinaryFile(file->path);
+    std::string_view path = file->path;
+    constexpr std::string_view flate = "flate:";
+    const bool compression = path.substr(0, flate.size()) == flate;
+    if (compression)
+    {
+        path.remove_prefix(flate.size());
+    }
+    if (path.empty() || (compression && !pdfSupportsFlate()))
+    {
+        return {};
+    }
+
+    std::unique_ptr<FileOutput> output = openBinaryFile(std::string(path));
     if (!output->stream())
     {
         return {};
     }
-    std::unique_ptr<PdfWorkstation> workstation = std::make_unique<PdfWorkstation>(std::move(output), file->landscape, file->grayscale);
+    std::unique_ptr<PdfWorkstation> workstation = std::make_unique<PdfWorkstation>(
+        std::move(output), file->landscape, file->grayscale, compression);
     if (!workstation->ready())
     {
         return {};

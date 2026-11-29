@@ -24,6 +24,12 @@ if("win32" IN_LIST VCPKG_MANIFEST_FEATURES)
     set(GKS_ENABLE_WIN32 ON)
 endif()
 
+set(GKS_ENABLE_PDF_FLATE OFF)
+if("pdf-flate" IN_LIST VCPKG_MANIFEST_FEATURES)
+    set(GKS_ENABLE_PDF_FLATE ON)
+    find_package(ZLIB REQUIRED)
+endif()
+
 set_cxx_standard(17)
 
 add_subdirectory(gks)

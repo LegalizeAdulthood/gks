@@ -3,16 +3,58 @@
 #include <iomanip>
 #include <limits>
 #include <locale>
+#include <optional>
 #include <ostream>
 #include <sstream>
 #include <string>
 
+#ifdef GKS_HAVE_PDF_FLATE
+#include <zlib.h>
+#endif
+
 namespace
 {
 constexpr std::uint64_t largestOffset = 9999999999ULL;
+
+std::optional<std::string> encodeFlate([[maybe_unused]] std::string_view bytes)
+{
+#ifdef GKS_HAVE_PDF_FLATE
+    if (bytes.size() > std::numeric_limits<uLong>::max())
+    {
+        return std::nullopt;
+    }
+    const uLong length = static_cast<uLong>(bytes.size());
+    uLongf packedLength = compressBound(length);
+    if (packedLength < length || packedLength > std::string{}.max_size())
+    {
+        return std::nullopt;
+    }
+    std::string packed(packedLength, '\0');
+    if (compress2(reinterpret_cast<Bytef *>(packed.data()), &packedLength,
+            reinterpret_cast<const Bytef *>(bytes.data()), length, Z_DEFAULT_COMPRESSION) == Z_OK)
+    {
+        packed.resize(packedLength);
+        return packed;
+    }
+#endif
+    return std::nullopt;
+}
 }
 
-gks::PdfWriter::PdfWriter(std::ostream &stream) : stream(stream)
+bool gks::pdfSupportsFlate()
+{
+#ifdef GKS_HAVE_PDF_FLATE
+    return true;
+#else
+    return false;
+#endif
+}
+
+gks::PdfWriter::PdfWriter(std::ostream &stream, bool compression)
+    : PdfWriter(stream, compression ? encodeFlate : nullptr) {}
+
+gks::PdfWriter::PdfWriter(std::ostream &stream, PdfStreamEncoder encode)
+    : stream(stream), encode(encode)
 {
     write("%PDF-1.4\n%\342\343\317\323\n");
 }
@@ -43,7 +85,14 @@ bool gks::PdfWriter::object(PdfObject number, std::string_view dictionary)
 bool gks::PdfWriter::streamObject(PdfObject number, std::string_view entries,
     std::string_view bytes)
 {
+    const std::optional<std::string> packed = encode && !bytes.empty() ? encode(bytes) : std::nullopt;
+    const bool useFlate = packed && packed->size() < bytes.size();
+    if (useFlate)
+    {
+        bytes = *packed;
+    }
     return startObject(number) && write("<< ") && write(entries)
+        && (!useFlate || write("/Filter /FlateDecode "))
         && write("/Length " + std::to_string(bytes.size()) + " >>\nstream\n")
         && write(bytes) && write("\nendstream\nendobj\n");
 }

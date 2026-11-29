@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <iosfwd>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -9,10 +11,14 @@ namespace gks
 {
 using PdfObject = std::size_t;
 
+bool pdfSupportsFlate();
+using PdfStreamEncoder = std::optional<std::string> (*)(std::string_view bytes);
+
 class PdfWriter
 {
 public:
-    explicit PdfWriter(std::ostream &stream);
+    explicit PdfWriter(std::ostream &stream, bool compression = false);
+    PdfWriter(std::ostream &stream, PdfStreamEncoder encode);
 
     PdfObject reserveObject();
     bool object(PdfObject number, std::string_view dictionary);
@@ -30,5 +36,6 @@ private:
     std::uint64_t position = 0;
     bool failed = false;
     bool finished = false;
+    PdfStreamEncoder encode;
 };
 }

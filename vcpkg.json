@@ -11,6 +11,10 @@
     },
     "win32": {
       "description": "Build the Win32 GDI workstation"
+    },
+    "pdf-flate": {
+      "description": "Enable optional Flate compression for PDF output",
+      "dependencies": ["zlib"]
     }
   }
 }

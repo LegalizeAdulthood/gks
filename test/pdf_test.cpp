@@ -5,6 +5,10 @@
 
 #include <TestGKSOpen.h>
 
+#ifdef GKS_HAVE_PDF_FLATE
+#include <zlib.h>
+#endif
+
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -672,4 +676,94 @@ TEST_F(TestPdf, skipsThePaddingOfGrayCellRows)
     EXPECT_NE(std::string::npos, file.find("/DeviceGray /Length 4 >>\nstream\n"
         + std::string(gray, sizeof(gray) - 1) + "\nendstream"));
 }
+TEST(TestPdfWriter, reportsFlateAvailabilityForTheBuild)
+{
+    const bool enabled = gks::pdfSupportsFlate();
+
+#ifdef GKS_HAVE_PDF_FLATE
+    EXPECT_TRUE(enabled);
+#else
+    EXPECT_FALSE(enabled);
+#endif
+}
+
+std::optional<std::string> failEncoding([[maybe_unused]] std::string_view bytes)
+{
+    return std::nullopt;
+}
+
+TEST(TestPdfWriter, keepsRawStreamBytesOnEncoderFailure)
+{
+    std::ostringstream data;
+    gks::PdfWriter writer(data, &failEncoding);
+    const gks::PdfObject content = writer.reserveObject();
+
+    ASSERT_TRUE(writer.streamObject(content, {}, "original stream"));
+
+    EXPECT_NE(std::string::npos, data.str().find("<< /Length 15 >>\nstream\noriginal stream\nendstream\n"));
+}
+
+#ifdef GKS_HAVE_PDF_FLATE
+TEST(TestPdfWriter, roundTripsFlateWithTheEncodedStreamLength)
+{
+    std::ostringstream data;
+    gks::PdfWriter writer(data, true);
+    const gks::PdfObject image = writer.reserveObject();
+    const std::string samples(512, static_cast<char>(0xd9));
+
+    ASSERT_TRUE(writer.streamObject(image, {}, samples));
+
+    const std::string file = data.str();
+    const std::size_t filter = file.find("/Filter /FlateDecode ");
+    ASSERT_NE(std::string::npos, filter);
+    const std::size_t field = file.find("/Length ", filter);
+    ASSERT_NE(std::string::npos, field);
+    const uLong length = std::stoul(file.substr(field + 8));
+    ASSERT_LT(length, samples.size());
+    const std::size_t first = file.find("stream\n", field) + 7;
+    ASSERT_LE(first + length, file.size());
+    std::string decoded(samples.size(), '\0');
+    uLongf decodedLength = decoded.size();
+    ASSERT_EQ(Z_OK, uncompress(reinterpret_cast<Bytef *>(decoded.data()), &decodedLength,
+        reinterpret_cast<const Bytef *>(file.data() + first), length));
+    EXPECT_EQ(samples.size(), decodedLength);
+    EXPECT_EQ(samples, decoded);
+    EXPECT_EQ("\nendstream", file.substr(first + length, 10));
+}
+
+TEST(TestPdfWriter, keepsShortStreamsUncompressed)
+{
+    std::ostringstream data;
+    gks::PdfWriter writer(data, true);
+    const gks::PdfObject content = writer.reserveObject();
+
+    ASSERT_TRUE(writer.streamObject(content, {}, "q\n"));
+
+    EXPECT_EQ(std::string::npos, data.str().find("/Filter"));
+}
+
+TEST_F(TestPdf, compressesARequestedDocument)
+{
+    ASSERT_NO_FATAL_FAILURE(open("flate:"));
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    for (int index = 0; index < 16; ++index)
+    {
+        ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    }
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("/Filter /FlateDecode"));
+}
+#else
+TEST_F(TestPdf, reportsAnUnavailableFlateProfile)
+{
+    const std::string connection = "flate:" + path;
+
+    const Gint result = gopenws(wsId, connection.c_str(), GWSTYPE_PDF);
+    opened = result == GERROR_NONE;
+
+    EXPECT_EQ(GERROR_WS_CANT_OPEN, result);
+}
+#endif
 } // namespace
