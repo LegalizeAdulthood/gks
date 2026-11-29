@@ -3,9 +3,12 @@
 
 #include <TestGKSOpen.h>
 
+#include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -141,5 +144,63 @@ TEST_F(TestEps, writesZeroBoundsForAnUnusedConnection)
     const std::string file = capture();
     EXPECT_EQ(0, file.find("%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 0 0\n"));
     EXPECT_NE(std::string::npos, file.find("\n%%EOF\n"));
+}
+TEST_F(TestEps, usesPrivateInterpreterState)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("%%BeginProlog\nsave\n16 dict begin\n"));
+    EXPECT_NE(std::string::npos, file.find("grestore\nend\nrestore\n%%EOF\n"));
+}
+
+TEST_F(TestEps, leavesPrinterControlToTheHost)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    std::istringstream commands(capture());
+    static constexpr std::array<std::string_view, 19> restricted{
+        "banddevice", "exitserver", "initmatrix", "setshared", "clear", "framedevice",
+        "quit", "startjob", "cleardictstack", "grestoreall", "renderbands", "copypage",
+        "initclip", "setglobal", "erasepage", "initgraphics", "setpagedevice", "showpage",
+        "statusdict"
+    };
+    for (std::string token; commands >> token;)
+    {
+        EXPECT_EQ(restricted.end(), std::find(restricted.begin(), restricted.end(), token))
+            << token;
+    }
+}
+
+TEST_F(TestEps, declaresTheNativeFontResource)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    Gpoint position{0.25f, 0.25f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&position, "EPS"));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("%%DocumentNeededResources: font Courier\n"));
+}
+
+TEST_F(TestEps, omitsUnusedFontResources)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+
+    close();
+
+    EXPECT_EQ(std::string::npos, capture().find("Courier"));
 }
 } // namespace

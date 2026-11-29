@@ -585,6 +585,7 @@ public:
             includeMark(pointBounds(textBounds, 0));
         }
         selectColor(text.colorIndex);
+        usesCourier = true;
         if (!courierSelected)
         {
             body << "/GksCourier findfont 1 scalefont setfont\n";
@@ -844,15 +845,24 @@ private:
         {
             stream << "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: ";
             writeBounds(stream, pageBounds.value_or(Glimit{}));
-            stream << "\n%%LanguageLevel: 2\n%%EndComments\n%%BeginProlog\n"
-                << markerProcedures << fontProcedure << "%%EndProlog\n";
+            stream << "\n%%LanguageLevel: 2\n";
+            if (usesCourier)
+            {
+                stream << "%%DocumentNeededResources: font Courier\n";
+            }
+            stream << "%%EndComments\n%%BeginProlog\nsave\n16 dict begin\n" << markerProcedures;
+            if (usesCourier)
+            {
+                stream << "%%IncludeResource: font Courier\n" << fontProcedure;
+            }
+            stream << "%%EndProlog\n";
             if (pageBounds)
             {
                 stream << "gsave\n0 setlinecap\n1 setlinejoin\n";
                 writeDrawing();
                 stream << "grestore\n";
             }
-            stream << "%%EOF\n";
+            stream << "end\nrestore\n%%EOF\n";
             update();
         }
         const bool closed = output->close();
@@ -897,6 +907,7 @@ private:
     {
         body.str({});
         pageBounds.reset();
+        usesCourier = false;
         activeClip.reset();
         resetAttributes();
     }
@@ -924,6 +935,7 @@ private:
     bool grayscale;
     bool encapsulated;
     bool courierSelected = false;
+    bool usesCourier = false;
     bool failed = false;
 };
 } // namespace
