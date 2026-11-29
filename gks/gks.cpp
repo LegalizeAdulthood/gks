@@ -630,51 +630,39 @@ WorkstationType hpglWorkstationType()
     return type;
 }
 
-void describeIbmPlotterLines(WorkstationType &type)
+WorkstationType ibmPlotterWorkstationType(Gwstype id, Gipoint size, gks::WorkstationFactory open)
 {
+    WorkstationType type = hpglWorkstationType();
+    type.id = id;
+    type.open = std::move(open);
+    type.defaultViewport = {0, size.x - 1.0f, 0, size.y - 1.0f};
+    type.description.displaySpaceSize = {GDC_METERS,
+        {(size.x - 1) * gks::hpglMetersPerStep, (size.y - 1) * gks::hpglMetersPerStep}, size};
+    type.defaultDeferral = {GASTI, GSUPPRESSED};
     static Gint styles[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
     type.description.lineFacilities.types = {numOf(styles), styles};
-    type.description.lineFacilities.widths = gks::hpglMaxWidth;
-    type.description.lineFacilities.max_width = gks::hpglMaxWidth;
+    type.category = GOUTIN;
+    type.inputDevices.locator = 1;
+    return type;
 }
 
 WorkstationType ibm7371WorkstationType()
 {
-    WorkstationType type = hpglWorkstationType();
-    type.id = GWSTYPE_IBM7371;
-    type.open = gks::openIbm7371;
-    const Gint colors = static_cast<Gint>(gks::ibm7371Inks.size());
+    constexpr Gipoint size = gks::ibm7371Raster(gks::HpglPaper::A);
+    WorkstationType type = ibmPlotterWorkstationType(GWSTYPE_IBM7371, size, gks::openIbm7371);
+    constexpr Gint colors = static_cast<Gint>(gks::ibm7371Inks.size());
     type.description.colorFacilities = {colors, GCOLOR, colors};
     type.description.tableSizes.color = colors;
     type.defaultColors = gks::ibm7371Inks.data();
     type.realizeColor = gks::realizeIbm7371Ink;
-    type.defaultDeferral = {GASTI, GSUPPRESSED};
-    describeIbmPlotterLines(type);
-    constexpr Gipoint size = gks::ibm7371Raster(gks::HpglPaper::A);
-    type.defaultViewport = {0, size.x - 1.0f, 0, size.y - 1.0f};
-    type.description.displaySpaceSize = {GDC_METERS,
-        {(size.x - 1) * gks::hpglMetersPerStep, (size.y - 1) * gks::hpglMetersPerStep}, size};
-    type.category = GOUTIN;
-    type.inputDevices.locator = 1;
     return type;
 }
 
 WorkstationType ibm7372WorkstationType()
 {
     constexpr Gipoint size = gks::hpglRaster(gks::HpglPaper::A);
-    constexpr Gint colors = static_cast<Gint>(gks::hpglColors.size());
-    WorkstationType type = polylineWorkstation(GWSTYPE_IBM7372, size.x, size.y, gks::openIbm7372,
-        {colors, GCOLOR, colors}, gks::hpglColors.data());
-    describeIbmPlotterLines(type);
-    type.defaultDeferral = {GASTI, GSUPPRESSED};
-    type.description.displaySpaceSize = {GDC_METERS,
-        {(size.x - 1) * gks::hpglMetersPerStep, (size.y - 1) * gks::hpglMetersPerStep}, size};
-    type.realizeColor = gks::realizeHpglInk;
-    type.description.textFacilities = gks::terminalTextFacilities();
+    WorkstationType type = ibmPlotterWorkstationType(GWSTYPE_IBM7372, size, gks::openIbm7372);
     describeFill(type, tekColorFillFacilities());
-    type.category = GOUTIN;
-    type.classification = GVECTOR;
-    type.inputDevices.locator = 1;
     return type;
 }
 

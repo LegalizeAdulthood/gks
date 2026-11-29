@@ -374,14 +374,16 @@ public:
         std::string &output) override
     {
         const bool symbol = model != HpglModel::Classic && marker == GMK_PLUS;
-        const Glimit paper{0, size.x - 1.0f, 0, size.y - 1.0f};
-        if (symbol && (!(radius >= 1 && radius <= gks::maxMarkerRadius)
-                || !inside({point.x - radius, point.y - radius}, paper)
-                || !inside({point.x + radius, point.y + radius}, paper)))
+        if (!symbol && marker != GMK_DOT && marker != GMK_CIRCLE)
         {
             return false;
         }
-        if (!symbol && marker != GMK_DOT && marker != GMK_CIRCLE)
+        const Gfloat extent = marker == GMK_DOT ? 0.0f : radius;
+        const Glimit paper{0, size.x - 1.0f, 0, size.y - 1.0f};
+        if ((symbol && !(radius >= 1 && radius <= gks::maxMarkerRadius))
+            || (model != HpglModel::Classic
+                && (!inside({point.x - extent, point.y - extent}, paper)
+                    || !inside({point.x + extent, point.y + extent}, paper))))
         {
             return false;
         }

@@ -5,6 +5,7 @@
 #include <error.h>
 #include <hp_test_stream.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -111,6 +112,7 @@ TEST_F(TestIbm7372Type, reportsTheDefaultSheetInMeters)
     EXPECT_FLOAT_EQ(0.259125f, size.device.x);
     EXPECT_FLOAT_EQ(0.19905f, size.device.y);
 }
+
 class TestIbm7372Connection : public testing::Test
 {
 protected:
@@ -750,6 +752,60 @@ TEST_F(TestIbm7372, doesNotReuseStateAfterAPartialDrawingWrite)
     ASSERT_FALSE(workstation->update());
 
     EXPECT_TRUE(stream->output.empty());
+}
+
+
+TEST_F(TestIbm7372Gks, flushesDrawingBeforeTheFrontPanelExchange)
+{
+    openPlotter(gks::HpglPaper::B, true);
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const Gloc initial{0, {0.6f, 0.45f}};
+    const Gdefloc setup{1, viewport, initial.position};
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    Gpoint points[]{{0.1f, 0.1f}, {0.2f, 0.2f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    stream->output.clear();
+    stream->replies = {"4\r", "30,70,0\r"};
+    Gqloc locator{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &locator));
+
+    EXPECT_EQ("SP1;PA10,10;PD20,20;PU;PU;PA60,45;DP;OS;OD;DC;PU;", stream->output);
+}
+
+TEST_F(TestIbm7372, leavesAPartialCircleAtTheEdgeToClippedVectors)
+{
+    open(gks::HpglPaper::B);
+    const Gtran edge{{0, 100, 0, 100}, {16590, 16690, 0, 100}};
+
+    const bool native = workstation->drawMarker({48, 20}, edge, nullptr, GMK_CIRCLE, 2, 1, 6);
+
+    EXPECT_FALSE(native);
+}
+
+TEST_F(TestIbm7372, refusesANativeDotBeyondThePhysicalEdge)
+{
+    open(gks::HpglPaper::B);
+    const Gtran edge{{0, 100, 0, 100}, {16590, 16690, 0, 100}};
+
+    const bool native = workstation->drawMarker({51, 40}, edge, nullptr, GMK_DOT, 1, 1, 1);
+
+    EXPECT_FALSE(native);
+}
+
+
+TEST_F(TestIbm7372Type, reportsTheNativeLongDashStyle)
+{
+    Gint styles[5]{};
+    Glnfac facilities{};
+    facilities.types.integers = styles;
+    Gint count = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqlinefacil(GWSTYPE_IBM7372, 5, &count, &facilities));
+
+    EXPECT_NE(styles + 5, std::find(styles, styles + 5, GLN_LONG_DASHED));
 }
 
 } // namespace

@@ -58,6 +58,34 @@ also requires a new job. Physical verification is in slice 20.37.
 [HP 7470A Interfacing and Programming Manual](https://scruss.com/wordpress/wp-content/uploads/2014/03/HP-7470A_Graphics_Plotter-Interfacing_and_Programming_Manual.pdf)
 [NPS IBM 7371 and 7372 programming example](https://upload.wikimedia.org/wikipedia/commons/0/0b/Function_plotting_software_for_the_IBM-PC_and_IBM-7371-7372_plotters_%28IA_functionplotting00andr%29.pdf)
 
+## IBM 7372 six-pen plotter workstation
+
+Open `GWSTYPE_IBM7372` with a filename for an HP-GL capture. ANSI A
+is the default. Use `paper=A:`, `paper=A4:`, `paper=B:`, or
+`paper=A3:` to choose the sheet. The drawable bounds are based on
+the HP 7475A and are pending measurement on the IBM plotter.
+
+The default station colors are black, red, green, blue, magenta
+and cyan. Describe a loaded palette with six comma-separated
+`RRGGBB` values using `pens=...:` after the optional paper prefix.
+GKS realizes requested colors using the nearest loaded ink. Index
+zero leaves the paper unmarked.
+
+For externally configured RS-232 use `duplex:<device>`. IBM PC GKS
+documents 9600 baud and 8N1 for its setup. Configure flow control
+with the transport. Put `locator:` before `duplex:` to enable a
+request on locator device 1. Move the pen with the panel controls
+and press ENTER. The request times out after 30 seconds. One
+example is `paper=B:locator:duplex:COM3`. The locator sequence is
+pending verification on physical hardware. Serial credit polling
+is disabled until the IBM reply format is verified.
+
+The driver renders unsupported text and marker attributes with
+vectors and draws fills with shared strokes. An update transmits
+queued marks. Use a fresh sheet and open a new job to replay
+after marking a sheet or after interrupted I/O. Physical checks
+are listed in slice 20.38 of the workstation plan.
+
 ## CalComp 1043 GT plotter workstation
 
 Open `GWSTYPE_CALCOMP1043GT` with a filename to capture integrated
