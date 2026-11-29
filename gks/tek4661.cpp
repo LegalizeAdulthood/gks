@@ -84,6 +84,7 @@ public:
         });
     }
 
+    bool supportsStrokeText() const override { return true; }
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,

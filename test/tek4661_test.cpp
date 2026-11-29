@@ -1,6 +1,7 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 
+#include <gks/stroke_text.h>
 #include <gks/tek4661.h>
 
 #include <TestGKSOpen.h>
@@ -336,6 +337,52 @@ TEST_F(TestTek4661, leavesScaledMarkerOutlinesToTheVectorRenderer)
     const bool native = workstation->drawMarker({20, 30}, coordinates, nullptr, GMK_PLUS, 2, 1, 6);
 
     EXPECT_FALSE(native);
+}
+
+
+gks::Text rotatedStrokeLabel()
+{
+    return {{40, 20}, {0, 10}, {-10, 0}, "AB", {},
+        {GAH_CENTER, GAV_HALF}, GTP_UP, {1, GP_STROKE}, 1, 1, 0};
+}
+
+TEST_F(TestTek4661, rendersTextUsingPenStrokes)
+{
+    open();
+    const gks::Text label = rotatedStrokeLabel();
+
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("REMOTE 33\n"));
+}
+
+TEST_F(TestTek4661, reportsTheExtentOfTheSelectedStrokeText)
+{
+    open();
+    const gks::Text label = rotatedStrokeLabel();
+    const Gextent stroke = gks::strokeTextExtent(label, false);
+    Gextent reported{};
+
+    ASSERT_TRUE(workstation->textExtent(label, coordinates, reported));
+
+    EXPECT_FLOAT_EQ(stroke.concat.x, reported.concat.x);
+    EXPECT_FLOAT_EQ(stroke.concat.y, reported.concat.y);
+    EXPECT_FLOAT_EQ(stroke.corner_1.x, reported.corner_1.x);
+    EXPECT_FLOAT_EQ(stroke.corner_1.y, reported.corner_1.y);
+}
+
+TEST_F(TestTek4661Type, reportsTheStrokeFontFacilities)
+{
+    Gtxfp fonts[12]{};
+    Gtxfac facilities{};
+    facilities.fp_list = fonts;
+    Gint count = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqtextfacil(GWSTYPE_TEK4661, 12, &count, &facilities));
+
+    EXPECT_EQ(12, count);
+    EXPECT_EQ(GP_STROKE, fonts[0].prec);
 }
 
 } // namespace
