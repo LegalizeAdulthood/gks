@@ -1,4 +1,5 @@
 #include <gks/plotter_capture.h>
+#include <gks/plotter_pen.h>
 #include <gks/plotter_raster.h>
 #include <gks/polyline.h>
 #include <gks/tek_coordinates.h>
@@ -32,6 +33,15 @@ bool parseSetup(std::string_view &path, gks::Tek4662Setup &setup)
         setup.address = path.front();
         path.remove_prefix(2);
     }
+    if (consumePrefix(path, "ink="))
+    {
+        const std::optional<Gcobundl> ink = gks::consumePlotterInk(path, ':');
+        if (!ink)
+        {
+            return false;
+        }
+        setup.ink = *ink;
+    }
     return setup.address >= 'A' && setup.address <= 'D';
 }
 
@@ -50,6 +60,18 @@ public:
                 [&](const std::vector<Gpoint> &run) { drawPath(run, color, output); },
                 static_cast<Gfloat>(nib()));
         });
+    }
+
+    gks::ColorRead realizedColors(Gint first, std::size_t count, Gcobundl *colors) const override
+    {
+        const std::array<Gcobundl, 2> inks{gks::tek4662StandardInks[0], setup.ink};
+        if (first < 0 || static_cast<std::size_t>(first) > inks.size()
+            || count > inks.size() - static_cast<std::size_t>(first))
+        {
+            return gks::ColorRead::Unavailable;
+        }
+        std::copy_n(inks.begin() + first, count, colors);
+        return gks::ColorRead::Complete;
     }
 
     bool usesSoftwareLineWidths() const override { return true; }

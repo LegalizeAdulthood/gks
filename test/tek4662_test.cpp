@@ -200,4 +200,29 @@ TEST_F(TestTek4662, strokesAWideLineWithMultiplePasses)
     EXPECT_GT(std::count(stream->output.begin(), stream->output.end(), graphMode), 1);
 }
 
+
+TEST_F(TestTek4662Capture, reportsTheActualLoadedInk)
+{
+    openPlotter("ink=00ff00:" + path);
+    Gcobundl requested{0, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &requested));
+    Gcobundl actual{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 1, GREALIZED, &actual));
+
+    EXPECT_FLOAT_EQ(0, actual.red);
+    EXPECT_FLOAT_EQ(1, actual.green);
+    EXPECT_FLOAT_EQ(0, actual.blue);
+}
+
+TEST_F(TestTek4662, leavesPaperColorUnmarked)
+{
+    open();
+
+    line({10, 20}, {100, 20}, GLN_SOLID, 0);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
 } // namespace

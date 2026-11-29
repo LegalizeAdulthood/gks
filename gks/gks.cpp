@@ -692,7 +692,8 @@ WorkstationType tek4661WorkstationType()
 WorkstationType tek4662WorkstationType()
 {
     constexpr Gipoint size = gks::tek4662Raster;
-    WorkstationType type = polylineWorkstation(GWSTYPE_TEK4662, size.x, size.y, gks::openTek4662);
+    WorkstationType type = polylineWorkstation(GWSTYPE_TEK4662, size.x, size.y, gks::openTek4662,
+        {2, GMONOCHROME, 2}, gks::tek4662StandardInks);
     static Gint styles[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
     Glnfac &lines = type.description.lineFacilities;
     lines.types = {numOf(styles), styles};

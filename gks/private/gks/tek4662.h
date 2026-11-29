@@ -9,9 +9,12 @@ inline constexpr Gpoint tek4662PageMeters{0.381f, 0.254f};
 inline constexpr Gint tek4662MaxLineWidth = 8;
 inline constexpr Gint tek4662Nib = 3;
 
+inline constexpr Gcobundl tek4662StandardInks[]{{1, 1, 1}, {0, 0, 0}};
+
 struct Tek4662Setup
 {
     char address = 'A';
+    Gcobundl ink = tek4662StandardInks[1];
 };
 
 std::unique_ptr<Workstation> openTek4662(const Gconn *connection);
