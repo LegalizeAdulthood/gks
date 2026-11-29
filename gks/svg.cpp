@@ -382,7 +382,9 @@ public:
         endLineStyle();
         if (!writeCellImage(array, first, last))
         {
+            body << "<g shape-rendering=\"crispEdges\">\n";
             writeCellRuns(array, transform, scale);
+            body << "</g>\n";
         }
     }
 

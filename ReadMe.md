@@ -118,6 +118,23 @@ In an enabled build, use `flate:` to request compressed streams.
 Combine prefixes in order, for example `landscape:gray:flate:output.pdf`.
 Streams that would grow under compression are written uncompressed.
 
+## SVG file workstation
+
+Open `GWSTYPE_SVG` with a filename such as `drawing.svg`. The
+workstation writes standalone UTF-8 SVG on a 500-by-500 logical
+canvas. A nonempty GKS clear finishes the current frame. Later frames
+use numbered files such as `drawing-2.svg`. Close finishes the pending
+frame. Closing an unused connection writes one blank SVG.
+
+Use `gray:` for grayscale. Paths, markers, fills, and tiles use SVG
+geometry. Qualified Courier strings remain text. Other text uses GKS
+strokes, and hatch fills use the shared GKS spans.
+
+Cell arrays use grouped vector runs by default. Add `svg-png` to
+`VCPKG_MANIFEST_FEATURES` to enable embedded PNG images. In an enabled
+build, use `png:drawing.svg` or `gray:png:drawing.svg` to request them.
+The renderer uses vector runs if PNG encoding fails.
+
 ## Tektronix 4663 interactive digital plotter workstation
 
 Open `GWSTYPE_TEK4663` with a filename to record an addressed serial

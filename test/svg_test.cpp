@@ -960,4 +960,17 @@ TEST_F(TestSvg, attemptsSuccessorCreationOnlyOnceAfterFailure)
 
     EXPECT_EQ(1u, successorAttempts);
 }
+TEST_F(TestSvg, marksVectorCellRunsForCrispRendering)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Grect corners{{0.2f, 0.8f}, {0.7f, 0.3f}};
+    Gidim size{2, 1};
+    Gint colors[]{2, 4};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&corners, &size, colors));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("shape-rendering=\"crispEdges\""));
+}
 } // namespace
