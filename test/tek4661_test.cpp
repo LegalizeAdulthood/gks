@@ -65,4 +65,44 @@ TEST_F(TestTek4661Capture, writesTheInitialPenUpRecord)
     const std::string output{std::istreambuf_iterator<char>(capture), std::istreambuf_iterator<char>()};
     EXPECT_EQ("REMOTE 34\n", output);
 }
+
+TEST_F(TestTek4661Type, reportsTheDrawingAreaInMeters)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_TEK4661, &size));
+
+    EXPECT_EQ(GDC_METERS, size.units);
+    EXPECT_FLOAT_EQ(0.381f, size.device.x);
+    EXPECT_FLOAT_EQ(0.254f, size.device.y);
+}
+
+TEST_F(TestTek4661Capture, opensWithInclusiveXYEndpoints)
+{
+    openPlotter(path);
+    Gwsti transform{};
+
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wsId, &transform));
+
+    EXPECT_FLOAT_EQ(0, transform.current.v.xmin);
+    EXPECT_FLOAT_EQ(0, transform.current.v.ymin);
+    EXPECT_FLOAT_EQ(3000, transform.current.v.xmax);
+    EXPECT_FLOAT_EQ(2000, transform.current.v.ymax);
+}
+
+class TestTek4661Viewport : public TestTek4661Capture,
+    public testing::WithParamInterface<bool> {};
+
+TEST_P(TestTek4661Viewport, rejectsCoordinatesOutsideTheDrawingArea)
+{
+    openPlotter(path);
+    Glimit viewport = GetParam() ? Glimit{0, 3001, 0, 2001} : Glimit{-1, 3000, -1, 2000};
+
+    const Gint status = gsetwsviewport(wsId, &viewport);
+
+    EXPECT_EQ(GERROR_WS_VIEWPORT_NOT_IN_DISPLAY, status);
+}
+
+INSTANTIATE_TEST_SUITE_P(Corners, TestTek4661Viewport, testing::Bool());
+
 } // namespace
