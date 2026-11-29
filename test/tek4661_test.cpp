@@ -230,4 +230,44 @@ TEST_P(TestTek4661HalfScale, doublesOnlyTheHalfScaleAxisOperand)
 
 INSTANTIATE_TEST_SUITE_P(Axes, TestTek4661HalfScale, testing::Bool());
 
+
+TEST_F(TestTek4661, travelsPenUpAcrossDashGaps)
+{
+    open();
+
+    line({10, 20}, {50, 20}, GLN_DASHED);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
+        "REMOTE 31 0.130\nREMOTE 32 0.100\nREMOTE 34\n"
+        "REMOTE 31 0.180\nREMOTE 32 0.100\nREMOTE 33\n"
+        "REMOTE 31 0.250\nREMOTE 32 0.100\nREMOTE 34\n", stream->output);
+}
+
+TEST_F(TestTek4661, strokesWideLinesWithMultiplePasses)
+{
+    open();
+
+    line({10, 20}, {50, 20}, GLN_SOLID, 1, 2);
+    ASSERT_TRUE(workstation->update());
+
+    constexpr std::string_view down = "REMOTE 33\n";
+    const std::size_t first = stream->output.find(down);
+    ASSERT_NE(std::string::npos, first);
+    EXPECT_NE(std::string::npos, stream->output.find(down, first + down.size()));
+}
+
+TEST_F(TestTek4661Type, advertisesTheSoftwareLinePatterns)
+{
+    Gint types[5]{};
+    Glnfac facilities{};
+    facilities.types.integers = types;
+    Gint count = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqlinefacil(GWSTYPE_TEK4661, 5, &count, &facilities));
+
+    EXPECT_EQ(5, count);
+    EXPECT_EQ(GLN_LONG_DASHED, types[4]);
+}
+
 } // namespace

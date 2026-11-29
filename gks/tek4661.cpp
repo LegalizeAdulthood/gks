@@ -1,4 +1,5 @@
 #include <gks/plotter_capture.h>
+#include <gks/plotter_raster.h>
 #include <gks/polyline.h>
 #include <gks/tek4661.h>
 
@@ -58,13 +59,25 @@ public:
         setPenUp(true, output);
     }
 
-    void polyline(const std::vector<Gpoint> &devicePoints,
-        [[maybe_unused]] Gint lineType, Gint colorIndex, std::string &output,
-        [[maybe_unused]] Gfloat widthScale) override
+    void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
+        Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
         const Glimit bounds{0, gks::tek4661Raster.x - 1.0f, 0, gks::tek4661Raster.y - 1.0f};
-        gks::forEachClippedPolyline(devicePoints, bounds,
-            [&](const std::vector<Gpoint> &path) { drawPath(path, colorIndex, output); });
+        gks::forEachClippedPolyline(devicePoints, bounds, [&](const std::vector<Gpoint> &path) {
+            gks::forEachDashedPolyline(path, lineType,
+                [&](const std::vector<Gpoint> &dash) { drawPath(dash, colorIndex, output); },
+                static_cast<Gfloat>(gks::tek4661NibSteps));
+        });
+    }
+
+    bool usesSoftwareLineWidths() const override { return true; }
+
+    bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
+    {
+        return gks::strokePlotterPolyline(points, transform, lineType, width, clip,
+            gks::tek4661Raster, gks::tek4661NibSteps, gks::tek4661MaxLineWidth,
+            [&](const std::vector<Gpoint> &stroke) { drawPath(stroke, color, output); });
     }
 
     void outputCompleted(bool written) override

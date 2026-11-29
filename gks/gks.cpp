@@ -671,6 +671,11 @@ WorkstationType tek4661WorkstationType()
 {
     constexpr Gipoint size = gks::tek4661Raster;
     WorkstationType type = polylineWorkstation(GWSTYPE_TEK4661, size.x, size.y, gks::openTek4661);
+    static Gint styles[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
+    Glnfac &lines = type.description.lineFacilities;
+    lines.types = {numOf(styles), styles};
+    lines.widths = gks::tek4661MaxLineWidth;
+    lines.max_width = gks::tek4661MaxLineWidth;
     type.description.displaySpaceSize = {GDC_METERS,
         {(size.x - 1) * gks::tek4661MetersPerStep, (size.y - 1) * gks::tek4661MetersPerStep}, size};
     type.category = GOUTPUT;

@@ -5,6 +5,8 @@
 namespace gks
 {
 inline constexpr Gint tek4661StepsPerInch = 200;
+inline constexpr Gint tek4661NibSteps = 2;
+inline constexpr Gint tek4661MaxLineWidth = 8;
 inline constexpr Gipoint tek4661Raster{15 * tek4661StepsPerInch + 1, 10 * tek4661StepsPerInch + 1};
 inline constexpr Gfloat tek4661MetersPerStep = 0.0254f / tek4661StepsPerInch;
 
