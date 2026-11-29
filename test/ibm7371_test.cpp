@@ -4,6 +4,10 @@
 #include <error.h>
 #include <hp_test_stream.h>
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+
 namespace
 {
 class TestIbm7371Type : public TestGKSOpen {};
@@ -67,7 +71,7 @@ TEST_F(TestIbm7371Type, reportsTheDefaultSheetInMeters)
     EXPECT_FLOAT_EQ(0.19125f, size.device.y);
 }
 
-TEST(TestIbm7371Connection, rejectsLargerSheets)
+TEST(TestIbm7371Geometry, rejectsLargerSheets)
 {
     const std::unique_ptr<gks::Workstation> workstation =
         gks::openIbm7371WithSink(std::make_unique<Hp2393aStream>(), gks::HpglPaper::A3);
@@ -305,5 +309,43 @@ TEST_F(TestIbm7371, returnsThePenToItsStationOnClose)
     ASSERT_TRUE(workstation->close());
 
     EXPECT_EQ("PU;SP0;", stream->output);
+}
+class TestIbm7371Connection : public testing::Test
+{
+protected:
+    void TearDown() override
+    {
+        std::error_code error;
+        std::filesystem::remove(path, error);
+    }
+
+    static constexpr char path[] = "ibm7371-capture.plt";
+};
+
+TEST_F(TestIbm7371Connection, opensAnExplicitDuplexEndpoint)
+{
+    std::ofstream endpoint(path, std::ios::binary);
+    ASSERT_TRUE(endpoint);
+    endpoint.close();
+    const std::string connection = std::string("paper=A4:duplex:") + path;
+
+    const std::unique_ptr<gks::Workstation> workstation = gks::openIbm7371(connection.c_str());
+
+    ASSERT_TRUE(workstation);
+    const std::optional<Gipoint> size = workstation->rasterSize();
+    ASSERT_TRUE(size);
+    EXPECT_EQ(10901, size->x);
+}
+
+TEST_F(TestIbm7371Connection, writesTheSharedInitializationToAFile)
+{
+    std::unique_ptr<gks::Workstation> workstation = gks::openIbm7371(path);
+    ASSERT_TRUE(workstation);
+
+    workstation.reset();
+    std::ifstream capture(path, std::ios::binary);
+    const std::string output{std::istreambuf_iterator<char>(capture), std::istreambuf_iterator<char>()};
+
+    EXPECT_EQ("IN;PU;PA;", output);
 }
 } // namespace

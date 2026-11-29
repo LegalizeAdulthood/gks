@@ -208,6 +208,33 @@ private:
     std::size_t credit = 0;
 };
 
+std::optional<gks::HpglPaper> consumePaper(std::string_view &address)
+{
+    using gks::HpglPaper;
+    constexpr std::string_view prefix = "paper=";
+    if (address.substr(0, prefix.size()) != prefix)
+    {
+        return HpglPaper::A;
+    }
+    const std::size_t separator = address.find(':');
+    if (separator == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    const std::string_view name = address.substr(prefix.size(), separator - prefix.size());
+    address.remove_prefix(separator + 1);
+    if (name == "A") { return HpglPaper::A; }
+    if (name == "A4") { return HpglPaper::A4; }
+    if (name == "B") { return HpglPaper::B; }
+    if (name == "A3") { return HpglPaper::A3; }
+    return std::nullopt;
+}
+
+bool ibm7371AcceptsPaper(gks::HpglPaper paper)
+{
+    return paper == gks::HpglPaper::A || paper == gks::HpglPaper::A4;
+}
+
 enum class HpglModel { Classic, Ibm7371 };
 
 class HpglProtocol : public gks::TerminalProtocol
@@ -574,23 +601,13 @@ std::unique_ptr<gks::Workstation> gks::openHpgl(const Gconn *connection)
     {
         connection += feed.size();
     }
-    constexpr std::string_view prefix = "paper=";
-    const std::string_view selection(connection);
-    HpglPaper paper = HpglPaper::A;
-    if (selection.substr(0, prefix.size()) == prefix)
+    std::string_view selection(connection);
+    const std::optional<HpglPaper> paper = consumePaper(selection);
+    if (!paper)
     {
-        const std::size_t separator = selection.find(':');
-        const std::string_view name = selection.substr(prefix.size(), separator - prefix.size());
-        if (separator == std::string_view::npos)
-        {
-            return nullptr;
-        }
-        if (name == "A4") { paper = HpglPaper::A4; }
-        else if (name == "B") { paper = HpglPaper::B; }
-        else if (name == "A3") { paper = HpglPaper::A3; }
-        else if (name != "A") { return nullptr; }
-        connection += separator + 1;
+        return nullptr;
     }
+    connection = selection.data();
     constexpr std::string_view buffer = "buffer:";
     const bool checkBuffer = std::string_view(connection).substr(0, buffer.size()) == buffer;
     if (checkBuffer)
@@ -602,7 +619,7 @@ std::unique_ptr<gks::Workstation> gks::openHpgl(const Gconn *connection)
             return nullptr;
         }
     }
-    return openHpglWithSink(openTerminalByteStream(connection), paper, automaticFeed, checkBuffer);
+    return openHpglWithSink(openTerminalByteStream(connection), *paper, automaticFeed, checkBuffer);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHpglWithSink(
@@ -628,42 +645,23 @@ Gcobundl gks::realizeIbm7371Ink(const Gcobundl &color)
 
 std::unique_ptr<gks::Workstation> gks::openIbm7371(const Gconn *connection)
 {
-    if (!connection || std::string_view(connection).substr(0, 7) == "duplex:")
+    if (!connection)
     {
         return nullptr;
     }
-    constexpr std::string_view prefix = "paper=";
-    const std::string_view selection(connection);
-    HpglPaper paper = HpglPaper::A;
-    if (selection.substr(0, prefix.size()) == prefix)
-    {
-        const std::size_t separator = selection.find(':');
-        if (separator == std::string_view::npos)
-        {
-            return nullptr;
-        }
-        const std::string_view name = selection.substr(prefix.size(), separator - prefix.size());
-        if (name == "A4")
-        {
-            paper = HpglPaper::A4;
-        }
-        else if (name != "A")
-        {
-            return nullptr;
-        }
-        connection += separator + 1;
-    }
-    if (std::string_view(connection).substr(0, 7) == "duplex:")
+    std::string_view address(connection);
+    const std::optional<HpglPaper> paper = consumePaper(address);
+    if (!paper || !ibm7371AcceptsPaper(*paper))
     {
         return nullptr;
     }
-    return openIbm7371WithSink(openTerminalByteStream(connection), paper);
+    return openIbm7371WithSink(openTerminalByteStream(address.data()), *paper);
 }
 
 std::unique_ptr<gks::Workstation> gks::openIbm7371WithSink(
     std::unique_ptr<TerminalByteSink> sink, HpglPaper paper)
 {
-    if (paper != HpglPaper::A && paper != HpglPaper::A4)
+    if (!ibm7371AcceptsPaper(paper))
     {
         return nullptr;
     }
