@@ -27,6 +27,17 @@ protected:
         active = true;
     }
 
+    void line(Gpoint first, Gpoint last)
+    {
+        Gpoint points[]{first, last};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
+
+    void setViewport(Glimit viewport)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
     void close()
     {
         if (active)
@@ -107,5 +118,28 @@ TEST_F(TestEps, reportsAnUnopenableFile)
     opened = status == GERROR_NONE;
 
     EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
+}
+TEST_F(TestEps, writesNumericBoundsInTheHeader)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(setViewport({0, 100, 0, 100}));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_EQ(0, capture().find("%!PS-Adobe-3.0 EPSF-3.0\n"
+        "%%BoundingBox: 24 24 76 76\n%%LanguageLevel: 2\n"));
+}
+
+TEST_F(TestEps, writesZeroBoundsForAnUnusedConnection)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+
+    close();
+
+    const std::string file = capture();
+    EXPECT_EQ(0, file.find("%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 0 0\n"));
+    EXPECT_NE(std::string::npos, file.find("\n%%EOF\n"));
 }
 } // namespace

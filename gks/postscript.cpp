@@ -655,7 +655,11 @@ public:
 
     bool close() override
     {
-        if (!encapsulated && completePage())
+        if (encapsulated)
+        {
+            return completeIllustration();
+        }
+        if (completePage())
         {
             stream << "%%Trailer\n%%BoundingBox: ";
             writeBounds(stream, documentBounds.value_or(Glimit{}));
@@ -825,6 +829,36 @@ private:
         return true;
     }
 
+    void writeDrawing()
+    {
+        stream << body.str();
+        if (activeClip)
+        {
+            stream << "grestore\n";
+        }
+    }
+
+    bool completeIllustration()
+    {
+        if (!failed)
+        {
+            stream << "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: ";
+            writeBounds(stream, pageBounds.value_or(Glimit{}));
+            stream << "\n%%LanguageLevel: 2\n%%EndComments\n%%BeginProlog\n"
+                << markerProcedures << fontProcedure << "%%EndProlog\n";
+            if (pageBounds)
+            {
+                stream << "gsave\n0 setlinecap\n1 setlinejoin\n";
+                writeDrawing();
+                stream << "grestore\n";
+            }
+            stream << "%%EOF\n";
+            update();
+        }
+        const bool closed = output->close();
+        return !failed && closed;
+    }
+
     bool completePage()
     {
         if (failed)
@@ -836,7 +870,6 @@ private:
             resetPendingPage();
             return static_cast<bool>(stream);
         }
-        const std::string commands = body.str();
         constexpr Gfloat margin = gks::postScriptMargin;
         const Glimit bounds{pageBounds->xmin + margin, pageBounds->xmax + margin,
             pageBounds->ymin + margin, pageBounds->ymax + margin};
@@ -849,11 +882,8 @@ private:
         stream << "\n%%PageOrientation: " << (landscape ? "Landscape" : "Portrait")
             << "\n%%BeginPageSetup\n<< /PageSize [" << width << ' ' << height
             << "] >> setpagedevice\ngsave\n" << gks::postScriptMargin << ' '
-            << gks::postScriptMargin << " translate\n0 setlinecap\n1 setlinejoin\n%%EndPageSetup\n" << commands;
-        if (activeClip)
-        {
-            stream << "grestore\n";
-        }
+            << gks::postScriptMargin << " translate\n0 setlinecap\n1 setlinejoin\n%%EndPageSetup\n";
+        writeDrawing();
         stream << "grestore\nshowpage\n";
         if (!update())
         {
