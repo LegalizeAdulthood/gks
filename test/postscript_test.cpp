@@ -200,4 +200,35 @@ TEST_F(TestPostScript, translatesToTheDrawableOrigin)
 
     EXPECT_NE(std::string::npos, capture().find("18 18 translate\n"));
 }
+TEST_F(TestPostScript, reusesAnUnchangedClip)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    close();
+
+    EXPECT_EQ(1, count(capture(), " rectclip\n"));
+}
+
+TEST_F(TestPostScript, restoresTheWindowClipWhenClippingIsDisabled)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Glimit viewport{0, 100, 0, 100};
+    Glimit clip{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_EQ(GERROR_NONE, gsetclip(GNOCLIP));
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    close();
+
+    const std::string document = capture();
+    EXPECT_NE(std::string::npos, document.find("25 25 50 50 rectclip\n"));
+    EXPECT_NE(std::string::npos, document.find("grestore\ngsave\n0 0 100 100 rectclip\n"));
+}
 } // namespace

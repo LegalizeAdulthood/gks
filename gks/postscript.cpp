@@ -1,12 +1,40 @@
 #include <gks/postscript.h>
 #include <gks/polyline.h>
 
+#include <algorithm>
+#include <cmath>
 #include <fstream>
+#include <iomanip>
+#include <limits>
+#include <locale>
 #include <sstream>
 #include <utility>
 
 namespace
 {
+bool finitePoint(Gpoint point)
+{
+    return std::isfinite(point.x) && std::isfinite(point.y);
+}
+
+bool equalLimits(const Glimit &first, const Glimit &second)
+{
+    return first.xmin == second.xmin && first.xmax == second.xmax
+        && first.ymin == second.ymin && first.ymax == second.ymax;
+}
+
+Glimit intersect(const Glimit &first, const Glimit &second)
+{
+    return {std::max(first.xmin, second.xmin), std::min(first.xmax, second.xmax),
+        std::max(first.ymin, second.ymin), std::min(first.ymax, second.ymax)};
+}
+
+bool nonempty(const Glimit &bounds)
+{
+    return bounds.xmin < bounds.xmax && bounds.ymin < bounds.ymax
+        && finitePoint({bounds.xmin, bounds.ymin}) && finitePoint({bounds.xmax, bounds.ymax});
+}
+
 void writePoint(std::ostream &out, Gpoint point)
 {
     out << point.x << ' ' << point.y;
@@ -30,19 +58,38 @@ public:
     PostScriptWorkstation(std::ofstream output, bool landscape)
         : stream(std::move(output)), landscape(landscape)
     {
+        stream.imbue(std::locale::classic());
+        body.imbue(std::locale::classic());
+        body << std::setprecision(std::numeric_limits<Gfloat>::max_digits10);
         stream << "%!PS-Adobe-3.0\n%%LanguageLevel: 2\n%%Pages: (atend)\n"
             "%%EndComments\n%%BeginProlog\n%%EndProlog\n";
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
-        [[maybe_unused]] Gfloat widthScale, [[maybe_unused]] const Glimit *clip) override
+        [[maybe_unused]] Gfloat widthScale, const Glimit *clip) override
     {
-        gks::forEachDevicePolyline(points, transform, [&](const std::vector<Gpoint> &path)
+        if (points.size() < 2)
+        {
+            return;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        std::vector<Gpoint> path;
+        path.reserve(points.size());
+        for (Gpoint point : points)
+        {
+            const Gpoint mapped = gks::mapWorkstationPoint(point, transform, scale);
+            if (!finitePoint(mapped))
+            {
+                return;
+            }
+            path.push_back(mapped);
+        }
+        if (selectClip(transform, clip))
         {
             writePath(body, path);
             body << "stroke\n";
-        });
+        }
     }
 
     std::optional<Gipoint> rasterSize() const override
@@ -70,6 +117,35 @@ public:
     }
 
 private:
+    bool selectClip(const Gtran &transform, const Glimit *clip)
+    {
+        const Glimit window = clip ? intersect(*clip, transform.w) : transform.w;
+        if (!nonempty(window))
+        {
+            return false;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint lower = gks::mapWorkstationPoint({window.xmin, window.ymin}, transform, scale);
+        const Gpoint upper = gks::mapWorkstationPoint({window.xmax, window.ymax}, transform, scale);
+        const Glimit bounds{lower.x, upper.x, lower.y, upper.y};
+        if (!nonempty(bounds))
+        {
+            return false;
+        }
+        if (activeClip && equalLimits(*activeClip, bounds))
+        {
+            return true;
+        }
+        if (activeClip)
+        {
+            body << "grestore\n";
+        }
+        activeClip = bounds;
+        body << "gsave\n" << bounds.xmin << ' ' << bounds.ymin << ' '
+            << bounds.xmax - bounds.xmin << ' ' << bounds.ymax - bounds.ymin << " rectclip\n";
+        return true;
+    }
+
     bool completePage()
     {
         const std::string commands = body.str();
@@ -84,14 +160,20 @@ private:
             << "\n%%PageOrientation: " << (landscape ? "Landscape" : "Portrait")
             << "\n%%BeginPageSetup\n<< /PageSize [" << width << ' ' << height
             << "] >> setpagedevice\ngsave\n" << gks::postScriptMargin << ' '
-            << gks::postScriptMargin << " translate\n%%EndPageSetup\n" << commands
-            << "grestore\nshowpage\n";
+            << gks::postScriptMargin << " translate\n%%EndPageSetup\n" << commands;
+        if (activeClip)
+        {
+            stream << "grestore\n";
+        }
+        stream << "grestore\nshowpage\n";
         body.str({});
+        activeClip.reset();
         return static_cast<bool>(stream);
     }
 
     std::ofstream stream;
     std::ostringstream body;
+    std::optional<Glimit> activeClip;
     unsigned pages = 0;
     bool landscape;
 };
