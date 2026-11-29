@@ -10,6 +10,8 @@
 #include <map>
 #include <gks/tek_gin.h>
 
+#include <gks/tek_coordinates.h>
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -502,25 +504,7 @@ private:
         const int x = wireCoordinate(point.x, profile.raster.x, profile.wireMaximum.x);
         const int y = wireCoordinate(point.y, profile.raster.y, profile.wireMaximum.y);
 
-        const int coarseX = enhanced ? x >> 2 : x;
-        const int coarseY = enhanced ? y >> 2 : y;
-        output.push_back(static_cast<char>(0x20 | (coarseY >> 5)));
-        if (enhanced)
-        {
-            // Extra precedes Low Y and holds the two least significant bits of each axis.
-            output.push_back(static_cast<char>(0x60 | ((y & 3) << 2) | (x & 3)));
-        }
-        const char lowY = static_cast<char>(0x60 | (coarseY & 0x1f));
-        if (wyse && wyse->escapeDel && lowY == '\x7f')
-        {
-            output.append("\x1b?");
-        }
-        else
-        {
-            output.push_back(lowY);
-        }
-        output.push_back(static_cast<char>(0x20 | (coarseX >> 5)));
-        output.push_back(static_cast<char>(0x40 | (coarseX & 0x1f)));
+        gks::appendTekCoordinate(x, y, enhanced, wyse && wyse->escapeDel, output);
     }
 
     void appendCellSpans(const gks::CellPixelRect &cell, int bottomRow,

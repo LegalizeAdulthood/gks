@@ -1,4 +1,5 @@
 #include <gks/gks.h>
+#include <gks/tek_coordinates.h>
 #include <gks/gkserror.h>
 
 #include <TestGKSOpen.h>
@@ -96,6 +97,25 @@ TEST_F(TestTek4662Capture, opensWithInclusiveSerialEndpoints)
 
     EXPECT_FLOAT_EQ(4095, transform.current.v.xmax);
     EXPECT_FLOAT_EQ(2730, transform.current.v.ymax);
+}
+
+
+TEST(TestTek4662Coordinates, packsLowBitsIntoTheExtraByte)
+{
+    std::string bytes;
+
+    gks::appendTekCoordinate(131, 133, true, false, bytes);
+
+    EXPECT_EQ("!ga!@", bytes);
+}
+
+TEST(TestTek4662Coordinates, packsTheInclusivePageEndpoint)
+{
+    std::string bytes;
+
+    gks::appendTekCoordinate(4095, 2730, true, false, bytes);
+
+    EXPECT_EQ("5kj?_", bytes);
 }
 
 } // namespace
