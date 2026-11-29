@@ -45,7 +45,12 @@ Gcobundl realizeIbm7371Ink(const Gcobundl &color);
 
 inline constexpr Gfloat ibm7371MetersPerStep = 0.000025f;
 
+struct Ibm7371Options
+{
+    bool locator = false;
+};
+
 std::unique_ptr<Workstation> openIbm7371(const Gconn *connection);
 std::unique_ptr<Workstation> openIbm7371WithSink(std::unique_ptr<TerminalByteSink> sink,
-    HpglPaper paper = HpglPaper::A);
+    HpglPaper paper = HpglPaper::A, Ibm7371Options options = {});
 } // namespace gks

@@ -235,11 +235,37 @@ bool ibm7371AcceptsPaper(gks::HpglPaper paper)
 
 enum class HpglModel { Classic, Ibm7371 };
 
+std::optional<Gpoint> parseHpglLocatorPoint(std::string_view reply, Gipoint size)
+{
+    const std::size_t xEnd = reply.find(',');
+    if (xEnd == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    const std::optional<std::size_t> x = gks::parseHpglCredit(reply.substr(0, xEnd), size.x - 1);
+    reply.remove_prefix(xEnd + 1);
+    const std::size_t yEnd = reply.find(',');
+    if (yEnd == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    const std::optional<std::size_t> y = gks::parseHpglCredit(reply.substr(0, yEnd), size.y - 1);
+    reply.remove_prefix(yEnd + 1);
+    if (!x || !y || (reply != "0" && reply != "1"))
+    {
+        return std::nullopt;
+    }
+    return Gpoint{static_cast<Gfloat>(*x), static_cast<Gfloat>(*y)};
+}
+
+enum class LocatorPhase { Idle, Status, Point, Trigger, Done };
+
 class HpglProtocol : public gks::TerminalProtocol
 {
 public:
-    HpglProtocol(Gipoint size, bool automaticFeed, HpglModel model)
-        : size(size), automaticFeed(automaticFeed), model(model) {}
+    HpglProtocol(Gipoint size, bool automaticFeed, HpglModel model,
+        gks::Ibm7371Options options = {})
+        : size(size), automaticFeed(automaticFeed), model(model), options(options) {}
 
 
     void open(std::string &output) override
@@ -418,6 +444,63 @@ public:
             });
     }
 
+    bool supportsRequests() const override { return options.locator; }
+
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        if (options.locator && prompt.function == GFN_REQUEST_LOCATOR)
+        {
+            output.append("PU;DP;OS;");
+            locatorPhase = LocatorPhase::Status;
+        }
+    }
+
+    std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
+    {
+        using gks::InputEvent;
+        using gks::InputEventKind;
+        if (locatorPhase == LocatorPhase::Trigger)
+        {
+            locatorPhase = LocatorPhase::Done;
+            return InputEvent{InputEventKind::Trigger, {}};
+        }
+        if (locatorPhase != LocatorPhase::Status && locatorPhase != LocatorPhase::Point)
+        {
+            return std::nullopt;
+        }
+        const std::size_t terminator = bytes.find('\r');
+        if (terminator == std::string::npos)
+        {
+            return bytes.size() <= 15 ? std::nullopt
+                : std::optional<InputEvent>{InputEvent{InputEventKind::Failed, {}}};
+        }
+        if (terminator > 15 || terminator + 1 != bytes.size())
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+        const std::string reply = bytes.substr(0, terminator);
+        bytes.clear();
+        if (locatorPhase == LocatorPhase::Status)
+        {
+            return readLocatorStatus(reply, output);
+        }
+        const std::optional<Gpoint> position = parseHpglLocatorPoint(reply, size);
+        if (!position)
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+        locatorPhase = LocatorPhase::Trigger;
+        return InputEvent{InputEventKind::Position, *position};
+    }
+
+    void endInput(std::string &output) override
+    {
+        if (std::exchange(locatorPhase, LocatorPhase::Idle) != LocatorPhase::Idle)
+        {
+            output.append("DC;PU;");
+        }
+    }
+
     void outputCompleted(bool written) override
     {
         selectedPen.outputCompleted(written);
@@ -452,6 +535,28 @@ public:
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
+    std::optional<gks::InputEvent> readLocatorStatus(std::string_view reply, std::string &output)
+    {
+        using gks::InputEvent;
+        using gks::InputEventKind;
+        const std::optional<std::size_t> status = gks::parseHpglCredit(reply, 255);
+        if (!status)
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+        if ((*status & 4) != 0)
+        {
+            locatorPhase = LocatorPhase::Point;
+            output.append("OD;");
+        }
+        else
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            output.append("OS;");
+        }
+        return InputEvent{InputEventKind::Idle, {}};
+    }
+
     void selectLabelDirection(const std::array<Gint, 2> &direction, std::string &output) const
     {
         if (labelDirection.select(direction))
@@ -547,6 +652,8 @@ private:
     const Gipoint size;
     const bool automaticFeed;
     const HpglModel model;
+    const gks::Ibm7371Options options;
+    LocatorPhase locatorPhase = LocatorPhase::Idle;
     mutable gks::PlotterSheet sheet;
     gks::TerminalAttribute<Gint> linePattern;
     gks::TerminalAttribute<bool> solidFill;
@@ -667,17 +774,28 @@ std::unique_ptr<gks::Workstation> gks::openIbm7371(const Gconn *connection)
     {
         return nullptr;
     }
-    return openIbm7371WithSink(openTerminalByteStream(address.data()), *paper);
+    Ibm7371Options options;
+    constexpr std::string_view locator = "locator:";
+    options.locator = address.substr(0, locator.size()) == locator;
+    if (options.locator)
+    {
+        address.remove_prefix(locator.size());
+        if (address.substr(0, 7) != "duplex:")
+        {
+            return nullptr;
+        }
+    }
+    return openIbm7371WithSink(openTerminalByteStream(address.data()), *paper, options);
 }
 
 std::unique_ptr<gks::Workstation> gks::openIbm7371WithSink(
-    std::unique_ptr<TerminalByteSink> sink, HpglPaper paper)
+    std::unique_ptr<TerminalByteSink> sink, HpglPaper paper, Ibm7371Options options)
 {
-    if (!ibm7371AcceptsPaper(paper))
+    if (!sink || !ibm7371AcceptsPaper(paper) || (options.locator && !sink->supportsRead()))
     {
         return nullptr;
     }
     const Gipoint size = ibm7371Raster(paper);
     return openCharacterTerminal(std::move(sink),
-        std::make_unique<HpglProtocol>(size, false, HpglModel::Ibm7371), size);
+        std::make_unique<HpglProtocol>(size, false, HpglModel::Ibm7371, options), size);
 }

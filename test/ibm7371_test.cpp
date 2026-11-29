@@ -18,7 +18,7 @@ TEST_F(TestIbm7371Type, registersThePlotterCategory)
 
     ASSERT_EQ(GERROR_NONE, ginqwscategory(GWSTYPE_IBM7371, &category));
 
-    EXPECT_EQ(GOUTPUT, category);
+    EXPECT_EQ(GOUTIN, category);
 }
 
 class TestIbm7371 : public testing::Test
@@ -247,7 +247,7 @@ protected:
             std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
             sink->duplex = duplex;
             stream = sink.get();
-            return gks::openIbm7371WithSink(std::move(sink));
+            return gks::openIbm7371WithSink(std::move(sink), gks::HpglPaper::A, {duplex});
         });
         const Gint result = gopenws(wsId, nullptr, GWSTYPE_IBM7371);
         gks::setWorkstationFactoryForTest({});
@@ -373,4 +373,27 @@ TEST_P(TestIbm7371Credit, decodesBoundedFamilyCredit)
 INSTANTIATE_TEST_SUITE_P(ReferenceReplies, TestIbm7371Credit, testing::Values(
     CreditReply{"255", 255}, CreditReply{"0", 0}, CreditReply{"256", std::nullopt},
     CreditReply{"3x", std::nullopt}, CreditReply{"", std::nullopt}));
+TEST_F(TestIbm7371Gks, mapsAFrontPanelLocatorPointIntoWorldCoordinates)
+{
+    openPlotter(true);
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    stream->output.clear();
+    stream->replies = {"0\r", "4\r", "25,60,0\r"};
+    Gqloc locator{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &locator));
+
+    ASSERT_EQ(GOK, locator.status);
+    EXPECT_FLOAT_EQ(0.25f, locator.loc.position.x);
+    EXPECT_FLOAT_EQ(0.60f, locator.loc.position.y);
+    EXPECT_EQ("PU;DP;OS;OS;OD;DC;PU;", stream->output);
+}
+
+TEST_F(TestIbm7371, keepsNativeLocatorInputOutOfFileCaptures)
+{
+    open();
+
+    EXPECT_EQ(nullptr, workstation->requestInput());
+}
 } // namespace

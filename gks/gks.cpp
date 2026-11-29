@@ -647,6 +647,8 @@ WorkstationType ibm7371WorkstationType()
     type.defaultViewport = {0, size.x - 1.0f, 0, size.y - 1.0f};
     type.description.displaySpaceSize = {GDC_METERS,
         {(size.x - 1) * gks::ibm7371MetersPerStep, (size.y - 1) * gks::ibm7371MetersPerStep}, size};
+    type.category = GOUTIN;
+    type.inputDevices.locator = 1;
     return type;
 }
 
