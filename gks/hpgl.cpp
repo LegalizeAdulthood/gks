@@ -189,6 +189,21 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
+        if (model == HpglModel::Ibm7371)
+        {
+            const Glimit bounds{0, size.x - 1.0f, 0, size.y - 1.0f};
+            gks::forEachClippedPolyline(devicePoints, bounds, [&](const std::vector<Gpoint> &path) {
+                emitPolyline(path, lineType, colorIndex, output);
+            });
+            return;
+        }
+        emitPolyline(devicePoints, lineType, colorIndex, output);
+    }
+
+private:
+    void emitPolyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
+        Gint colorIndex, std::string &output)
+    {
         if (devicePoints.size() < 2 || !preparePen(colorIndex, output))
         {
             return;
@@ -207,6 +222,7 @@ public:
         penPosition.select(encodedPoint(devicePoints.back()));
     }
 
+public:
     void setColor(Gint index, const Gcobundl &color,
         [[maybe_unused]] std::string &output) override
     {

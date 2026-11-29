@@ -105,4 +105,27 @@ TEST_F(TestIbm7371Type, reportsTwoPensAndPaper)
 
     EXPECT_EQ(3, facilities.colors);
 }
+TEST_F(TestIbm7371, clipsToTheConfiguredPhysicalSheetEdge)
+{
+    open();
+    stream->output.clear();
+    const Gtran nearEdge{{0, 100, 0, 100}, {10290, 10390, 0, 100}};
+
+    workstation->polyline({{0, 20}, {80, 20}}, nearEdge, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;PA10290,20;PD10300,20;PU;", stream->output);
+}
+
+TEST_F(TestIbm7371, keepsThePenRaisedBetweenDisconnectedRuns)
+{
+    open();
+    stream->output.clear();
+
+    line({5, 5}, {10, 10});
+    line({20, 20}, {30, 30});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;PA5,5;PD10,10;PU;PA20,20;PD30,30;PU;", stream->output);
+}
 } // namespace
