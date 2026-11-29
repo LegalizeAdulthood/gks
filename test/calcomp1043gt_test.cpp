@@ -118,4 +118,36 @@ TEST(TestCalcompPciRecords, rejectsBytesOutsideTheSixBitAlphabet)
 
     EXPECT_TRUE(output.empty());
 }
+TEST(TestCalcompPciMotion, encodesTheDocumentedNegativeXPositiveYOpcode)
+{
+    gks::CalcompPciRecords records;
+    std::string output;
+
+    records.move({0, 0}, {-70, 3}, output);
+    records.flush(output);
+
+    EXPECT_EQ("\x02]!&#\x03", output);
+}
+
+TEST(TestCalcompPciMotion, splitsMovesBeyondThreeRadix64Digits)
+{
+    gks::CalcompPciRecords records;
+    std::string output;
+
+    records.move({0, 0}, {262144, 0}, output);
+    records.flush(output);
+
+    EXPECT_EQ("\x02>@  >@  \x03", output);
+}
+
+TEST(TestCalcompPciMotion, fitsTheLargestMoveInOneCommand)
+{
+    gks::CalcompPciRecords records;
+    std::string output;
+
+    records.move({0, 0}, {262143, 0}, output);
+    records.flush(output);
+
+    EXPECT_EQ("\x02>___\x03", output);
+}
 } // namespace

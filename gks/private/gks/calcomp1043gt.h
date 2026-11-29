@@ -8,6 +8,7 @@ class CalcompPciRecords
 {
 public:
     bool append(std::string_view command, std::string &output);
+    void move(Gipoint from, Gipoint to, std::string &output);
     void flush(std::string &output);
 
 private:

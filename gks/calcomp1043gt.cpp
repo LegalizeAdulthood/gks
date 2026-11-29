@@ -1,8 +1,11 @@
 #include <gks/calcomp1043gt.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <utility>
 
@@ -44,16 +47,93 @@ bool parseSheet(std::string_view &address, gks::Calcomp1043gtSheet &sheet)
     return true;
 }
 
+constexpr Gint pciRadix = 64;
+constexpr Gint maxPciDelta = pciRadix * pciRadix * pciRadix - 1;
+
+Gint signedDigitCount(Gint delta)
+{
+    const Gint magnitude = std::abs(delta);
+    if (magnitude == 0)
+    {
+        return 0;
+    }
+    const Gint digits = magnitude < pciRadix ? 1 : (magnitude < pciRadix * pciRadix ? 2 : 3);
+    return delta < 0 ? -digits : digits;
+}
+
+char *encodeMagnitude(char *digits, Gint count, Gint delta)
+{
+    Gint magnitude = std::abs(delta);
+    char *end = digits + std::abs(count);
+    for (char *digit = end; digit != digits; )
+    {
+        *--digit = static_cast<char>(magnitude % pciRadix);
+        magnitude /= pciRadix;
+    }
+    return end;
+}
+
+void appendDelta(gks::CalcompPciRecords &records, Gint x, Gint y, std::string &output)
+{
+    // Oce 9800 RCF/Job Ticket Interface Reference Manual, pp. 160-161.
+    // Rows and columns denote the signed digit counts of Y and X.
+    static constexpr char opcodes[7][7] = {
+        {0x13, 0x2B, 0x2F, 0x1F, 0x2E, 0x2A, 0x12},
+        {0x33, 0x17, 0x3B, 0x23, 0x3A, 0x16, 0x32},
+        {0x37, 0x3F, 0x1B, 0x27, 0x1A, 0x3E, 0x36},
+        {0x1D, 0x21, 0x25, 0x00, 0x26, 0x22, 0x1E},
+        {0x35, 0x3D, 0x19, 0x24, 0x18, 0x3C, 0x34},
+        {0x31, 0x15, 0x39, 0x20, 0x38, 0x14, 0x30},
+        {0x11, 0x29, 0x2D, 0x1C, 0x2C, 0x28, 0x10},
+    };
+    const Gint xCount = signedDigitCount(x);
+    const Gint yCount = signedDigitCount(y);
+    std::array<char, 7> command{opcodes[yCount + 3][xCount + 3]};
+    char *end = encodeMagnitude(command.data() + 1, xCount, x);
+    end = encodeMagnitude(end, yCount, y);
+    records.append({command.data(), static_cast<std::size_t>(end - command.data())}, output);
+}
+
 class Calcomp1043gtProtocol : public gks::TerminalProtocol
 {
 public:
+    explicit Calcomp1043gtProtocol(gks::Calcomp1043gtSheet sheet) : sheet(sheet) {}
+
     void open([[maybe_unused]] std::string &output) override {}
-    void polyline([[maybe_unused]] const std::vector<Gpoint> &devicePoints,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint color,
-        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat width) override {}
+
+    void polyline(const std::vector<Gpoint> &devicePoints, [[maybe_unused]] Gint lineType,
+        Gint color, std::string &output, [[maybe_unused]] Gfloat width) override
+    {
+        if (devicePoints.size() < 2 || color == 0)
+        {
+            return;
+        }
+        records.append("\x03", output);
+        moveTo(devicePoints.front(), output);
+        records.append("\x02", output);
+        for (std::size_t index = 1; index < devicePoints.size(); ++index)
+        {
+            moveTo(devicePoints[index], output);
+        }
+        records.append("\x03", output);
+    }
+
+    void prepareUpdate(std::string &output) override { records.flush(output); }
     void clear([[maybe_unused]] std::string &output) override {}
     void close([[maybe_unused]] std::string &output) override {}
     void resynchronize([[maybe_unused]] std::string &output) override {}
+
+private:
+    void moveTo(Gpoint point, std::string &output)
+    {
+        const Gipoint target = sheet.pciPoint(point);
+        records.move(position, target, output);
+        position = target;
+    }
+
+    const gks::Calcomp1043gtSheet sheet;
+    gks::CalcompPciRecords records;
+    Gipoint position{0, 0};
 };
 } // namespace
 
@@ -76,6 +156,20 @@ bool gks::CalcompPciRecords::append(std::string_view command, std::string &outpu
         payload.push_back(static_cast<char>(0x20 + value));
     }
     return true;
+}
+
+void gks::CalcompPciRecords::move(Gipoint from, Gipoint to, std::string &output)
+{
+    const std::int64_t x = static_cast<std::int64_t>(to.x) - from.x;
+    const std::int64_t y = static_cast<std::int64_t>(to.y) - from.y;
+    const std::int64_t distance = std::max(std::abs(x), std::abs(y));
+    const std::int64_t segments = (distance + maxPciDelta - 1) / maxPciDelta;
+    for (std::int64_t segment = 1; segment <= segments; ++segment)
+    {
+        const Gint dx = static_cast<Gint>(x * segment / segments - x * (segment - 1) / segments);
+        const Gint dy = static_cast<Gint>(y * segment / segments - y * (segment - 1) / segments);
+        appendDelta(*this, dx, dy, output);
+    }
 }
 
 void gks::CalcompPciRecords::flush(std::string &output)
@@ -136,6 +230,6 @@ std::unique_ptr<gks::Workstation> gks::openCalcomp1043gtWithSink(
     {
         return nullptr;
     }
-    return openCharacterTerminal(std::move(sink), std::make_unique<Calcomp1043gtProtocol>(),
+    return openCharacterTerminal(std::move(sink), std::make_unique<Calcomp1043gtProtocol>(sheet),
         sheet.raster());
 }
