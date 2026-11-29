@@ -36,6 +36,13 @@ protected:
         ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     }
 
+    void useCourier()
+    {
+        Gtxfp font{1, GP_STRING};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
+    }
+
     void setViewport(Glimit viewport)
     {
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
@@ -287,5 +294,65 @@ TEST_F(TestEps, boundsTheActualDiagonalMarkerStroke)
     close();
 
     EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 46 46 54 54\n"));
+}
+TEST_F(TestEps, measuresTheInkOfTheSelectedCourierGlyphs)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(setViewport({0, 100, 0, 100}));
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint position{0.25f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&position, "A"));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 25 50 36 61\n"));
+}
+
+TEST_F(TestEps, measuresTheOverhangOfRotatedCourier)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(setViewport({0, 100, 0, 100}));
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint up{-1, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+    Gpoint position{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&position, "j"));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 38 51 54 59\n"));
+}
+
+TEST_F(TestEps, blankNativeTextLeavesAnEmptyIllustration)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint position{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&position, "   "));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 0 0 0 0\n"));
+}
+
+TEST_F(TestEps, measuresTheFallbackStrokeText)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(setViewport({0, 100, 0, 100}));
+    Gtxfp font{1, GP_STROKE};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
+    Gpoint position{0.25f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&position, "A"));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("\nstroke\n"));
+    EXPECT_EQ(std::string::npos, file.find("%%BoundingBox: 0 0 0 0\n"));
 }
 } // namespace

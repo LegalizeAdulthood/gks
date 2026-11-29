@@ -1,3 +1,4 @@
+#include <gks/courier_metrics.h>
 #include <gks/postscript.h>
 #include <gks/postscript_bounds.h>
 #include <gks/polyline.h>
@@ -597,14 +598,23 @@ public:
         {
             return;
         }
-        // Courier's font bounding box can overhang the advance at both ends.
-        const std::vector<Gpoint> textBounds = mapPath({
-            native->map(-0.023f, courierBottom), native->map(native->advance + 0.115f, courierBottom),
-            native->map(-0.023f, courierTop), native->map(native->advance + 0.115f, courierTop)
-        }, transform);
-        if (!textBounds.empty())
+        if (encapsulated)
         {
-            includeMark(pointBounds(textBounds, 0));
+            if (!includeGlyphs(text.string, *native, transform))
+            {
+                return;
+            }
+        }
+        else
+        {
+            const std::vector<Gpoint> textBounds = mapPath({
+                native->map(-0.023f, courierBottom), native->map(native->advance + 0.115f, courierBottom),
+                native->map(-0.023f, courierTop), native->map(native->advance + 0.115f, courierTop)
+            }, transform);
+            if (!textBounds.empty())
+            {
+                includeMark(pointBounds(textBounds, 0));
+            }
         }
         selectColor(text.colorIndex);
         usesCourier = true;
@@ -792,6 +802,33 @@ private:
         {
             body << ' ' << color.green << ' ' << color.blue << " setrgbcolor\n";
         }
+    }
+
+    bool includeGlyphs(std::string_view text, const NativeText &layout, const Gtran &transform)
+    {
+        bool visible = false;
+        for (std::size_t index = 0; index < text.size(); ++index)
+        {
+            const gks::CourierInk glyph = gks::courierInk[static_cast<unsigned char>(text[index])];
+            if (glyph.left == glyph.right || glyph.bottom == glyph.top)
+            {
+                continue;
+            }
+            const Gfloat origin = static_cast<Gfloat>(index) * courierAdvance;
+            const Gfloat left = origin + glyph.left / 1000.0f;
+            const Gfloat right = origin + glyph.right / 1000.0f;
+            const Gfloat bottom = glyph.bottom / 1000.0f;
+            const Gfloat top = glyph.top / 1000.0f;
+            const std::vector<Gpoint> box = mapPath({
+                layout.map(left, bottom), layout.map(right, bottom),
+                layout.map(right, top), layout.map(left, top)
+            }, transform);
+            if (includeInk(gks::epsPolygonBounds(box, *activeClip)))
+            {
+                visible = true;
+            }
+        }
+        return visible;
     }
 
     bool includeInk(const std::optional<Glimit> &bounds)

@@ -24,6 +24,8 @@ add_library(gks
     postscript.cpp
     postscript_bounds.cpp
     private/gks/postscript_bounds.h
+    private/gks/courier_metrics.h
+    private/gks/courier_metrics.LICENSE
     private/gks/tek4662.h
     private/gks/tek4662_serial.h
     tek4662_serial.cpp
