@@ -701,6 +701,7 @@ WorkstationType tek4662WorkstationType()
     lines.types = {numOf(styles), styles};
     lines.widths = gks::tek4662MaxLineWidth;
     lines.max_width = gks::tek4662MaxLineWidth;
+    type.defaultDeferral = {GASTI, GSUPPRESSED};
     type.description.displaySpaceSize = {GDC_METERS, gks::tek4662PageMeters, size};
     type.category = GOUTPUT;
     type.classification = GVECTOR;

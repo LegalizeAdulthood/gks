@@ -1,6 +1,7 @@
 #include <gks/plotter_capture.h>
 #include <gks/plotter_pen.h>
 #include <gks/plotter_raster.h>
+#include <gks/plotter_sheet.h>
 #include <gks/polyline.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek4662.h>
@@ -145,6 +146,7 @@ public:
             moveTo(target, output);
             output.append("\x1d\x07");
             address(target, output);
+            sheet.mark();
         }
         else
         {
@@ -193,6 +195,7 @@ public:
         {
             selectPen(text.colorIndex, *output);
             writeLabel(text, *label, *output);
+            sheet.mark();
         }
         return true;
     }
@@ -239,15 +242,37 @@ public:
         alphaFont.outputCompleted(written);
         alphaRotation.outputCompleted(written);
         selectedPen.outputCompleted(written);
+        sheet.outputCompleted(written);
     }
 
-    void clear([[maybe_unused]] std::string &output) override {}
+    bool canClear() const override { return !sheet.marked(); }
+
+    void clear(std::string &output) override
+    {
+        if (sheet.pending())
+        {
+            output.clear();
+            sheet.discard();
+            position.discardQueued();
+            selectedPen.discardQueued();
+            alphaSize.discardQueued();
+            alphaFont.discardQueued();
+            alphaRotation.discardQueued();
+        }
+    }
+
     void close(std::string &output) override
     {
+        if (position.current())
+        {
+            output.push_back('\x1d');
+            address(*position.current(), output);
+        }
         if (selectedPen.current())
         {
             control("BP0\r", output);
         }
+        control("F", output);
     }
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
@@ -326,6 +351,7 @@ private:
         }
         selectPen(color, output);
         moveTo(start, output);
+        sheet.mark();
         for (auto point = firstDraw; point != path.end(); ++point)
         {
             const Position next = quantize(*point);
@@ -465,6 +491,7 @@ private:
     }
 
     const gks::Tek4662Setup setup;
+    mutable gks::PlotterSheet sheet;
     mutable gks::TerminalAttribute<Position> position;
     mutable gks::TerminalAttribute<Position> alphaSize;
     mutable gks::TerminalAttribute<Gint> alphaFont;

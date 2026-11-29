@@ -472,4 +472,37 @@ TEST_F(TestTek4662Capture, requiresQualifiedFirmwareForModifiedUnits)
     EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
 }
 
+
+TEST_F(TestTek4662, discardsUnsentMarks)
+{
+    open();
+    line({10, 20}, {20, 20});
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestTek4662, preservesAMarkedSheet)
+{
+    open();
+    line({10, 20}, {20, 20});
+    ASSERT_TRUE(workstation->update());
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
+}
+
+TEST_F(TestTek4662, turnsOffWithThePenRaisedAtClose)
+{
+    open();
+    line({0, 0}, {4, 4});
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_EQ(std::string(1, graphMode) + " `` @ `a A" + graphMode + " `a A\x1b" "AF",
+        stream->output);
+}
+
 } // namespace
