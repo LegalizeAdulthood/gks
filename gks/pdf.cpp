@@ -401,6 +401,16 @@ public:
     }
 
     bool clear([[maybe_unused]] Gclrflag flag) override { return commitPage(false); }
+    bool clearForRegeneration() override
+    {
+        if (!writer.good())
+        {
+            return false;
+        }
+        resetPage();
+        return true;
+    }
+
     bool update() override { return writer.flush(); }
 
     bool close() override
@@ -687,13 +697,18 @@ private:
             return false;
         }
         pages.push_back(page);
+        resetPage();
+        return writer.flush();
+    }
+
+    void resetPage()
+    {
         content.str({});
         activeClip.reset();
         usesCourier = false;
         patterns.clear();
         images.clear();
         resetAttributes();
-        return writer.flush();
     }
 
     bool finishDocument()

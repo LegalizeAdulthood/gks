@@ -730,7 +730,7 @@ WorkstationType postScriptWorkstationType(Gwstype id = GWSTYPE_POSTSCRIPT,
     describeFill(type, {numOf(interiors), interiors, {numOf(hatches), hatches}, 1});
     type.predefinedPatterns = 1;
     type.predefinedPattern = gks::postScriptPredefinedPattern;
-    if (id == GWSTYPE_EPS)
+    if (id == GWSTYPE_EPS || id == GWSTYPE_PDF)
     {
         type.realizeColor = [](const Gcobundl &color) { return color; };
         type.redrawOnColorChange = true;

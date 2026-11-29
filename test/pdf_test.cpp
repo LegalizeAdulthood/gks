@@ -766,4 +766,123 @@ TEST_F(TestPdf, reportsAnUnavailableFlateProfile)
     EXPECT_EQ(GERROR_WS_CANT_OPEN, result);
 }
 #endif
+TEST_F(TestPdf, regeneratesAFrameWithoutCreatingAnExtraPage)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetvis(1, GINVISIBLE));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("/Type /Pages /Count 1"));
+}
+
+TEST_F(TestPdf, discardsAFontUsedOnlyByAnInvisibleSegment)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint point{0.25f, 0.25f};
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "Old text"));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetvis(1, GINVISIBLE));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_EQ(std::string::npos, capture().find("/BaseFont /Courier"));
+}
+
+TEST_F(TestPdf, replaysAChangedPaletteWhenRegenerationIsAllowed)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    Gcobundl blue{0, 0, 1};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &blue));
+    close();
+
+    const std::string file = capture();
+    EXPECT_EQ(std::string::npos, file.find("1 0 0 RG\n"));
+    EXPECT_NE(std::string::npos, file.find("0 0 1 RG\n"));
+}
+
+TEST_F(TestPdf, keepsCommittedPageColorsWhenRegeneratingTheCurrentPage)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    Gcobundl blue{0, 0, 1};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &blue));
+    close();
+
+    const std::string file = capture();
+    const std::size_t first = file.find("1 0 0 RG\n");
+    const std::size_t second = file.find("0 0 1 RG\n");
+    ASSERT_NE(std::string::npos, first);
+    ASSERT_NE(std::string::npos, second);
+    EXPECT_LT(first, second);
+    EXPECT_EQ(1, count(file, "1 0 0 RG\n"));
+}
+
+TEST_F(TestPdf, writesOneImageAfterRepeatedlyUpdatingTheCurrentPage)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Grect corners{{0.25f, 0.75f}, {0.75f, 0.25f}};
+    Gidim size{2, 1};
+    Gint colors[]{2, 4};
+    ASSERT_EQ(GERROR_NONE, gcellarray(&corners, &size, colors));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetsegpri(1, 0.5f));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gsetsegpri(1, 0.75f));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    close();
+
+    EXPECT_EQ(1, count(capture(), "/Subtype /Image"));
+}
+
+TEST_F(TestPdf, assignsObjectNumbersIndependentlyToOpenDocuments)
+{
+    const std::string otherPath = path + ".second.pdf";
+    std::unique_ptr<gks::Workstation> one = gks::openPdf(path.c_str());
+    std::unique_ptr<gks::Workstation> two = gks::openPdf(otherPath.c_str());
+    ASSERT_TRUE(one);
+    ASSERT_TRUE(two);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+
+    one->polyline({{0.25f, 0.25f}, {0.75f, 0.25f}}, transform, GLN_SOLID, 2, 1, nullptr);
+    two->polyline({{0.25f, 0.75f}, {0.75f, 0.75f}}, transform, GLN_SOLID, 4, 1, nullptr);
+    ASSERT_TRUE(two->close());
+    ASSERT_TRUE(one->close());
+
+    std::ifstream input(otherPath, std::ios::binary);
+    const std::string second{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    const std::string first = capture();
+    EXPECT_NE(std::string::npos, first.find("/Count 1 /Kids [3 0 R ]"));
+    EXPECT_NE(std::string::npos, first.find("25 25 m\n75 25 l\n"));
+    EXPECT_NE(std::string::npos, second.find("/Count 1 /Kids [3 0 R ]"));
+    EXPECT_NE(std::string::npos, second.find("25 75 m\n75 75 l\n"));
+
+    input.close();
+    std::filesystem::remove(otherPath);
+}
 } // namespace
