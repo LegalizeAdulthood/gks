@@ -44,4 +44,33 @@ TEST_F(TestIbm7371, initializesTheCaptureThroughTheSharedEncoder)
 
     EXPECT_EQ("IN;PU;PA;", stream->output);
 }
+TEST_F(TestIbm7371, reportsA4DrawableSteps)
+{
+    open(gks::HpglPaper::A4);
+
+    const std::optional<Gipoint> bounds = workstation->rasterSize();
+
+    ASSERT_TRUE(bounds);
+    EXPECT_EQ(10901, bounds->x);
+    EXPECT_EQ(7651, bounds->y);
+}
+
+TEST_F(TestIbm7371Type, reportsTheDefaultSheetInMeters)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_IBM7371, &size));
+
+    EXPECT_EQ(GDC_METERS, size.units);
+    EXPECT_FLOAT_EQ(0.2575f, size.device.x);
+    EXPECT_FLOAT_EQ(0.19125f, size.device.y);
+}
+
+TEST(TestIbm7371Connection, rejectsLargerSheets)
+{
+    const std::unique_ptr<gks::Workstation> workstation =
+        gks::openIbm7371WithSink(std::make_unique<Hp2393aStream>(), gks::HpglPaper::A3);
+
+    EXPECT_FALSE(workstation);
+}
 } // namespace

@@ -537,13 +537,42 @@ std::unique_ptr<gks::Workstation> gks::openIbm7371(const Gconn *connection)
     {
         return nullptr;
     }
-    return openIbm7371WithSink(openTerminalByteStream(connection));
+    constexpr std::string_view prefix = "paper=";
+    const std::string_view selection(connection);
+    HpglPaper paper = HpglPaper::A;
+    if (selection.substr(0, prefix.size()) == prefix)
+    {
+        const std::size_t separator = selection.find(':');
+        if (separator == std::string_view::npos)
+        {
+            return nullptr;
+        }
+        const std::string_view name = selection.substr(prefix.size(), separator - prefix.size());
+        if (name == "A4")
+        {
+            paper = HpglPaper::A4;
+        }
+        else if (name != "A")
+        {
+            return nullptr;
+        }
+        connection += separator + 1;
+    }
+    if (std::string_view(connection).substr(0, 7) == "duplex:")
+    {
+        return nullptr;
+    }
+    return openIbm7371WithSink(openTerminalByteStream(connection), paper);
 }
 
 std::unique_ptr<gks::Workstation> gks::openIbm7371WithSink(
     std::unique_ptr<TerminalByteSink> sink, HpglPaper paper)
 {
-    const Gipoint size = hpglRaster(paper);
+    if (paper != HpglPaper::A && paper != HpglPaper::A4)
+    {
+        return nullptr;
+    }
+    const Gipoint size = ibm7371Raster(paper);
     return openCharacterTerminal(std::move(sink),
         std::make_unique<HpglProtocol>(size, false, HpglModel::Ibm7371), size);
 }

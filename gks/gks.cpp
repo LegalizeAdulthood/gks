@@ -635,6 +635,10 @@ WorkstationType ibm7371WorkstationType()
     WorkstationType type = hpglWorkstationType();
     type.id = GWSTYPE_IBM7371;
     type.open = gks::openIbm7371;
+    constexpr Gipoint size = gks::ibm7371Raster(gks::HpglPaper::A);
+    type.defaultViewport = {0, size.x - 1.0f, 0, size.y - 1.0f};
+    type.description.displaySpaceSize = {GDC_METERS,
+        {(size.x - 1) * gks::ibm7371MetersPerStep, (size.y - 1) * gks::ibm7371MetersPerStep}, size};
     return type;
 }
 
