@@ -231,4 +231,45 @@ TEST_F(TestPostScript, restoresTheWindowClipWhenClippingIsDisabled)
     EXPECT_NE(std::string::npos, document.find("25 25 50 50 rectclip\n"));
     EXPECT_NE(std::string::npos, document.find("grestore\ngsave\n0 0 100 100 rectclip\n"));
 }
+TEST_F(TestPostScript, emitsChangedRepresentationsForTheSameIndex)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    Gcobundl blue{0, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &blue));
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    close();
+
+    const std::string document = capture();
+    EXPECT_EQ(1, count(document, "1 0 0 setrgbcolor\n"));
+    EXPECT_EQ(1, count(document, "0 0 1 setrgbcolor\n"));
+}
+
+TEST_F(TestPostScript, realizesGrayscaleColors)
+{
+    ASSERT_NO_FATAL_FAILURE(open("gray:"));
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(0.3f, realized.red);
+    EXPECT_FLOAT_EQ(realized.red, realized.green);
+    EXPECT_FLOAT_EQ(realized.green, realized.blue);
+}
+
+TEST_F(TestPostScript, paintsTheNonwhitePageBackground)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Gcobundl background{0.5f, 0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &background));
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("0.5 0.5 0.5 setrgbcolor\n0 0 576 756 rectfill\n"));
+}
 } // namespace

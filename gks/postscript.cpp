@@ -55,8 +55,11 @@ void writePath(std::ostream &out, const std::vector<Gpoint> &path)
 class PostScriptWorkstation : public gks::Workstation
 {
 public:
-    PostScriptWorkstation(std::ofstream output, bool landscape)
-        : stream(std::move(output)), landscape(landscape)
+    PostScriptWorkstation(std::ofstream output, bool landscape, bool grayscale)
+        : stream(std::move(output)),
+          palette(gks::makeWorkstationColorTable(gks::postScriptColorCount,
+              gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()))),
+          landscape(landscape), grayscale(grayscale)
     {
         stream.imbue(std::locale::classic());
         body.imbue(std::locale::classic());
@@ -66,7 +69,7 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
+        [[maybe_unused]] Gint lineType, Gint colorIndex,
         [[maybe_unused]] Gfloat widthScale, const Glimit *clip) override
     {
         if (points.size() < 2)
@@ -87,9 +90,24 @@ public:
         }
         if (selectClip(transform, clip))
         {
+            selectColor(colorIndex);
             writePath(body, path);
             body << "stroke\n";
         }
+    }
+
+    void setColor(Gint index, const Gcobundl &color) override
+    {
+        palette[index] = color;
+    }
+
+    gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
+    {
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            colors[index] = realizedColor(first + static_cast<Gint>(index));
+        }
+        return gks::ColorRead::Complete;
     }
 
     std::optional<Gipoint> rasterSize() const override
@@ -117,6 +135,48 @@ public:
     }
 
 private:
+    Gcobundl realizedColor(Gint index) const
+    {
+        const Gcobundl color = palette[index];
+        if (grayscale)
+        {
+            const Gfloat gray = 0.30f * color.red + 0.59f * color.green + 0.11f * color.blue;
+            return {gray, gray, gray};
+        }
+        return color;
+    }
+
+    void selectColor(Gint index)
+    {
+        const Gcobundl color = realizedColor(index);
+        if (activeColor && activeColor->red == color.red && activeColor->green == color.green
+            && activeColor->blue == color.blue)
+        {
+            return;
+        }
+        activeColor = color;
+        body << color.red;
+        if (grayscale)
+        {
+            body << " setgray\n";
+        }
+        else
+        {
+            body << ' ' << color.green << ' ' << color.blue << " setrgbcolor\n";
+        }
+    }
+
+    void paintBackground()
+    {
+        const Gcobundl color = realizedColor(0);
+        if (color.red != 1 || color.green != 1 || color.blue != 1)
+        {
+            const Gipoint canvas = gks::postScriptRaster(landscape);
+            selectColor(0);
+            body << "0 0 " << canvas.x - 1 << ' ' << canvas.y - 1 << " rectfill\n";
+        }
+    }
+
     bool selectClip(const Gtran &transform, const Glimit *clip)
     {
         const Glimit window = clip ? intersect(*clip, transform.w) : transform.w;
@@ -140,6 +200,11 @@ private:
         {
             body << "grestore\n";
         }
+        else
+        {
+            paintBackground();
+        }
+        activeColor.reset();
         activeClip = bounds;
         body << "gsave\n" << bounds.xmin << ' ' << bounds.ymin << ' '
             << bounds.xmax - bounds.xmin << ' ' << bounds.ymax - bounds.ymin << " rectclip\n";
@@ -168,14 +233,18 @@ private:
         stream << "grestore\nshowpage\n";
         body.str({});
         activeClip.reset();
+        activeColor.reset();
         return static_cast<bool>(stream);
     }
 
     std::ofstream stream;
     std::ostringstream body;
     std::optional<Glimit> activeClip;
+    std::optional<Gcobundl> activeColor;
+    std::vector<Gcobundl> palette;
     unsigned pages = 0;
     bool landscape;
+    bool grayscale;
 };
 } // namespace
 
@@ -192,10 +261,16 @@ std::unique_ptr<gks::Workstation> gks::openPostScript(const Gconn *connection)
     {
         path.remove_prefix(landscapeOption.size());
     }
+    constexpr std::string_view grayscaleOption = "gray:";
+    const bool grayscale = path.substr(0, grayscaleOption.size()) == grayscaleOption;
+    if (grayscale)
+    {
+        path.remove_prefix(grayscaleOption.size());
+    }
     std::ofstream stream(std::string(path), std::ios::binary);
     if (!stream)
     {
         return {};
     }
-    return std::make_unique<PostScriptWorkstation>(std::move(stream), landscape);
+    return std::make_unique<PostScriptWorkstation>(std::move(stream), landscape, grayscale);
 }

@@ -2,8 +2,16 @@
 
 #include <gks/workstation.h>
 
+#include <array>
+
 namespace gks
 {
+inline constexpr std::array<Gcobundl, 8> postScriptColors{{
+    {1, 1, 1}, {0, 0, 0}, {1, 0, 0}, {0, 1, 0},
+    {0, 0, 1}, {0, 1, 1}, {1, 0, 1}, {1, 1, 0}
+}};
+inline constexpr Gint postScriptColorCount = 256;
+
 inline constexpr Gint postScriptMargin = 18;
 inline constexpr Gint letterWidth = 612;
 inline constexpr Gint letterHeight = 792;
