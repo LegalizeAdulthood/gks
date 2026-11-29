@@ -84,6 +84,14 @@ public:
         });
     }
 
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform,
+        std::string &output) override
+    {
+        gks::plotIndexedCells(array, transform, gks::tek4661Raster, gks::tek4661NibSteps,
+            [&](const std::vector<Gpoint> &span, Gint color) { drawPath(span, color, output); },
+            [&](Gpoint point, Gint color) { drawMarker(point, GMK_DOT, color, output); });
+    }
+
     bool supportsVectorFill() const override { return true; }
 
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,

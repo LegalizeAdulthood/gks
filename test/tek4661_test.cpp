@@ -457,4 +457,40 @@ TEST_F(TestTek4661Type, reportsIndexedPatternAsAFillInterior)
         != interiors + facilities.n_interiors);
 }
 
+
+TEST_F(TestTek4661, mergesReversedAdjacentInkCells)
+{
+    open();
+    const gks::CellArray row{{{40, 60}, {10, 57}}, {3, 1}, 3, {1, 1, 0}, {}};
+
+    workstation->cellArray(row, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("REMOTE 31 0.100\nREMOTE 32 0.295\nREMOTE 33\n"
+        "REMOTE 31 0.195\nREMOTE 32 0.295\nREMOTE 34\n", stream->output);
+}
+
+TEST_F(TestTek4661, clipsACellToTheLastPlotterStep)
+{
+    open();
+    const Gtran edge{{0, 100, 0, 100}, {2990, 3090, 0, 100}};
+    const gks::CellArray row{{{10, 13}, {15, 10}}, {1, 1}, 1, {1}, {}};
+
+    workstation->cellArray(row, edge);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("REMOTE 31 15.000\nREMOTE 32 0.060\nREMOTE 33\nREMOTE 34\n", stream->output);
+}
+
+TEST_F(TestTek4661, leavesPaperCellsBlank)
+{
+    open();
+    const gks::CellArray row{{{40, 60}, {10, 57}}, {1, 1}, 1, {0}, {}};
+
+    workstation->cellArray(row, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
 } // namespace
