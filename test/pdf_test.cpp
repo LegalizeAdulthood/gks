@@ -30,6 +30,28 @@ protected:
         active = true;
     }
 
+    void line(Gpoint first, Gpoint last)
+    {
+        Gpoint points[]{first, last};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
+
+    void viewport(Glimit bounds)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &bounds));
+    }
+
+    static std::size_t count(std::string_view file, std::string_view token)
+    {
+        std::size_t total = 0;
+        for (std::size_t index = file.find(token); index != std::string_view::npos;
+            index = file.find(token, index + token.size()))
+        {
+            ++total;
+        }
+        return total;
+    }
+
     void close()
     {
         if (active)
@@ -159,5 +181,36 @@ TEST(TestPdfWriter, countsOnlyTheRawStreamBytes)
 
     EXPECT_NE(std::string::npos, bytes.str().find("/Length "
         + std::to_string(payload.size()) + " >>\nstream\n" + payload + "\nendstream\n"));
+}
+TEST_F(TestPdf, commitsNonemptyPagesInDrawingOrder)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    const std::size_t first = file.find("25 25 m\n75 25 l\n");
+    const std::size_t second = file.find("25 75 m\n75 75 l\n");
+    ASSERT_NE(std::string::npos, first);
+    ASSERT_NE(std::string::npos, second);
+    EXPECT_LT(first, second);
+    EXPECT_NE(std::string::npos, file.find("/Type /Pages /Count 2 /Kids [3 0 R 5 0 R ]"));
+}
+
+TEST_F(TestPdf, closesAnUnusedConnectionWithOneBlankPage)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("/Type /Pages /Count 1"));
+    EXPECT_NE(std::string::npos, file.find("/Length 0"));
 }
 } // namespace
