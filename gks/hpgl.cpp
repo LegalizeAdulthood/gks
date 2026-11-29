@@ -31,50 +31,87 @@ struct HpglLabel
 {
     Gpoint origin;
     std::array<Gint, 2> size;
+    std::array<Gint, 2> direction;
 };
 
+std::optional<std::array<Gint, 2>> labelDirectionFor(const gks::Text &text, bool allowRotation)
+{
+    if (text.base.y == 0 && text.base.x > 0 && text.up.x == 0 && text.up.y > 0)
+    {
+        return std::array<Gint, 2>{1, 0};
+    }
+    if (!allowRotation)
+    {
+        return std::nullopt;
+    }
+    if (text.base.y == 0 && text.base.x < 0 && text.up.x == 0 && text.up.y < 0)
+    {
+        return std::array<Gint, 2>{-1, 0};
+    }
+    if (text.base.x == 0 && text.up.y == 0)
+    {
+        if (text.base.y > 0 && text.up.x < 0)
+        {
+            return std::array<Gint, 2>{0, 1};
+        }
+        if (text.base.y < 0 && text.up.x > 0)
+        {
+            return std::array<Gint, 2>{0, -1};
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<HpglLabel> realizeLabel(const gks::Text &text, const Gtran &transform,
-    Gipoint plotter, Gextent &extent)
+    Gipoint plotter, bool allowRotation, Gextent &extent)
 {
     const Gfloat scale = gks::workstationScale(transform);
-    const Gfloat height = text.up.y * scale;
+    const Gfloat height = std::hypot(text.up.x, text.up.y) * scale;
     if (!(scale > 0) || !(height >= 2 && height < 32000)
         || text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
         || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
-        || text.up.x != 0 || text.base.y != 0 || !(text.base.x > 0)
         || text.string.empty() || text.string.size() > 128
         || !std::all_of(text.string.begin(), text.string.end(),
             [](char value) { return value >= ' ' && value <= '~'; }))
     {
         return std::nullopt;
     }
+    const std::optional<std::array<Gint, 2>> direction = labelDirectionFor(text, allowRotation);
+    if (!direction)
+    {
+        return std::nullopt;
+    }
+    const auto [dx, dy] = *direction;
     const Gint characterWidth = std::lround(height * 0.6f);
     const Gint characterHeight = std::lround(height);
     const Gfloat advance = text.string.size() * characterWidth * 1.5f;
     const Gfloat aligned = text.alignment.hor == GAH_CENTER ? advance / 2
         : (text.alignment.hor == GAH_RIGHT ? advance : 0);
     const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
-    const Gpoint origin{std::round(anchor.x - aligned), std::round(anchor.y)};
-    const Gpoint upper{origin.x + advance, origin.y + characterHeight};
+    const Gpoint origin{std::round(anchor.x - aligned * dx), std::round(anchor.y - aligned * dy)};
     const Glimit paper{0, plotter.x - 1.0f, 0, plotter.y - 1.0f};
-    if (!inside(origin, paper) || !inside(upper, paper))
-    {
-        return std::nullopt;
-    }
-    const auto world = [&](Gpoint point) {
-        return Gpoint{transform.w.xmin + (point.x - transform.v.xmin) / scale,
+    const auto at = [&](Gfloat along, Gfloat above) -> Gpoint {
+        return {origin.x + along * dx - above * dy, origin.y + along * dy + above * dx};
+    };
+    const auto world = [&](Gpoint point) -> Gpoint {
+        return {transform.w.xmin + (point.x - transform.v.xmin) / scale,
             transform.w.ymin + (point.y - transform.v.ymin) / scale};
     };
-    const Gpoint a = world(origin);
-    const Gpoint b = world(upper);
-    if (!inside(a, transform.w) || !inside(b, transform.w)
-        || (text.clip && (!inside(a, *text.clip) || !inside(b, *text.clip))))
+
+    const std::array<Gpoint, 4> device{origin, at(advance, 0),
+        at(advance, static_cast<Gfloat>(characterHeight)), at(0, static_cast<Gfloat>(characterHeight))};
+    std::array<Gpoint, 4> corners{};
+    for (std::size_t index = 0; index < corners.size(); ++index)
     {
-        return std::nullopt;
+        corners[index] = world(device[index]);
+        if (!inside(device[index], paper) || !inside(corners[index], transform.w)
+            || (text.clip && !inside(corners[index], *text.clip)))
+        {
+            return std::nullopt;
+        }
     }
-    const Gpoint right{b.x, a.y};
-    extent = {right, a, right, b, {a.x, b.y}};
-    return HpglLabel{origin, {characterWidth, characterHeight}};
+    extent = {corners[1], corners[0], corners[1], corners[2], corners[3]};
+    return HpglLabel{origin, {characterWidth, characterHeight}, *direction};
 }
 
 Gint closestPen(const Gcobundl &color)
@@ -261,10 +298,7 @@ public:
         if (symbol)
         {
             const Gint diameter = std::lround(2 * radius);
-            if (labelDirection.select(true))
-            {
-                output.append("DI1,0;");
-            }
+            selectLabelDirection({1, 0}, output);
             selectLabelSize({diameter, diameter}, output);
             output.append("SM+;PA");
             appendPoint(point, output);
@@ -289,17 +323,14 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const std::optional<HpglLabel> label = realizeLabel(text, transform, size, extent);
+        const std::optional<HpglLabel> label = realizeLabel(text, transform, size, model == HpglModel::Ibm7371, extent);
         if (!label)
         {
             return false;
         }
         if (output && preparePen(text.colorIndex, *output))
         {
-            if (labelDirection.select(true))
-            {
-                output->append("DI1,0;");
-            }
+            selectLabelDirection(label->direction, *output);
             selectLabelSize(label->size, *output);
             movePen(label->origin, *output);
             output->append("LB").append(text.string).push_back('\x03');
@@ -393,6 +424,15 @@ public:
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
+    void selectLabelDirection(const std::array<Gint, 2> &direction, std::string &output) const
+    {
+        if (labelDirection.select(direction))
+        {
+            output.append("DI").append(std::to_string(direction[0])).push_back(',');
+            output.append(std::to_string(direction[1])).push_back(';');
+        }
+    }
+
     void selectLabelSize(const std::array<Gint, 2> &size, std::string &output) const
     {
         if (labelSize.select(size))
@@ -482,7 +522,7 @@ private:
     mutable gks::PlotterSheet sheet;
     gks::TerminalAttribute<Gint> linePattern;
     gks::TerminalAttribute<bool> solidFill;
-    mutable gks::TerminalAttribute<bool> labelDirection;
+    mutable gks::TerminalAttribute<std::array<Gint, 2>> labelDirection;
     mutable gks::TerminalAttribute<std::array<Gint, 2>> labelSize;
     std::array<Gint, gks::hpglColors.size()> inkSlots{0, 1, 2, 3, 4, 5, 6};
     mutable gks::TerminalAttribute<Gint> selectedPen;

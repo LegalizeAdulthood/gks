@@ -172,4 +172,28 @@ TEST_F(TestIbm7371, requestsVectorGeometryForClippedPlusMarkers)
 
     EXPECT_FALSE(usedNative);
 }
+TEST_F(TestIbm7371, usesNativeDirectionForVerticalLabels)
+{
+    open();
+    stream->output.clear();
+    const gks::Text label{{25, 20}, {0, 10}, {-10, 0}, "AB", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;DI0,1;SI0.0150,0.0250;PA25,20;LBAB\x03PU;", stream->output);
+}
+
+TEST_F(TestIbm7371, reportsTheRotatedNativeLabelAdvance)
+{
+    open();
+    const gks::Text label{{25, 20}, {0, 10}, {-10, 0}, "AB", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+    Gextent extent{};
+
+    ASSERT_TRUE(workstation->textExtent(label, coordinates, extent));
+
+    EXPECT_FLOAT_EQ(38, extent.concat.y);
+}
 } // namespace
