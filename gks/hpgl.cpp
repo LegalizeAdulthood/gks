@@ -324,29 +324,6 @@ public:
         emitPolyline(devicePoints, lineType, colorIndex, output);
     }
 
-private:
-    void emitPolyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
-        Gint colorIndex, std::string &output)
-    {
-        if (devicePoints.size() < 2 || !preparePen(colorIndex, output))
-        {
-            return;
-        }
-        selectPattern(lineType, output);
-        movePen(devicePoints.front(), output);
-        output.append("PD");
-        appendPoint(devicePoints[1], output);
-        for (std::size_t index = 2; index < devicePoints.size(); ++index)
-        {
-            // Keep coordinate lists short without lifting the pen between them.
-            output.append((index - 1) % 16 == 0 ? ";PA" : ",");
-            appendPoint(devicePoints[index], output);
-        }
-        output.append(";PU;");
-        penPosition.select(encodedPoint(devicePoints.back()));
-    }
-
-public:
     void setColor(Gint index, const Gcobundl &color,
         [[maybe_unused]] std::string &output) override
     {
@@ -533,7 +510,13 @@ public:
     {
         if (options.locator && prompt.function == GFN_REQUEST_LOCATOR)
         {
-            output.append("PU;DP;OS;");
+            output.append("PU;");
+            const Glimit paper{0, size.x - 1.0f, 0, size.y - 1.0f};
+            if (prompt.initialPosition && inside(*prompt.initialPosition, paper))
+            {
+                movePen(*prompt.initialPosition, output);
+            }
+            output.append("DP;OS;");
             locatorDeadline = HpglClock::now() + options.locatorTimeout;
             locatorPhase = LocatorPhase::Status;
             locatorReplyOutstanding = true;
@@ -632,6 +615,27 @@ public:
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
+    void emitPolyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
+        Gint colorIndex, std::string &output)
+    {
+        if (devicePoints.size() < 2 || !preparePen(colorIndex, output))
+        {
+            return;
+        }
+        selectPattern(lineType, output);
+        movePen(devicePoints.front(), output);
+        output.append("PD");
+        appendPoint(devicePoints[1], output);
+        for (std::size_t index = 2; index < devicePoints.size(); ++index)
+        {
+            // Keep coordinate lists short without lifting the pen between them.
+            output.append((index - 1) % 16 == 0 ? ";PA" : ",");
+            appendPoint(devicePoints[index], output);
+        }
+        output.append(";PU;");
+        penPosition.select(encodedPoint(devicePoints.back()));
+    }
+
     std::optional<gks::InputEvent> readLocatorStatus(std::string_view reply, std::string &output)
     {
         using gks::InputEvent;

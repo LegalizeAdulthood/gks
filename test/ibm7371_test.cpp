@@ -391,7 +391,7 @@ TEST_F(TestIbm7371Gks, mapsAFrontPanelLocatorPointIntoWorldCoordinates)
     ASSERT_EQ(GOK, locator.status);
     EXPECT_FLOAT_EQ(0.25f, locator.loc.position.x);
     EXPECT_FLOAT_EQ(0.60f, locator.loc.position.y);
-    EXPECT_EQ("PU;DP;OS;OS;OD;DC;PU;", stream->output);
+    EXPECT_EQ("PU;PA50,50;DP;OS;OS;OD;DC;PU;", stream->output);
 }
 
 TEST_F(TestIbm7371, keepsNativeLocatorInputOutOfFileCaptures)
@@ -547,5 +547,24 @@ TEST_F(TestIbm7371, stopsWritingAfterAnInterruptedDrawingCommand)
 
     EXPECT_FALSE(updated);
     EXPECT_TRUE(stream->output.empty());
+}
+TEST_F(TestIbm7371Gks, flushesDrawingAndMovesPenUpToTheInitialLocatorPoint)
+{
+    openPlotter(true);
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const Gloc initial{0, {0.6f, 0.45f}};
+    const Gdefloc setup{1, viewport, initial.position};
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    Gpoint path[]{{0.1f, 0.1f}, {0.2f, 0.2f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, path));
+    stream->output.clear();
+    stream->replies = {"4\r", "30,70,0\r"};
+    Gqloc locator{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &locator));
+
+    EXPECT_EQ("SP1;PA10,10;PD20,20;PU;PU;PA60,45;DP;OS;OD;DC;PU;", stream->output);
 }
 } // namespace

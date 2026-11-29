@@ -24,6 +24,40 @@ directory, configure, build, and test:
 cmake --workflow --preset win32
 ```
 
+## IBM 7371 two-pen plotter workstation
+
+Open `GWSTYPE_IBM7371` with a filename for a classic HP-GL capture.
+ANSI A is the default. Prefix the connection with `paper=A4:` to
+select ISO A4. The drawable bounds come from the HP 7470A reference
+and need measurement on the IBM plotter. The default pens are black
+and red. Use `ink=RRGGBB:` after the optional paper prefix to describe
+the installed second ink. Color index zero leaves paper unmarked.
+
+For an already configured RS-232 port use `duplex:<device>`. IBM PC
+GKS documents 9600 baud and 8N1 for its setup. Configure the port and
+flow control externally. `locator:duplex:<device>` opts into the HP-GL
+panel locator sequence. Use a request on device 1, move the pen with
+the panel controls, then press ENTER. Requests time out after 30 seconds. Buffer polling remains
+disabled pending verification on the IBM model.
+
+Use `pen-change:duplex:<device>` to allow `gexchangeibm7371pen`.
+With both features selected, put `locator:` before `pen-change:`.
+The operation writes the queued drawing, raises and returns the pen,
+then calls the application to confirm that the plotter has stopped
+and that the pen is parked. A second call requests the replacement
+itself. The application returns zero at either stage to decline.
+The workstation updates realized ink only after both acknowledgements.
+Run the exchange from the controlling application and keep other GKS
+calls out of its callbacks.
+
+Use update to write queued marks. Clear or regeneration can replace
+unsent drawing. Once a sheet has received marks, start a new job
+with fresh paper before replay. An ambiguous interrupted transfer
+also requires a new job. Physical verification is in slice 20.37.
+
+[HP 7470A Interfacing and Programming Manual](https://scruss.com/wordpress/wp-content/uploads/2014/03/HP-7470A_Graphics_Plotter-Interfacing_and_Programming_Manual.pdf)
+[NPS IBM 7371 and 7372 programming example](https://upload.wikimedia.org/wikipedia/commons/0/0b/Function_plotting_software_for_the_IBM-PC_and_IBM-7371-7372_plotters_%28IA_functionplotting00andr%29.pdf)
+
 ## CalComp 1043 GT plotter workstation
 
 Open `GWSTYPE_CALCOMP1043GT` with a filename to capture integrated
