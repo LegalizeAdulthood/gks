@@ -100,6 +100,19 @@ std::string colorHex(const Gcobundl &color)
     return hex;
 }
 
+void writeMarkerAxes(std::ostream &out, Gint type, Gfloat radius)
+{
+    if (type == GMK_PLUS || type == GMK_STAR)
+    {
+        out << 'M' << -radius << " 0 L" << radius << " 0 M0 " << -radius << " L0 " << radius;
+    }
+    if (type == GMK_DIAGONAL_CROSS || type == GMK_STAR)
+    {
+        out << 'M' << -radius << ' ' << -radius << " L" << radius << ' ' << radius
+            << " M" << -radius << ' ' << radius << " L" << radius << ' ' << -radius;
+    }
+}
+
 void svgNumbers(std::ostream &out)
 {
     out.imbue(std::locale::classic());
@@ -143,6 +156,51 @@ public:
         body << "<path d=\"";
         writePath(body, path);
         body << "\"/>\n";
+    }
+
+    bool drawOrientedMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
+        Gint type, [[maybe_unused]] Gfloat size, Gint colorIndex, Gfloat deviceRadius,
+        const Gpoint &markerUp) override
+    {
+        const Gpoint point = svgPoint(center, transform, gks::workstationScale(transform));
+        const Gfloat stretch = std::hypot(markerUp.x, markerUp.y);
+        if (!finite(point) || !(stretch > 0) || !std::isfinite(stretch)
+            || type < GMK_DOT || type > GMK_DIAGONAL_CROSS)
+        {
+            return false;
+        }
+        const std::optional<Glimit> bounds = clipBounds(transform, clip);
+        const Gfloat radius = type == GMK_DOT ? 0.5f : std::min(64.0f, deviceRadius * stretch);
+        const double radians = std::atan2(static_cast<double>(markerUp.x), markerUp.y);
+        if (!bounds || !gks::epsMarkerBounds(point, type, radius, radians, *bounds))
+        {
+            return true;
+        }
+
+        selectClip(*bounds);
+        endLineStyle();
+        const std::string color = colorHex(realizedColor(colorIndex));
+        if (type == GMK_DOT || type == GMK_CIRCLE)
+        {
+            body << "<circle cx=\"" << point.x << "\" cy=\"" << point.y << "\" r=\"" << radius;
+            if (type == GMK_DOT)
+            {
+                body << "\" fill=\"" << color << '"';
+            }
+            else
+            {
+                body << "\" fill=\"none\" stroke=\"" << color << '"';
+            }
+            body << "/>\n";
+            return true;
+        }
+
+        constexpr double degreesPerRadian = 57.29577951308232;
+        body << "<path transform=\"translate(" << point.x << ' ' << point.y << ") rotate("
+            << radians * degreesPerRadian << ")\" fill=\"none\" stroke=\"" << color << "\" d=\"";
+        writeMarkerAxes(body, type, radius);
+        body << "\"/>\n";
+        return true;
     }
 
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }

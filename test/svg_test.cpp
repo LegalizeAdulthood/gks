@@ -369,4 +369,54 @@ TEST_F(TestSvg, returnsToASolidLine)
     EXPECT_EQ(1, count(file, "stroke-dasharray="));
     EXPECT_NE(std::string::npos, file.find("</g>\n<g fill=\"none\""));
 }
+TEST_F(TestSvg, rendersCircleMarkersAsSvgCircles)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_CIRCLE));
+    Gpoint point[]{{0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, point));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("<circle cx=\"50\" cy=\"450\" r="));
+}
+
+TEST_F(TestSvg, rotatesCrossMarkersWithTheSegment)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    const Gfloat rotation[2][3]{{0, 1, 1}, {-1, 0, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(1, rotation));
+    Gpoint point[]{{0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, point));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("translate(50 450) rotate(-90)"));
+}
+
+TEST_F(TestSvg, keepsMarkerPaintOutsideTheLineStyle)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_NO_FATAL_FAILURE(line({0.2f, 0.2f}, {0.8f, 0.2f}));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(2));
+    Gpoint point[]{{0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, point));
+    ASSERT_NO_FATAL_FAILURE(line({0.2f, 0.8f}, {0.8f, 0.8f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("</g>\n<circle cx=\"250\" cy=\"250\" r=\"0.5\" fill=\"#ff0000\""));
+    EXPECT_EQ(2, count(file, "stroke-dasharray="));
+}
 } // namespace
