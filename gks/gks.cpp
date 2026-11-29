@@ -38,6 +38,7 @@
 #endif
 #ifdef GKS_HAVE_WIN32
 #include <gks/win32_workstation.h>
+#include <gks/wmf.h>
 #endif
 
 #include <gks/gks.h>
@@ -975,6 +976,7 @@ static const WorkstationType g_workstationTypes[] =
 #endif
 #ifdef GKS_HAVE_WIN32
     win32WorkstationType(),
+    postScriptWorkstationType(GWSTYPE_WMF, gks::openWmf),
 #endif
 };
 

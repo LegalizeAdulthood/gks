@@ -299,6 +299,7 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
 #endif
 #ifdef GKS_HAVE_WIN32
     expected.push_back(GWSTYPE_WIN32);
+    expected.push_back(GWSTYPE_WMF);
 #endif
     std::vector<Gint> wsTypeValues(expected.size(), -1);
     Gintlist wsTypes{0, wsTypeValues.data()};

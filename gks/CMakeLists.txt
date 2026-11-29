@@ -93,7 +93,8 @@ if(GKS_ENABLE_X11)
 endif()
 
 if(GKS_ENABLE_WIN32)
-    target_sources(gks PRIVATE win32_workstation.cpp win32_text.cpp
+    target_sources(gks PRIVATE win32_workstation.cpp win32_text.cpp wmf.cpp
+        private/gks/wmf.h
         private/gks/win32_workstation.h private/gks/win32_text.h
         private/gks/win32_fill_patterns.inc)
     target_compile_definitions(gks PRIVATE GKS_HAVE_WIN32)
