@@ -74,8 +74,10 @@ public:
         {
             transmitted = queued;
         }
-        queued.reset();
+        discardQueued();
     }
+
+    void discardQueued() { queued.reset(); }
 
 private:
     std::optional<Value> transmitted;

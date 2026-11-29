@@ -1,6 +1,7 @@
 #include <gks/plotter_capture.h>
 #include <gks/plotter_pen.h>
 #include <gks/plotter_raster.h>
+#include <gks/plotter_sheet.h>
 #include <gks/polyline.h>
 #include <gks/tek4661.h>
 
@@ -129,6 +130,7 @@ public:
         {
             setPenUp(true, output);
             moveTo(point, output);
+            sheet.mark();
             setPenUp(false, output);
             setPenUp(true, output);
         }
@@ -152,10 +154,24 @@ public:
         penUp.outputCompleted(written);
         position.outputCompleted(written);
         xOperand.outputCompleted(written);
+        sheet.outputCompleted(written);
     }
 
-    void clear([[maybe_unused]] std::string &output) override {}
-    void close([[maybe_unused]] std::string &output) override {}
+    bool canClear() const override { return !sheet.marked(); }
+
+    void clear(std::string &output) override
+    {
+        if (sheet.pending())
+        {
+            output.clear();
+            sheet.discard();
+            penUp.discardQueued();
+            position.discardQueued();
+            xOperand.discardQueued();
+        }
+    }
+
+    void close(std::string &output) override { setPenUp(true, output); }
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
@@ -219,6 +235,7 @@ private:
         }
         setPenUp(true, output);
         moveTo(path.front(), output);
+        sheet.mark();
         setPenUp(false, output);
         for (std::size_t index = 1; index < path.size(); ++index)
         {
@@ -228,6 +245,7 @@ private:
     }
 
     const gks::Tek4661Setup setup;
+    gks::PlotterSheet sheet;
     gks::TerminalAttribute<bool> penUp;
     gks::TerminalAttribute<std::array<Gint, 2>> position;
     gks::TerminalAttribute<Gint> xOperand;

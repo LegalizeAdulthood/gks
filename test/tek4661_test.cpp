@@ -5,6 +5,7 @@
 #include <gks/tek4661.h>
 
 #include <TestGKSOpen.h>
+#include <error.h>
 #include <hp_test_stream.h>
 
 #include <algorithm>
@@ -491,6 +492,89 @@ TEST_F(TestTek4661, leavesPaperCellsBlank)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_TRUE(stream->output.empty());
+}
+
+
+class TestTek4661Gks : public TestGKSOpen
+{
+protected:
+    void openPlotter()
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            return gks::openTek4661WithSink(std::move(sink));
+        });
+        const Gint result = gopenws(wsId, nullptr, GWSTYPE_TEK4661);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, result);
+        opened = true;
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (opened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    static constexpr Gint wsId = 42;
+    Hp2393aStream *stream = nullptr;
+    bool opened = false;
+};
+
+TEST_F(TestTek4661Gks, replaysUnsentMarksAtTheLatestViewport)
+{
+    openPlotter();
+    Glimit original{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &original));
+    Gpoint points[]{{0.1f, 0.1f}, {0.5f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    Glimit smaller{0, 40, 0, 40};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &smaller));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, stream->output.find("REMOTE 31 0.100\nREMOTE 32 0.100\n"));
+}
+
+TEST_F(TestTek4661, discardsUnsentDrawingOnClear)
+{
+    open();
+    line({10, 20}, {30, 40});
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestTek4661, requiresAFreshSheetAfterInking)
+{
+    open();
+    line({10, 20}, {30, 40});
+    ASSERT_TRUE(workstation->update());
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
+}
+
+TEST_F(TestTek4661, closesWithThePenUpAndKeepsTheOrigin)
+{
+    open();
+    line({10, 20}, {30, 40});
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
+        "REMOTE 31 0.150\nREMOTE 32 0.200\nREMOTE 34\n", stream->output);
 }
 
 } // namespace
