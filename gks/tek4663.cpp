@@ -1,4 +1,5 @@
 #include <gks/tek4663.h>
+#include <gks/marker.h>
 #include <gks/plotter_capture.h>
 #include <gks/plotter_pen.h>
 #include <gks/plotter_raster.h>
@@ -83,14 +84,14 @@ std::optional<Gipoint> parsePage(std::string_view &path)
 class Tek4663Protocol : public gks::TerminalProtocol
 {
 public:
-    Tek4663Protocol(char address, Gipoint raster, bool native, std::array<Gcobundl, 3> inks)
-        : address(address), raster(raster), native(native), inks(inks) {}
+    Tek4663Protocol(char address, Gipoint raster, bool native, std::array<Gcobundl, 3> inks,
+        bool circles) : address(address), raster(raster), native(native), inks(inks), circles(circles) {}
 
     void open(std::string &output) override
     {
         control("E", output);
         control(native ? "CC2\r" : "CC3\r", output);
-        if (native)
+        if (native || circles)
         {
             control("BW1,1\r", output);
             control("BV0\r", output);
@@ -155,6 +156,51 @@ public:
                     [&](const std::vector<Gpoint> &run) { drawPath(run, color, output); }, nib);
             }
         });
+    }
+
+    bool drawMarker(const Gpoint &point, Gint type, Gint color, std::string &output) override
+    {
+        return drawScaledMarker(point, type, color, gks::nominalMarkerRadius, output);
+    }
+
+    bool drawScaledMarker(const Gpoint &point, Gint type, Gint color, Gfloat radius,
+        std::string &output) override
+    {
+        const bool circle = type == GMK_CIRCLE && circles;
+        if (type != GMK_DOT && !circle)
+        {
+            return false;
+        }
+        if (!drawableColor(color))
+        {
+            return true;
+        }
+        const Glimit page = bounds();
+        const Gfloat margin = circle ? std::ceil(radius) : 0.0f;
+        if (!(point.x >= page.xmin + margin && point.x <= page.xmax - margin
+              && point.y >= page.ymin + margin && point.y <= page.ymax - margin)
+            || (circle && radius < 1))
+        {
+            return false;
+        }
+
+        selectPen(color, output);
+        const Position target = quantize(point);
+        if (circle)
+        {
+            selectLineMode(0, output);
+            emitMove(target, output);
+            control("AC" + std::to_string(static_cast<Gint>(std::lround(radius))) + "\r", output);
+            position = {};
+        }
+        else
+        {
+            selectLineMode(3, output);
+            emitMove({target[0] == 0 ? 1 : target[0] - 1, target[1]}, output);
+            emitDraw(target, output);
+            position.select(target);
+        }
+        return true;
     }
 
     bool usesSoftwareLineWidths() const override { return true; }
@@ -309,6 +355,7 @@ private:
     const Gipoint raster;
     const bool native;
     const std::array<Gcobundl, 3> inks;
+    const bool circles;
     std::array<Gint, 3> slots{0, 1, 2};
     mutable gks::TerminalAttribute<Gint> pen;
     mutable gks::TerminalAttribute<Gint> lineMode;
@@ -347,10 +394,11 @@ std::unique_ptr<gks::Workstation> gks::openTek4663(const Gconn *connection)
         inks[1] = *first;
         inks[2] = *second;
     }
+    const bool circles = consumePrefix(path, "option31:");
     if (!raster || !isPlotterCapturePath(path))
     {
         return nullptr;
     }
     return openCharacterTerminal(openTerminalByteStream(path.data()),
-        std::make_unique<Tek4663Protocol>(address, *raster, native, inks), raster);
+        std::make_unique<Tek4663Protocol>(address, *raster, native, inks, circles), raster);
 }

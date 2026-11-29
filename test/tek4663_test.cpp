@@ -234,4 +234,30 @@ TEST_F(TestTek4663Capture, usesSoftwareDashRunsInFormat3)
     const std::string bytes = capture();
     EXPECT_GT(std::count(bytes.begin(), bytes.end(), '\x1d'), 1);
 }
+
+TEST_F(TestTek4663Capture, usesNativePointPlot)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    Gpoint mark[]{{0.4f, 0.4f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, mark));
+    closePlotter();
+
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "ABL3\x1a\x1b" "AX39,40\x1a\x1b" "AY40,40\x1a"));
+}
+
+TEST_F(TestTek4663Capture, usesOption31CircleInterpolation)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:option31:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_CIRCLE));
+    Gpoint mark[]{{0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, mark));
+    closePlotter();
+
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "AAC3\x1a"));
+}
 } // namespace
