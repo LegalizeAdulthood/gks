@@ -58,6 +58,23 @@ also requires a new job. Physical verification is in slice 20.37.
 [HP 7470A Interfacing and Programming Manual](https://scruss.com/wordpress/wp-content/uploads/2014/03/HP-7470A_Graphics_Plotter-Interfacing_and_Programming_Manual.pdf)
 [NPS IBM 7371 and 7372 programming example](https://upload.wikimedia.org/wikipedia/commons/0/0b/Function_plotting_software_for_the_IBM-PC_and_IBM-7371-7372_plotters_%28IA_functionplotting00andr%29.pdf)
 
+## PostScript file workstation
+
+Open `GWSTYPE_POSTSCRIPT` with an output filename. The portable driver
+writes Level 2 PostScript with DSC 3.0 document and page comments.
+The default is color, portrait US Letter media with an 18-point margin
+on each side. Prefix the filename with `landscape:` for landscape or
+`gray:` for grayscale. Combine the prefixes as
+`landscape:gray:drawing.ps`. Workstation viewport coordinates are
+PostScript points at 72 points per inch, measured from the drawable
+origin. A GKS clear commits a nonempty page. Close commits the last
+page and writes the trailer. Updates can regenerate the pending page.
+
+The workstation uses native paths, markers, repeating patterns and
+cell images. Font 1 at string precision uses Courier with ISO Latin-1
+for rightward text with zero extra character spacing. Other text uses
+GKS strokes. Hatch fills use the shared GKS hatch geometry.
+
 ## Tektronix 4663 interactive digital plotter workstation
 
 Open `GWSTYPE_TEK4663` with a filename to record an addressed serial

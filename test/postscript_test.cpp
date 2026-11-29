@@ -218,8 +218,9 @@ TEST_F(TestPostScript, framesAnEmptyDocument)
 
     const std::string document = capture();
     EXPECT_EQ(0, document.find("%!PS-Adobe-3.0\n%%LanguageLevel: 2\n%%Pages: (atend)\n"
-        "%%EndComments\n%%BeginProlog\n"));
-    EXPECT_NE(std::string::npos, document.find("%%EndProlog\n%%Trailer\n%%Pages: 0\n%%EOF\n"));
+        "%%BoundingBox: (atend)\n%%EndComments\n%%BeginProlog\n"));
+    EXPECT_NE(std::string::npos, document.find("%%EndProlog\n%%Trailer\n"
+        "%%BoundingBox: 0 0 0 0\n%%Pages: 0\n%%EOF\n"));
 }
 
 TEST_F(TestPostScript, startsPagesOnlyForVisibleDrawing)
@@ -237,7 +238,7 @@ TEST_F(TestPostScript, startsPagesOnlyForVisibleDrawing)
     EXPECT_EQ(2, count(document, "showpage\n"));
     EXPECT_NE(std::string::npos, document.find("%%Page: 1 1\n"));
     EXPECT_NE(std::string::npos, document.find("%%Page: 2 2\n"));
-    EXPECT_NE(std::string::npos, document.find("%%Trailer\n%%Pages: 2\n%%EOF\n"));
+    EXPECT_NE(std::string::npos, document.find("\n%%Pages: 2\n%%EOF\n"));
     EXPECT_EQ(count(document, "gsave\n"), count(document, "grestore\n"));
 }
 TEST_F(TestPostScript, reportsTheDefaultDrawableArea)
@@ -652,5 +653,34 @@ TEST_F(TestPostScript, reportsAnOutputCloseFailure)
 
     EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closing);
     EXPECT_TRUE(outputState.closed);
+}
+TEST_F(TestPostScript, roundsPaintedPageBoundsOutward)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("%%PageBoundingBox: 42 42 94 94\n"));
+}
+
+TEST_F(TestPostScript, clipsTheDocumentBoundsToTheActiveViewport)
+{
+    ASSERT_NO_FATAL_FAILURE(open("landscape:"));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Glimit deviceViewport{0, 100, 0, 100};
+    Glimit normalizationViewport{0.375f, 0.625f, 0.375f, 0.625f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &deviceViewport));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &normalizationViewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    Gpoint vertices[]{{-10, -10}, {10, 10}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, vertices));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 55 55 81 81\n"));
 }
 } // namespace

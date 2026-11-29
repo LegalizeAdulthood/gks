@@ -71,6 +71,36 @@ Glimit intersect(const Glimit &first, const Glimit &second)
         std::max(first.ymin, second.ymin), std::min(first.ymax, second.ymax)};
 }
 
+Glimit enclosing(const Glimit &first, const Glimit &second)
+{
+    return {std::min(first.xmin, second.xmin), std::max(first.xmax, second.xmax),
+        std::min(first.ymin, second.ymin), std::max(first.ymax, second.ymax)};
+}
+
+void include(std::optional<Glimit> &total, const Glimit &bounds)
+{
+    total = total ? enclosing(*total, bounds) : bounds;
+}
+
+Glimit pointBounds(const std::vector<Gpoint> &points, Gfloat padding)
+{
+    Glimit bounds{points.front().x, points.front().x, points.front().y, points.front().y};
+    for (const Gpoint &point : points)
+    {
+        bounds = enclosing(bounds, {point.x, point.x, point.y, point.y});
+    }
+    return {bounds.xmin - padding, bounds.xmax + padding,
+        bounds.ymin - padding, bounds.ymax + padding};
+}
+
+void writeBounds(std::ostream &out, const Glimit &bounds)
+{
+    out << static_cast<Gint>(std::floor(bounds.xmin)) << ' '
+        << static_cast<Gint>(std::floor(bounds.ymin)) << ' '
+        << static_cast<Gint>(std::ceil(bounds.xmax)) << ' '
+        << static_cast<Gint>(std::ceil(bounds.ymax));
+}
+
 bool nonempty(const Glimit &bounds)
 {
     return bounds.xmin < bounds.xmax && bounds.ymin < bounds.ymax
@@ -382,7 +412,7 @@ public:
         stream.imbue(std::locale::classic());
         body.imbue(std::locale::classic());
         body << std::setprecision(std::numeric_limits<Gfloat>::max_digits10);
-        stream << "%!PS-Adobe-3.0\n%%LanguageLevel: 2\n%%Pages: (atend)\n"
+        stream << "%!PS-Adobe-3.0\n%%LanguageLevel: 2\n%%Pages: (atend)\n%%BoundingBox: (atend)\n"
             "%%EndComments\n%%BeginProlog\n" << markerProcedures << fontProcedure << "%%EndProlog\n";
     }
 
@@ -400,6 +430,7 @@ public:
         {
             selectColor(colorIndex);
             selectStroke(lineType, widthScale);
+            includeMark(pointBounds(path, *activeWidth / 2));
             writePath(body, path);
             body << "stroke\n";
         }
@@ -434,6 +465,10 @@ public:
             body << radians * degreesPerRadian << " rotate\n";
         }
         const Gfloat radius = type == GMK_DOT ? 0.5f : std::min(64.0f, deviceRadius * factor);
+        const Gfloat reach = (type == GMK_STAR || type == GMK_DIAGONAL_CROSS)
+            ? radius * std::sqrt(2.0f) : radius;
+        includeMark({position.x - reach - 0.5f, position.x + reach + 0.5f,
+            position.y - reach - 0.5f, position.y + reach + 0.5f});
         body << "1 setlinewidth\n[] 0 setdash\n" << radius << ' ' << procedure << "\ngrestore\n";
         return true;
     }
@@ -455,6 +490,7 @@ public:
         {
             return;
         }
+        includeMark(pointBounds(path, area.interior == GHOLLOW ? 0.5f : 0));
         if (area.interior == GPATTERN && paintPattern(area, transform, path))
         {
             return;
@@ -485,6 +521,8 @@ public:
         }
 
         body << "gsave\n";
+        includeMark({std::min(first.x, last.x), std::max(first.x, last.x),
+            std::min(first.y, last.y), std::max(first.y, last.y)});
         writePoint(body, first);
         body << " translate\n";
         writePoint(body, span);
@@ -533,6 +571,15 @@ public:
         if (!finitePoint(origin) || !finitePoint(x) || !finitePoint(y) || !selectClip(transform, clip))
         {
             return;
+        }
+        // Courier's font bounding box can overhang the advance at both ends.
+        const std::vector<Gpoint> textBounds = mapPath({
+            native->map(-0.023f, courierBottom), native->map(native->advance + 0.115f, courierBottom),
+            native->map(-0.023f, courierTop), native->map(native->advance + 0.115f, courierTop)
+        }, transform);
+        if (!textBounds.empty())
+        {
+            includeMark(pointBounds(textBounds, 0));
         }
         selectColor(text.colorIndex);
         if (!courierSelected)
@@ -607,7 +654,9 @@ public:
     {
         if (completePage())
         {
-            stream << "%%Trailer\n%%Pages: " << pages << "\n%%EOF\n";
+            stream << "%%Trailer\n%%BoundingBox: ";
+            writeBounds(stream, documentBounds.value_or(Glimit{}));
+            stream << "\n%%Pages: " << pages << "\n%%EOF\n";
             update();
         }
         const bool closed = output->close();
@@ -715,12 +764,23 @@ private:
         }
     }
 
+    void includeMark(const Glimit &bounds)
+    {
+        const Glimit visible = intersect(bounds, *activeClip);
+        if (nonempty(visible))
+        {
+            include(pageBounds, visible);
+        }
+    }
+
     void paintBackground()
     {
         const Gcobundl color = realizedColor(0);
         if (color.red != 1 || color.green != 1 || color.blue != 1)
         {
             const Gipoint canvas = gks::postScriptRaster(landscape);
+            include(pageBounds, {0, static_cast<Gfloat>(canvas.x - 1),
+                0, static_cast<Gfloat>(canvas.y - 1)});
             selectColor(0);
             body << "0 0 " << canvas.x - 1 << ' ' << canvas.y - 1 << " rectfill\n";
         }
@@ -736,7 +796,9 @@ private:
         const Gfloat scale = gks::workstationScale(transform);
         const Gpoint lower = gks::mapWorkstationPoint({window.xmin, window.ymin}, transform, scale);
         const Gpoint upper = gks::mapWorkstationPoint({window.xmax, window.ymax}, transform, scale);
-        const Glimit bounds{lower.x, upper.x, lower.y, upper.y};
+        const Gipoint canvas = gks::postScriptRaster(landscape);
+        const Glimit bounds = intersect({lower.x, upper.x, lower.y, upper.y},
+            {0, static_cast<Gfloat>(canvas.x - 1), 0, static_cast<Gfloat>(canvas.y - 1)});
         if (!nonempty(bounds))
         {
             return false;
@@ -753,10 +815,7 @@ private:
         {
             paintBackground();
         }
-        activeColor.reset();
-        activeWidth.reset();
-        activeLine.reset();
-        courierSelected = false;
+        resetAttributes();
         activeClip = bounds;
         body << "gsave\n" << bounds.xmin << ' ' << bounds.ymin << ' '
             << bounds.xmax - bounds.xmin << ' ' << bounds.ymax - bounds.ymin << " rectclip\n";
@@ -769,16 +828,22 @@ private:
         {
             return false;
         }
-        const std::string commands = body.str();
-        if (commands.empty())
+        if (!pageBounds)
         {
+            resetPendingPage();
             return static_cast<bool>(stream);
         }
+        const std::string commands = body.str();
+        constexpr Gfloat margin = gks::postScriptMargin;
+        const Glimit bounds{pageBounds->xmin + margin, pageBounds->xmax + margin,
+            pageBounds->ymin + margin, pageBounds->ymax + margin};
+        include(documentBounds, bounds);
         ++pages;
         const Gint width = landscape ? gks::letterHeight : gks::letterWidth;
         const Gint height = landscape ? gks::letterWidth : gks::letterHeight;
-        stream << "%%Page: " << pages << ' ' << pages
-            << "\n%%PageOrientation: " << (landscape ? "Landscape" : "Portrait")
+        stream << "%%Page: " << pages << ' ' << pages << "\n%%PageBoundingBox: ";
+        writeBounds(stream, bounds);
+        stream << "\n%%PageOrientation: " << (landscape ? "Landscape" : "Portrait")
             << "\n%%BeginPageSetup\n<< /PageSize [" << width << ' ' << height
             << "] >> setpagedevice\ngsave\n" << gks::postScriptMargin << ' '
             << gks::postScriptMargin << " translate\n0 setlinecap\n1 setlinejoin\n%%EndPageSetup\n" << commands;
@@ -798,7 +863,13 @@ private:
     void resetPendingPage()
     {
         body.str({});
+        pageBounds.reset();
         activeClip.reset();
+        resetAttributes();
+    }
+
+    void resetAttributes()
+    {
         activeColor.reset();
         activeWidth.reset();
         activeLine.reset();
@@ -809,6 +880,8 @@ private:
     std::ostream &stream;
     std::ostringstream body;
     std::optional<Glimit> activeClip;
+    std::optional<Glimit> pageBounds;
+    std::optional<Glimit> documentBounds;
     std::optional<Gcobundl> activeColor;
     std::optional<Gfloat> activeWidth;
     std::optional<Gint> activeLine;
