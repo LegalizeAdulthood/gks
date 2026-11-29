@@ -288,6 +288,51 @@ public:
         return true;
     }
 
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        const bool hollow = area.interior == GHOLLOW;
+        if (!hollow && area.interior != GSOLID)
+        {
+            return;
+        }
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        const std::optional<Glimit> bounds = clipBounds(transform, clip);
+        std::vector<Gpoint> path = mapPath(area.points, transform);
+        if (!bounds || path.size() < 3)
+        {
+            return;
+        }
+        if (hollow)
+        {
+            path.push_back(path.front());
+            if (!gks::epsStrokeBounds(path, GLN_SOLID, 1, *bounds))
+            {
+                return;
+            }
+            path.pop_back();
+        }
+        else if (!gks::epsPolygonBounds(path, *bounds))
+        {
+            return;
+        }
+
+        selectClip(*bounds);
+        endLineStyle();
+        body << "<path d=\"";
+        writePath(body, path);
+        body << " Z\"";
+        const std::string color = colorHex(realizedColor(area.colorIndex));
+        if (hollow)
+        {
+            body << " fill=\"none\" stroke=\"" << color << "\" stroke-linejoin=\"round\"";
+        }
+        else
+        {
+            body << " fill-rule=\"evenodd\" fill=\"" << color << '"';
+        }
+        body << "/>\n";
+    }
+
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
 
     gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override

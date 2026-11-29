@@ -29,6 +29,14 @@ protected:
         ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     }
 
+    void fill(Gflinter interior)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(interior));
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.5f, 0.5f},
+            {0.75f, 0.75f}, {0.25f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gfillarea(5, points));
+    }
+
     void useCourier()
     {
         Gtxfp font{1, GP_STRING};
@@ -509,5 +517,33 @@ TEST_F(TestSvg, keepsControlBytesOutOfXml)
     const std::string file = capture();
     EXPECT_EQ(std::string::npos, file.find('\001'));
     EXPECT_NE(std::string::npos, file.find("<path "));
+}
+TEST_F(TestSvg, fillsTheConcavePolygonWithTheEvenOddRule)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(2));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GSOLID));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("fill-rule=\"evenodd\" fill=\"#ff0000\""));
+}
+
+TEST_F(TestSvg, outlinesHollowContoursWithTheirOwnPaint)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(4));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GHOLLOW));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find(" Z\" fill=\"none\" stroke=\"#0000ff\""));
+    EXPECT_EQ(2, count(file, "stroke-dasharray="));
 }
 } // namespace
