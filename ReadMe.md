@@ -24,6 +24,39 @@ directory, configure, build, and test:
 cmake --workflow --preset win32
 ```
 
+## CalComp 81 plotter workstation
+
+Open `GWSTYPE_CALCOMP81` with a filename for a raw CalComp drawing
+capture. The default is A4 sheet media. Use `paper=A3:`,
+`paper=roll-A4:`, `paper=roll-A3:`, or `paper=roll-viewport:` before
+the filename or serial connection to select a different profile.
+
+The file contains native commands. An explicit
+`starlink:duplex:<device>` endpoint uses the Starlink serial profile,
+including bounded blocks and status replies. Configure the port
+externally for the plotter. The 64-byte drawing block limit and
+the interpretation of `A` as ready and `G` as busy with CR framing
+are software profile assumptions pending physical verification.
+
+The nominal WDT extents are 1900 by 2800 plotter units for A4 and
+3380 by 2800 for A3 and viewport-length rolls. Install black, red,
+green, blue, yellow, cyan, and magenta in slots 1 through 7 for the
+default ink palette. Set colors are mapped to those nominal inks.
+Index zero represents unmarked paper.
+
+Clear can discard drawing still queued on a sheet. After
+transmission, a sheet job needs fresh paper and a new connection
+before clear or replay. A roll job advances the completed frame
+before replay. In viewport-length mode the advance uses the
+completed frame's X span.
+
+Native text supports printable ASCII in the default plotter font
+with nominal glyph metrics. Other text uses shared strokes. An
+ambiguous partial write stops the job. Establish a known parser
+and media state on the hardware before starting another job.
+
+[Starlink CalComp 81 driver](https://github.com/LegalizeAdulthood/starlink/tree/3dc54cb688014a25e284a2fe4b37d062a4e0c36a/libraries/gks/drivers/calcomp)
+
 ## Classic HP-GL plotter workstation
 
 Open `GWSTYPE_HPGL` with a filename to capture raw HP-GL, or

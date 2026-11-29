@@ -30,7 +30,8 @@ std::optional<CalcompLabel> realizeLabel(const gks::Text &text, const Gtran &tra
 {
     if (text.font.font != 1 || (text.font.prec != GP_STRING && text.font.prec != GP_CHAR)
         || text.path != GTP_RIGHT || text.spacing != 0
-        || (text.alignment.ver != GAV_BASE && text.alignment.ver != GAV_BOTTOM)
+        || (text.alignment.ver != GAV_BASE && text.alignment.ver != GAV_BOTTOM
+            && text.alignment.ver != GAV_NORMAL)
         || text.string.empty() || text.string.size() > 128
         || !std::all_of(text.string.begin(), text.string.end(),
             [](char value) { return value >= ' ' && value <= '~'; }))
@@ -268,7 +269,7 @@ public:
                     label->origin.y + offset * label->advance.y}, *output);
                 output->push_back('B');
                 output->push_back(text.string[index]);
-                output->push_back('\r');
+                output->append("\rH ");
                 position.reset();
             }
         }

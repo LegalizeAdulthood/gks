@@ -316,7 +316,7 @@ TEST_F(TestCalcomp81, plotsNativeCharactersWithQuantizedSize)
     workstation->drawText(label, units);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("F1 #0 Z24,0,12 30/40K BA\r42/40K BB\r", stream->output);
+    EXPECT_EQ("F1 #0 Z24,0,12 30/40K BA\rH 42/40K BB\rH ", stream->output);
 }
 
 TEST_F(TestCalcomp81, measuresTheRealizedNativeCharacterAdvance)
@@ -341,7 +341,7 @@ TEST_F(TestCalcomp81, realizesCompatibleNativeRotation)
     workstation->drawText(label, units);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("F1 #0 Z24,90,12 40/40K BA\r", stream->output);
+    EXPECT_EQ("F1 #0 Z24,90,12 40/40K BA\rH ", stream->output);
 }
 
 TEST_F(TestCalcomp81, fallsBackForAClippedNativeLabel)
@@ -542,7 +542,7 @@ TEST_F(TestCalcomp81, keepsTheNativeLabelTerminatorInsideTheFrame)
     workstation->drawText(label, units);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_NE(std::string::npos, stream->output.find("BA\r\x11\r\x03"));
+    EXPECT_NE(std::string::npos, stream->output.find("BA\rH \x11\r\x03"));
 }
 
 TEST_F(TestCalcomp81, pollsAFullBufferWithoutResendingTheDrawing)
@@ -639,4 +639,56 @@ TEST_F(TestCalcomp81, doesNotRepeatAnUncertainRollAdvance)
     EXPECT_TRUE(stream->output.empty());
 }
 
+TEST_F(TestCalcomp81, liftsThePenAfterEachNativeCharacter)
+{
+    open();
+    stream->output.clear();
+    const gks::Text label{{30, 40}, {24, 0}, {0, 24}, "AB", {},
+        {GAH_NORMAL, GAV_NORMAL}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    workstation->drawText(label, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("BA\rH 42/40K BB\rH "));
+}
+
+TEST_F(TestCalcomp81Gks, preservesRetainedOutputWhenASheetCannotBeCleared)
+{
+    openPlotter(gks::Calcomp81Media::SheetA4);
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gpoint points[]{{0.1f, 0.1f}, {0.2f, 0.2f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    Gwsdus state{};
+
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, ginqwsdeferupdatest(wsId, &state));
+
+    EXPECT_EQ(GNOTEMPTY, state.dspsurf);
+}
+
+TEST_F(TestCalcomp81Gks, reportsTheRealizedInkForAnOpenPlotter)
+{
+    openPlotter(gks::Calcomp81Media::SheetA4);
+    Gcobundl requested{0.98f, 0.99f, 0.02f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &requested));
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 1, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(1, realized.red);
+    EXPECT_FLOAT_EQ(1, realized.green);
+    EXPECT_FLOAT_EQ(0, realized.blue);
+}
+
+TEST_F(TestCalcomp81Gks, keepsRasterReadbackUnavailable)
+{
+    openPlotter(gks::Calcomp81Media::SheetA4);
+    const Gpoint point{10, 10};
+    Gint color = -1;
+
+    const Gint result = ginqpixel(wsId, &point, &color);
+
+    EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, result);
+}
 } // namespace
