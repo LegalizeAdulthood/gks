@@ -9,6 +9,7 @@ add_executable(test-gks
     hpgl_test.cpp
     ibm7371_test.cpp
     ibm7372_test.cpp
+    tek4661_test.cpp
     calcomp81_test.cpp
     calcomp1043gt_test.cpp
     aed512_test.cpp
