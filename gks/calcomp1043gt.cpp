@@ -115,6 +115,23 @@ public:
         });
     }
 
+    bool drawMarker(const Gpoint &point, Gint type, Gint color, std::string &output) override
+    {
+        if (type != GMK_DOT)
+        {
+            return false;
+        }
+        const Gipoint size = sheet.raster();
+        if (point.x >= 0 && point.x <= size.x - 1.0f
+            && point.y >= 0 && point.y <= size.y - 1.0f && selectPen(color, output))
+        {
+            travelTo(point, output);
+            lift(false, output);
+            lift(true, output);
+        }
+        return true;
+    }
+
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,

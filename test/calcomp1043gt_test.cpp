@@ -234,4 +234,22 @@ TEST_F(TestCalcomp1043gt, drawsAdditionalSpansForWideLines)
 
     EXPECT_GT(std::count(stream->output.begin(), stream->output.end(), '"'), 1);
 }
+TEST_F(TestCalcomp1043gt, lowersAndRaisesThePenAtTheDot)
+{
+    open();
+
+    ASSERT_TRUE(workstation->drawMarker({5, 6}, units, nullptr, GMK_DOT, 1, 1, 0));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x02$!8%&\"#\x03", stream->output);
+}
+
+TEST_F(TestCalcomp1043gt, requestsSharedGeometryForOutlineMarkers)
+{
+    open();
+
+    const bool drawn = workstation->drawMarker({40, 50}, units, nullptr, GMK_PLUS, 1, 1, 3);
+
+    EXPECT_FALSE(drawn);
+}
 } // namespace
