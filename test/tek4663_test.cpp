@@ -294,4 +294,18 @@ TEST_F(TestTek4663Capture, returnsTheQuantizedNativeTextAdvance)
 
     EXPECT_FLOAT_EQ(0.6f, extent.concat.x);
 }
+
+TEST_F(TestTek4663Capture, fillsUsingPenSpacedSpans)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter());
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Gpoint rectangle[]{{0.10f, 0.12f}, {0.22f, 0.12f}, {0.22f, 0.21f}, {0.10f, 0.21f}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, rectangle));
+    closePlotter();
+
+    const std::string bytes = capture();
+    EXPECT_GE(std::count(bytes.begin(), bytes.end(), '\x1d'), 3);
+}
 } // namespace
