@@ -1,6 +1,7 @@
 #include <gks/calcomp1043gt.h>
 #include <gks/plotter_pen.h>
 #include <gks/plotter_raster.h>
+#include <gks/plotter_sheet.h>
 
 #include <algorithm>
 #include <array>
@@ -211,9 +212,35 @@ public:
         penUp.outputCompleted(written);
         position.outputCompleted(written);
         pen.outputCompleted(written);
+        job.outputCompleted(written);
     }
-    void clear([[maybe_unused]] std::string &output) override {}
-    void close([[maybe_unused]] std::string &output) override {}
+
+    bool canClear() const override { return !job.marked(); }
+
+    void clear(std::string &output) override
+    {
+        if (job.pending())
+        {
+            output.clear();
+            records = {};
+            penUp = {};
+            position = {};
+            pen = {};
+            job.discard();
+        }
+    }
+
+    void close(std::string &output) override
+    {
+        if (job.marked() || job.pending())
+        {
+            lift(true, output);
+            // The 906/PCI EndOfPlot code terminates the job's final record.
+            records.append("\x0f", output);
+            job.discard();
+            job.advance();
+        }
+    }
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
@@ -225,6 +252,7 @@ private:
         {
             return false;
         }
+        job.mark();
         if (pen.select(slots[color]))
         {
             const char command[]{'\x04', static_cast<char>(slots[color])};
@@ -264,6 +292,7 @@ private:
 
     const gks::Calcomp1043gtSheet sheet;
     gks::CalcompPciRecords records;
+    gks::PlotterSheet job;
     std::array<Gint, gks::calcomp1043gtInks.size()> slots{0, 1, 2, 3, 4, 5, 6, 7, 8};
     gks::TerminalAttribute<bool> penUp;
     gks::TerminalAttribute<Gint> pen;

@@ -310,4 +310,45 @@ TEST_F(TestCalcomp1043gt, mergesEqualInkInAReversedCellRow)
 
     EXPECT_EQ("\x02$!84[\"F3#\x03", stream->output);
 }
+TEST_F(TestCalcomp1043gt, endsAMarkedSheetOnClose)
+{
+    open();
+    line({0, 0}, {10, 0});
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_EQ("\x02/\x03", stream->output);
+}
+
+TEST_F(TestCalcomp1043gt, closesAnEmptyJobWithoutSendingAnEndOfPlot)
+{
+    open();
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestCalcomp1043gt, discardsUnsentMarksOnClear)
+{
+    open();
+    line({0, 0}, {10, 0});
+
+    ASSERT_TRUE(workstation->clear(GCONDITIONALLY));
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestCalcomp1043gt, preservesInkOnAnAlreadyMarkedSheet)
+{
+    open();
+    line({0, 0}, {10, 0});
+    ASSERT_TRUE(workstation->update());
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
+}
 } // namespace
