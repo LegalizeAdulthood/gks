@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 
 namespace
 {
@@ -423,5 +425,43 @@ TEST_F(TestCalcomp1043gtGks, refusesToReplayOverTransmittedInk)
     const Gint result = gupdatews(wsId, GPERFORM);
 
     EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+}
+TEST(TestCalcomp1043gtFile, rejectsLiveDuplexEndpoints)
+{
+    const std::string path = "terminal-calcomp1043gt-duplex-test.tmp";
+    {
+        std::ofstream file(path, std::ios::binary);
+        ASSERT_TRUE(file);
+    }
+    const std::string address = "duplex:" + path;
+
+    const std::unique_ptr<gks::Workstation> workstation =
+        gks::openCalcomp1043gt(address.c_str());
+
+    EXPECT_FALSE(workstation);
+
+    std::error_code error;
+    std::filesystem::remove(path, error);
+}
+
+TEST(TestCalcomp1043gtFile, writesTheDocumentedFramingToACapture)
+{
+    constexpr char path[] = "terminal-calcomp1043gt-file-test.plt";
+    std::unique_ptr<gks::Workstation> workstation =
+        gks::openCalcomp1043gt("sheet=0,0,100,100,2032,portrait:terminal-calcomp1043gt-file-test.plt");
+    ASSERT_TRUE(workstation);
+    const Gtran units{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    workstation->polyline({{0, 0}, {10, 0}}, units, GLN_SOLID, 1, 1, nullptr);
+
+    ASSERT_TRUE(workstation->update());
+    workstation.reset();
+    std::ifstream file(path, std::ios::binary);
+    const std::string bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+
+    EXPECT_EQ("\x02$!\"F*#\x03", bytes);
+
+    file.close();
+    std::error_code error;
+    std::filesystem::remove(path, error);
 }
 } // namespace
