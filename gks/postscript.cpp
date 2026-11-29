@@ -27,7 +27,8 @@ void writePath(std::ostream &out, const std::vector<Gpoint> &path)
 class PostScriptWorkstation : public gks::Workstation
 {
 public:
-    explicit PostScriptWorkstation(std::ofstream output) : stream(std::move(output))
+    PostScriptWorkstation(std::ofstream output, bool landscape)
+        : stream(std::move(output)), landscape(landscape)
     {
         stream << "%!PS-Adobe-3.0\n%%LanguageLevel: 2\n%%Pages: (atend)\n"
             "%%EndComments\n%%BeginProlog\n%%EndProlog\n";
@@ -42,6 +43,11 @@ public:
             writePath(body, path);
             body << "stroke\n";
         });
+    }
+
+    std::optional<Gipoint> rasterSize() const override
+    {
+        return gks::postScriptRaster(landscape);
     }
 
     bool clear([[maybe_unused]] Gclrflag flag) override
@@ -72,8 +78,13 @@ private:
             return static_cast<bool>(stream);
         }
         ++pages;
+        const Gint width = landscape ? gks::letterHeight : gks::letterWidth;
+        const Gint height = landscape ? gks::letterWidth : gks::letterHeight;
         stream << "%%Page: " << pages << ' ' << pages
-            << "\n%%BeginPageSetup\ngsave\n%%EndPageSetup\n" << commands
+            << "\n%%PageOrientation: " << (landscape ? "Landscape" : "Portrait")
+            << "\n%%BeginPageSetup\n<< /PageSize [" << width << ' ' << height
+            << "] >> setpagedevice\ngsave\n" << gks::postScriptMargin << ' '
+            << gks::postScriptMargin << " translate\n%%EndPageSetup\n" << commands
             << "grestore\nshowpage\n";
         body.str({});
         return static_cast<bool>(stream);
@@ -82,6 +93,7 @@ private:
     std::ofstream stream;
     std::ostringstream body;
     unsigned pages = 0;
+    bool landscape;
 };
 } // namespace
 
@@ -91,10 +103,17 @@ std::unique_ptr<gks::Workstation> gks::openPostScript(const Gconn *connection)
     {
         return {};
     }
-    std::ofstream stream(connection, std::ios::binary);
+    constexpr std::string_view landscapeOption = "landscape:";
+    std::string_view path = connection;
+    const bool landscape = path.substr(0, landscapeOption.size()) == landscapeOption;
+    if (landscape)
+    {
+        path.remove_prefix(landscapeOption.size());
+    }
+    std::ofstream stream(std::string(path), std::ios::binary);
     if (!stream)
     {
         return {};
     }
-    return std::make_unique<PostScriptWorkstation>(std::move(stream));
+    return std::make_unique<PostScriptWorkstation>(std::move(stream), landscape);
 }

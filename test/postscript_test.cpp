@@ -153,4 +153,51 @@ TEST_F(TestPostScript, startsPagesOnlyForVisibleDrawing)
     EXPECT_NE(std::string::npos, document.find("%%Trailer\n%%Pages: 2\n%%EOF\n"));
     EXPECT_EQ(count(document, "gsave\n"), count(document, "grestore\n"));
 }
+TEST_F(TestPostScript, reportsTheDefaultDrawableArea)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_POSTSCRIPT, &size));
+
+    EXPECT_EQ(GDC_METERS, size.units);
+    EXPECT_FLOAT_EQ(0.2032f, size.device.x);
+    EXPECT_FLOAT_EQ(0.2667f, size.device.y);
+}
+
+TEST_F(TestPostScript, setsTheLandscapePageSize)
+{
+    ASSERT_NO_FATAL_FAILURE(open("landscape:"));
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("<< /PageSize [792 612] >> setpagedevice\n"));
+}
+
+TEST_F(TestPostScript, mapsWindowCornersThroughTheViewport)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Glimit window{0.25f, 0.75f, 0.25f, 0.75f};
+    Glimit viewport{20, 120, 30, 130};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("20 30 moveto\n120 130 lineto\n"));
+}
+
+TEST_F(TestPostScript, translatesToTheDrawableOrigin)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("18 18 translate\n"));
+}
 } // namespace

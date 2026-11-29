@@ -713,8 +713,11 @@ WorkstationType tek4662WorkstationType()
 
 WorkstationType postScriptWorkstationType()
 {
-    constexpr Gipoint page = gks::postScriptPage;
+    constexpr Gipoint page = gks::postScriptRaster(false);
     WorkstationType type = polylineWorkstation(GWSTYPE_POSTSCRIPT, page.x, page.y, gks::openPostScript);
+    type.description.displaySpaceSize = {GDC_METERS,
+        {(page.x - 1) * gks::metersPerPostScriptPoint,
+            (page.y - 1) * gks::metersPerPostScriptPoint}, page};
     type.category = GOUTPUT;
     type.classification = GVECTOR;
     type.inputDevices = {};
