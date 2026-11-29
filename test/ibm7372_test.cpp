@@ -699,4 +699,57 @@ TEST_F(TestIbm7372, cancelsDigitizingAfterARejectedPointReply)
     EXPECT_EQ("PU;DP;OS;OD;DC;PU;", stream->output);
 }
 
+
+TEST_F(TestIbm7372, stopsOutputAfterAnInvalidPanelStatus)
+{
+    gks::Ibm7372Options options;
+    options.locator = true;
+    open(gks::HpglPaper::B, options);
+    stream->replies = {"7372\r"};
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+    ASSERT_EQ(gks::InputEventKind::Failed, input->read().kind);
+    input->end();
+
+    line({10, 20}, {30, 40});
+    const bool written = workstation->update();
+
+    EXPECT_FALSE(written);
+}
+
+TEST_F(TestIbm7372, sendsNoOutputAfterATruncatedPanelReply)
+{
+    gks::Ibm7372Options options;
+    options.locator = true;
+    open(gks::HpglPaper::B, options);
+    stream->replies = {"4\r", "25,6"};
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+    ASSERT_EQ(gks::InputEventKind::Closed, input->read().kind);
+    stream->output.clear();
+
+    input->end();
+    line({10, 20}, {30, 40});
+    ASSERT_FALSE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestIbm7372, doesNotReuseStateAfterAPartialDrawingWrite)
+{
+    open(gks::HpglPaper::B);
+    line({10, 20}, {30, 40}, GLN_DASHED, 5);
+    stream->failNextWrite = true;
+    stream->acceptedBeforeFailure = 7;
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    line({30, 40}, {50, 60}, GLN_DASHED, 5);
+    ASSERT_FALSE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
 } // namespace

@@ -665,6 +665,9 @@ private:
         const std::optional<std::size_t> status = gks::parseHpglCredit(reply, 255);
         if (!status)
         {
+            // An unknown status leaves the digitizer and command stream unverified.
+            locatorPhase = LocatorPhase::Done;
+            outputCompleted(false);
             return InputEvent{InputEventKind::Failed, {}};
         }
         if ((*status & 4) != 0)
