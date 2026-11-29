@@ -73,4 +73,36 @@ TEST(TestIbm7371Connection, rejectsLargerSheets)
 
     EXPECT_FALSE(workstation);
 }
+TEST_F(TestIbm7371, realizesARequestedBlueWithTheNearestLoadedPen)
+{
+    open();
+    stream->output.clear();
+    workstation->setColor(2, {0, 0, 1});
+
+    line({5, 5}, {10, 10}, GLN_SOLID, 2);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;PA5,5;PD10,10;PU;", stream->output);
+}
+
+TEST_F(TestIbm7371, leavesThePaperIndexUnmarked)
+{
+    open();
+    stream->output.clear();
+
+    line({5, 5}, {10, 10}, GLN_SOLID, 0);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestIbm7371Type, reportsTwoPensAndPaper)
+{
+    Gcofac facilities{};
+    Gint count{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorfacil(GWSTYPE_IBM7371, 3, &count, &facilities));
+
+    EXPECT_EQ(3, facilities.colors);
+}
 } // namespace

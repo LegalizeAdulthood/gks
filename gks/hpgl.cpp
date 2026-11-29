@@ -212,7 +212,8 @@ public:
     {
         if (index > 0 && index < static_cast<Gint>(inkSlots.size()))
         {
-            inkSlots[index] = closestPen(color);
+            inkSlots[index] = model == HpglModel::Ibm7371
+                ? gks::nearestPlotterInk(color, gks::ibm7371Inks) : closestPen(color);
         }
     }
 
@@ -396,7 +397,9 @@ private:
 
     bool preparePen(Gint color, std::string &output) const
     {
-        if (!canWrite() || color <= 0 || color >= static_cast<Gint>(inkSlots.size()))
+        const Gint colors = model == HpglModel::Ibm7371
+            ? static_cast<Gint>(gks::ibm7371Inks.size()) : static_cast<Gint>(inkSlots.size());
+        if (!canWrite() || color <= 0 || color >= colors)
         {
             return false;
         }
@@ -529,6 +532,11 @@ std::unique_ptr<gks::Workstation> gks::openHpglWithSink(
     const Gipoint size = hpglRaster(paper);
     return openCharacterTerminal(std::move(sink),
         std::make_unique<HpglProtocol>(size, automaticFeed, HpglModel::Classic), size);
+}
+
+Gcobundl gks::realizeIbm7371Ink(const Gcobundl &color)
+{
+    return ibm7371Inks[nearestPlotterInk(color, ibm7371Inks)];
 }
 
 std::unique_ptr<gks::Workstation> gks::openIbm7371(const Gconn *connection)

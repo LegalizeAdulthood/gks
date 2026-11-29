@@ -36,6 +36,11 @@ constexpr Gipoint ibm7371Raster(HpglPaper paper)
     return {paper == HpglPaper::A4 ? 10901 : 10301, 7651};
 }
 
+inline constexpr std::array<Gcobundl, 3> ibm7371Inks{{
+    {1, 1, 1}, {0, 0, 0}, {1, 0, 0}
+}};
+Gcobundl realizeIbm7371Ink(const Gcobundl &color);
+
 inline constexpr Gfloat ibm7371MetersPerStep = 0.000025f;
 
 std::unique_ptr<Workstation> openIbm7371(const Gconn *connection);

@@ -635,6 +635,11 @@ WorkstationType ibm7371WorkstationType()
     WorkstationType type = hpglWorkstationType();
     type.id = GWSTYPE_IBM7371;
     type.open = gks::openIbm7371;
+    const Gint colors = static_cast<Gint>(gks::ibm7371Inks.size());
+    type.description.colorFacilities = {colors, GCOLOR, colors};
+    type.description.tableSizes.color = colors;
+    type.defaultColors = gks::ibm7371Inks.data();
+    type.realizeColor = gks::realizeIbm7371Ink;
     constexpr Gipoint size = gks::ibm7371Raster(gks::HpglPaper::A);
     type.defaultViewport = {0, size.x - 1.0f, 0, size.y - 1.0f};
     type.description.displaySpaceSize = {GDC_METERS,
@@ -3453,7 +3458,7 @@ Gint ginqcolorrepvalue(Gint wsId, Gint index, Ginqtype type, Gcobundl *value)
         }
         const WorkstationType &profile = *findWorkstationType(state->type);
         if (index == 0 && (state->type == GWSTYPE_HPGL || state->type == GWSTYPE_CALCOMP81
-            || state->type == GWSTYPE_CALCOMP1043GT))
+            || state->type == GWSTYPE_CALCOMP1043GT || state->type == GWSTYPE_IBM7371))
         {
             return profile.defaultColors[0];
         }
