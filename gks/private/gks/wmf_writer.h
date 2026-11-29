@@ -8,6 +8,10 @@
 
 namespace gks
 {
+inline constexpr std::int16_t wmfExtent = 500;
+inline constexpr std::uint16_t wmfUnitsPerInch = 75;
+
+std::string wmfPlaceableHeader();
 void appendWmfWord(std::string &bytes, std::uint16_t value);
 void appendWmfDword(std::string &bytes, std::uint32_t value);
 

@@ -299,5 +299,40 @@ TEST(TestWmfWriter, matchesTheStandardHeaderLayoutProducedByGdi)
     EXPECT_EQ(0x0300, word(*generated, 4));
     EXPECT_EQ(size / 2, dword(native, 6));
 }
+TEST_F(TestWmf, writesThePlaceableExtentAndChecksum)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+
+    close();
+
+    const std::string file = capture();
+    ASSERT_GE(file.size(), 46u);
+    EXPECT_EQ(0x9ac6cdd7u, dword(file, 0));
+    EXPECT_EQ(500u, word(file, 10));
+    EXPECT_EQ(500u, word(file, 12));
+    EXPECT_EQ(75u, word(file, 14));
+    std::uint16_t checksum = 0;
+    for (std::size_t at = 0; at < 20; at += 2)
+    {
+        checksum ^= word(file, at);
+    }
+    EXPECT_EQ(checksum, word(file, 20));
+}
+
+TEST_F(TestWmf, loadsTheStandardPayloadWithoutThePlaceablePrefix)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    close();
+    const std::string bytes = capture();
+    ASSERT_GE(bytes.size(), 46u);
+    const std::string_view standard = standardPart(bytes);
+
+    HMETAFILE metafile = SetMetaFileBitsEx(static_cast<UINT>(standard.size()),
+        reinterpret_cast<const BYTE *>(standard.data()));
+
+    ASSERT_NE(nullptr, metafile);
+    EXPECT_TRUE(DeleteMetaFile(metafile));
+    EXPECT_EQ(bytes.size() - 22, dword(standard, 6) * 2u);
+}
 #endif
 } // namespace

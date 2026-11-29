@@ -19,6 +19,8 @@ public:
         std::ostream &stream = output->stream();
         if (bytes)
         {
+            const std::string placeable = gks::wmfPlaceableHeader();
+            stream.write(placeable.data(), placeable.size());
             stream.write(bytes->data(), bytes->size());
         }
         const bool written = bytes && stream.good();

@@ -11,6 +11,20 @@ constexpr unsigned endRecordBytes = 6;
 constexpr unsigned recordPrefixBytes = 6;
 }
 
+std::string gks::wmfPlaceableHeader()
+{
+    const std::uint16_t fields[]{0xcdd7, 0x9ac6, 0, 0, 0, wmfExtent, wmfExtent, wmfUnitsPerInch, 0, 0};
+    std::uint16_t checksum = 0;
+    std::string bytes;
+    for (std::uint16_t value : fields)
+    {
+        appendWmfWord(bytes, value);
+        checksum ^= value;
+    }
+    appendWmfWord(bytes, checksum);
+    return bytes;
+}
+
 void gks::appendWmfWord(std::string &bytes, std::uint16_t value)
 {
     bytes += static_cast<char>(value & 255);
