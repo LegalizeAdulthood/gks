@@ -599,6 +599,7 @@ WorkstationType calcomp1043gtWorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_CALCOMP1043GT, size.x, size.y,
         gks::openCalcomp1043gt, {colors, GCOLOR, colors}, gks::calcomp1043gtInks.data());
     type.realizeColor = gks::realizeCalcomp1043gtInk;
+    type.defaultDeferral = {GASTI, GSUPPRESSED};
     describeFill(type, gks::tek4014FillFacilities());
     type.description.textFacilities = gks::terminalTextFacilities();
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};

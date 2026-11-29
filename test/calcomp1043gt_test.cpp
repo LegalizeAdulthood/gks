@@ -351,4 +351,77 @@ TEST_F(TestCalcomp1043gt, preservesInkOnAnAlreadyMarkedSheet)
 
     EXPECT_FALSE(cleared);
 }
+class TestCalcomp1043gtGks : public TestGKSOpen
+{
+protected:
+    void open()
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            return gks::openCalcomp1043gtWithSink(std::move(sink));
+        });
+        const Gint result = gopenws(wsId, nullptr, GWSTYPE_CALCOMP1043GT);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, result);
+        opened = true;
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        active = true;
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    void drawLine()
+    {
+        Gpoint points[]{{0, 0}, {0.5f, 0}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
+
+    void setSmallerViewport()
+    {
+        Glimit viewport{0, 20, 0, 20};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    void TearDown() override
+    {
+        if (active)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (opened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    static constexpr Gint wsId = 40;
+    Hp2393aStream *stream = nullptr;
+    bool opened = false;
+    bool active = false;
+};
+
+TEST_F(TestCalcomp1043gtGks, replaysTheUnsentDrawingWithTheRequestedViewport)
+{
+    open();
+    drawLine();
+    setSmallerViewport();
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ("\x02$!\"F*#\x03", stream->output);
+}
+
+TEST_F(TestCalcomp1043gtGks, refusesToReplayOverTransmittedInk)
+{
+    open();
+    drawLine();
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    setSmallerViewport();
+
+    const Gint result = gupdatews(wsId, GPERFORM);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+}
 } // namespace
