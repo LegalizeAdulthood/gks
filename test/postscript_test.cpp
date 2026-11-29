@@ -272,4 +272,42 @@ TEST_F(TestPostScript, paintsTheNonwhitePageBackground)
 
     EXPECT_NE(std::string::npos, capture().find("0.5 0.5 0.5 setrgbcolor\n0 0 576 756 rectfill\n"));
 }
+TEST_F(TestPostScript, usesWidthScaledNativeDashes)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(2));
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("[16 10] 0 setdash\n"));
+}
+
+TEST_F(TestPostScript, keepsTheActiveLineAttributesAcrossPaths)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    close();
+
+    EXPECT_EQ(1, count(capture(), " setlinewidth\n"));
+}
+
+TEST_F(TestPostScript, returnsToASolidStroke)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DOTTED));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_SOLID));
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("[] 0 setdash\n"));
+}
 } // namespace

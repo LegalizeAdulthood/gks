@@ -69,8 +69,7 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        [[maybe_unused]] Gint lineType, Gint colorIndex,
-        [[maybe_unused]] Gfloat widthScale, const Glimit *clip) override
+        Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
     {
         if (points.size() < 2)
         {
@@ -91,6 +90,7 @@ public:
         if (selectClip(transform, clip))
         {
             selectColor(colorIndex);
+            selectStroke(lineType, widthScale);
             writePath(body, path);
             body << "stroke\n";
         }
@@ -135,6 +135,28 @@ public:
     }
 
 private:
+    void selectStroke(Gint lineType, Gfloat width)
+    {
+        width = std::isfinite(width) ? std::clamp(width, 1.0f, 64.0f) : 1.0f;
+        if (activeWidth != width)
+        {
+            body << width << " setlinewidth\n";
+        }
+        if (activeLine != lineType || (lineType != GLN_SOLID && activeWidth != width))
+        {
+            body << '[';
+            const char *spacing = "";
+            for (Gint segment : gks::lineDashPattern(lineType))
+            {
+                body << spacing << segment * width;
+                spacing = " ";
+            }
+            body << "] 0 setdash\n";
+        }
+        activeWidth = width;
+        activeLine = lineType;
+    }
+
     Gcobundl realizedColor(Gint index) const
     {
         const Gcobundl color = palette[index];
@@ -205,6 +227,8 @@ private:
             paintBackground();
         }
         activeColor.reset();
+        activeWidth.reset();
+        activeLine.reset();
         activeClip = bounds;
         body << "gsave\n" << bounds.xmin << ' ' << bounds.ymin << ' '
             << bounds.xmax - bounds.xmin << ' ' << bounds.ymax - bounds.ymin << " rectclip\n";
@@ -225,7 +249,7 @@ private:
             << "\n%%PageOrientation: " << (landscape ? "Landscape" : "Portrait")
             << "\n%%BeginPageSetup\n<< /PageSize [" << width << ' ' << height
             << "] >> setpagedevice\ngsave\n" << gks::postScriptMargin << ' '
-            << gks::postScriptMargin << " translate\n%%EndPageSetup\n" << commands;
+            << gks::postScriptMargin << " translate\n0 setlinecap\n1 setlinejoin\n%%EndPageSetup\n" << commands;
         if (activeClip)
         {
             stream << "grestore\n";
@@ -234,6 +258,8 @@ private:
         body.str({});
         activeClip.reset();
         activeColor.reset();
+        activeWidth.reset();
+        activeLine.reset();
         return static_cast<bool>(stream);
     }
 
@@ -241,6 +267,8 @@ private:
     std::ostringstream body;
     std::optional<Glimit> activeClip;
     std::optional<Gcobundl> activeColor;
+    std::optional<Gfloat> activeWidth;
+    std::optional<Gint> activeLine;
     std::vector<Gcobundl> palette;
     unsigned pages = 0;
     bool landscape;
