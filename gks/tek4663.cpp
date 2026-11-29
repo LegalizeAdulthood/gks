@@ -1,6 +1,8 @@
 #include <gks/tek4663.h>
 #include <gks/plotter_capture.h>
 
+#include <array>
+#include <cmath>
 #include <memory>
 #include <utility>
 
@@ -29,6 +31,49 @@ bool parseAddress(std::string_view &path, char &address)
     address = path.front();
     path.remove_prefix(2);
     return true;
+}
+
+struct Media
+{
+    std::string_view name;
+    Gpoint drafting;
+    Gpoint graphing;
+};
+
+constexpr std::array<Media, 6> media{{
+    {"C", {533.4f, 393.7f}, {520.7f, 406.4f}},
+    {"B", {400.3f, 260.1f}, {381.0f, 254.0f}},
+    {"A", {266.7f, 196.6f}, {254.0f, 177.8f}},
+    {"A2", {574.0f, 400.0f}, {564.0f, 400.0f}},
+    {"A3", {400.0f, 277.0f}, {390.0f, 277.0f}},
+    {"A4", {277.0f, 190.0f}, {277.0f, 185.0f}}
+}};
+
+std::optional<Gipoint> parsePage(std::string_view &path)
+{
+    const Media *selected = &media.front();
+    if (consumePrefix(path, "paper="))
+    {
+        const std::size_t end = path.find(':');
+        const auto match = std::find_if(media.begin(), media.end(),
+            [&](const Media &entry) { return entry.name == path.substr(0, end); });
+        if (end == std::string_view::npos || match == media.end())
+        {
+            return std::nullopt;
+        }
+        selected = &*match;
+        path.remove_prefix(end + 1);
+    }
+    const bool graphing = consumePrefix(path, "margins=graphing:");
+    const bool vertical = consumePrefix(path, "vertical:");
+    if (vertical && (selected->name == "C" || selected->name == "A2"))
+    {
+        // Table 1-6 leaves these platen-clipped dimensions unspecified.
+        return std::nullopt;
+    }
+    const Gpoint bounds = graphing ? selected->graphing : selected->drafting;
+    const Gint shortAxis = static_cast<Gint>(std::lround(4096 * bounds.y / bounds.x));
+    return vertical ? Gipoint{shortAxis, 4096} : Gipoint{4096, shortAxis};
 }
 
 class Tek4663Protocol : public gks::TerminalProtocol
@@ -69,10 +114,15 @@ std::unique_ptr<gks::Workstation> gks::openTek4663(const Gconn *connection)
     }
     std::string_view path(connection);
     char address = 'A';
-    if (!parseAddress(path, address) || !isPlotterCapturePath(path))
+    if (!parseAddress(path, address))
+    {
+        return nullptr;
+    }
+    const std::optional<Gipoint> raster = parsePage(path);
+    if (!raster || !isPlotterCapturePath(path))
     {
         return nullptr;
     }
     return openCharacterTerminal(openTerminalByteStream(path.data()),
-        std::make_unique<Tek4663Protocol>(address));
+        std::make_unique<Tek4663Protocol>(address), raster);
 }

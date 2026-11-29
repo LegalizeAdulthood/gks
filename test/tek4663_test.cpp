@@ -83,4 +83,36 @@ TEST_F(TestTek4663Capture, rejectsAnInvalidPlotterAddress)
 
     EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
 }
+
+TEST_F(TestTek4663Capture, reportsUsableDraftingPageInMeters)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_TEK4663, &size));
+
+    EXPECT_EQ(GDC_METERS, size.units);
+    EXPECT_FLOAT_EQ(0.5334f, size.device.x);
+    EXPECT_FLOAT_EQ(0.3937f, size.device.y);
+}
+
+TEST_F(TestTek4663Capture, usesTheAdusOfTheSelectedPage)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("paper=A:margins=graphing:vertical:"));
+    Gwsti transform{};
+
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wsId, &transform));
+
+    EXPECT_FLOAT_EQ(2866, transform.current.v.xmax);
+    EXPECT_FLOAT_EQ(4095, transform.current.v.ymax);
+}
+
+TEST_F(TestTek4663Capture, rejectsAnUnqualifiedHardClippedPage)
+{
+    const std::string connection = "vertical:" + path;
+
+    const Gint result = gopenws(wsId, connection.c_str(), GWSTYPE_TEK4663);
+    opened = result == GERROR_NONE;
+
+    EXPECT_EQ(GERROR_WS_CANT_OPEN, result);
+}
 } // namespace
