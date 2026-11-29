@@ -8,6 +8,7 @@ add_executable(test-gks
     wy370_test.cpp
     hpgl_test.cpp
     calcomp81_test.cpp
+    calcomp1043gt_test.cpp
     aed512_test.cpp
     aed767_test.cpp
     tek4014_test.cpp
