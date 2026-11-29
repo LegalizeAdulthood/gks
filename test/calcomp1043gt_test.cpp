@@ -300,4 +300,14 @@ TEST_F(TestCalcomp1043gt, omitsSolidSpansInThePaperColor)
 
     EXPECT_TRUE(stream->output.empty());
 }
+TEST_F(TestCalcomp1043gt, mergesEqualInkInAReversedCellRow)
+{
+    open();
+    const gks::CellArray row{{{40, 60}, {10, 57}}, {3, 1}, 3, {1, 1, 0}, {}};
+
+    workstation->cellArray(row, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x02$!84[\"F3#\x03", stream->output);
+}
 } // namespace
