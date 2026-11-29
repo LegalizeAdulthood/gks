@@ -243,31 +243,13 @@ bool consumePrefix(std::string_view &address, std::string_view prefix)
     return true;
 }
 
-std::optional<Gcobundl> consumeInk(std::string_view &address, char separator)
-{
-    if (address.size() <= 6 || address[6] != separator)
-    {
-        return std::nullopt;
-    }
-    unsigned rgb = 0;
-    const char *end = address.data() + 6;
-    const std::from_chars_result parsed = std::from_chars(address.data(), end, rgb, 16);
-    if (parsed.ec != std::errc{} || parsed.ptr != end)
-    {
-        return std::nullopt;
-    }
-    address.remove_prefix(7);
-    return Gcobundl{((rgb >> 16) & 255) / 255.0f, ((rgb >> 8) & 255) / 255.0f,
-        (rgb & 255) / 255.0f};
-}
-
 std::optional<Gcobundl> consumeSecondInk(std::string_view &address)
 {
     if (!consumePrefix(address, "ink="))
     {
         return gks::ibm7371Inks[2];
     }
-    return consumeInk(address, ':');
+    return gks::consumePlotterInk(address, ':');
 }
 
 bool consumeSixPens(std::string_view &address, gks::Ibm7372Options &options)
@@ -279,7 +261,7 @@ bool consumeSixPens(std::string_view &address, gks::Ibm7372Options &options)
     for (std::size_t station = 1; station < options.inks.size(); ++station)
     {
         const char separator = station + 1 == options.inks.size() ? ':' : ',';
-        const std::optional<Gcobundl> ink = consumeInk(address, separator);
+        const std::optional<Gcobundl> ink = gks::consumePlotterInk(address, separator);
         if (!ink)
         {
             return false;

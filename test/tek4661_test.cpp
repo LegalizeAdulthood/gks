@@ -270,4 +270,41 @@ TEST_F(TestTek4661Type, advertisesTheSoftwareLinePatterns)
     EXPECT_EQ(GLN_LONG_DASHED, types[4]);
 }
 
+
+TEST_F(TestTek4661Capture, realizesTheSuppliedInkInsteadOfTheRequestedColor)
+{
+    const std::string connection = std::string("ink=0000ff:") + path;
+    openPlotter(connection.c_str());
+    Gcobundl requested{1, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &requested));
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 1, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(0, realized.red);
+    EXPECT_FLOAT_EQ(0, realized.green);
+    EXPECT_FLOAT_EQ(1, realized.blue);
+}
+
+TEST_F(TestTek4661Type, reportsWhitePaperAsThePredefinedBackground)
+{
+    Gcobundl color{};
+
+    ASSERT_EQ(GERROR_NONE, ginqpredcolorrep(GWSTYPE_TEK4661, 0, &color));
+
+    EXPECT_FLOAT_EQ(1, color.red);
+    EXPECT_FLOAT_EQ(1, color.green);
+    EXPECT_FLOAT_EQ(1, color.blue);
+}
+
+TEST_F(TestTek4661, leavesThePaperIndexUnmarked)
+{
+    open();
+
+    line({10, 20}, {50, 20}, GLN_SOLID, 0);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
 } // namespace

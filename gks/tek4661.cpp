@@ -1,4 +1,5 @@
 #include <gks/plotter_capture.h>
+#include <gks/plotter_pen.h>
 #include <gks/plotter_raster.h>
 #include <gks/polyline.h>
 #include <gks/tek4661.h>
@@ -41,8 +42,21 @@ bool parseSetup(std::string_view &path, gks::Tek4661Setup &setup)
         setup.addressGroup = path.front() - '0';
         path.remove_prefix(2);
     }
-    return !consumePrefix(path, "scale=")
-        || (consumeScale(path, ',', setup.halfX) && consumeScale(path, ':', setup.halfY));
+    if (consumePrefix(path, "scale=")
+        && (!consumeScale(path, ',', setup.halfX) || !consumeScale(path, ':', setup.halfY)))
+    {
+        return false;
+    }
+    if (consumePrefix(path, "ink="))
+    {
+        const std::optional<Gcobundl> ink = gks::consumePlotterInk(path, ':');
+        if (!ink)
+        {
+            return false;
+        }
+        setup.ink = *ink;
+    }
+    return true;
 }
 
 class Tek4661Protocol : public gks::TerminalProtocol
@@ -78,6 +92,18 @@ public:
         return gks::strokePlotterPolyline(points, transform, lineType, width, clip,
             gks::tek4661Raster, gks::tek4661NibSteps, gks::tek4661MaxLineWidth,
             [&](const std::vector<Gpoint> &stroke) { drawPath(stroke, color, output); });
+    }
+
+    gks::ColorRead realizedColors(Gint first, std::size_t count, Gcobundl *colors) const override
+    {
+        const std::array<Gcobundl, 2> loaded{gks::tek4661Inks[0], setup.ink};
+        if (first < 0 || static_cast<std::size_t>(first) > loaded.size()
+            || count > loaded.size() - static_cast<std::size_t>(first))
+        {
+            return gks::ColorRead::Unavailable;
+        }
+        std::copy_n(loaded.begin() + first, count, colors);
+        return gks::ColorRead::Complete;
     }
 
     void outputCompleted(bool written) override
