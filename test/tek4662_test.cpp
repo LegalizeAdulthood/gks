@@ -248,4 +248,34 @@ TEST_F(TestTek4662, emitsDrawFirstForAQualifiedStationaryDot)
     EXPECT_EQ(std::string(1, graphMode) + " `a A" + graphMode + "\x07 `a A", stream->output);
 }
 
+
+gks::Text labelAt(Gpoint anchor, Gtxfp font = {1, GP_STRING})
+{
+    return {anchor, {12, 0}, {0, 22}, "AB", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, font, 1, 1, 0};
+}
+
+TEST_F(TestTek4662, printsARepresentableAlphaLabel)
+{
+    open();
+    const gks::Text label = labelAt({20, 20});
+
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1f\x1b" "AI20,36\r"
+        "\x1b" "AJ0\r\x1b" "AT0\rAB"));
+}
+
+TEST_F(TestTek4662, measuresTheQuantizedAlphaAdvance)
+{
+    open();
+    const gks::Text label = labelAt({20, 20});
+    Gextent extent{};
+
+    ASSERT_TRUE(workstation->textExtent(label, coordinates, extent));
+
+    EXPECT_FLOAT_EQ(60, extent.concat.x);
+}
+
 } // namespace

@@ -100,6 +100,58 @@ public:
         return gks::ColorRead::Complete;
     }
 
+    bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
+        std::string *output) const override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gfloat height = text.up.y * scale;
+        if (!(scale > 0) || !(height >= 2 && height <= 512)
+            || text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+            || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
+            || text.base.x <= 0 || text.base.y != 0 || text.up.x != 0
+            || text.string.empty() || text.string.size() > 96
+            || !std::all_of(text.string.begin(), text.string.end(),
+                [](char value) { return value >= ' ' && value <= '~'; }))
+        {
+            return false;
+        }
+        const Gint characters = static_cast<Gint>(std::lround(height * 0.9f));
+        const Gint lines = static_cast<Gint>(std::lround(height * 18.0f / 11.0f));
+        const Gfloat advance = static_cast<Gfloat>(text.string.size() * characters);
+        const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
+        const Gfloat offset = text.alignment.hor == GAH_CENTER ? advance / 2
+            : (text.alignment.hor == GAH_RIGHT ? advance : 0.0f);
+        if (!std::isfinite(anchor.x) || !std::isfinite(anchor.y))
+        {
+            return false;
+        }
+        const Gpoint origin{std::round(anchor.x - offset), std::round(anchor.y)};
+        const Gpoint end{origin.x + advance, origin.y};
+        const Gfloat glyphHeight = lines * (11.0f / 18.0f);
+        const Gpoint upper{end.x, end.y + glyphHeight};
+        const Glimit page = bounds();
+        const auto world = [&](Gpoint point) -> Gpoint {
+            return {transform.w.xmin + (point.x - transform.v.xmin) / scale,
+                transform.w.ymin + (point.y - transform.v.ymin) / scale};
+        };
+        const Gpoint first = world(origin);
+        const Gpoint last = world(upper);
+        if (!contains(page, origin) || !contains(page, upper)
+            || !contains(transform.w, first) || !contains(transform.w, last)
+            || (text.clip && (!contains(*text.clip, first) || !contains(*text.clip, last))))
+        {
+            return false;
+        }
+        extent = {world(end), first, world(end), last, {first.x, last.y}};
+        if (output && text.colorIndex == 1)
+        {
+            writeLabel(text, quantize(origin), characters, lines, *output);
+        }
+        return true;
+    }
+
+    bool supportsStrokeText() const override { return true; }
+
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
@@ -174,6 +226,19 @@ private:
                 address(next, output);
             }
         }
+    }
+
+    void writeLabel(const gks::Text &text, const Position &point, Gint characters, Gint lines,
+        std::string &output) const
+    {
+        output.push_back('\x1d');
+        address(point, output);
+        output.push_back('\x1f');
+        control("I" + std::to_string(characters) + "," + std::to_string(lines) + "\r", output);
+        control("J0\r", output);
+        control("T0\r", output);
+        output.append(text.string);
+        position = {};
     }
 
     void control(std::string_view command, std::string &output) const
