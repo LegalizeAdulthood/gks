@@ -678,4 +678,15 @@ TEST_F(TestEps, doesNotRetrySuccessorCreation)
     EXPECT_EQ(1u, rollovers);
     EXPECT_EQ(first, outputState.bytes);
 }
+TEST_F(TestEps, retainsFractionalBoundsForEmbedding)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(setViewport({0, 10, 0, 10}));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("%%HiResBoundingBox: 2.5 2 7.5 3\n"));
+}
 } // namespace

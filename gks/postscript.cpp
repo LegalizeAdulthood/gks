@@ -1049,9 +1049,13 @@ private:
         if (openIllustration())
         {
             std::ostream &stream = output->stream();
+            const Glimit bounds = illustrationBounds();
             stream << "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: ";
-            writeBounds(stream, illustrationBounds());
-            stream << "\n%%LanguageLevel: 2\n";
+            writeBounds(stream, bounds);
+            stream << "\n%%LanguageLevel: 2\n%%HiResBoundingBox: "
+                << std::setprecision(std::numeric_limits<Gfloat>::max_digits10)
+                << bounds.xmin << ' ' << bounds.ymin << ' '
+                << bounds.xmax << ' ' << bounds.ymax << '\n';
             if (usesCourier)
             {
                 stream << "%%DocumentNeededResources: font Courier\n";

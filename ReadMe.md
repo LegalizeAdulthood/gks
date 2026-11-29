@@ -75,6 +75,30 @@ cell images. Font 1 at string precision uses Courier with ISO Latin-1
 for rightward text with zero extra character spacing. Other text uses
 GKS strokes. Hatch fills use the shared GKS hatch geometry.
 
+## EPS file workstation
+
+Open `GWSTYPE_EPS` with an output filename. The workstation writes
+one Level 2 EPSF 3.0 illustration per file, with integer and fractional
+painted bounds in its header. It shares the PostScript renderer.
+The default is color portrait with a zero-margin 543 by 790 point
+drawable area from the Starlink A4 EPSF profile. Use `landscape:` for
+Starlink's rotated landscape coordinates and `gray:` for grayscale.
+For example, use `landscape:gray:drawing.eps`. Workstation viewport
+coordinates are measured in points.
+
+A nonempty clear completes the current file. The next illustration
+uses a numbered filename such as `drawing-2.eps`. Derived filenames
+are created exclusively. GKS updates regenerate the pending frame
+when required. Close writes the pending illustration, or an empty
+file with an EPS header and zero bounds when the connection was
+unused.
+
+The host document supplies the page and background. EPS paints a
+nonwhite GKS background when the frame has visible drawing. Native
+Courier text uses glyph bounds that cover Adobe Courier and the
+Ghostscript substitute. These bounds can be conservative for rotated
+glyph outlines or other font substitutions.
+
 ## Tektronix 4663 interactive digital plotter workstation
 
 Open `GWSTYPE_TEK4663` with a filename to record an addressed serial
