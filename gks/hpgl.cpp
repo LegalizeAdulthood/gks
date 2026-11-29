@@ -922,7 +922,13 @@ std::unique_ptr<gks::Workstation> gks::openIbm7372(const Gconn *connection)
     {
         return nullptr;
     }
-    return openIbm7372WithSink(openTerminalByteStream(connection));
+    std::string_view address(connection);
+    const std::optional<HpglPaper> paper = consumePaper(address);
+    if (!paper || address.substr(0, 7) == "duplex:")
+    {
+        return nullptr;
+    }
+    return openIbm7372WithSink(openTerminalByteStream(address.data()), *paper);
 }
 
 std::unique_ptr<gks::Workstation> gks::openIbm7372WithSink(

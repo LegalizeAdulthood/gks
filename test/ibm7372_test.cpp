@@ -3,6 +3,10 @@
 #include <TestGKSOpen.h>
 #include <hp_test_stream.h>
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+
 namespace
 {
 class TestIbm7372Type : public TestGKSOpen {};
@@ -43,5 +47,65 @@ TEST_F(TestIbm7372, initializesARecordingThroughTheSharedEncoder)
     open();
 
     EXPECT_EQ("IN;PU;PA;", stream->output);
+}
+struct Sheet7372
+{
+    const char *name;
+    Gfloat right;
+    Gfloat top;
+};
+
+void PrintTo(const Sheet7372 &sheet, std::ostream *output)
+{
+    *output << sheet.name;
+}
+
+class TestIbm7372Sheet : public TestGKSOpen,
+    public testing::WithParamInterface<Sheet7372>
+{
+protected:
+    void TearDown() override
+    {
+        if (opened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        std::error_code error;
+        std::filesystem::remove(path, error);
+        TestGKSOpen::TearDown();
+    }
+
+    static constexpr Gint wsId = 42;
+    const std::string path = std::string("ibm7372-paper-") + GetParam().name + ".plt";
+    bool opened = false;
+};
+
+TEST_P(TestIbm7372Sheet, usesTheSelectedSheetForTheOpenViewport)
+{
+    const Sheet7372 &sheet = GetParam();
+    const std::string connection = std::string("paper=") + sheet.name + ":" + path;
+    Gwsti state{};
+
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, connection.c_str(), GWSTYPE_IBM7372));
+    opened = true;
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wsId, &state));
+
+    EXPECT_FLOAT_EQ(sheet.right, state.current.v.xmax);
+    EXPECT_FLOAT_EQ(sheet.top, state.current.v.ymax);
+}
+
+INSTANTIATE_TEST_SUITE_P(PaperSizes, TestIbm7372Sheet, testing::Values(
+    Sheet7372{"A", 10365, 7962}, Sheet7372{"A4", 11040, 7721},
+    Sheet7372{"B", 16640, 10365}, Sheet7372{"A3", 16158, 11040}));
+
+TEST_F(TestIbm7372Type, reportsTheDefaultSheetInMeters)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_IBM7372, &size));
+
+    EXPECT_EQ(GDC_METERS, size.units);
+    EXPECT_FLOAT_EQ(0.259125f, size.device.x);
+    EXPECT_FLOAT_EQ(0.19905f, size.device.y);
 }
 } // namespace

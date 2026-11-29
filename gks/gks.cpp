@@ -646,7 +646,7 @@ WorkstationType ibm7371WorkstationType()
     constexpr Gipoint size = gks::ibm7371Raster(gks::HpglPaper::A);
     type.defaultViewport = {0, size.x - 1.0f, 0, size.y - 1.0f};
     type.description.displaySpaceSize = {GDC_METERS,
-        {(size.x - 1) * gks::ibm7371MetersPerStep, (size.y - 1) * gks::ibm7371MetersPerStep}, size};
+        {(size.x - 1) * gks::hpglMetersPerStep, (size.y - 1) * gks::hpglMetersPerStep}, size};
     type.category = GOUTIN;
     type.inputDevices.locator = 1;
     return type;
@@ -658,6 +658,8 @@ WorkstationType ibm7372WorkstationType()
     constexpr Gint colors = static_cast<Gint>(gks::hpglColors.size());
     WorkstationType type = polylineWorkstation(GWSTYPE_IBM7372, size.x, size.y, gks::openIbm7372,
         {colors, GCOLOR, colors}, gks::hpglColors.data());
+    type.description.displaySpaceSize = {GDC_METERS,
+        {(size.x - 1) * gks::hpglMetersPerStep, (size.y - 1) * gks::hpglMetersPerStep}, size};
     type.realizeColor = gks::realizeHpglInk;
     type.category = GOUTPUT;
     type.classification = GVECTOR;

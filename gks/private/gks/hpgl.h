@@ -44,7 +44,7 @@ inline constexpr std::array<Gcobundl, 3> ibm7371Inks{{
 }};
 Gcobundl realizeIbm7371Ink(const Gcobundl &color);
 
-inline constexpr Gfloat ibm7371MetersPerStep = 0.000025f;
+inline constexpr Gfloat hpglMetersPerStep = 0.000025f;
 
 struct Ibm7371Options
 {
