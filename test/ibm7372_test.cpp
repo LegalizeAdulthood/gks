@@ -314,4 +314,73 @@ TEST_P(TestIbm7372Glyph, keepsUnqualifiedBytesOutOfTheNativeLabel)
 INSTANTIATE_TEST_SUITE_P(UnqualifiedBytes, TestIbm7372Glyph,
     testing::Values("A\x80", "A\x03"));
 
+
+TEST_F(TestIbm7372Type, reportsTheIndexedFillInterior)
+{
+    Gflinter interiors[4]{};
+    Gflfac facilities{};
+    facilities.interiors = interiors;
+    Gint hatchCount = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqfillfacil(GWSTYPE_IBM7372, 0, &hatchCount, &facilities));
+
+    EXPECT_TRUE(std::find(interiors, interiors + facilities.n_interiors, GPATTERN)
+        != interiors + facilities.n_interiors);
+}
+
+TEST_F(TestIbm7372, fillsARectangleWithPenSpacedSpans)
+{
+    open();
+    stream->output.clear();
+    const gks::FillArea box{{{10, 12}, {70, 12}, {70, 48}, {10, 48}}, {},
+        GSOLID, 1, 1, {}, {}, {}, {}};
+
+    workstation->fillArea(box, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(0, stream->output.find("SP1;PA10,12;PD70,12;PU;"));
+}
+
+TEST_F(TestIbm7372, drawsOnlyTheBoundaryOfAHollowFill)
+{
+    open();
+    stream->output.clear();
+    const gks::FillArea box{{{10, 12}, {70, 12}, {70, 48}, {10, 48}}, {},
+        GHOLLOW, 1, 1, {}, {}, {}, {}};
+
+    workstation->fillArea(box, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;PA10,12;PD70,12,70,48,10,48,10,12;PU;", stream->output);
+}
+
+TEST_F(TestIbm7372, drawsHatchesWithTheSelectedPen)
+{
+    open();
+    stream->output.clear();
+    const gks::FillArea box{{{10, 12}, {70, 12}, {70, 48}, {10, 48}}, {},
+        GHATCH, 1, 4, {}, {}, {}, {}};
+
+    workstation->fillArea(box, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(0, stream->output.find("SP4;PA"));
+}
+
+TEST_F(TestIbm7372, rendersAllInksInAnIndexedFill)
+{
+    open();
+    stream->output.clear();
+    const gks::IndexedPattern pattern{{2, 1}, {4, 6}};
+    const gks::FillArea box{{{10, 12}, {22, 12}, {22, 18}, {10, 18}}, {},
+        GPATTERN, 1, 1, {4, 0}, {0, 4}, {10, 12},
+        std::make_shared<gks::IndexedPattern>(pattern)};
+
+    workstation->fillArea(box, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("SP4;"));
+    EXPECT_NE(std::string::npos, stream->output.find("SP6;"));
+}
+
 } // namespace

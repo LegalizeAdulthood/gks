@@ -670,6 +670,7 @@ WorkstationType ibm7372WorkstationType()
         {(size.x - 1) * gks::hpglMetersPerStep, (size.y - 1) * gks::hpglMetersPerStep}, size};
     type.realizeColor = gks::realizeHpglInk;
     type.description.textFacilities = gks::terminalTextFacilities();
+    describeFill(type, tekColorFillFacilities());
     type.category = GOUTPUT;
     type.classification = GVECTOR;
     type.inputDevices = {};
