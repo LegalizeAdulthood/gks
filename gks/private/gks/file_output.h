@@ -30,4 +30,5 @@ struct FileConnection
 std::optional<FileConnection> fileConnection(const Gconn *connection);
 std::unique_ptr<FileOutput> openBinaryFile(const std::string &path, bool exclusive = false);
 FileFrameFactory numberedFileFrames(const std::string &firstPath);
+Gcobundl fileColor(Gcobundl color, bool grayscale);
 }

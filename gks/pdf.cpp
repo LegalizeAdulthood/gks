@@ -461,13 +461,7 @@ private:
 
     Gcobundl realizedColor(Gint index) const
     {
-        const Gcobundl color = palette[index];
-        if (grayscale)
-        {
-            const Gfloat gray = 0.30f * color.red + 0.59f * color.green + 0.11f * color.blue;
-            return {gray, gray, gray};
-        }
-        return color;
+        return gks::fileColor(palette[index], grayscale);
     }
 
     void selectColor(Gint index, bool stroke)

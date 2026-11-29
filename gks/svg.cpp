@@ -1,9 +1,11 @@
 #include <gks/file_output.h>
 #include <gks/polyline.h>
+#include <gks/postscript.h>
 #include <gks/postscript_bounds.h>
 #include <gks/svg.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iomanip>
 #include <limits>
@@ -85,6 +87,19 @@ void writePath(std::ostream &out, const std::vector<Gpoint> &path)
     }
 }
 
+std::string colorHex(const Gcobundl &color)
+{
+    constexpr std::string_view digits = "0123456789abcdef";
+    std::string hex = "#";
+    for (Gfloat component : {color.red, color.green, color.blue})
+    {
+        const unsigned sample = static_cast<unsigned>(std::lround(std::clamp(component, 0.0f, 1.0f) * 255));
+        hex += digits[sample >> 4];
+        hex += digits[sample & 15];
+    }
+    return hex;
+}
+
 void svgNumbers(std::ostream &out)
 {
     out.imbue(std::locale::classic());
@@ -94,8 +109,9 @@ void svgNumbers(std::ostream &out)
 class SvgWorkstation : public gks::Workstation
 {
 public:
-    SvgWorkstation(std::unique_ptr<gks::FileOutput> output, gks::FileFrameFactory nextFrame)
-        : output(std::move(output)), nextFrame(std::move(nextFrame))
+    SvgWorkstation(std::unique_ptr<gks::FileOutput> output, gks::FileFrameFactory nextFrame,
+        bool grayscale)
+        : output(std::move(output)), nextFrame(std::move(nextFrame)), grayscale(grayscale)
     {
         svgNumbers(body);
         svgNumbers(defs);
@@ -104,7 +120,7 @@ public:
     std::optional<Gipoint> rasterSize() const override { return gks::svgRaster; }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
+        [[maybe_unused]] Gint lineType, Gint colorIndex,
         [[maybe_unused]] Gfloat widthScale, const Glimit *clip) override
     {
         const std::vector<Gpoint> path = mapPath(points, transform);
@@ -114,9 +130,20 @@ public:
             return;
         }
         selectClip(*bounds);
-        body << "<path fill=\"none\" stroke=\"#000000\" d=\"";
+        body << "<path fill=\"none\" stroke=\"" << colorHex(realizedColor(colorIndex)) << "\" d=\"";
         writePath(body, path);
         body << "\"/>\n";
+    }
+
+    void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
+
+    gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
+    {
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            colors[index] = realizedColor(first + static_cast<Gint>(index));
+        }
+        return gks::ColorRead::Complete;
     }
 
     bool clear([[maybe_unused]] Gclrflag flag) override
@@ -130,6 +157,11 @@ public:
     }
 
 private:
+    Gcobundl realizedColor(Gint index) const
+    {
+        return gks::fileColor(palette[index], grayscale);
+    }
+
     static std::optional<Glimit> clipBounds(const Gtran &transform, const Glimit *clip)
     {
         const Glimit window = clip ? intersect(transform.w, *clip) : transform.w;
@@ -167,6 +199,10 @@ private:
             writeRect(defs, bounds);
             defs << "</clipPath>\n";
         }
+        if (!background)
+        {
+            background = colorHex(realizedColor(0));
+        }
         if (activeClip != id)
         {
             endClip();
@@ -192,6 +228,11 @@ private:
         {
             file << "<defs>\n" << defs.str() << "</defs>\n";
         }
+        const std::string color = background.value_or(colorHex(realizedColor(0)));
+        if (background || color != "#ffffff")
+        {
+            writeRect(file, canvas, " fill=\"" + color + '"');
+        }
         file << body.str() << "</svg>\n";
         const bool written = static_cast<bool>(file);
         const bool closed = output->close();
@@ -204,6 +245,7 @@ private:
         body.str({});
         defs.str({});
         clips.clear();
+        background.reset();
         return true;
     }
 
@@ -213,6 +255,10 @@ private:
     std::ostringstream defs;
     std::vector<Glimit> clips;
     std::size_t activeClip = 0;
+    std::optional<std::string> background;
+    std::vector<Gcobundl> palette = gks::makeWorkstationColorTable(gks::postScriptColorCount,
+        gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()));
+    bool grayscale;
     unsigned frame = 1;
 };
 } // namespace
@@ -229,5 +275,5 @@ std::unique_ptr<gks::Workstation> gks::openSvg(const Gconn *connection)
     {
         return {};
     }
-    return std::make_unique<SvgWorkstation>(std::move(output), numberedFileFrames(file->path));
+    return std::make_unique<SvgWorkstation>(std::move(output), numberedFileFrames(file->path), file->grayscale);
 }

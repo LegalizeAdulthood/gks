@@ -281,4 +281,48 @@ TEST_F(TestSvg, leavesTheFrameEmptyForAHiddenStroke)
 
     EXPECT_EQ(std::string::npos, capture().find("<path"));
 }
+TEST_F(TestSvg, changesThePaintForAnExistingIndex)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    Gcobundl blue{0, 0, 1};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &blue));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("stroke=\"#ff0000\""));
+    EXPECT_NE(std::string::npos, file.find("stroke=\"#0000ff\""));
+}
+
+TEST_F(TestSvg, reportsRealizedGrayscale)
+{
+    ASSERT_NO_FATAL_FAILURE(open("gray:"));
+    Gcobundl color{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &color));
+
+    EXPECT_FLOAT_EQ(0.3f, color.red);
+    EXPECT_FLOAT_EQ(color.red, color.green);
+    EXPECT_FLOAT_EQ(color.red, color.blue);
+}
+
+TEST_F(TestSvg, placesColorZeroUnderTheDrawing)
+{
+    ASSERT_NO_FATAL_FAILURE(open("gray:"));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Gcobundl blue{0, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &blue));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    const std::size_t background = file.find("width=\"500\" height=\"500\" fill=\"#1c1c1c\"");
+    ASSERT_NE(std::string::npos, background);
+    EXPECT_LT(background, file.find("<path"));
+}
 } // namespace

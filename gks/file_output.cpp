@@ -93,6 +93,16 @@ std::unique_ptr<gks::FileOutput> gks::openBinaryFile(const std::string &path, bo
     return std::make_unique<BinaryFileOutput>(path, exclusive);
 }
 
+Gcobundl gks::fileColor(Gcobundl color, bool grayscale)
+{
+    if (grayscale)
+    {
+        const Gfloat gray = 0.30f * color.red + 0.59f * color.green + 0.11f * color.blue;
+        return {gray, gray, gray};
+    }
+    return color;
+}
+
 gks::FileFrameFactory gks::numberedFileFrames(const std::string &firstPath)
 {
     return [path = std::filesystem::path(firstPath)](unsigned number)
