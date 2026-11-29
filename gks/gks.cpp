@@ -594,8 +594,10 @@ WorkstationType calcomp81WorkstationType()
 
 WorkstationType calcomp1043gtWorkstationType()
 {
-    WorkstationType type = polylineWorkstation(GWSTYPE_CALCOMP1043GT, 2, 2,
+    constexpr Gipoint size = gks::calcomp1043gtDefaultSheet.raster();
+    WorkstationType type = polylineWorkstation(GWSTYPE_CALCOMP1043GT, size.x, size.y,
         gks::openCalcomp1043gt);
+    type.description.displaySpaceSize = {GDC_METERS, gks::calcomp1043gtDefaultSheet.meters(), size};
     type.category = GOUTPUT;
     type.classification = GVECTOR;
     type.inputDevices = {};

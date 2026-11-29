@@ -1,7 +1,8 @@
-#include <gks/gks.h>
+#include <gks/calcomp1043gt.h>
 #include <gks/gkserror.h>
 
 #include <TestGKSOpen.h>
+#include <hp_test_stream.h>
 
 #include <filesystem>
 
@@ -39,5 +40,49 @@ TEST_F(TestCalcomp1043gtType, opensThroughTheWorkstationRegistry)
     {
         gclosews(40);
     }
+}
+TEST(TestCalcomp1043gtSheet, reportsTheConfiguredRaster)
+{
+    const gks::Calcomp1043gtSheet sheet{{-20, 40}, {70000, 35000}, 2032, true};
+
+    const std::unique_ptr<gks::Workstation> workstation =
+        gks::openCalcomp1043gtWithSink(std::make_unique<Hp2393aStream>(), sheet);
+
+    ASSERT_TRUE(workstation);
+    const std::optional<Gipoint> size = workstation->rasterSize();
+    ASSERT_TRUE(size);
+    EXPECT_EQ(35001, size->x);
+    EXPECT_EQ(70001, size->y);
+}
+
+TEST(TestCalcomp1043gtSheet, convertsLandscapeCoordinatesIntoPciUnits)
+{
+    const gks::Calcomp1043gtSheet sheet{{-20, 40}, {70000, 35000}, 2032, true};
+
+    const Gipoint point = sheet.pciPoint({3, 15});
+
+    EXPECT_EQ(69965, point.x);
+    EXPECT_EQ(43, point.y);
+}
+
+TEST(TestCalcomp1043gtSheet, rejectsAUsableEdgeOutsideTheIntegerRange)
+{
+    const gks::Calcomp1043gtSheet sheet{{2147483600, 0}, {100, 100}, 2032, false};
+
+    const std::unique_ptr<gks::Workstation> workstation =
+        gks::openCalcomp1043gtWithSink(std::make_unique<Hp2393aStream>(), sheet);
+
+    EXPECT_FALSE(workstation);
+}
+
+TEST_F(TestCalcomp1043gtType, reportsTheDefaultDisplaySizeInMeters)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_CALCOMP1043GT, &size));
+
+    EXPECT_EQ(GDC_METERS, size.units);
+    EXPECT_FLOAT_EQ(0.2032f, size.device.x);
+    EXPECT_FLOAT_EQ(0.254f, size.device.y);
 }
 } // namespace
