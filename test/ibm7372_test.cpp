@@ -1,4 +1,5 @@
 #include <gks/hpgl.h>
+#include <gks/stroke_text.h>
 
 #include <TestGKSOpen.h>
 #include <hp_test_stream.h>
@@ -264,5 +265,53 @@ TEST_F(TestIbm7372, returnsTheQuantizedNativeLabelAdvance)
 
     EXPECT_FLOAT_EQ(38, extent.concat.y);
 }
+
+
+TEST_F(TestIbm7372Type, advertisesTheExtendedStrokeFonts)
+{
+    Gtxfp fonts[12]{};
+    Gtxfac facilities{};
+    facilities.fp_list = fonts;
+    Gint count = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqtextfacil(GWSTYPE_IBM7372, 12, &count, &facilities));
+
+    EXPECT_TRUE(std::any_of(fonts, fonts + facilities.fps, [](const Gtxfp &font) {
+        return font.font == 9 && font.prec == GP_STROKE;
+    }));
+}
+
+class TestIbm7372Glyph : public TestIbm7372,
+    public testing::WithParamInterface<const char *> {};
+
+TEST_P(TestIbm7372Glyph, measuresTheSameStrokeFallbackItDraws)
+{
+    open();
+    stream->output.clear();
+    const gks::Text label{{20, 20}, {10, 0}, {0, 10}, GetParam(), {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+    const Gextent expected = gks::strokeTextExtent(label, false);
+    Gextent extent{};
+
+    ASSERT_TRUE(workstation->textExtent(label, coordinates, extent));
+
+    EXPECT_FLOAT_EQ(expected.concat.x, extent.concat.x);
+}
+
+TEST_P(TestIbm7372Glyph, keepsUnqualifiedBytesOutOfTheNativeLabel)
+{
+    open();
+    stream->output.clear();
+    const gks::Text label{{20, 20}, {10, 0}, {0, 10}, GetParam(), {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("LB"));
+}
+
+INSTANTIATE_TEST_SUITE_P(UnqualifiedBytes, TestIbm7372Glyph,
+    testing::Values("A\x80", "A\x03"));
 
 } // namespace
