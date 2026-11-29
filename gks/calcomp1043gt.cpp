@@ -261,7 +261,8 @@ public:
         job.outputCompleted(written);
     }
 
-    bool canClear() const override { return !job.marked(); }
+    bool canWrite() const override { return job.canWrite(); }
+    bool canClear() const override { return canWrite() && !job.marked(); }
 
     void clear(std::string &output) override
     {
@@ -278,7 +279,7 @@ public:
 
     void close(std::string &output) override
     {
-        if (job.marked() || job.pending())
+        if (canWrite() && (job.marked() || job.pending()))
         {
             lift(true, output);
             // The 906/PCI EndOfPlot code terminates the job's final record.
@@ -294,7 +295,7 @@ private:
 
     bool selectPen(Gint color, std::string &output)
     {
-        if (color <= 0 || color >= static_cast<Gint>(slots.size()))
+        if (!canWrite() || color <= 0 || color >= static_cast<Gint>(slots.size()))
         {
             return false;
         }

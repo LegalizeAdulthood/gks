@@ -464,4 +464,32 @@ TEST(TestCalcomp1043gtFile, writesTheDocumentedFramingToACapture)
     std::error_code error;
     std::filesystem::remove(path, error);
 }
+enum class PciWritePhase { Drawing, Completion };
+
+class TestCalcomp1043gtInterrupted : public TestCalcomp1043gt,
+    public testing::WithParamInterface<PciWritePhase> {};
+
+TEST_P(TestCalcomp1043gtInterrupted, refusesToSendAnyMoreBytesAfterAPartialRecord)
+{
+    open();
+    line({0, 0}, {10, 0});
+    const bool endingJob = GetParam() == PciWritePhase::Completion;
+    if (endingJob)
+    {
+        ASSERT_TRUE(workstation->update());
+    }
+    stream->acceptedBeforeFailure = 1;
+    stream->failNextWrite = true;
+    ASSERT_FALSE(endingJob ? workstation->close() : workstation->update());
+    stream->output.clear();
+
+    line({10, 0}, {20, 0});
+    const bool written = workstation->update();
+
+    EXPECT_FALSE(written);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(Phases, TestCalcomp1043gtInterrupted,
+    testing::Values(PciWritePhase::Drawing, PciWritePhase::Completion));
 } // namespace
