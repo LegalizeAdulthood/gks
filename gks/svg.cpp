@@ -3,6 +3,7 @@
 #include <gks/polyline.h>
 #include <gks/postscript.h>
 #include <gks/postscript_bounds.h>
+#include <gks/stroke_text.h>
 #include <gks/svg.h>
 
 #include <algorithm>
@@ -114,26 +115,28 @@ void writeMarkerAxes(std::ostream &out, Gint type, Gfloat radius)
     }
 }
 
-std::optional<gks::NativeText> nativeLayout(const gks::Text &text)
-{
-    if (std::any_of(text.string.begin(), text.string.end(), [](unsigned char byte)
-        { return byte >= 127; }))
-    {
-        return std::nullopt;
-    }
-    return gks::courierLayout(text);
-}
-
 void writeXmlText(std::ostream &out, std::string_view text)
 {
-    for (char byte : text)
+    for (unsigned char byte : text)
     {
         switch (byte)
         {
         case '&': out << "&amp;"; break;
         case '<': out << "&lt;"; break;
         case '>': out << "&gt;"; break;
-        default: out << byte; break;
+        case '"': out << "&quot;"; break;
+        case '\'': out << "&apos;"; break;
+        default:
+            if (byte >= 160)
+            {
+                out << static_cast<char>(0xc0 | (byte >> 6))
+                    << static_cast<char>(0x80 | (byte & 0x3f));
+            }
+            else
+            {
+                out << static_cast<char>(byte);
+            }
+            break;
         }
     }
 }
@@ -244,9 +247,17 @@ public:
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
         const Glimit *clip = text.clip ? &*text.clip : nullptr;
-        const std::optional<gks::NativeText> layout = nativeLayout(text);
+        const std::optional<gks::NativeText> layout = gks::courierLayout(text);
+        if (!layout)
+        {
+            gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &path)
+            {
+                polyline(path, transform, GLN_SOLID, text.colorIndex, 1, clip);
+            });
+            return;
+        }
         const std::optional<Glimit> bounds = clipBounds(transform, clip);
-        if (!layout || !bounds || !visibleText(*layout, text.string, transform, *bounds))
+        if (!bounds || !visibleText(*layout, text.string, transform, *bounds))
         {
             return;
         }
@@ -272,12 +283,8 @@ public:
     bool textExtent(const gks::Text &text, [[maybe_unused]] const Gtran &transform,
         Gextent &extent) const override
     {
-        const std::optional<gks::NativeText> layout = nativeLayout(text);
-        if (!layout)
-        {
-            return false;
-        }
-        extent = layout->extent();
+        const std::optional<gks::NativeText> layout = gks::courierLayout(text);
+        extent = layout ? layout->extent() : gks::strokeTextExtent(text);
         return true;
     }
 

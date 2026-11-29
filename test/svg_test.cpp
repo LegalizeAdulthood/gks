@@ -467,4 +467,47 @@ TEST_F(TestSvg, keepsInkOverhangingTheClip)
 
     EXPECT_NE(std::string::npos, capture().find(">_</text>"));
 }
+TEST_F(TestSvg, encodesLatin1AndEscapesXmlText)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint point{0.1f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "caf\351<&>\"'"));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("caf\xc3\xa9&lt;&amp;&gt;&quot;&apos;</text>"));
+}
+
+TEST_F(TestSvg, usesStrokePathsForUnsupportedNativeText)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    ASSERT_EQ(GERROR_NONE, gsettextpath(GTP_UP));
+    Gpoint point{0.25f, 0.25f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "X"));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("<path "));
+    EXPECT_EQ(std::string::npos, file.find("<text "));
+}
+
+TEST_F(TestSvg, keepsControlBytesOutOfXml)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint point{0.25f, 0.25f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "A\001B"));
+    close();
+
+    const std::string file = capture();
+    EXPECT_EQ(std::string::npos, file.find('\001'));
+    EXPECT_NE(std::string::npos, file.find("<path "));
+}
 } // namespace
