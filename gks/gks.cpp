@@ -726,6 +726,7 @@ WorkstationType tek4663WorkstationType()
     lines.max_width = 8;
     type.classification = GVECTOR;
     type.inputDevices = {};
+    type.inputDevices.locator = 1;
     return type;
 }
 

@@ -128,6 +128,7 @@ struct Connection
     bool flagging = false;
     bool duplex = false;
     bool verify = false;
+    bool locator = false;
     Gint blockSize = 0;
     char signature = 0;
     char prompt = 0;
@@ -206,6 +207,7 @@ std::optional<Connection> parseConnection(std::string_view &path)
     }
     settings.flagging = consumePrefix(path, "flagging:");
     settings.verify = consumePrefix(path, "verify:");
+    settings.locator = consumePrefix(path, "locator:");
     if (!parseBlockSize(path, settings.blockSize))
     {
         return std::nullopt;
@@ -224,8 +226,9 @@ std::optional<Connection> parseConnection(std::string_view &path)
         return std::nullopt;
     }
     settings.duplex = path.substr(0, 7) == "duplex:";
-    if (((settings.flagging || settings.verify || settings.blockSize || settings.signature || settings.prompt) && !settings.duplex)
-        || ((settings.verify || (settings.duplex && settings.change.roll)) && !settings.native))
+    if (((settings.flagging || settings.verify || settings.locator || settings.blockSize || settings.signature || settings.prompt) && !settings.duplex)
+        || ((settings.verify || settings.locator || (settings.duplex && settings.change.roll)) && !settings.native)
+        || (settings.locator && settings.blockSize))
     {
         return std::nullopt;
     }
@@ -268,9 +271,104 @@ public:
         }
         if (std::exchange(started, true))
         {
-            return true;
+            if (std::exchange(drainPanel, false))
+            {
+                return finishPanel(sink);
+            }
+            return !std::exchange(inputPromptPending, false)
+                || gks::writeTerminalBytes(sink, {&serial.prompt, 1});
         }
         return !(serial.verify || (serial.duplex && change.roll)) || verifyDevice(sink);
+    }
+
+    bool supportsRequests() const override { return serial.locator; }
+
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        if (!serial.locator || prompt.function != GFN_REQUEST_LOCATOR)
+        {
+            return;
+        }
+        const std::optional<Position> current = position.current();
+        if (prompt.initialPosition && contains(bounds(), *prompt.initialPosition))
+        {
+            emitMove(quantize(*prompt.initialPosition), output);
+        }
+        else if (current)
+        {
+            emitMove(*current, output);
+        }
+        position = {};
+        pen = {};
+        control("AG2\r", output);
+        control("K", output);
+        panel = true;
+        inputPhase = InputPhase::Waiting;
+        inputPromptPending = serial.prompt != 0;
+        inputDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    }
+
+    std::optional<gks::InputEvent> decodeInput(std::string &incoming, [[maybe_unused]] std::string &output) override
+    {
+        using gks::InputEvent;
+        using gks::InputEventKind;
+        if (inputPhase == InputPhase::Trigger)
+        {
+            inputPhase = InputPhase::Idle;
+            return InputEvent{InputEventKind::Trigger, {}};
+        }
+        if (inputPhase != InputPhase::Waiting)
+        {
+            return std::nullopt;
+        }
+        const std::optional<gks::Tek4663Reply> reply =
+            gks::takeTek4663Ascii(incoming, serial.signature, serial.ending);
+        if (!reply)
+        {
+            if (std::chrono::steady_clock::now() >= inputDeadline)
+            {
+                return InputEvent{InputEventKind::Break, {}};
+            }
+            return std::nullopt;
+        }
+        if (reply->kind != gks::Tek4663ReplyKind::Data)
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+        if (reply->tag >= 2)
+        {
+            panel = false;
+        }
+        if (reply->tag == 2)
+        {
+            inputPhase = InputPhase::Idle;
+            return InputEvent{InputEventKind::Break, {}};
+        }
+        const Gpoint point{static_cast<Gfloat>(reply->first), static_cast<Gfloat>(reply->second)};
+        if (!contains(bounds(), point))
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+        inputPhase = InputPhase::Trigger;
+        replyBytes = std::exchange(incoming, {});
+        return InputEvent{InputEventKind::Position, point};
+    }
+
+    void endInput(std::string &output) override
+    {
+        if (panel)
+        {
+            control("AG0\r", output);
+            drainPanel = true;
+            panel = false;
+        }
+        if (serial.locator)
+        {
+            control("L", output);
+        }
+        inputPhase = InputPhase::Idle;
+        position = {};
+        inputPromptPending = false;
     }
 
     void outputCompleted(bool written) override
@@ -643,7 +741,33 @@ private:
             && std::abs(y->second - (raster.y - 1)) <= 1;
     }
 
+    bool finishPanel(gks::TerminalByteSink &sink)
+    {
+        for (int count = 0; count < 3; ++count)
+        {
+            const std::optional<gks::Tek4663Reply> reply = readAscii(sink);
+            if (!reply || reply->kind != gks::Tek4663ReplyKind::Data)
+            {
+                return false;
+            }
+            if (reply->tag >= 2)
+            {
+                replyBytes.clear();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    enum class InputPhase { Idle, Waiting, Trigger };
+
     using Position = std::array<Gint, 2>;
+
+    static bool contains(const Glimit &page, Gpoint point)
+    {
+        return point.x >= page.xmin && point.x <= page.xmax
+            && point.y >= page.ymin && point.y <= page.ymax;
+    }
 
     Glimit bounds() const { return {0, raster.x - 1.0f, 0, raster.y - 1.0f}; }
 
@@ -798,6 +922,11 @@ private:
     bool started = false;
     bool graphOnWire = false;
     std::string replyBytes;
+    InputPhase inputPhase = InputPhase::Idle;
+    bool panel = false;
+    bool drainPanel = false;
+    bool inputPromptPending = false;
+    std::chrono::steady_clock::time_point inputDeadline;
     std::array<Gint, 3> slots{0, 1, 2};
     mutable gks::PlotterSheet sheet;
     mutable gks::TerminalAttribute<Gint> pen;

@@ -537,4 +537,36 @@ TEST_F(TestTek4663Serial, buildsChecksummedBlocksForAddressH)
     EXPECT_EQ("\x1b" "H(\x1b" "HBP1\x1a\x1b" "HBL0\x1a\x1b" "HX0,0\x1a\x1b" "HY8,8\x1a\x1b" "H)1538\r",
         stream->output);
 }
+
+TEST_F(TestTek4663Serial, returnsTheFirstPanelPoint)
+{
+    ASSERT_NO_FATAL_FAILURE(open("format=2:locator:duplex:"));
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+    stream->replies = {asciiBlock(100, 150, 0), asciiBlock(100, 150, 2)};
+
+    const gks::InputEvent event = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, event.kind);
+    EXPECT_EQ(100, event.position.x);
+    EXPECT_EQ(150, event.position.y);
+
+    input->end();
+}
+
+TEST_F(TestTek4663Serial, drainsTheCancellationRecord)
+{
+    ASSERT_NO_FATAL_FAILURE(open("format=2:locator:duplex:"));
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+    stream->replies = {asciiBlock(100, 150, 2)};
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_EQ("\x1b" "AAG0\x1a\x1b" "AL", stream->output);
+    EXPECT_TRUE(stream->replies.empty());
+}
 } // namespace
