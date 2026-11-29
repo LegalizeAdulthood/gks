@@ -12,7 +12,16 @@ public:
     explicit SvgWorkstation(std::unique_ptr<gks::FileOutput> output)
         : output(std::move(output)) {}
 
-    bool close() override { return output->close(); }
+    bool close() override
+    {
+        std::ostream &file = output->stream();
+        file << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"500\" height=\"500\""
+            " viewBox=\"0 0 500 500\">\n";
+        file << "</svg>\n";
+        const bool written = static_cast<bool>(file);
+        return output->close() && written;
+    }
 
 private:
     std::unique_ptr<gks::FileOutput> output;

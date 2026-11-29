@@ -139,4 +139,14 @@ TEST_F(TestSvg, rejectsAnUnopenableFile)
 
     EXPECT_EQ(GERROR_WS_CANT_OPEN, result);
 }
+TEST_F(TestSvg, writesANamespacedUtf8Document)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+
+    close();
+
+    EXPECT_EQ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"500\" height=\"500\""
+        " viewBox=\"0 0 500 500\">\n</svg>\n", capture());
+}
 } // namespace
