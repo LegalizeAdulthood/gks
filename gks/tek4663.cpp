@@ -127,7 +127,26 @@ struct Connection
     MediaChange change;
     bool flagging = false;
     bool duplex = false;
+    bool verify = false;
+    char signature = 0;
+    char prompt = 0;
+    std::string_view ending = "\r";
 };
+
+bool parseReplyCharacter(std::string_view &path, std::string_view prefix, char &value)
+{
+    if (!consumePrefix(path, prefix))
+    {
+        return true;
+    }
+    if (path.size() < 2 || path[1] != ':' || path.front() < '!' || path.front() > '~')
+    {
+        return false;
+    }
+    value = path.front();
+    path.remove_prefix(2);
+    return true;
+}
 
 std::optional<Connection> parseConnection(std::string_view &path)
 {
@@ -164,8 +183,23 @@ std::optional<Connection> parseConnection(std::string_view &path)
         return std::nullopt;
     }
     settings.flagging = consumePrefix(path, "flagging:");
+    settings.verify = consumePrefix(path, "verify:");
+    if (consumePrefix(path, "reply=cr-eot:"))
+    {
+        settings.ending = "\r\x04";
+    }
+    else if (consumePrefix(path, "reply=none:"))
+    {
+        settings.ending = {};
+    }
+    if (!parseReplyCharacter(path, "signature=", settings.signature)
+        || !parseReplyCharacter(path, "prompt=", settings.prompt))
+    {
+        return std::nullopt;
+    }
     settings.duplex = path.substr(0, 7) == "duplex:";
-    if (settings.flagging && !settings.duplex)
+    if (((settings.flagging || settings.verify || settings.signature || settings.prompt) && !settings.duplex)
+        || ((settings.verify || (settings.duplex && settings.change.roll)) && !settings.native))
     {
         return std::nullopt;
     }
@@ -177,7 +211,8 @@ class Tek4663Protocol : public gks::TerminalProtocol
 public:
     explicit Tek4663Protocol(const Connection &settings)
         : address(settings.address), raster(settings.raster), native(settings.native),
-          inks(settings.inks), circles(settings.circles), change(settings.change) {}
+          inks(settings.inks), circles(settings.circles), change(settings.change),
+          serial(settings) {}
 
     void open(std::string &output) override
     {
@@ -189,6 +224,19 @@ public:
             control("BV0\r", output);
             control("BO0\r", output);
         }
+    }
+
+    bool writeOutput(gks::TerminalByteSink &sink, std::string_view bytes) override
+    {
+        if (!gks::writeTerminalBytes(sink, bytes))
+        {
+            return false;
+        }
+        if (std::exchange(started, true))
+        {
+            return true;
+        }
+        return !(serial.verify || (serial.duplex && change.roll)) || verifyDevice(sink);
     }
 
     void outputCompleted(bool written) override
@@ -412,6 +460,81 @@ public:
     }
 
 private:
+    std::optional<gks::Tek4663Reply> readAscii(gks::TerminalByteSink &sink)
+    {
+        if (serial.prompt && replyBytes.find(',') == std::string::npos
+            && !gks::writeTerminalBytes(sink, {&serial.prompt, 1}))
+        {
+            return std::nullopt;
+        }
+        const std::chrono::steady_clock::time_point deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        do
+        {
+            if (const std::optional<gks::Tek4663Reply> reply =
+                gks::takeTek4663Ascii(replyBytes, serial.signature, serial.ending))
+            {
+                return reply;
+            }
+            std::array<char, 64> bytes{};
+            const gks::TerminalReadResult read = sink.readSome(bytes.data(), bytes.size());
+            if (read.status == gks::TerminalReadStatus::Timeout)
+            {
+                continue;
+            }
+            if (read.status != gks::TerminalReadStatus::Data || !read.count || read.count > bytes.size())
+            {
+                return std::nullopt;
+            }
+            replyBytes.append(bytes.data(), read.count);
+        } while (std::chrono::steady_clock::now() < deadline);
+        return std::nullopt;
+    }
+
+    std::optional<gks::Tek4663Reply> query(gks::TerminalByteSink &sink, std::string_view command)
+    {
+        std::string bytes;
+        control(command, bytes);
+        return gks::writeTerminalBytes(sink, bytes) ? readAscii(sink) : std::nullopt;
+    }
+
+    static bool dataTag(const std::optional<gks::Tek4663Reply> &reply, Gint tag)
+    {
+        return reply && reply->kind == gks::Tek4663ReplyKind::Data && reply->tag == tag;
+    }
+
+    bool verifyDevice(gks::TerminalByteSink &sink)
+    {
+        const std::optional<gks::Tek4663Reply> identity = query(sink, "Q");
+        if (!dataTag(identity, 2) || identity->first != 4663)
+        {
+            return false;
+        }
+        const std::optional<gks::Tek4663Reply> status = query(sink, "O0\r");
+        if (!dataTag(status, 2) || status->first < -32768 || status->first > 65535
+            || std::trunc(status->first) != status->first)
+        {
+            return false;
+        }
+        const Gint flags = static_cast<Gint>(status->first) & 0xffff;
+        const bool roll = (flags & 0x0400) != 0;
+        if ((flags & 0x8207) || (change.roll && !roll) || (change.sheet && roll))
+        {
+            return false;
+        }
+        if (!serial.verify)
+        {
+            return true;
+        }
+
+        const std::optional<gks::Tek4663Reply> x = query(sink, "CV");
+        const std::optional<gks::Tek4663Reply> y = dataTag(x, 0)
+            ? readAscii(sink) : std::nullopt;
+        return dataTag(y, 2) && x->first == 0 && y->first == 0
+            && std::abs(x->second - (raster.x - 1)) <= 1
+            && std::abs(y->second - (raster.y - 1)) <= 1;
+    }
+
     using Position = std::array<Gint, 2>;
 
     Glimit bounds() const { return {0, raster.x - 1.0f, 0, raster.y - 1.0f}; }
@@ -563,6 +686,9 @@ private:
     const std::array<Gcobundl, 3> inks;
     const bool circles;
     const MediaChange change;
+    const Connection serial;
+    bool started = false;
+    std::string replyBytes;
     std::array<Gint, 3> slots{0, 1, 2};
     mutable gks::PlotterSheet sheet;
     mutable gks::TerminalAttribute<Gint> pen;

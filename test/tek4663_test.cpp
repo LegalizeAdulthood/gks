@@ -461,4 +461,51 @@ TEST_F(TestTek4663Serial, stopsWritingWhileTheStopFlagIsUnanswered)
 
     EXPECT_TRUE(stream->output.empty());
 }
+
+std::string asciiBlock(Gint first, Gint second, Gint tag, bool endGroup = true)
+{
+    const auto field = [](Gint value) {
+        const std::string number = std::to_string(value) + ".000";
+        return std::string(10 - number.size(), ' ') + number;
+    };
+    return field(first) + ',' + field(second) + ',' + field(tag) + (endGroup ? "\r" : "");
+}
+
+TEST(TestTek4663Replies, decodesASplitSignedFormat2Record)
+{
+    const std::string wire = asciiBlock(-12, 27, 3);
+    std::string bytes = wire.substr(0, 13);
+    ASSERT_FALSE(gks::takeTek4663Ascii(bytes, 0, "\r"));
+    bytes.append(wire.substr(13));
+
+    const std::optional<gks::Tek4663Reply> reply = gks::takeTek4663Ascii(bytes, 0, "\r");
+
+    ASSERT_TRUE(reply);
+    EXPECT_EQ(gks::Tek4663ReplyKind::Data, reply->kind);
+    EXPECT_EQ(-12, reply->first);
+    EXPECT_EQ(27, reply->second);
+    EXPECT_EQ(3, reply->tag);
+}
+
+TEST_F(TestTek4663Serial, qualifiesTheConfiguredViewportAcrossTwoBlocks)
+{
+    const std::string viewport = asciiBlock(0, 4095, 0, false) + asciiBlock(0, 3022, 2);
+
+    ASSERT_NO_FATAL_FAILURE(open("format=2:verify:duplex:",
+        {asciiBlock(4663, 1537, 2), asciiBlock(0, 4800, 2), viewport}));
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b" "ACV"));
+}
+
+TEST(TestTek4663Replies, rejectsOutOfMediaInTheLiveRollProfile)
+{
+    std::unique_ptr<Hp2393aStream> stream = std::make_unique<Hp2393aStream>();
+    stream->duplex = true;
+    stream->replies = {asciiBlock(4663, 1537, 2), asciiBlock(0x8400, 4800, 2)};
+
+    const std::unique_ptr<gks::Workstation> plotter =
+        gks::openTek4663WithSink(std::move(stream), "format=2:roll=960:duplex:");
+
+    EXPECT_FALSE(plotter);
+}
 } // namespace
