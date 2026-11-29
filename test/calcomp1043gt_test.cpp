@@ -85,4 +85,37 @@ TEST_F(TestCalcomp1043gtType, reportsTheDefaultDisplaySizeInMeters)
     EXPECT_FLOAT_EQ(0.2032f, size.device.x);
     EXPECT_FLOAT_EQ(0.254f, size.device.y);
 }
+TEST(TestCalcompPciRecords, biasesCommandBytesBetweenOrcadDelimiters)
+{
+    gks::CalcompPciRecords records;
+    std::string output;
+
+    ASSERT_TRUE(records.append("\x02\x03\x04\x01", output));
+    records.flush(output);
+
+    EXPECT_EQ("\x02\"#$!\x03", output);
+}
+
+TEST(TestCalcompPciRecords, startsANewRecordBeforeAnUnfittableCommand)
+{
+    gks::CalcompPciRecords records;
+    std::string output;
+    ASSERT_TRUE(records.append(std::string(116, '\0'), output));
+
+    ASSERT_TRUE(records.append("\x04\x08", output));
+    records.flush(output);
+
+    EXPECT_EQ("\x02" + std::string(116, ' ') + "\x03\x02$(\x03", output);
+}
+
+TEST(TestCalcompPciRecords, rejectsBytesOutsideTheSixBitAlphabet)
+{
+    gks::CalcompPciRecords records;
+    std::string output;
+
+    ASSERT_FALSE(records.append("\x40", output));
+    records.flush(output);
+
+    EXPECT_TRUE(output.empty());
+}
 } // namespace

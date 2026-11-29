@@ -4,6 +4,16 @@
 
 namespace gks
 {
+class CalcompPciRecords
+{
+public:
+    bool append(std::string_view command, std::string &output);
+    void flush(std::string &output);
+
+private:
+    std::string payload;
+};
+
 struct Calcomp1043gtSheet
 {
     Gipoint origin;

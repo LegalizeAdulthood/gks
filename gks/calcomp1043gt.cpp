@@ -1,5 +1,6 @@
 #include <gks/calcomp1043gt.h>
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <limits>
@@ -55,6 +56,38 @@ public:
     void resynchronize([[maybe_unused]] std::string &output) override {}
 };
 } // namespace
+
+bool gks::CalcompPciRecords::append(std::string_view command, std::string &output)
+{
+    // Bound the host's output to 119 bytes including the OrCAD framing.
+    // This is a host limit, independent of the plotter's buffer capacity.
+    constexpr std::size_t capacity = 117;
+    if (command.size() > capacity || std::any_of(command.begin(), command.end(),
+            [](unsigned char value) { return value >= 64; }))
+    {
+        return false;
+    }
+    if (payload.size() + command.size() > capacity)
+    {
+        flush(output);
+    }
+    for (unsigned char value : command)
+    {
+        payload.push_back(static_cast<char>(0x20 + value));
+    }
+    return true;
+}
+
+void gks::CalcompPciRecords::flush(std::string &output)
+{
+    if (!payload.empty())
+    {
+        output.push_back('\x02');
+        output.append(payload);
+        output.push_back('\x03');
+        payload.clear();
+    }
+}
 
 Gpoint gks::Calcomp1043gtSheet::meters() const
 {
