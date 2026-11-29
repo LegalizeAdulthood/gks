@@ -5,6 +5,7 @@
 namespace gks
 {
 inline constexpr Gipoint tek4662Raster{4096, 2731};
+inline constexpr Gpoint tek4662PageMeters{0.381f, 0.254f};
 
 struct Tek4662Setup
 {

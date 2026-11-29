@@ -693,6 +693,7 @@ WorkstationType tek4662WorkstationType()
 {
     constexpr Gipoint size = gks::tek4662Raster;
     WorkstationType type = polylineWorkstation(GWSTYPE_TEK4662, size.x, size.y, gks::openTek4662);
+    type.description.displaySpaceSize = {GDC_METERS, gks::tek4662PageMeters, size};
     type.category = GOUTPUT;
     type.classification = GVECTOR;
     type.inputDevices = {};

@@ -75,4 +75,27 @@ TEST_F(TestTek4662Capture, rejectsAnInvalidPlotterAddress)
 
     EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
 }
+
+TEST_F(TestTek4662Type, reportsThePhysicalPageInMeters)
+{
+    Gdspsize dimensions{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_TEK4662, &dimensions));
+
+    EXPECT_EQ(GDC_METERS, dimensions.units);
+    EXPECT_FLOAT_EQ(0.381f, dimensions.device.x);
+    EXPECT_FLOAT_EQ(0.254f, dimensions.device.y);
+}
+
+TEST_F(TestTek4662Capture, opensWithInclusiveSerialEndpoints)
+{
+    openPlotter(path);
+    Gwsti transform{};
+
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wsId, &transform));
+
+    EXPECT_FLOAT_EQ(4095, transform.current.v.xmax);
+    EXPECT_FLOAT_EQ(2730, transform.current.v.ymax);
+}
+
 } // namespace
