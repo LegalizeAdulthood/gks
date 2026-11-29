@@ -1,0 +1,29 @@
+#pragma once
+
+#include <gks/gks.h>
+
+#include <iosfwd>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace gks
+{
+class FileOutput
+{
+public:
+    virtual ~FileOutput() = default;
+    virtual std::ostream &stream() = 0;
+    virtual bool close() = 0;
+};
+
+struct FileConnection
+{
+    std::string path;
+    bool landscape;
+    bool grayscale;
+};
+
+std::optional<FileConnection> fileConnection(const Gconn *connection);
+std::unique_ptr<FileOutput> openBinaryFile(const std::string &path, bool exclusive = false);
+}

@@ -22,6 +22,10 @@ add_library(gks
     tek4663_serial.cpp
     private/gks/postscript.h
     postscript.cpp
+    file_output.cpp
+    private/gks/file_output.h
+    pdf.cpp
+    private/gks/pdf.h
     postscript_bounds.cpp
     private/gks/postscript_bounds.h
     private/gks/courier_metrics.h

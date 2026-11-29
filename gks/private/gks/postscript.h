@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/file_output.h>
 #include <gks/workstation.h>
 
 #include <array>
@@ -34,13 +35,7 @@ inline constexpr Gipoint epsRaster(bool landscape)
         (landscape ? epsShortExtent : epsLongExtent) + 1 };
 }
 
-class PostScriptOutput
-{
-public:
-    virtual ~PostScriptOutput() = default;
-    virtual std::ostream &stream() = 0;
-    virtual bool close() = 0;
-};
+using PostScriptOutput = FileOutput;
 
 using PostScriptFrameFactory = std::function<std::unique_ptr<PostScriptOutput>(unsigned number)>;
 
