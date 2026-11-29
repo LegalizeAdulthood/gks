@@ -363,4 +363,38 @@ TEST_F(TestCalcomp81, clipsIndexedCellsAgainstTheOriginalGrid)
     EXPECT_EQ("F3 20/59K I 29/K H ", stream->output);
 }
 
+TEST_F(TestCalcomp81, preservesACompletedSingleSheetOnClear)
+{
+    open();
+    line({10, 20}, {30, 40});
+    stream->output.clear();
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestCalcomp81, discardsDrawingBeforeItReachesTheSheet)
+{
+    open();
+    stream->output.clear();
+    workstation->polyline({{10, 20}, {30, 40}}, units, GLN_SOLID, 1, 1, nullptr);
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ("L0,5 H F0 0/0K ", stream->output);
+}
+
+TEST_F(TestCalcomp81, doesNotAdvanceMediaOnAPlainUpdate)
+{
+    open();
+    line({10, 20}, {30, 40});
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
 } // namespace

@@ -1,6 +1,7 @@
 #include <gks/calcomp81.h>
 #include <gks/plotter_pen.h>
 #include <gks/plotter_raster.h>
+#include <gks/plotter_sheet.h>
 
 #include <algorithm>
 #include <array>
@@ -228,13 +229,34 @@ public:
         pattern.outputCompleted(written);
         labelFont.outputCompleted(written);
         labelAttributes.outputCompleted(written);
+        sheet.outputCompleted(written);
     }
 
-    void clear([[maybe_unused]] std::string &output) override {}
+    bool canClear() const override { return !sheet.marked(); }
+
+    void clear(std::string &output) override
+    {
+        if (sheet.pending())
+        {
+            output.clear();
+            resetAttributes();
+            open(output);
+        }
+    }
     void close(std::string &output) override { output.append("H F0 "); }
     void resynchronize(std::string &output) override { open(output); }
 
 private:
+    void resetAttributes()
+    {
+        position.reset();
+        pen = {};
+        pattern = {};
+        labelFont = {};
+        labelAttributes = {};
+        sheet.discard();
+    }
+
     void selectPattern(Gint lineType, std::string &output)
     {
         Gint code = 0;
@@ -251,6 +273,7 @@ private:
     }
 
     const Gipoint grid;
+    mutable gks::PlotterSheet sheet;
     gks::TerminalAttribute<Gint> pattern;
     mutable gks::TerminalAttribute<Gint> labelFont;
     mutable gks::TerminalAttribute<std::array<Gint, 3>> labelAttributes;
@@ -261,6 +284,7 @@ private:
         {
             return false;
         }
+        sheet.mark();
         if (pen.select(slots[color]))
         {
             output.append("F").append(std::to_string(slots[color])).push_back(' ');

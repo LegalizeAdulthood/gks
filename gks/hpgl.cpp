@@ -1,5 +1,6 @@
 #include <gks/hpgl.h>
 #include <gks/plotter_pen.h>
+#include <gks/plotter_sheet.h>
 #include <gks/plotter_raster.h>
 
 #include <algorithm>
@@ -331,30 +332,25 @@ public:
         solidFill.outputCompleted(written);
         penPosition.outputCompleted(written);
         outputLost = !written;
-        if (written)
-        {
-            hasInk = queuedInk || (hasInk && !queuedAdvance);
-        }
-        queuedInk = false;
-        queuedAdvance = false;
+        sheet.outputCompleted(written);
     }
 
     bool canWrite() const override { return !outputLost; }
-    bool canClear() const override { return canWrite() && (!hasInk || automaticFeed); }
+    bool canClear() const override { return canWrite() && (!sheet.marked() || automaticFeed); }
 
     void clear(std::string &output) override
     {
-        if (queuedInk)
+        if (sheet.pending())
         {
             output.clear();
             resetAttributes();
             open(output);
         }
-        if (hasInk)
+        if (sheet.marked())
         {
             output.append("PU;AF;");
             resetAttributes();
-            queuedAdvance = true;
+            sheet.advance();
         }
     }
     void close(std::string &output) override { output.append("PU;SP0;"); }
@@ -370,7 +366,7 @@ private:
         labelDirection = {};
         labelSize = {};
         solidFill = {};
-        queuedInk = false;
+        sheet.discard();
     }
 
     void shadeRectangle(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
@@ -401,7 +397,7 @@ private:
         {
             return false;
         }
-        queuedInk = true;
+        sheet.mark();
         const Gint slot = inkSlots[color];
         if (selectedPen.select(slot))
         {
@@ -433,9 +429,7 @@ private:
     const Gipoint size;
     const bool automaticFeed;
     bool outputLost = false;
-    bool hasInk = false;
-    bool queuedAdvance = false;
-    mutable bool queuedInk = false;
+    mutable gks::PlotterSheet sheet;
     gks::TerminalAttribute<Gint> linePattern;
     gks::TerminalAttribute<bool> solidFill;
     mutable gks::TerminalAttribute<bool> labelDirection;
