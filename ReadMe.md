@@ -58,6 +58,43 @@ also requires a new job. Physical verification is in slice 20.37.
 [HP 7470A Interfacing and Programming Manual](https://scruss.com/wordpress/wp-content/uploads/2014/03/HP-7470A_Graphics_Plotter-Interfacing_and_Programming_Manual.pdf)
 [NPS IBM 7371 and 7372 programming example](https://upload.wikimedia.org/wikipedia/commons/0/0b/Function_plotting_software_for_the_IBM-PC_and_IBM-7371-7372_plotters_%28IA_functionplotting00andr%29.pdf)
 
+## Tektronix 4661 calculator-bus plotter workstation
+
+Open `GWSTYPE_TEK4661` with a filename to capture the Tektronix
+21/31 calculator's Remote operations. The workstation is output
+only. It uses the documented 15 by 10 inch drawing area with
+0.005 inch steps. The default origin is at the lower left of
+that area and the default ink is black. Color index zero leaves
+paper unmarked.
+
+Optional connection prefixes go in the order
+`address=N:scale=X,Y:ink=RRGGBB:` before the filename. Each prefix
+can be omitted. The calculator address group defaults to `3`.
+Use `full` or `half` for each axis and match the plotter's panel
+settings. For example, `address=4:scale=half,full:ink=0000ff:job.txt`
+records output for a plotter with X half scale and a blue pen.
+The software uses a nominal pen spacing of two steps for wide
+lines, dashes, filled spans and cell arrays.
+
+The file starts with a header such as
+`# 4661 ADDRESS 3 SCALE FULL,FULL`. Subsequent LF-delimited records are
+`REMOTE dd` for pen operations or `REMOTE dd inches` for coordinate
+operands. The file records calculator operations for reproduction
+through a 21/31 or a compatible adapter. For manual replay, set the
+plotter origin and panel first. For each coordinate record, enter
+the operand as the calculator display value before issuing Remote
+with the indicated two digits. See the manual's worked examples
+for display normalization and the use of the retained X operand.
+
+Update transmits queued marks to the capture. Before ink is
+transmitted, clear and regeneration can replace pending marks.
+After marking or interrupted I/O, use a fresh sheet and a new job
+for replay. Close leaves the pen raised and preserves the origin.
+Live adapter signals and plotted results are covered by physical
+verification slice 20.39.
+
+[Tektronix 4661 Operator's Manual](https://w140.com/tekwiki/images/6/60/070-1804-00.pdf)
+
 ## IBM 7372 six-pen plotter workstation
 
 Open `GWSTYPE_IBM7372` with a filename for an HP-GL capture. ANSI A

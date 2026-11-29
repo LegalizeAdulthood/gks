@@ -11,7 +11,11 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <array>
+#include <cmath>
 #include <iterator>
+#include <locale>
+#include <sstream>
 
 namespace
 {
@@ -620,4 +624,145 @@ TEST_P(TestTek4661Interrupted, doesNotAppendAPenCommandOnClose)
 
 INSTANTIATE_TEST_SUITE_P(MoveAndPenRecords, TestTek4661Interrupted, testing::Values(21U, 39U));
 
+
+using PlotPosition = std::array<Gint, 2>;
+
+struct PlotStroke
+{
+    PlotPosition from;
+    PlotPosition to;
+
+    bool operator==(const PlotStroke &other) const { return from == other.from && to == other.to; }
+};
+
+void PrintTo(const PlotStroke &stroke, std::ostream *output)
+{
+    *output << testing::PrintToString(stroke.from) << " to " << testing::PrintToString(stroke.to);
+}
+
+std::optional<std::vector<PlotStroke>> decodeCalculatorCapture(const std::string &capture)
+{
+    std::istringstream input(capture);
+    std::string record;
+    if (!std::getline(input, record) || record != "# 4661 ADDRESS 3 SCALE FULL,FULL")
+    {
+        return std::nullopt;
+    }
+
+    std::vector<PlotStroke> strokes;
+    PlotPosition position{};
+    Gint xOperand = 0;
+    bool relativeX = false;
+    bool down = false;
+    bool drew = false;
+    while (std::getline(input, record))
+    {
+        std::istringstream fields(record);
+        fields.imbue(std::locale::classic());
+        std::string keyword;
+        Gint remote = 0;
+        if (!(fields >> keyword >> remote) || keyword != "REMOTE" || remote < 31 || remote > 36)
+        {
+            return std::nullopt;
+        }
+        if (remote == 33)
+        {
+            down = true;
+            drew = false;
+            continue;
+        }
+        if (remote == 34)
+        {
+            if (down && !drew)
+            {
+                strokes.push_back({position, position});
+            }
+            down = false;
+            continue;
+        }
+
+        double inches = 0;
+        if (!(fields >> inches))
+        {
+            return std::nullopt;
+        }
+        const Gint coordinate = static_cast<Gint>(std::lround(inches / 0.005));
+        if (remote == 31 || remote == 35)
+        {
+            xOperand = coordinate;
+            relativeX = remote == 35;
+            continue;
+        }
+        const PlotPosition next{
+            xOperand + (relativeX ? position[0] : 0),
+            coordinate + (remote == 36 ? position[1] : 0)};
+        if (down)
+        {
+            strokes.push_back({position, next});
+            drew = true;
+        }
+        position = next;
+    }
+    return down ? std::nullopt : std::optional<std::vector<PlotStroke>>(std::move(strokes));
+}
+
+TEST(TestTek4661CalculatorExample, retainsTheRelativeXOperandAcrossYCommands)
+{
+    // Operator's Manual, Data Input, example of absolute Y with a retained relative X.
+    const std::string example = "# 4661 ADDRESS 3 SCALE FULL,FULL\n"
+        "REMOTE 34\nREMOTE 31 0.000\nREMOTE 32 0.000\n"
+        "REMOTE 35 0.500\nREMOTE 33\nREMOTE 32 4.000\nREMOTE 32 4.500\nREMOTE 34\n";
+
+    const std::optional<std::vector<PlotStroke>> trace = decodeCalculatorCapture(example);
+
+    const std::vector<PlotStroke> expected{{{0, 0}, {100, 800}}, {{100, 800}, {200, 900}}};
+    ASSERT_TRUE(trace);
+    EXPECT_EQ(expected, *trace);
+}
+
+TEST_F(TestTek4661Gks, plotsMixedVectorsAndDotsThroughTheCalculatorProfile)
+{
+    openPlotter();
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    Gpoint segment[]{{0.1f, 0.2f}, {0.3f, 0.4f}};
+    Gpoint dot[]{{0.75f, 0.5f}};
+    Gpoint vertical[]{{0.75f, 0.5f}, {0.75f, 0.65f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, segment));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, dot));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, vertical));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::vector<PlotStroke> expected{
+        {{10, 20}, {30, 40}}, {{75, 50}, {75, 50}}, {{75, 50}, {75, 65}}};
+    const std::optional<std::vector<PlotStroke>> trace = decodeCalculatorCapture(stream->output);
+    ASSERT_TRUE(trace);
+    EXPECT_EQ(expected, *trace);
+}
+
+TEST_F(TestTek4661, leavesAPolylineTangentToTheCornerUnmarked)
+{
+    open();
+    const Gtran edge{{0, 100, 0, 100}, {-10, 90, -10, 90}};
+
+    workstation->polyline({{5, 15}, {15, 5}}, edge, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+
+TEST_F(TestTek4661, keepsThePenDownForConnectedPathsInOneBatch)
+{
+    open();
+
+    line({10, 20}, {10, 30});
+    line({10, 30}, {10, 40});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
+        "REMOTE 32 0.150\nREMOTE 32 0.200\nREMOTE 34\n", stream->output);
+}
 } // namespace

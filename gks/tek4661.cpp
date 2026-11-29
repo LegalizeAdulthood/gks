@@ -5,6 +5,7 @@
 #include <gks/polyline.h>
 #include <gks/tek4661.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <utility>
@@ -79,6 +80,13 @@ public:
     {
         const Glimit bounds = drawingBounds();
         gks::forEachClippedPolyline(devicePoints, bounds, [&](const std::vector<Gpoint> &path) {
+            const Gpoint &start = path.front();
+            if (std::none_of(path.begin() + 1, path.end(), [&](const Gpoint &point) {
+                    return point.x != start.x || point.y != start.y;
+                }))
+            {
+                return;
+            }
             gks::forEachDashedPolyline(path, lineType,
                 [&](const std::vector<Gpoint> &dash) { drawPath(dash, colorIndex, output); },
                 static_cast<Gfloat>(gks::tek4661NibSteps));
@@ -129,7 +137,7 @@ public:
             && point.y >= bounds.ymin && point.y <= bounds.ymax)
         {
             setPenUp(true, output);
-            moveTo(point, output);
+            moveTo(stepsAt(point), output);
             sheet.mark();
             setPenUp(false, output);
             setPenUp(true, output);
@@ -148,6 +156,8 @@ public:
         std::copy_n(loaded.begin() + first, count, colors);
         return gks::ColorRead::Complete;
     }
+
+    void prepareUpdate(std::string &output) override { setPenUp(true, output); }
 
     void outputCompleted(bool written) override
     {
@@ -222,17 +232,22 @@ private:
         }
     }
 
-    void moveTo(Gpoint point, std::string &output)
+    using Position = std::array<Gint, 2>;
+
+    static Position stepsAt(Gpoint point)
     {
-        const Gint x = static_cast<Gint>(std::lround(point.x));
-        const Gint y = static_cast<Gint>(std::lround(point.y));
-        if (position.select({x, y}))
+        return {static_cast<Gint>(std::lround(point.x)), static_cast<Gint>(std::lround(point.y))};
+    }
+
+    void moveTo(const Position &target, std::string &output)
+    {
+        if (position.select(target))
         {
-            if (xOperand.select(x))
+            if (xOperand.select(target[0]))
             {
-                appendCoordinate(1, x, setup.halfX, output);
+                appendCoordinate(1, target[0], setup.halfX, output);
             }
-            appendCoordinate(2, y, setup.halfY, output);
+            appendCoordinate(2, target[1], setup.halfY, output);
         }
     }
 
@@ -242,21 +257,24 @@ private:
         {
             return;
         }
-        setPenUp(true, output);
-        moveTo(path.front(), output);
+        const Position start = stepsAt(path.front());
+        if (position.current() != start)
+        {
+            setPenUp(true, output);
+            moveTo(start, output);
+        }
         sheet.mark();
         setPenUp(false, output);
         for (std::size_t index = 1; index < path.size(); ++index)
         {
-            moveTo(path[index], output);
+            moveTo(stepsAt(path[index]), output);
         }
-        setPenUp(true, output);
     }
 
     const gks::Tek4661Setup setup;
     gks::PlotterSheet sheet;
     gks::TerminalAttribute<bool> penUp;
-    gks::TerminalAttribute<std::array<Gint, 2>> position;
+    gks::TerminalAttribute<Position> position;
     gks::TerminalAttribute<Gint> xOperand;
 };
 } // namespace
