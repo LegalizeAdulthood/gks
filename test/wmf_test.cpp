@@ -131,6 +131,14 @@ protected:
         ASSERT_EQ(GERROR_NONE, status);
     }
 
+    void line(Gpoint first, Gpoint last)
+    {
+        Gpoint points[]{first, last};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
+
+    std::string successor() const { return path.substr(0, path.size() - 4) + "-2.wmf"; }
+
     void activate()
     {
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
@@ -172,6 +180,7 @@ protected:
         }
         std::error_code error;
         std::filesystem::remove(path, error);
+        std::filesystem::remove(successor(), error);
         TestGKSOpen::TearDown();
     }
 
@@ -333,6 +342,49 @@ TEST_F(TestWmf, loadsTheStandardPayloadWithoutThePlaceablePrefix)
     ASSERT_NE(nullptr, metafile);
     EXPECT_TRUE(DeleteMetaFile(metafile));
     EXPECT_EQ(bytes.size() - 22, dword(standard, 6) * 2u);
+}
+TEST_F(TestWmf, commitsOneFileForEachNonemptyFrame)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.5f, 0.5f}));
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_NO_FATAL_FAILURE(line({0.5f, 0.25f}, {0.75f, 0.25f}));
+    close();
+
+    const std::vector<DecodedRecord> first = drawingRecords(capture(), META_POLYLINE);
+    const std::vector<DecodedRecord> second = drawingRecords(capture(successor()), META_POLYLINE);
+    ASSERT_EQ(1u, first.size());
+    ASSERT_EQ(1u, second.size());
+    EXPECT_EQ(125u, word(first.front().parameters, 2));
+    EXPECT_EQ(250u, word(second.front().parameters, 2));
+}
+
+TEST_F(TestWmf, keepsTheFirstFilenameAcrossEmptyClears)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_EQ(1u, drawingRecords(capture(), META_POLYLINE).size());
+    EXPECT_FALSE(std::filesystem::exists(successor()));
+}
+
+TEST_F(TestWmf, doesNotWriteAnEmptySuccessorOnClose)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+
+    close();
+
+    EXPECT_FALSE(std::filesystem::exists(successor()));
 }
 #endif
 } // namespace
