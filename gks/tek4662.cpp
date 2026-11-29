@@ -115,6 +115,13 @@ public:
         return true;
     }
 
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform, std::string &output) override
+    {
+        gks::plotIndexedCells(array, transform, raster(), nib(),
+            [&](const std::vector<Gpoint> &span, Gint color) { drawPath(span, color, output); },
+            [&](Gpoint point, Gint color) { drawMarker(point, GMK_DOT, color, output); });
+    }
+
     bool supportsVectorFill() const override { return true; }
 
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,

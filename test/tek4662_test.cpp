@@ -348,4 +348,27 @@ TEST_P(TestTek4662Fill, drawsTheSelectedFillInterior)
 INSTANTIATE_TEST_SUITE_P(Interiors, TestTek4662Fill,
     testing::Values(GHOLLOW, GSOLID, GHATCH, GPATTERN));
 
+
+TEST_F(TestTek4662, mergesReversedInkCells)
+{
+    open();
+    const gks::CellArray cells{{{40, 60}, {10, 57}}, {3, 1}, 3, {1, 1, 0}, {}};
+
+    workstation->cellArray(cells, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(1, std::count(stream->output.begin(), stream->output.end(), graphMode));
+}
+
+TEST_F(TestTek4662, leavesPaperCellsBlank)
+{
+    open();
+    const gks::CellArray cells{{{10, 57}, {40, 60}}, {1, 1}, 1, {0}, {}};
+
+    workstation->cellArray(cells, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
 } // namespace
