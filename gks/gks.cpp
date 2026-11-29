@@ -2889,8 +2889,8 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
             }
         }
         const Gpoint &center = markers.centers[index++];
-        if (!backend.drawMarker(center, transform, clip,
-                markers.type, markers.size, markers.colorIndex, deviceRadius))
+        if (!backend.drawOrientedMarker(center, transform, clip,
+                markers.type, markers.size, markers.colorIndex, deviceRadius, markers.markerUp))
         {
             gks::forEachMarkerStroke(center, markers.type, radius, submitStroke);
         }
@@ -5063,6 +5063,7 @@ void drawTransformed(GWSState &state, RetainedPolymarker &markers,
     const Gfloat matrix[2][3], const Gtran &transform)
 {
     transformSegmentPoints(markers.centers, matrix);
+    markers.markerUp = applySegmentVector({0, 1}, matrix);
     drawPrimitive(*state.backend, markers, transform);
 }
 

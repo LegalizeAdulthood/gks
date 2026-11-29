@@ -12,6 +12,35 @@
 
 namespace
 {
+constexpr const char *markerProcedures = R"PS(
+/gksDot { newpath 0 0 3 -1 roll 0 360 arc fill } bind def
+/gksCircle { newpath 0 0 3 -1 roll 0 360 arc stroke } bind def
+/gksPlusPath {
+    dup neg 0 moveto dup 0 lineto
+    0 1 index neg moveto 0 exch lineto
+} bind def
+/gksCrossPath {
+    dup neg dup moveto dup dup lineto
+    dup neg 1 index moveto dup neg lineto
+} bind def
+/gksPlus { newpath gksPlusPath stroke } bind def
+/gksCross { newpath gksCrossPath stroke } bind def
+/gksStar { newpath dup gksPlusPath gksCrossPath stroke } bind def
+)PS";
+
+const char *markerProcedure(Gint type)
+{
+    switch (type)
+    {
+    case GMK_DOT: return "gksDot";
+    case GMK_PLUS: return "gksPlus";
+    case GMK_DIAGONAL_CROSS: return "gksCross";
+    case GMK_STAR: return "gksStar";
+    case GMK_CIRCLE: return "gksCircle";
+    default: return nullptr;
+    }
+}
+
 bool finitePoint(Gpoint point)
 {
     return std::isfinite(point.x) && std::isfinite(point.y);
@@ -65,7 +94,7 @@ public:
         body.imbue(std::locale::classic());
         body << std::setprecision(std::numeric_limits<Gfloat>::max_digits10);
         stream << "%!PS-Adobe-3.0\n%%LanguageLevel: 2\n%%Pages: (atend)\n"
-            "%%EndComments\n%%BeginProlog\n%%EndProlog\n";
+            "%%EndComments\n%%BeginProlog\n" << markerProcedures << "%%EndProlog\n";
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
@@ -94,6 +123,39 @@ public:
             writePath(body, path);
             body << "stroke\n";
         }
+    }
+
+    bool drawOrientedMarker(const Gpoint &center, const Gtran &transform,
+        const Glimit *clip, Gint type, [[maybe_unused]] Gfloat size, Gint colorIndex,
+        Gfloat deviceRadius, const Gpoint &markerUp) override
+    {
+        const char *procedure = markerProcedure(type);
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint position = gks::mapWorkstationPoint(center, transform, scale);
+        const Gfloat factor = std::hypot(markerUp.x, markerUp.y);
+        if (!procedure || !finitePoint(position) || !(factor > 0) || !std::isfinite(factor))
+        {
+            return false;
+        }
+        if (!selectClip(transform, clip))
+        {
+            return true;
+        }
+
+        selectColor(colorIndex);
+        body << "gsave\n";
+        writePoint(body, position);
+        body << " translate\n";
+        if (markerUp.x != 0 || markerUp.y < 0)
+        {
+            constexpr double degreesPerRadian = 57.29577951308232;
+            const double radians = std::atan2(-static_cast<double>(markerUp.x),
+                static_cast<double>(markerUp.y));
+            body << radians * degreesPerRadian << " rotate\n";
+        }
+        const Gfloat radius = type == GMK_DOT ? 0.5f : std::min(64.0f, deviceRadius * factor);
+        body << "1 setlinewidth\n[] 0 setdash\n" << radius << ' ' << procedure << "\ngrestore\n";
+        return true;
     }
 
     void setColor(Gint index, const Gcobundl &color) override

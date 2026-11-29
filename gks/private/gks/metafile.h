@@ -36,6 +36,7 @@ struct RetainedPolymarker
     Gint type;
     Gfloat size;
     Gint colorIndex;
+    Gpoint markerUp{0, 1};
 };
 
 using RetainedPrimitive =

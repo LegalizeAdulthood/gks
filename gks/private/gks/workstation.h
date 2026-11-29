@@ -86,6 +86,12 @@ public:
         [[maybe_unused]] const Gtran &transform, [[maybe_unused]] const Glimit *clip,
         [[maybe_unused]] Gint type, [[maybe_unused]] Gfloat size,
         [[maybe_unused]] Gint colorIndex, [[maybe_unused]] Gfloat deviceRadius) { return false; }
+    virtual bool drawOrientedMarker(const Gpoint &center, const Gtran &transform,
+        const Glimit *clip, Gint type, Gfloat size, Gint colorIndex, Gfloat deviceRadius,
+        [[maybe_unused]] const Gpoint &markerUp)
+    {
+        return drawMarker(center, transform, clip, type, size, colorIndex, deviceRadius);
+    }
     virtual std::size_t drawDotBatch([[maybe_unused]] const Gpoint *centers,
         [[maybe_unused]] std::size_t count, [[maybe_unused]] const Gtran &transform,
         [[maybe_unused]] const Glimit *clip, [[maybe_unused]] Gint colorIndex) { return 0; }

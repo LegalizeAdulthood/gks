@@ -130,9 +130,10 @@ TEST_F(TestPostScript, framesAnEmptyDocument)
 
     close();
 
-    EXPECT_EQ("%!PS-Adobe-3.0\n%%LanguageLevel: 2\n%%Pages: (atend)\n"
-        "%%EndComments\n%%BeginProlog\n%%EndProlog\n"
-        "%%Trailer\n%%Pages: 0\n%%EOF\n", capture());
+    const std::string document = capture();
+    EXPECT_EQ(0, document.find("%!PS-Adobe-3.0\n%%LanguageLevel: 2\n%%Pages: (atend)\n"
+        "%%EndComments\n%%BeginProlog\n"));
+    EXPECT_NE(std::string::npos, document.find("%%EndProlog\n%%Trailer\n%%Pages: 0\n%%EOF\n"));
 }
 
 TEST_F(TestPostScript, startsPagesOnlyForVisibleDrawing)
@@ -309,5 +310,35 @@ TEST_F(TestPostScript, returnsToASolidStroke)
     close();
 
     EXPECT_NE(std::string::npos, capture().find("[] 0 setdash\n"));
+}
+TEST_F(TestPostScript, drawsACircleUsingTheNativeMarkerProcedure)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_CIRCLE));
+    Gpoint center[]{{0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, center));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find(" gksCircle\ngrestore\n"));
+}
+
+TEST_F(TestPostScript, rotatesTheMarkerWithItsSegment)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    const Gfloat rotation[2][3]{{0, 1, 1}, {-1, 0, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(1, rotation));
+    Gpoint center[]{{0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, center));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    close();
+
+    const std::string document = capture();
+    EXPECT_NE(std::string::npos, document.find("90 rotate\n")) << document;
 }
 } // namespace
