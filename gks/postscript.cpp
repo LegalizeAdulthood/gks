@@ -137,6 +137,7 @@ struct NativeText
 std::optional<NativeText> courierLayout(const gks::Text &text)
 {
     if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+        || text.string.size() > 65535
         || text.spacing != 0 || !std::isfinite(text.expansion)
         || std::any_of(text.string.begin(), text.string.end(), [](unsigned char byte)
             { return byte < 32 || (byte >= 127 && byte < 160); }))
@@ -183,13 +184,24 @@ std::optional<NativeText> courierLayout(const gks::Text &text)
 void writeLiteral(std::ostream &out, std::string_view text)
 {
     out << '(';
+    std::size_t column = 1;
     for (unsigned char byte : text)
     {
-        if (byte == '(' || byte == ')' || byte == '\\')
+        const bool quote = byte == '(' || byte == ')' || byte == '\\';
+        const bool octal = byte < 32 || byte > 126;
+        const std::size_t length = octal ? 4 : quote ? 2 : 1;
+        // Reserve space for a continuation or the closing ") show".
+        if (column + length > 248)
+        {
+            out << "\\\n";
+            column = 0;
+        }
+        column += length;
+        if (quote)
         {
             out << '\\' << static_cast<char>(byte);
         }
-        else if (byte < 32 || byte > 126)
+        else if (octal)
         {
             out << '\\' << static_cast<char>('0' + (byte >> 6))
                 << static_cast<char>('0' + ((byte >> 3) & 7))

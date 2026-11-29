@@ -43,6 +43,23 @@ protected:
         ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
     }
 
+    static std::string wideLabel()
+    {
+        std::string label;
+        for (int glyph = 0; glyph < 48; ++glyph)
+        {
+            label += "(\\)\240";
+        }
+        return label;
+    }
+
+    void drawWideLabel()
+    {
+        ASSERT_NO_FATAL_FAILURE(useCourier());
+        Gpoint position{0.25f, 0.5f};
+        ASSERT_EQ(GERROR_NONE, gtext(&position, wideLabel().c_str()));
+    }
+
     void setViewport(Glimit viewport)
     {
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
@@ -409,5 +426,51 @@ TEST_F(TestEps, waitsForVisibleDrawingBeforePaintingTheBackground)
     close();
 
     EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 0 0 0 0\n"));
+}
+TEST_F(TestEps, keepsEpsSourceLinesWithinTheInterchangeLimit)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(drawWideLabel());
+    close();
+
+    std::istringstream contents(capture());
+    for (std::string source; std::getline(contents, source);)
+    {
+        EXPECT_LE(source.size(), 255u);
+        EXPECT_TRUE(std::all_of(source.begin(), source.end(),
+            [](unsigned char byte) { return byte >= 32 && byte <= 126; }));
+    }
+}
+
+TEST_F(TestEps, wrapsLongLiteralsBetweenEncodedBytes)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(drawWideLabel());
+    close();
+
+    const std::string document = capture();
+    constexpr std::string_view start = "\n0 0 moveto\n";
+    const std::size_t first = document.find(start);
+    ASSERT_NE(std::string::npos, first);
+    const std::size_t last = document.find(" show\n", first);
+    ASSERT_NE(std::string::npos, last);
+    std::string literal = document.substr(first + start.size(), last - first - start.size());
+    ASSERT_NE(std::string::npos, literal.find("\\\n"));
+    std::size_t split = literal.find("\\\n");
+    while (split != std::string::npos)
+    {
+        literal.erase(split, 2);
+        split = literal.find("\\\n", split);
+    }
+    std::string expected = "(";
+    for (int glyph = 0; glyph < 48; ++glyph)
+    {
+        expected += "\\(\\\\\\)\\240";
+    }
+    EXPECT_EQ(expected + ')', literal);
 }
 } // namespace
