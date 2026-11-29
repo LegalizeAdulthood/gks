@@ -84,6 +84,20 @@ public:
         });
     }
 
+    bool supportsVectorFill() const override { return true; }
+
+    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
+        std::string &output) override
+    {
+        if (area.interior != GSOLID)
+        {
+            return false;
+        }
+        gks::forEachPlotterFillSpan(area, transform, gks::tek4661NibSteps,
+            [&](const std::vector<Gpoint> &span) { polyline(span, GLN_SOLID, area.colorIndex, output, 1.0f); });
+        return true;
+    }
+
     bool supportsStrokeText() const override { return true; }
     bool usesSoftwareLineWidths() const override { return true; }
 

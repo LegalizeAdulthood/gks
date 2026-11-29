@@ -385,4 +385,76 @@ TEST_F(TestTek4661Type, reportsTheStrokeFontFacilities)
     EXPECT_EQ(GP_STROKE, fonts[0].prec);
 }
 
+
+gks::FillArea fillBox(Gflinter interior, Gint styleIndex = 1, Gint colorIndex = 1)
+{
+    return {{{10, 12}, {20, 12}, {20, 18}, {10, 18}}, {},
+        interior, styleIndex, colorIndex, {}, {}, {}, {}};
+}
+
+TEST_F(TestTek4661, fillsASolidRectangleWithPenSpacedSpans)
+{
+    open();
+    const gks::FillArea area = fillBox(GSOLID);
+
+    workstation->fillArea(area, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(0U, stream->output.find("REMOTE 31 0.050\nREMOTE 32 0.060\nREMOTE 33\n"
+        "REMOTE 31 0.100\nREMOTE 32 0.060\nREMOTE 34\n"));
+}
+
+TEST_F(TestTek4661, drawsAClosedHollowOutline)
+{
+    open();
+    const gks::FillArea area = fillBox(GHOLLOW);
+
+    workstation->fillArea(area, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.060\nREMOTE 33\n"
+        "REMOTE 31 0.100\nREMOTE 32 0.060\nREMOTE 32 0.090\n"
+        "REMOTE 31 0.050\nREMOTE 32 0.090\nREMOTE 32 0.060\nREMOTE 34\n",
+        stream->output);
+}
+
+TEST_F(TestTek4661, writesHatchPassesWithTheInstalledPen)
+{
+    open();
+    const gks::FillArea area = fillBox(GHATCH, -1);
+
+    workstation->fillArea(area, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("REMOTE 33\n"));
+}
+
+TEST_F(TestTek4661, drawsIndexedPatternInkWithThePen)
+{
+    open();
+    gks::FillArea area = fillBox(GPATTERN);
+    area.patternWidth = {4, 0};
+    area.patternHeight = {0, 4};
+    area.patternReference = {10, 12};
+    area.indexedPattern = std::make_shared<gks::IndexedPattern>(gks::IndexedPattern{{2, 1}, {0, 1}});
+
+    workstation->fillArea(area, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("REMOTE 33\n"));
+}
+
+TEST_F(TestTek4661Type, reportsIndexedPatternAsAFillInterior)
+{
+    Gflinter interiors[4]{};
+    Gflfac facilities{};
+    facilities.interiors = interiors;
+    Gint hatchCount = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqfillfacil(GWSTYPE_TEK4661, 0, &hatchCount, &facilities));
+
+    EXPECT_TRUE(std::find(interiors, interiors + facilities.n_interiors, GPATTERN)
+        != interiors + facilities.n_interiors);
+}
+
 } // namespace
