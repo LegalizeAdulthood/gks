@@ -569,4 +569,38 @@ TEST_F(TestTek4663Serial, drainsTheCancellationRecord)
     EXPECT_EQ("\x1b" "AAG0\x1a\x1b" "AL", stream->output);
     EXPECT_TRUE(stream->replies.empty());
 }
+
+TEST_F(TestTek4663Serial, requestsASampleWithoutArmingThePanel)
+{
+    ASSERT_NO_FATAL_FAILURE(open("format=2:locator-modes:duplex:"));
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GSAMPLE, GNOECHO));
+    input->selectPollDevice(GFN_REQUEST_LOCATOR);
+    stream->output.clear();
+    stream->replies = {asciiBlock(100, 150, 2)};
+
+    ASSERT_EQ(gks::InputEventKind::Position, input->poll().kind);
+
+    EXPECT_EQ("\x1b" "AM", stream->output);
+}
+
+TEST_F(TestTek4663Serial, keepsThePanelArmedForAnotherEvent)
+{
+    ASSERT_NO_FATAL_FAILURE(open("format=2:locator-modes:duplex:"));
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GEVENT, GNOECHO));
+    stream->replies = {asciiBlock(100, 150, 0), asciiBlock(120, 170, 1)};
+
+    ASSERT_EQ(gks::InputEventKind::Position, input->poll().kind);
+    ASSERT_EQ(gks::InputEventKind::Trigger, input->poll().kind);
+    const gks::InputEvent second = input->poll();
+
+    ASSERT_EQ(gks::InputEventKind::Position, second.kind);
+    EXPECT_FLOAT_EQ(120, second.position.x);
+
+    stream->replies = {asciiBlock(120, 170, 2)};
+    input->stopContinuousInput();
+}
 } // namespace

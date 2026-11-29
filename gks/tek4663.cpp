@@ -129,6 +129,7 @@ struct Connection
     bool duplex = false;
     bool verify = false;
     bool locator = false;
+    bool locatorModes = false;
     Gint blockSize = 0;
     char signature = 0;
     char prompt = 0;
@@ -207,7 +208,8 @@ std::optional<Connection> parseConnection(std::string_view &path)
     }
     settings.flagging = consumePrefix(path, "flagging:");
     settings.verify = consumePrefix(path, "verify:");
-    settings.locator = consumePrefix(path, "locator:");
+    settings.locatorModes = consumePrefix(path, "locator-modes:");
+    settings.locator = settings.locatorModes || consumePrefix(path, "locator:");
     if (!parseBlockSize(path, settings.blockSize))
     {
         return std::nullopt;
@@ -282,10 +284,28 @@ public:
     }
 
     bool supportsRequests() const override { return serial.locator; }
+    bool supportsContinuousInput() const override { return serial.locatorModes; }
+    bool staysArmedAfterTrigger() const override { return inputMode == GEVENT && panel; }
+
+    void pollInput(std::string &output) override
+    {
+        if (inputMode == GSAMPLE && inputPhase == InputPhase::Idle)
+        {
+            control("M", output);
+            inputPhase = InputPhase::Waiting;
+            inputDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+            inputPromptPending = serial.prompt != 0;
+        }
+    }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
         if (!serial.locator || prompt.function != GFN_REQUEST_LOCATOR)
+        {
+            return;
+        }
+        inputMode = prompt.mode;
+        if (inputMode == GSAMPLE)
         {
             return;
         }
@@ -300,7 +320,7 @@ public:
         }
         position = {};
         pen = {};
-        control("AG2\r", output);
+        control(inputMode == GEVENT ? "AG65535\r" : "AG2\r", output);
         control("K", output);
         panel = true;
         inputPhase = InputPhase::Waiting;
@@ -314,7 +334,8 @@ public:
         using gks::InputEventKind;
         if (inputPhase == InputPhase::Trigger)
         {
-            inputPhase = InputPhase::Idle;
+            inputPhase = inputMode == GEVENT && panel ? InputPhase::Waiting : InputPhase::Idle;
+            inputPromptPending = inputPhase == InputPhase::Waiting && serial.prompt != 0;
             return InputEvent{InputEventKind::Trigger, {}};
         }
         if (inputPhase != InputPhase::Waiting)
@@ -325,7 +346,7 @@ public:
             gks::takeTek4663Ascii(incoming, serial.signature, serial.ending);
         if (!reply)
         {
-            if (std::chrono::steady_clock::now() >= inputDeadline)
+            if (inputMode != GEVENT && std::chrono::steady_clock::now() >= inputDeadline)
             {
                 return InputEvent{InputEventKind::Break, {}};
             }
@@ -339,7 +360,7 @@ public:
         {
             panel = false;
         }
-        if (reply->tag == 2)
+        if (reply->tag == 2 && inputMode != GSAMPLE)
         {
             inputPhase = InputPhase::Idle;
             return InputEvent{InputEventKind::Break, {}};
@@ -349,8 +370,22 @@ public:
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
-        inputPhase = InputPhase::Trigger;
-        replyBytes = std::exchange(incoming, {});
+        if (inputMode == GSAMPLE)
+        {
+            if (reply->tag < 2)
+            {
+                return InputEvent{InputEventKind::Idle, {}};
+            }
+            inputPhase = InputPhase::Idle;
+        }
+        else
+        {
+            inputPhase = InputPhase::Trigger;
+            if (inputMode == GREQUEST)
+            {
+                replyBytes = std::exchange(incoming, {});
+            }
+        }
         return InputEvent{InputEventKind::Position, point};
     }
 
@@ -362,12 +397,13 @@ public:
             drainPanel = true;
             panel = false;
         }
-        if (serial.locator)
+        if (serial.locator && inputMode != GSAMPLE)
         {
             control("L", output);
         }
         inputPhase = InputPhase::Idle;
         position = {};
+        inputMode = GREQUEST;
         inputPromptPending = false;
     }
 
@@ -923,6 +959,7 @@ private:
     bool graphOnWire = false;
     std::string replyBytes;
     InputPhase inputPhase = InputPhase::Idle;
+    Gimode inputMode = GREQUEST;
     bool panel = false;
     bool drainPanel = false;
     bool inputPromptPending = false;
