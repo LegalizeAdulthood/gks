@@ -277,4 +277,27 @@ TEST_F(TestCalcomp1043gt, reportsTheStrokeTextAdvance)
 
     EXPECT_FLOAT_EQ(expected.concat.x, extent.concat.x);
 }
+TEST_F(TestCalcomp1043gt, outlinesHollowPolygons)
+{
+    open();
+    const gks::FillArea area{{{10, 10}, {20, 10}, {20, 20}}, {},
+        GHOLLOW, 1, 2, {}, {}, {}, {}};
+
+    workstation->fillArea(area, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x02$\"8**\"F*D*;**#\x03", stream->output);
+}
+
+TEST_F(TestCalcomp1043gt, omitsSolidSpansInThePaperColor)
+{
+    open();
+    const gks::FillArea area{{{10, 10}, {80, 10}, {80, 80}, {10, 80}}, {},
+        GSOLID, 1, 0, {}, {}, {}, {}};
+
+    workstation->fillArea(area, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
 } // namespace
