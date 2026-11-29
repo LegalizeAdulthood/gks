@@ -22,6 +22,17 @@ protected:
         ASSERT_EQ(GERROR_NONE, status);
     }
 
+    void line(Gpoint first, Gpoint last)
+    {
+        Gpoint points[]{first, last};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
+
+    std::string successor() const
+    {
+        return path.substr(0, path.size() - 4) + "-2.svg";
+    }
+
     void activate()
     {
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
@@ -75,6 +86,7 @@ protected:
         }
         std::error_code error;
         std::filesystem::remove(path, error);
+        std::filesystem::remove(successor(), error);
         TestGKSOpen::TearDown();
     }
 
@@ -148,5 +160,43 @@ TEST_F(TestSvg, writesANamespacedUtf8Document)
     EXPECT_EQ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"500\" height=\"500\""
         " viewBox=\"0 0 500 500\">\n</svg>\n", capture());
+}
+TEST_F(TestSvg, commitsNonemptyFramesInOrder)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.5f, 0.5f}));
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_NO_FATAL_FAILURE(line({0.5f, 0.25f}, {0.75f, 0.5f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("M125 "));
+    EXPECT_NE(std::string::npos, capture(successor()).find("M250 "));
+}
+
+TEST_F(TestSvg, doesNotConsumeANameOnAnEmptyClear)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.5f, 0.5f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("<path "));
+    EXPECT_FALSE(std::filesystem::exists(successor()));
+}
+
+TEST_F(TestSvg, doesNotWriteABlankSuccessorOnClose)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.5f, 0.5f}));
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    close();
+
+    EXPECT_FALSE(std::filesystem::exists(successor()));
 }
 } // namespace

@@ -37,7 +37,7 @@ inline constexpr Gipoint epsRaster(bool landscape)
 
 using PostScriptOutput = FileOutput;
 
-using PostScriptFrameFactory = std::function<std::unique_ptr<PostScriptOutput>(unsigned number)>;
+using PostScriptFrameFactory = FileFrameFactory;
 
 std::unique_ptr<Workstation> openEpsOutput(std::unique_ptr<PostScriptOutput> output,
     PostScriptFrameFactory nextFrame, bool landscape = false, bool grayscale = false);

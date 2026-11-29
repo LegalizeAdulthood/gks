@@ -9,7 +9,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <filesystem>
 #include <iomanip>
 #include <limits>
 #include <locale>
@@ -1019,13 +1018,7 @@ std::unique_ptr<gks::Workstation> gks::openEps(const Gconn *connection)
     {
         return {};
     }
-    gks::PostScriptFrameFactory next = [path = std::filesystem::path(file->path)](unsigned number)
-    {
-        const std::filesystem::path name = path.parent_path()
-            / (path.stem().string() + "-" + std::to_string(number) + path.extension().string());
-        return openBinaryFile(name.string(), true);
-    };
-    return openEpsOutput(openBinaryFile(file->path), std::move(next),
+    return openEpsOutput(openBinaryFile(file->path), numberedFileFrames(file->path),
         file->landscape, file->grayscale);
 }
 

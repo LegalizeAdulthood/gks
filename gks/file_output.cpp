@@ -1,6 +1,7 @@
 #include <gks/file_output.h>
 
 #include <cstdio>
+#include <filesystem>
 #include <ostream>
 #include <streambuf>
 #include <string_view>
@@ -90,4 +91,14 @@ std::optional<gks::FileConnection> gks::fileConnection(const Gconn *connection)
 std::unique_ptr<gks::FileOutput> gks::openBinaryFile(const std::string &path, bool exclusive)
 {
     return std::make_unique<BinaryFileOutput>(path, exclusive);
+}
+
+gks::FileFrameFactory gks::numberedFileFrames(const std::string &firstPath)
+{
+    return [path = std::filesystem::path(firstPath)](unsigned number)
+    {
+        const std::filesystem::path name = path.parent_path()
+            / (path.stem().string() + "-" + std::to_string(number) + path.extension().string());
+        return openBinaryFile(name.string(), true);
+    };
 }

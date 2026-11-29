@@ -2,6 +2,7 @@
 
 #include <gks/gks.h>
 
+#include <functional>
 #include <iosfwd>
 #include <memory>
 #include <optional>
@@ -17,6 +18,8 @@ public:
     virtual bool close() = 0;
 };
 
+using FileFrameFactory = std::function<std::unique_ptr<FileOutput>(unsigned number)>;
+
 struct FileConnection
 {
     std::string path;
@@ -26,4 +29,5 @@ struct FileConnection
 
 std::optional<FileConnection> fileConnection(const Gconn *connection);
 std::unique_ptr<FileOutput> openBinaryFile(const std::string &path, bool exclusive = false);
+FileFrameFactory numberedFileFrames(const std::string &firstPath);
 }
