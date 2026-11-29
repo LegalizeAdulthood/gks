@@ -111,6 +111,7 @@ bool parseSetup(std::string_view &path, gks::Tek4662Setup &setup)
     setup.modifiedUnits = consumePrefix(path, "units=modified:");
     setup.flagging = consumePrefix(path, "flagging:");
     setup.verifyPage = consumePrefix(path, "verify:");
+    setup.block = consumePrefix(path, "block:");
     if (consumePrefix(path, "reply=none:"))
     {
         setup.replyEnd = gks::Tek4662ReplyEnd::None;
@@ -144,10 +145,18 @@ public:
         {
             control("BY" + std::to_string(setup.speed) + "\r", output);
         }
+        if (setup.block)
+        {
+            control("H125\r", output);
+        }
     }
 
     bool writeOutput(gks::TerminalByteSink &sink, std::string_view bytes) override
     {
+        if (opened && setup.block)
+        {
+            return writeBlocks(sink, bytes);
+        }
         if (!gks::writeTerminalBytes(sink, bytes))
         {
             return false;
@@ -328,6 +337,53 @@ public:
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
+    bool sendBlock(gks::TerminalByteSink &sink, std::string_view payload)
+    {
+        const std::string frame = gks::frameTek4662Block(setup.address, payload);
+        for (int attempt = 0; attempt < 3; ++attempt)
+        {
+            if (!gks::writeTerminalBytes(sink, frame))
+            {
+                return false;
+            }
+            const std::optional<gks::Tek4662Reply> reply = gks::readTek4662Reply(sink, replies, setup);
+            if (!reply || !reply->messageEnd)
+            {
+                return false;
+            }
+            if (reply->kind == gks::Tek4662ReplyKind::Accepted)
+            {
+                return true;
+            }
+            if (reply->kind != gks::Tek4662ReplyKind::Rejected)
+            {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    bool writeBlocks(gks::TerminalByteSink &sink, std::string_view bytes)
+    {
+        std::string off;
+        control("F", off);
+        const bool closing = bytes.size() >= off.size()
+            && bytes.substr(bytes.size() - off.size()) == off;
+        if (closing)
+        {
+            bytes.remove_suffix(off.size());
+        }
+        bool graph = graphOnWire;
+        const std::optional<std::vector<std::string>> payloads = gks::splitTek4662Blocks(bytes, graph);
+        if (!payloads || !std::all_of(payloads->begin(), payloads->end(),
+                [&](const std::string &payload) { return sendBlock(sink, payload); }))
+        {
+            return false;
+        }
+        graphOnWire = graph;
+        return !closing || gks::writeTerminalBytes(sink, off);
+    }
+
     using Position = std::array<Gint, 2>;
 
     Gipoint raster() const { return plotterRaster(setup); }
@@ -544,6 +600,7 @@ private:
     const gks::Tek4662Setup setup;
     std::string replies;
     bool opened = false;
+    bool graphOnWire = false;
     mutable gks::PlotterSheet sheet;
     mutable gks::TerminalAttribute<Position> position;
     mutable gks::TerminalAttribute<Position> alphaSize;
@@ -567,7 +624,7 @@ std::unique_ptr<gks::Workstation> gks::openTek4662(const Gconn *connection)
         return nullptr;
     }
     const bool duplex = path.substr(0, 7) == "duplex:";
-    if (!duplex && (setup.flagging || setup.verifyPage || !isPlotterCapturePath(path)))
+    if (!duplex && (setup.flagging || setup.verifyPage || setup.block || !isPlotterCapturePath(path)))
     {
         return nullptr;
     }
@@ -581,7 +638,7 @@ std::unique_ptr<gks::Workstation> gks::openTek4662WithSink(
     {
         return nullptr;
     }
-    if (setup.verifyPage && (!sink || !sink->supportsRead()))
+    if ((setup.verifyPage || setup.block) && (!sink || !sink->supportsRead()))
     {
         return nullptr;
     }

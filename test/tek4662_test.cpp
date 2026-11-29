@@ -644,4 +644,33 @@ TEST(TestTek4662Blocks, splitsOnlyCompleteCoordinatesAtTheBlockLimit)
     EXPECT_EQ(10U, (*payloads)[2].size());
 }
 
+
+TEST_F(TestTek4662, retransmitsTheSameBlockAfterAnExplicitRejection)
+{
+    gks::Tek4662Setup setup;
+    setup.block = true;
+    open(setup, true);
+    stream->replies = {"I\r", "A\r"};
+
+    line({0, 0}, {4, 4});
+    ASSERT_TRUE(workstation->update());
+
+    const std::string frame = "\x1b" "A(\x1d `` @ `a A\x1b" "A)844\r";
+    EXPECT_EQ(frame + frame, stream->output);
+}
+
+TEST_F(TestTek4662, neverRetransmitsWithoutACompleteAcknowledgement)
+{
+    gks::Tek4662Setup setup;
+    setup.block = true;
+    open(setup, true);
+    stream->replies = {"A"};
+
+    line({0, 0}, {4, 4});
+    const bool written = workstation->update();
+
+    EXPECT_FALSE(written);
+    EXPECT_EQ(1U, std::count(stream->output.begin(), stream->output.end(), '('));
+}
+
 } // namespace
