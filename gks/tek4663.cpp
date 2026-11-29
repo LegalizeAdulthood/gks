@@ -191,21 +191,17 @@ public:
             return false;
         }
 
-        selectPen(color, output);
-        const Position target = quantize(point);
         if (circle)
         {
+            selectPen(color, output);
             selectLineMode(0, output);
-            emitMove(target, output);
+            emitMove(quantize(point), output);
             control("AC" + std::to_string(static_cast<Gint>(std::lround(radius))) + "\r", output);
             position = {};
         }
         else
         {
-            selectLineMode(3, output);
-            emitMove({target[0] == 0 ? 1 : target[0] - 1, target[1]}, output);
-            emitDraw(target, output);
-            position.select(target);
+            drawPoint(point, slots[color], output);
         }
         return true;
     }
@@ -243,6 +239,16 @@ public:
             position = {};
         }
         return true;
+    }
+
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform, std::string &output) override
+    {
+        gks::plotIndexedCells(array, transform, raster, nib,
+            [&](const std::vector<Gpoint> &span, Gint slot) {
+                drawPath(span, slot, output, GLN_SOLID, true);
+            },
+            [&](Gpoint point, Gint slot) { drawPoint(point, slot, output); },
+            [&](Gint color) { return drawableColor(color) ? slots[color] : 0; });
     }
 
     bool supportsVectorFill() const override { return true; }
@@ -296,11 +302,26 @@ private:
 
     void selectPen(Gint color, std::string &output) const
     {
-        if (pen.select(slots[color]))
+        selectPenSlot(slots[color], output);
+    }
+
+    void selectPenSlot(Gint slot, std::string &output) const
+    {
+        if (pen.select(slot))
         {
-            control("BP" + std::to_string(slots[color]) + "\r", output);
+            control("BP" + std::to_string(slot) + "\r", output);
             position = {};
         }
+    }
+
+    void drawPoint(Gpoint point, Gint slot, std::string &output)
+    {
+        selectPenSlot(slot, output);
+        selectLineMode(3, output);
+        const Position target = quantize(point);
+        emitMove({target[0] == 0 ? 1 : target[0] - 1, target[1]}, output);
+        emitDraw(target, output);
+        position.select(target);
     }
 
     void selectLineMode(Gint mode, std::string &output) const
@@ -332,7 +353,7 @@ private:
     }
 
     void drawPath(const std::vector<Gpoint> &path, Gint color, std::string &output,
-        Gint type = GLN_SOLID)
+        Gint type = GLN_SOLID, bool physicalInk = false)
     {
         if (path.size() < 2)
         {
@@ -345,7 +366,7 @@ private:
         {
             return;
         }
-        selectPen(color, output);
+        selectPenSlot(physicalInk ? color : slots[color], output);
         if (type == GLN_SOLID)
         {
             // The packed profile begins with normal solid output.

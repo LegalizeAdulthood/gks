@@ -308,4 +308,35 @@ TEST_F(TestTek4663Capture, fillsUsingPenSpacedSpans)
     const std::string bytes = capture();
     EXPECT_GE(std::count(bytes.begin(), bytes.end(), '\x1d'), 3);
 }
+
+TEST_F(TestTek4663Capture, mergesCellsRealizedByTheSamePen)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter());
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gcobundl black{0, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &black));
+    Grect rectangle{{0.1f, 0.6f}, {0.4f, 0.57f}};
+    Gidim dimensions{3, 1};
+    Gint colors[]{1, 2, 0};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+    closePlotter();
+
+    const std::string bytes = capture();
+    EXPECT_EQ(1, std::count(bytes.begin(), bytes.end(), '\x1d'));
+}
+
+TEST_F(TestTek4663Capture, leavesPaperCellsUnmarked)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter());
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Grect rectangle{{0.1f, 0.6f}, {0.4f, 0.57f}};
+    Gidim dimensions{1, 1};
+    Gint colors[]{0};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+    closePlotter();
+
+    EXPECT_EQ(format3Startup, capture());
+}
 } // namespace
