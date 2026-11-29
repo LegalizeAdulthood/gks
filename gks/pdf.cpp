@@ -108,15 +108,18 @@ void writeRectangle(std::ostream &out, const Glimit &bounds)
 class PdfWorkstation : public gks::Workstation
 {
 public:
-    PdfWorkstation(std::unique_ptr<gks::FileOutput> output, bool landscape)
-        : output(std::move(output)), writer(this->output->stream()), landscape(landscape) {}
+    PdfWorkstation(std::unique_ptr<gks::FileOutput> output, bool landscape, bool grayscale)
+        : output(std::move(output)), writer(this->output->stream()),
+          palette(gks::makeWorkstationColorTable(gks::postScriptColorCount,
+              gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()))),
+          landscape(landscape), grayscale(grayscale) {}
 
     bool ready() const { return writer.good(); }
 
     std::optional<Gipoint> rasterSize() const override { return gks::postScriptRaster(landscape); }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
+        [[maybe_unused]] Gint lineType, Gint colorIndex,
         [[maybe_unused]] Gfloat widthScale, const Glimit *clip) override
     {
         const std::optional<Glimit> bounds = clipBounds(transform, clip);
@@ -124,9 +127,21 @@ public:
         if (bounds && path.size() > 1 && gks::epsStrokeBounds(path, GLN_SOLID, 1, *bounds))
         {
             selectClip(*bounds);
+            selectColor(colorIndex, true);
             writePath(content, path);
             content << "S\n";
         }
+    }
+
+    void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
+
+    gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
+    {
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            colors[index] = realizedColor(first + static_cast<Gint>(index));
+        }
+        return gks::ColorRead::Complete;
     }
 
     bool clear([[maybe_unused]] Gclrflag flag) override { return commitPage(false); }
@@ -169,6 +184,47 @@ private:
         return usable(area) ? std::optional<Glimit>{area} : std::nullopt;
     }
 
+    Gcobundl realizedColor(Gint index) const
+    {
+        const Gcobundl color = palette[index];
+        if (grayscale)
+        {
+            const Gfloat gray = 0.30f * color.red + 0.59f * color.green + 0.11f * color.blue;
+            return {gray, gray, gray};
+        }
+        return color;
+    }
+
+    void selectColor(Gint index, bool stroke)
+    {
+        std::optional<Gcobundl> &active = stroke ? strokeColor : fillColor;
+        const Gcobundl desired = realizedColor(index);
+        if (active && active->red == desired.red && active->green == desired.green
+            && active->blue == desired.blue)
+        {
+            return;
+        }
+        active = desired;
+        emitColor(content, desired, stroke);
+    }
+
+    void emitColor(std::ostream &out, const Gcobundl &color, bool stroke) const
+    {
+        writeNumber(out, color.red);
+        if (grayscale)
+        {
+            out << (stroke ? " G\n" : " g\n");
+        }
+        else
+        {
+            out << ' ';
+            writeNumber(out, color.green);
+            out << ' ';
+            writeNumber(out, color.blue);
+            out << (stroke ? " RG\n" : " rg\n");
+        }
+    }
+
     void selectClip(const Glimit &bounds)
     {
         if (activeClip && sameLimits(*activeClip, bounds))
@@ -179,6 +235,18 @@ private:
         {
             content << "Q\n";
         }
+        else
+        {
+            const Gcobundl background = realizedColor(0);
+            if (background.red != 1 || background.green != 1 || background.blue != 1)
+            {
+                emitColor(content, background, false);
+                writeRectangle(content, canvasBounds());
+                content << " f\n";
+            }
+        }
+        strokeColor.reset();
+        fillColor.reset();
         activeClip = bounds;
         content << "q\n";
         writeRectangle(content, bounds);
@@ -216,6 +284,8 @@ private:
         pages.push_back(page);
         content.str({});
         activeClip.reset();
+        strokeColor.reset();
+        fillColor.reset();
         return writer.flush();
     }
 
@@ -239,7 +309,11 @@ private:
     std::vector<gks::PdfObject> pages;
     std::ostringstream content;
     std::optional<Glimit> activeClip;
+    std::optional<Gcobundl> strokeColor;
+    std::optional<Gcobundl> fillColor;
+    std::vector<Gcobundl> palette;
     bool landscape;
+    bool grayscale;
 };
 } // namespace
 
@@ -255,7 +329,7 @@ std::unique_ptr<gks::Workstation> gks::openPdf(const Gconn *connection)
     {
         return {};
     }
-    std::unique_ptr<PdfWorkstation> workstation = std::make_unique<PdfWorkstation>(std::move(output), file->landscape);
+    std::unique_ptr<PdfWorkstation> workstation = std::make_unique<PdfWorkstation>(std::move(output), file->landscape, file->grayscale);
     if (!workstation->ready())
     {
         return {};

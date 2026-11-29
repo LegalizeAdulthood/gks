@@ -277,4 +277,48 @@ TEST_F(TestPdf, omitsAStrokeOutsideTheClip)
 
     EXPECT_NE(std::string::npos, capture().find("/Length 0 >>"));
 }
+TEST_F(TestPdf, emitsTheNewComponentsForAnActiveIndex)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    Gcobundl blue{0, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &blue));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_EQ(1, count(file, "1 0 0 RG\n"));
+    EXPECT_EQ(1, count(file, "0 0 1 RG\n"));
+}
+
+TEST_F(TestPdf, mapsColorToGrayForStrokeAndBackground)
+{
+    ASSERT_NO_FATAL_FAILURE(open("gray:"));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Gcobundl blue{0, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &blue));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("0.11 g\n0 0 576 756 re f\n"));
+    EXPECT_NE(std::string::npos, file.find("0.3 G\n"));
+}
+
+TEST_F(TestPdf, reusesUnchangedStrokeColorInsideTheClip)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_EQ(1, count(capture(), "0 0 0 RG\n"));
+}
 } // namespace
