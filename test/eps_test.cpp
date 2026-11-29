@@ -77,9 +77,16 @@ protected:
         ASSERT_EQ(GERROR_NONE, status);
     }
 
-    std::string capture() const
+    std::string successor(unsigned number = 2) const
     {
-        std::ifstream file(path, std::ios::binary);
+        const std::filesystem::path first(path);
+        return (first.parent_path() / (first.stem().string() + "-"
+            + std::to_string(number) + first.extension().string())).string();
+    }
+
+    std::string capture(std::string_view destination = {}) const
+    {
+        std::ifstream file(destination.empty() ? path : std::string(destination), std::ios::binary);
         return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     }
 
@@ -91,6 +98,8 @@ protected:
         }
         std::error_code error;
         std::filesystem::remove(path, error);
+        std::filesystem::remove(successor(), error);
+        std::filesystem::remove(successor(3), error);
         TestGKSOpen::TearDown();
     }
 
@@ -472,5 +481,55 @@ TEST_F(TestEps, wrapsLongLiteralsBetweenEncodedBytes)
         expected += "\\(\\\\\\)\\240";
     }
     EXPECT_EQ(expected + ')', literal);
+}
+TEST_F(TestEps, clearCommitsOneIllustrationPerFile)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(setViewport({0, 100, 0, 100}));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    const std::string first = capture();
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_EQ(first, capture());
+    EXPECT_NE(std::string::npos, first.find("%%BoundingBox: 25 24 75 26\n"));
+    EXPECT_NE(std::string::npos, capture(successor()).find("%%BoundingBox: 25 74 75 76\n"));
+}
+
+TEST_F(TestEps, doesNotCreateASuccessorWithoutANewFrame)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    close();
+
+    EXPECT_FALSE(std::filesystem::exists(successor()));
+}
+
+TEST_F(TestEps, preservesAFileAtTheGeneratedName)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    {
+        std::ofstream existing(successor(), std::ios::binary);
+        existing << "prior";
+    }
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+    active = false;
+
+    const Gint status = gclosews(wsId);
+    opened = false;
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+    EXPECT_EQ("prior", capture(successor()));
 }
 } // namespace

@@ -7,7 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <fstream>
+#include <cstdio>
+#include <filesystem>
 #include <iomanip>
 #include <limits>
 #include <locale>
@@ -396,44 +397,81 @@ void writePath(std::ostream &out, const std::vector<Gpoint> &path)
     }
 }
 
-class FileOutput : public gks::PostScriptOutput
+class FileOutput : public gks::PostScriptOutput, private std::streambuf
 {
 public:
-    explicit FileOutput(const std::string &path) : output(path, std::ios::binary) {}
+    explicit FileOutput(const std::string &path, bool exclusive = false)
+        : file(std::fopen(path.c_str(), exclusive ? "wbx" : "wb")), output(this)
+    {
+        if (!file)
+        {
+            output.setstate(std::ios::failbit);
+        }
+    }
+
+    ~FileOutput() override
+    {
+        if (file)
+        {
+            close();
+        }
+    }
 
     std::ostream &stream() override { return output; }
 
     bool close() override
     {
-        output.close();
-        return static_cast<bool>(output);
+        std::FILE *closing = std::exchange(file, nullptr);
+        return closing && std::fclose(closing) == 0;
     }
 
 private:
-    std::ofstream output;
+    std::streamsize xsputn(const char *data, std::streamsize size) override
+    {
+        return file ? static_cast<std::streamsize>(
+            std::fwrite(data, 1, static_cast<std::size_t>(size), file)) : 0;
+    }
+
+    int_type overflow(int_type value) override
+    {
+        if (traits_type::eq_int_type(value, traits_type::eof()))
+        {
+            return traits_type::not_eof(value);
+        }
+        return file && std::fputc(traits_type::to_char_type(value), file) != EOF
+            ? value : traits_type::eof();
+    }
+
+    int sync() override { return file && std::fflush(file) == 0 ? 0 : -1; }
+
+    std::FILE *file;
+    std::ostream output;
 };
+
+using FrameFactory = std::function<std::unique_ptr<gks::PostScriptOutput>(unsigned number)>;
 
 class PostScriptWorkstation : public gks::Workstation
 {
 public:
     PostScriptWorkstation(std::unique_ptr<gks::PostScriptOutput> output,
-        bool landscape, bool grayscale, bool encapsulated = false)
-        : output(std::move(output)), stream(this->output->stream()),
+        bool landscape, bool grayscale, bool encapsulated = false, FrameFactory nextFrame = {})
+        : output(std::move(output)), nextFrame(std::move(nextFrame)),
           palette(gks::makeWorkstationColorTable(gks::postScriptColorCount,
               gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()))),
           landscape(landscape), grayscale(grayscale), encapsulated(encapsulated)
     {
-        stream.imbue(std::locale::classic());
+        this->output->stream().imbue(std::locale::classic());
         body.imbue(std::locale::classic());
         body << std::setprecision(std::numeric_limits<Gfloat>::max_digits10);
         if (!encapsulated)
         {
+            std::ostream &stream = this->output->stream();
             stream << "%!PS-Adobe-3.0\n%%LanguageLevel: 2\n%%Pages: (atend)\n%%BoundingBox: (atend)\n"
                 "%%EndComments\n%%BeginProlog\n" << markerProcedures << fontProcedure << "%%EndProlog\n";
         }
     }
 
-    bool ready() const { return static_cast<bool>(stream); }
+    bool ready() const { return static_cast<bool>(output->stream()); }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
@@ -699,7 +737,11 @@ public:
 
     bool clear([[maybe_unused]] Gclrflag flag) override
     {
-        return encapsulated ? clearForRegeneration() : completePage();
+        if (!encapsulated)
+        {
+            return completePage();
+        }
+        return pageBounds ? completeIllustration() : clearForRegeneration();
     }
 
     bool clearForRegeneration() override
@@ -714,8 +756,9 @@ public:
 
     bool update() override
     {
-        if (!failed)
+        if (!failed && output)
         {
+            std::ostream &stream = output->stream();
             stream.flush();
             failed = !stream;
         }
@@ -730,6 +773,7 @@ public:
         }
         if (completePage())
         {
+            std::ostream &stream = output->stream();
             stream << "%%Trailer\n%%BoundingBox: ";
             writeBounds(stream, documentBounds.value_or(Glimit{}));
             stream << "\n%%Pages: " << pages << "\n%%EOF\n";
@@ -962,7 +1006,7 @@ private:
         return true;
     }
 
-    void writeDrawing()
+    void writeDrawing(std::ostream &stream)
     {
         stream << body.str();
         if (activeClip)
@@ -984,8 +1028,22 @@ private:
 
     bool completeIllustration()
     {
+        if (!output && !pageBounds)
+        {
+            return !failed;
+        }
+        if (!failed && !output)
+        {
+            output = nextFrame ? nextFrame(pages + 1) : nullptr;
+            failed = !output || !output->stream();
+            if (!failed)
+            {
+                output->stream().imbue(std::locale::classic());
+            }
+        }
         if (!failed)
         {
+            std::ostream &stream = output->stream();
             stream << "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: ";
             writeBounds(stream, illustrationBounds());
             stream << "\n%%LanguageLevel: 2\n";
@@ -1011,14 +1069,22 @@ private:
                     writeColor(stream, *epsBackground);
                     writeBackground(stream);
                 }
-                writeDrawing();
+                writeDrawing(stream);
                 stream << "grestore\n";
             }
             stream << "end\nrestore\n%%EOF\n";
             update();
         }
-        const bool closed = output->close();
-        return !failed && closed;
+        const bool closed = output && output->close();
+        output.reset();
+        failed = failed || !closed;
+        if (failed)
+        {
+            return false;
+        }
+        ++pages;
+        resetPendingPage();
+        return true;
     }
 
     bool completePage()
@@ -1027,6 +1093,7 @@ private:
         {
             return false;
         }
+        std::ostream &stream = output->stream();
         if (!pageBounds)
         {
             resetPendingPage();
@@ -1045,7 +1112,7 @@ private:
             << "\n%%BeginPageSetup\n<< /PageSize [" << width << ' ' << height
             << "] >> setpagedevice\ngsave\n" << gks::postScriptMargin << ' '
             << gks::postScriptMargin << " translate\n0 setlinecap\n1 setlinejoin\n%%EndPageSetup\n";
-        writeDrawing();
+        writeDrawing(stream);
         stream << "grestore\nshowpage\n";
         if (!update())
         {
@@ -1074,7 +1141,7 @@ private:
     }
 
     std::unique_ptr<gks::PostScriptOutput> output;
-    std::ostream &stream;
+    FrameFactory nextFrame;
     std::ostringstream body;
     std::optional<Glimit> activeClip;
     std::optional<Glimit> pageBounds;
@@ -1155,8 +1222,14 @@ std::unique_ptr<gks::Workstation> gks::openEps(const Gconn *connection)
     {
         return {};
     }
+    FrameFactory next = [path = std::filesystem::path(file->path)](unsigned number)
+    {
+        const std::filesystem::path name = path.parent_path()
+            / (path.stem().string() + "-" + std::to_string(number) + path.extension().string());
+        return std::make_unique<FileOutput>(name.string(), true);
+    };
     return std::make_unique<PostScriptWorkstation>(std::move(output), file->landscape,
-        file->grayscale, true);
+        file->grayscale, true, std::move(next));
 }
 
 std::unique_ptr<gks::Workstation> gks::openPostScriptOutput(std::unique_ptr<PostScriptOutput> output,
