@@ -2,6 +2,7 @@
 #include <gks/pdf_writer.h>
 #include <gks/polyline.h>
 #include <gks/postscript.h>
+#include <gks/postscript_bounds.h>
 
 #include <algorithm>
 #include <charconv>
@@ -43,11 +44,65 @@ bool finitePoint(Gpoint point)
     return std::isfinite(point.x) && std::isfinite(point.y);
 }
 
+bool usable(const Glimit &limits)
+{
+    return limits.xmin < limits.xmax && limits.ymin < limits.ymax
+        && finitePoint({limits.xmin, limits.ymin}) && finitePoint({limits.xmax, limits.ymax});
+}
+
+Glimit intersect(const Glimit &left, const Glimit &right)
+{
+    return {std::max(left.xmin, right.xmin), std::min(left.xmax, right.xmax),
+        std::max(left.ymin, right.ymin), std::min(left.ymax, right.ymax)};
+}
+
+bool sameLimits(const Glimit &left, const Glimit &right)
+{
+    return left.xmin == right.xmin && left.xmax == right.xmax
+        && left.ymin == right.ymin && left.ymax == right.ymax;
+}
+
+std::vector<Gpoint> mapPath(const std::vector<Gpoint> &points, const Gtran &transform)
+{
+    const Gfloat scale = gks::workstationScale(transform);
+    std::vector<Gpoint> path;
+    path.reserve(points.size());
+    for (Gpoint point : points)
+    {
+        const Gpoint mapped = gks::mapWorkstationPoint(point, transform, scale);
+        if (!finitePoint(mapped))
+        {
+            return {};
+        }
+        path.push_back(mapped);
+    }
+    return path;
+}
+
 void writePoint(std::ostream &out, Gpoint point)
 {
     writeNumber(out, static_cast<double>(point.x));
     out << ' ';
     writeNumber(out, static_cast<double>(point.y));
+}
+
+void writePath(std::ostream &out, const std::vector<Gpoint> &path)
+{
+    writePoint(out, path.front());
+    out << " m\n";
+    for (std::size_t index = 1; index < path.size(); ++index)
+    {
+        writePoint(out, path[index]);
+        out << " l\n";
+    }
+}
+
+void writeRectangle(std::ostream &out, const Glimit &bounds)
+{
+    writePoint(out, {bounds.xmin, bounds.ymin});
+    out << ' ';
+    writePoint(out, {bounds.xmax - bounds.xmin, bounds.ymax - bounds.ymin});
+    out << " re";
 }
 
 class PdfWorkstation : public gks::Workstation
@@ -62,23 +117,16 @@ public:
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
-        [[maybe_unused]] Gfloat widthScale, [[maybe_unused]] const Glimit *clip) override
+        [[maybe_unused]] Gfloat widthScale, const Glimit *clip) override
     {
-        gks::forEachDevicePolyline(points, transform, [&](const std::vector<Gpoint> &path)
+        const std::optional<Glimit> bounds = clipBounds(transform, clip);
+        const std::vector<Gpoint> path = mapPath(points, transform);
+        if (bounds && path.size() > 1 && gks::epsStrokeBounds(path, GLN_SOLID, 1, *bounds))
         {
-            if (!std::all_of(path.begin(), path.end(), finitePoint))
-            {
-                return;
-            }
-            writePoint(content, path.front());
-            content << " m\n";
-            for (std::size_t index = 1; index < path.size(); ++index)
-            {
-                writePoint(content, path[index]);
-                content << " l\n";
-            }
+            selectClip(*bounds);
+            writePath(content, path);
             content << "S\n";
-        });
+        }
     }
 
     bool clear([[maybe_unused]] Gclrflag flag) override { return commitPage(false); }
@@ -97,6 +145,46 @@ private:
         return std::to_string(object) + " 0 R";
     }
 
+    Glimit canvasBounds() const
+    {
+        const Gipoint canvas = gks::postScriptRaster(landscape);
+        return {0, static_cast<Gfloat>(canvas.x - 1), 0, static_cast<Gfloat>(canvas.y - 1)};
+    }
+
+    std::optional<Glimit> clipBounds(const Gtran &transform, const Glimit *clip) const
+    {
+        if (!writer.good())
+        {
+            return std::nullopt;
+        }
+        const Glimit window = clip ? intersect(*clip, transform.w) : transform.w;
+        if (!usable(window))
+        {
+            return std::nullopt;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint first = gks::mapWorkstationPoint({window.xmin, window.ymin}, transform, scale);
+        const Gpoint last = gks::mapWorkstationPoint({window.xmax, window.ymax}, transform, scale);
+        const Glimit area = intersect({first.x, last.x, first.y, last.y}, canvasBounds());
+        return usable(area) ? std::optional<Glimit>{area} : std::nullopt;
+    }
+
+    void selectClip(const Glimit &bounds)
+    {
+        if (activeClip && sameLimits(*activeClip, bounds))
+        {
+            return;
+        }
+        if (activeClip)
+        {
+            content << "Q\n";
+        }
+        activeClip = bounds;
+        content << "q\n";
+        writeRectangle(content, bounds);
+        content << " W n\n";
+    }
+
     bool commitPage(bool allowBlank)
     {
         if (!writer.good())
@@ -113,7 +201,8 @@ private:
         if (!commands.empty())
         {
             const std::string margin = std::to_string(gks::postScriptMargin);
-            commands = "q\n1 0 0 1 " + margin + ' ' + margin + " cm\n" + commands + "Q\n";
+            commands = "q\n1 0 0 1 " + margin + ' ' + margin + " cm\n" + commands
+                + (activeClip ? "Q\nQ\n" : "Q\n");
         }
         const gks::PdfObject page = writer.reserveObject();
         const gks::PdfObject stream = writer.reserveObject();
@@ -126,6 +215,7 @@ private:
         }
         pages.push_back(page);
         content.str({});
+        activeClip.reset();
         return writer.flush();
     }
 
@@ -148,6 +238,7 @@ private:
     const gks::PdfObject pagesObject = writer.reserveObject();
     std::vector<gks::PdfObject> pages;
     std::ostringstream content;
+    std::optional<Glimit> activeClip;
     bool landscape;
 };
 } // namespace

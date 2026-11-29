@@ -247,4 +247,34 @@ TEST_F(TestPdf, preservesFractionsFromTheWorkstationWindow)
 
     EXPECT_NE(std::string::npos, capture().find("10.25 20.5 m\n110.25 120.5 l\n"));
 }
+TEST_F(TestPdf, restoresThePageScopeBeforeExpandingTheClip)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    Glimit narrow{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &narrow));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GNOCLIP));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("25 25 50 50 re W n\n"));
+    EXPECT_NE(std::string::npos, file.find("Q\nq\n0 0 100 100 re W n\n"));
+    EXPECT_EQ(count(file, "q\n"), count(file, "Q\n"));
+}
+
+TEST_F(TestPdf, omitsAStrokeOutsideTheClip)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(line({0.5f, 2}, {2, 0.5f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("/Length 0 >>"));
+}
 } // namespace
