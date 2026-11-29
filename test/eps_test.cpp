@@ -355,4 +355,59 @@ TEST_F(TestEps, measuresTheFallbackStrokeText)
     EXPECT_NE(std::string::npos, file.find("\nstroke\n"));
     EXPECT_EQ(std::string::npos, file.find("%%BoundingBox: 0 0 0 0\n"));
 }
+TEST_F(TestEps, omitsAFillThatMissesTheClip)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Gpoint vertices[]{{0.5f, 2}, {2, 0.5f}, {2, 2}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(3, vertices));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 0 0 0 0\n"));
+}
+
+TEST_F(TestEps, measuresAnImageWithReflectedCoordinates)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(setViewport({0, 100, 0, 100}));
+    Grect rectangle{{0.75f, 0.25f}, {0.25f, 0.75f}};
+    Gidim dimensions{2, 1};
+    Gint colors[]{2, 4};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 25 25 75 75\n"));
+}
+
+TEST_F(TestEps, paintsAndMeasuresAnExplicitBackground)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Gcobundl green{0, 1, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &green));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.5f}, {0.75f, 0.5f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("0 1 0 setrgbcolor\n0 0 543 790 rectfill\n"));
+    EXPECT_NE(std::string::npos, file.find("%%BoundingBox: 0 0 543 790\n"));
+}
+
+TEST_F(TestEps, waitsForVisibleDrawingBeforePaintingTheBackground)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Gcobundl green{0, 1, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &green));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.5f, 2}, {2, 0.5f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 0 0 0 0\n"));
+}
 } // namespace

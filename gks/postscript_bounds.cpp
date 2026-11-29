@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
+#include <set>
 
 namespace
 {
@@ -186,14 +188,23 @@ Ink joinInk(Gpoint center, Gpoint incoming, Gpoint outgoing, Gfloat radius,
     return visible(ink);
 }
 
-Ink solidStroke(const std::vector<Gpoint> &path, Gfloat radius, const Glimit &clip)
+Ink solidStroke(const std::vector<Gpoint> &path, Gfloat radius, const Glimit &clip,
+    bool closed = false)
 {
     Ink ink;
     std::optional<Gpoint> previous;
-    for (std::size_t index = 1; index < path.size(); ++index)
+    if (closed)
+    {
+        for (std::size_t offset = path.size(); offset > 1 && !previous; --offset)
+        {
+            previous = direction(path[offset - 1], path.front());
+        }
+    }
+    const std::size_t end = path.size() + (closed ? 1 : 0);
+    for (std::size_t index = 1; index < end; ++index)
     {
         const Gpoint first = path[index - 1];
-        const Gpoint last = path[index];
+        const Gpoint last = index < path.size() ? path[index] : path.front();
         const std::optional<Gpoint> unit = direction(first, last);
         if (!unit)
         {
@@ -217,10 +228,53 @@ Ink solidStroke(const std::vector<Gpoint> &path, Gfloat radius, const Glimit &cl
 std::optional<Glimit> gks::epsPolygonBounds(const std::vector<Gpoint> &path, const Glimit &clip)
 {
     const std::vector<Gpoint> clipped = clipFillContour(path, clip);
-    Ink ink;
-    for (Gpoint point : clipped)
+    if (clipped.size() < 3)
     {
-        include(ink, point);
+        return std::nullopt;
+    }
+    const Gpoint origin = clipped.front();
+    const auto distinct = std::find_if(std::next(clipped.begin()), clipped.end(),
+        [origin](Gpoint point) { return point.x != origin.x || point.y != origin.y; });
+    if (distinct == clipped.end())
+    {
+        return std::nullopt;
+    }
+    const double dx = static_cast<double>(distinct->x) - origin.x;
+    const double dy = static_cast<double>(distinct->y) - origin.y;
+    const bool spansArea = std::any_of(std::next(distinct), clipped.end(), [&](Gpoint point)
+    {
+        return dx * (static_cast<double>(point.y) - origin.y)
+            != dy * (static_cast<double>(point.x) - origin.x);
+    });
+    if (!spansArea)
+    {
+        return std::nullopt;
+    }
+
+    // Exact retraces cancel under the even-odd fill rule.
+    std::set<std::array<Gfloat, 4>> boundaries;
+    Gpoint first = clipped.back();
+    for (Gpoint last : clipped)
+    {
+        if (first.x != last.x || first.y != last.y)
+        {
+            const std::array<Gfloat, 2> from{first.x, first.y};
+            const std::array<Gfloat, 2> to{last.x, last.y};
+            const auto ends = std::minmax(from, to);
+            const std::array<Gfloat, 4> edge{
+                ends.first[0], ends.first[1], ends.second[0], ends.second[1]};
+            if (boundaries.erase(edge) == 0)
+            {
+                boundaries.insert(edge);
+            }
+        }
+        first = last;
+    }
+    Ink ink;
+    for (const std::array<Gfloat, 4> &edge : boundaries)
+    {
+        include(ink, {edge[0], edge[1]});
+        include(ink, {edge[2], edge[3]});
     }
     return visible(ink);
 }
@@ -234,6 +288,11 @@ std::optional<Glimit> gks::epsStrokeBounds(const std::vector<Gpoint> &path, Gint
         merge(ink, solidStroke(run, width / 2, clip));
     }, width);
     return ink;
+}
+
+std::optional<Glimit> gks::epsOutlineBounds(const std::vector<Gpoint> &path, const Glimit &clip)
+{
+    return solidStroke(path, 0.5f, clip, true);
 }
 
 std::optional<Glimit> gks::epsMarkerBounds(Gpoint center, Gint type, Gfloat radius,

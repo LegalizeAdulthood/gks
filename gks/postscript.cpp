@@ -516,7 +516,19 @@ public:
         {
             return;
         }
-        includeMark(pointBounds(path, area.interior == GHOLLOW ? 0.5f : 0));
+        if (encapsulated)
+        {
+            const std::optional<Glimit> ink = area.interior == GHOLLOW
+                ? gks::epsOutlineBounds(path, *activeClip) : gks::epsPolygonBounds(path, *activeClip);
+            if (!includeInk(ink))
+            {
+                return;
+            }
+        }
+        else
+        {
+            includeMark(pointBounds(path, area.interior == GHOLLOW ? 0.5f : 0));
+        }
         if (area.interior == GPATTERN && paintPattern(area, transform, path))
         {
             return;
@@ -546,9 +558,21 @@ public:
             return;
         }
 
+        const Glimit rectangle{std::min(first.x, last.x), std::max(first.x, last.x),
+            std::min(first.y, last.y), std::max(first.y, last.y)};
+        if (encapsulated)
+        {
+            const Glimit ink = intersect(rectangle, *activeClip);
+            if (!nonempty(ink) || !includeInk(ink))
+            {
+                return;
+            }
+        }
+        else
+        {
+            includeMark(rectangle);
+        }
         body << "gsave\n";
-        includeMark({std::min(first.x, last.x), std::max(first.x, last.x),
-            std::min(first.y, last.y), std::max(first.y, last.y)});
         writePoint(body, first);
         body << " translate\n";
         writePoint(body, span);
@@ -793,15 +817,26 @@ private:
             return;
         }
         activeColor = color;
-        body << color.red;
+        writeColor(body, color);
+    }
+
+    void writeColor(std::ostream &out, const Gcobundl &color) const
+    {
+        out << color.red;
         if (grayscale)
         {
-            body << " setgray\n";
+            out << " setgray\n";
         }
         else
         {
-            body << ' ' << color.green << ' ' << color.blue << " setrgbcolor\n";
+            out << ' ' << color.green << ' ' << color.blue << " setrgbcolor\n";
         }
+    }
+
+    void writeBackground(std::ostream &out) const
+    {
+        const Gipoint canvas = canvasSize();
+        out << "0 0 " << canvas.x - 1 << ' ' << canvas.y - 1 << " rectfill\n";
     }
 
     bool includeGlyphs(std::string_view text, const NativeText &layout, const Gtran &transform)
@@ -837,6 +872,15 @@ private:
         {
             return false;
         }
+        if (!pageBounds)
+        {
+            const Gcobundl color = realizedColor(0);
+            if (color.red != 1 || color.green != 1 || color.blue != 1)
+            {
+                epsBackground = color;
+                include(pageBounds, canvasBounds());
+            }
+        }
         include(pageBounds, *bounds);
         return true;
     }
@@ -855,16 +899,20 @@ private:
         return encapsulated ? gks::epsRaster(landscape) : gks::postScriptRaster(landscape);
     }
 
+    Glimit canvasBounds() const
+    {
+        const Gipoint canvas = canvasSize();
+        return {0, static_cast<Gfloat>(canvas.x - 1), 0, static_cast<Gfloat>(canvas.y - 1)};
+    }
+
     void paintBackground()
     {
         const Gcobundl color = realizedColor(0);
         if (color.red != 1 || color.green != 1 || color.blue != 1)
         {
-            const Gipoint canvas = canvasSize();
-            include(pageBounds, {0, static_cast<Gfloat>(canvas.x - 1),
-                0, static_cast<Gfloat>(canvas.y - 1)});
+            include(pageBounds, canvasBounds());
             selectColor(0);
-            body << "0 0 " << canvas.x - 1 << ' ' << canvas.y - 1 << " rectfill\n";
+            writeBackground(body);
         }
     }
 
@@ -878,9 +926,7 @@ private:
         const Gfloat scale = gks::workstationScale(transform);
         const Gpoint lower = gks::mapWorkstationPoint({window.xmin, window.ymin}, transform, scale);
         const Gpoint upper = gks::mapWorkstationPoint({window.xmax, window.ymax}, transform, scale);
-        const Gipoint canvas = canvasSize();
-        const Glimit bounds = intersect({lower.x, upper.x, lower.y, upper.y},
-            {0, static_cast<Gfloat>(canvas.x - 1), 0, static_cast<Gfloat>(canvas.y - 1)});
+        const Glimit bounds = intersect({lower.x, upper.x, lower.y, upper.y}, canvasBounds());
         if (!nonempty(bounds))
         {
             return false;
@@ -893,7 +939,7 @@ private:
         {
             body << "grestore\n";
         }
-        else
+        else if (!encapsulated)
         {
             paintBackground();
         }
@@ -948,6 +994,11 @@ private:
                 {
                     stream << gks::epsShortExtent << " 0 translate\n90 rotate\n";
                 }
+                if (epsBackground)
+                {
+                    writeColor(stream, *epsBackground);
+                    writeBackground(stream);
+                }
                 writeDrawing();
                 stream << "grestore\n";
             }
@@ -996,6 +1047,7 @@ private:
     {
         body.str({});
         pageBounds.reset();
+        epsBackground.reset();
         usesCourier = false;
         activeClip.reset();
         resetAttributes();
@@ -1015,6 +1067,7 @@ private:
     std::optional<Glimit> activeClip;
     std::optional<Glimit> pageBounds;
     std::optional<Glimit> documentBounds;
+    std::optional<Gcobundl> epsBackground;
     std::optional<Gcobundl> activeColor;
     std::optional<Gfloat> activeWidth;
     std::optional<Gint> activeLine;
