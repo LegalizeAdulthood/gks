@@ -24,6 +24,8 @@ struct Tek4662Setup
     Gcobundl ink = tek4662StandardInks[1];
     bool stationaryDot = false;
     bool option31 = false;
+    Gint firmware = 0;
+    Gint speed = 0;
     std::array<Gcobundl, 9> turretInks = tek4662TurretInks;
 };
 

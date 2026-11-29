@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <utility>
 
@@ -20,6 +21,34 @@ bool consumePrefix(std::string_view &value, std::string_view prefix)
     }
     value.remove_prefix(prefix.size());
     return true;
+}
+
+bool parseNumber(std::string_view &path, std::string_view prefix, Gint &value)
+{
+    if (!consumePrefix(path, prefix))
+    {
+        return true;
+    }
+    const std::size_t separator = path.find(':');
+    if (separator == std::string_view::npos)
+    {
+        return false;
+    }
+    const char *end = path.data() + separator;
+    const std::from_chars_result parsed = std::from_chars(path.data(), end, value);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || value < 1)
+    {
+        return false;
+    }
+    path.remove_prefix(separator + 1);
+    return true;
+}
+
+bool validSetup(const gks::Tek4662Setup &setup)
+{
+    return setup.address >= 'A' && setup.address <= 'D'
+        && (setup.speed == 0 || (setup.option31 && setup.firmware >= 5
+            && setup.speed >= 10 && setup.speed <= 570 && setup.speed % 10 == 0));
 }
 
 bool parseSetup(std::string_view &path, gks::Tek4662Setup &setup)
@@ -56,7 +85,8 @@ bool parseSetup(std::string_view &path, gks::Tek4662Setup &setup)
         }
         setup.ink = *ink;
     }
-    return setup.address >= 'A' && setup.address <= 'D';
+    return parseNumber(path, "firmware=", setup.firmware)
+        && parseNumber(path, "speed=", setup.speed) && validSetup(setup);
 }
 
 class Tek4662Protocol : public gks::TerminalProtocol
@@ -64,7 +94,14 @@ class Tek4662Protocol : public gks::TerminalProtocol
 public:
     explicit Tek4662Protocol(gks::Tek4662Setup setup) : setup(setup) {}
 
-    void open(std::string &output) override { control("E", output); }
+    void open(std::string &output) override
+    {
+        control("E", output);
+        if (setup.speed)
+        {
+            control("BY" + std::to_string(setup.speed) + "\r", output);
+        }
+    }
 
     void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint color,
         std::string &output, [[maybe_unused]] Gfloat width) override
@@ -440,7 +477,7 @@ std::unique_ptr<gks::Workstation> gks::openTek4662(const Gconn *connection)
 std::unique_ptr<gks::Workstation> gks::openTek4662WithSink(
     std::unique_ptr<TerminalByteSink> sink, Tek4662Setup setup)
 {
-    if (setup.address < 'A' || setup.address > 'D')
+    if (!validSetup(setup))
     {
         return nullptr;
     }

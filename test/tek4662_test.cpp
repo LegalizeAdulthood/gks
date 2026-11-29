@@ -425,4 +425,29 @@ TEST_F(TestTek4662, selectsTheNearestConfiguredTurretInk)
     EXPECT_EQ(0U, stream->output.find("\x1b" "ABP8\r"));
 }
 
+
+TEST_F(TestTek4662Capture, opensAnExplicitOption31SpeedProfile)
+{
+    const std::string connection = "option31:firmware=5:speed=230:" + path;
+
+    openPlotter(connection);
+
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+    opened = false;
+
+    std::ifstream capture(path, std::ios::binary);
+    const std::string output{std::istreambuf_iterator<char>(capture), std::istreambuf_iterator<char>()};
+    EXPECT_NE(std::string::npos, output.find("\x1b" "ABY230\r"));
+}
+
+TEST_F(TestTek4662Capture, rejectsAnOutOfRangeTurretSpeed)
+{
+    const std::string connection = "option31:firmware=5:speed=580:" + path;
+
+    const Gint status = gopenws(wsId, connection.c_str(), GWSTYPE_TEK4662);
+    opened = status == GERROR_NONE;
+
+    EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
+}
+
 } // namespace
