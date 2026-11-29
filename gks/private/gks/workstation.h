@@ -115,6 +115,7 @@ public:
     virtual bool readPixels([[maybe_unused]] Gipoint upperLeft,
         [[maybe_unused]] Gipoint dimensions, [[maybe_unused]] Gint *colors,
         [[maybe_unused]] std::size_t stride) const { return false; }
+    virtual void setViewport([[maybe_unused]] const Glimit &viewport) {}
     virtual bool clear(Gclrflag flag) { return true; }
     // Report the new client size when a backing surface was resized.
     virtual bool prepareRegeneration([[maybe_unused]] Gipoint &newSize) { return true; }

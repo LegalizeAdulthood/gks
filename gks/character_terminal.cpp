@@ -565,6 +565,8 @@ public:
         protocol->setColor(index, color, pending);
     }
 
+    void setViewport(const Glimit &viewport) override { protocol->setViewport(viewport); }
+
     bool clear(Gclrflag flag) override
     {
         if (flag == GCONDITIONALLY && !hasDrawing)

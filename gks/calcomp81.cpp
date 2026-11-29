@@ -92,7 +92,8 @@ std::optional<CalcompLabel> realizeLabel(const gks::Text &text, const Gtran &tra
 class Calcomp81Protocol : public gks::TerminalProtocol
 {
 public:
-    explicit Calcomp81Protocol(Gipoint grid) : grid(grid) {}
+    Calcomp81Protocol(Gipoint grid, gks::Calcomp81Media media)
+        : grid(grid), media(media), viewportWidth(grid.x - 1.0f) {}
 
     void open(std::string &output) override
     {
@@ -232,7 +233,12 @@ public:
         sheet.outputCompleted(written);
     }
 
-    bool canClear() const override { return !sheet.marked(); }
+    void setViewport(const Glimit &viewport) override
+    {
+        viewportWidth = viewport.xmax - viewport.xmin;
+    }
+
+    bool canClear() const override { return !sheet.marked() || feedDistance() > 0; }
 
     void clear(std::string &output) override
     {
@@ -242,11 +248,44 @@ public:
             resetAttributes();
             open(output);
         }
+        if (sheet.marked())
+        {
+            advanceFrame(output);
+        }
     }
-    void close(std::string &output) override { output.append("H F0 "); }
+
+    void close(std::string &output) override
+    {
+        if ((sheet.marked() || sheet.pending()) && feedDistance() > 0)
+        {
+            advanceFrame(output);
+        }
+        output.append("H F0 ");
+    }
     void resynchronize(std::string &output) override { open(output); }
 
 private:
+    Gint feedDistance() const
+    {
+        switch (media)
+        {
+        case gks::Calcomp81Media::RollA4:
+        case gks::Calcomp81Media::RollA3:
+            return static_cast<Gint>(std::lround((grid.x - 1) / 100.0f)) + 3;
+        case gks::Calcomp81Media::RollViewport:
+            return static_cast<Gint>(std::lround(viewportWidth / 100.0f));
+        default:
+            return 0;
+        }
+    }
+
+    void advanceFrame(std::string &output)
+    {
+        output.append("H F0 F0 0/0K U").append(std::to_string(feedDistance())).push_back(' ');
+        resetAttributes();
+        sheet.advance();
+    }
+
     void resetAttributes()
     {
         position.reset();
@@ -273,6 +312,8 @@ private:
     }
 
     const Gipoint grid;
+    const gks::Calcomp81Media media;
+    Gfloat viewportWidth;
     mutable gks::PlotterSheet sheet;
     gks::TerminalAttribute<Gint> pattern;
     mutable gks::TerminalAttribute<Gint> labelFont;
@@ -355,5 +396,5 @@ std::unique_ptr<gks::Workstation> gks::openCalcomp81WithSink(
     std::unique_ptr<TerminalByteSink> sink, Calcomp81Media media)
 {
     const Gipoint grid = calcomp81Grid(media);
-    return openCharacterTerminal(std::move(sink), std::make_unique<Calcomp81Protocol>(grid), grid);
+    return openCharacterTerminal(std::move(sink), std::make_unique<Calcomp81Protocol>(grid, media), grid);
 }

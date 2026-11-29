@@ -1,6 +1,7 @@
 #include <gks/calcomp81.h>
 
 #include <TestGKSOpen.h>
+#include <error.h>
 #include <hp_test_stream.h>
 
 #include <gtest/gtest.h>
@@ -13,6 +14,38 @@
 namespace
 {
 class TestCalcomp81Type : public TestGKSOpen {};
+
+class TestCalcomp81Gks : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 26;
+    Hp2393aStream *stream = nullptr;
+
+    void openPlotter(gks::Calcomp81Media media)
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            return gks::openCalcomp81WithSink(std::move(sink), media);
+        });
+        const Gint opened = gopenws(wsId, nullptr, GWSTYPE_CALCOMP81);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, opened);
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (stream)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+};
 
 TEST_F(TestCalcomp81Type, registersAnOutputOnlyWorkstation)
 {
@@ -395,6 +428,70 @@ TEST_F(TestCalcomp81, doesNotAdvanceMediaOnAPlainUpdate)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_TRUE(stream->output.empty());
+}
+
+struct RollCase
+{
+    gks::Calcomp81Media media;
+    Gfloat width;
+    const char *advance;
+};
+
+void PrintTo(const RollCase &roll, std::ostream *output)
+{
+    *output << roll.advance;
+}
+
+class TestCalcomp81Roll : public TestCalcomp81, public testing::WithParamInterface<RollCase> {};
+
+TEST_P(TestCalcomp81Roll, parksAndAdvancesOneCompletedFrame)
+{
+    const RollCase &roll = GetParam();
+    open(roll.media);
+    workstation->setViewport({20, 20 + roll.width, 0, 100});
+    line({10, 20}, {30, 40});
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ(roll.advance, stream->output);
+}
+
+INSTANTIATE_TEST_SUITE_P(Feeds, TestCalcomp81Roll, testing::Values(
+    RollCase{gks::Calcomp81Media::RollA4, 700, "H F0 F0 0/0K U22 "},
+    RollCase{gks::Calcomp81Media::RollA3, 700, "H F0 F0 0/0K U37 "},
+    RollCase{gks::Calcomp81Media::RollViewport, 700, "H F0 F0 0/0K U7 "}));
+
+TEST_F(TestCalcomp81, advancesACompletedRollFrameOnClose)
+{
+    open(gks::Calcomp81Media::RollA4);
+    line({10, 20}, {30, 40});
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_EQ("H F0 F0 0/0K U22 H F0 ", stream->output);
+}
+
+TEST_F(TestCalcomp81Gks, advancesUsingTheCompletedViewportBeforeReplay)
+{
+    openPlotter(gks::Calcomp81Media::RollViewport);
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit oldViewport{0, 700, 0, 700};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &oldViewport));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Gpoint points[]{{0.1f, 0.1f}, {0.2f, 0.2f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    Glimit newViewport{0, 900, 0, 900};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &newViewport));
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    EXPECT_EQ(0, stream->output.find("H F0 F0 0/0K U7 "));
+    EXPECT_NE(std::string::npos, stream->output.find("90/90K I 180/180K"));
 }
 
 } // namespace

@@ -173,6 +173,7 @@ public:
         [[maybe_unused]] std::string &output) {}
     virtual void setColor([[maybe_unused]] Gint index, [[maybe_unused]] const Gcobundl &color,
         [[maybe_unused]] std::string &output) {}
+    virtual void setViewport([[maybe_unused]] const Glimit &viewport) {}
     virtual bool canWrite() const { return true; }
     virtual bool canClear() const { return true; }
     virtual void clear(std::string &output) = 0;

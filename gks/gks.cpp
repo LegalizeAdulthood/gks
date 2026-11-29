@@ -2497,6 +2497,7 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     }
     state.transform.request.v = state.deviceViewport;
     state.transform.current.v = state.deviceViewport;
+    state.backend->setViewport(state.deviceViewport);
 
     g_gksState.openWs[g_gksState.numOpenWs++] = wsId;
     if (g_opState == GGKOP)
@@ -2613,6 +2614,7 @@ static bool workstationNeedsRegeneration(const GWSState &state)
 static void commitWorkstationTransform(GWSState &state)
 {
     state.transform.current = state.transform.request;
+    state.backend->setViewport(state.transform.current.v);
     state.transform.wstus = GNOTPENDING;
     state.redrawNeeded = false;
 }
