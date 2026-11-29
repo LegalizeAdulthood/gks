@@ -47,6 +47,7 @@ bool parseNumber(std::string_view &path, std::string_view prefix, Gint &value)
 bool validSetup(const gks::Tek4662Setup &setup)
 {
     return setup.address >= 'A' && setup.address <= 'D'
+        && (!setup.modifiedUnits || (setup.option31 && setup.firmware >= 5))
         && (setup.speed == 0 || (setup.option31 && setup.firmware >= 5
             && setup.speed >= 10 && setup.speed <= 570 && setup.speed % 10 == 0));
 }
@@ -85,8 +86,17 @@ bool parseSetup(std::string_view &path, gks::Tek4662Setup &setup)
         }
         setup.ink = *ink;
     }
-    return parseNumber(path, "firmware=", setup.firmware)
-        && parseNumber(path, "speed=", setup.speed) && validSetup(setup);
+    if (!parseNumber(path, "firmware=", setup.firmware) || !parseNumber(path, "speed=", setup.speed))
+    {
+        return false;
+    }
+    setup.modifiedUnits = consumePrefix(path, "units=modified:");
+    return validSetup(setup);
+}
+
+Gipoint plotterRaster(const gks::Tek4662Setup &setup)
+{
+    return setup.modifiedUnits ? Gipoint{3001, 2001} : gks::tek4662Raster;
 }
 
 class Tek4662Protocol : public gks::TerminalProtocol
@@ -97,6 +107,10 @@ public:
     void open(std::string &output) override
     {
         control("E", output);
+        if (setup.modifiedUnits)
+        {
+            control("BV3\r", output);
+        }
         if (setup.speed)
         {
             control("BY" + std::to_string(setup.speed) + "\r", output);
@@ -240,12 +254,13 @@ public:
 private:
     using Position = std::array<Gint, 2>;
 
-    static Gipoint raster() { return gks::tek4662Raster; }
-    static Gint nib() { return gks::tek4662Nib; }
+    Gipoint raster() const { return plotterRaster(setup); }
+    Gint nib() const { return setup.modifiedUnits ? 2 : gks::tek4662Nib; }
 
-    static Glimit bounds()
+    Glimit bounds() const
     {
-        return {0, gks::tek4662Raster.x - 1.0f, 0, gks::tek4662Raster.y - 1.0f};
+        const Gipoint size = raster();
+        return {0, size.x - 1.0f, 0, size.y - 1.0f};
     }
 
     static bool contains(const Glimit &clip, Gpoint point)
@@ -482,5 +497,5 @@ std::unique_ptr<gks::Workstation> gks::openTek4662WithSink(
         return nullptr;
     }
     return openCharacterTerminal(std::move(sink), std::make_unique<Tek4662Protocol>(setup),
-        tek4662Raster);
+        plotterRaster(setup));
 }

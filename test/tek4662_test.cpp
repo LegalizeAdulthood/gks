@@ -450,4 +450,26 @@ TEST_F(TestTek4662Capture, rejectsAnOutOfRangeTurretSpeed)
     EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
 }
 
+
+TEST_F(TestTek4662Capture, opensAQualifiedModifiedGrid)
+{
+    openPlotter("option31:firmware=5:units=modified:" + path);
+    Gwsti transform{};
+
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wsId, &transform));
+
+    EXPECT_FLOAT_EQ(3000, transform.current.v.xmax);
+    EXPECT_FLOAT_EQ(2000, transform.current.v.ymax);
+}
+
+TEST_F(TestTek4662Capture, requiresQualifiedFirmwareForModifiedUnits)
+{
+    const std::string connection = "option31:firmware=4:units=modified:" + path;
+
+    const Gint status = gopenws(wsId, connection.c_str(), GWSTYPE_TEK4662);
+    opened = status == GERROR_NONE;
+
+    EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
+}
+
 } // namespace

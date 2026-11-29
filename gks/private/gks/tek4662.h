@@ -26,6 +26,7 @@ struct Tek4662Setup
     bool option31 = false;
     Gint firmware = 0;
     Gint speed = 0;
+    bool modifiedUnits = false;
     std::array<Gcobundl, 9> turretInks = tek4662TurretInks;
 };
 
