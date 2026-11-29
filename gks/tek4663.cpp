@@ -1,5 +1,6 @@
 #include <gks/tek4663.h>
 #include <gks/plotter_capture.h>
+#include <gks/plotter_pen.h>
 #include <gks/tek_coordinates.h>
 #include <gks/polyline.h>
 
@@ -81,8 +82,8 @@ std::optional<Gipoint> parsePage(std::string_view &path)
 class Tek4663Protocol : public gks::TerminalProtocol
 {
 public:
-    Tek4663Protocol(char address, Gipoint raster, bool native)
-        : address(address), raster(raster), native(native) {}
+    Tek4663Protocol(char address, Gipoint raster, bool native, std::array<Gcobundl, 3> inks)
+        : address(address), raster(raster), native(native), inks(inks) {}
 
     void open(std::string &output) override
     {
@@ -96,21 +97,48 @@ public:
         }
     }
 
-    void outputCompleted(bool written) override { position.outputCompleted(written); }
+    void outputCompleted(bool written) override
+    {
+        position.outputCompleted(written);
+        pen.outputCompleted(written);
+    }
+
+    void setColor(Gint index, const Gcobundl &color, [[maybe_unused]] std::string &output) override
+    {
+        if (drawableColor(index))
+        {
+            slots[index] = gks::nearestPlotterInk(color, inks);
+        }
+    }
+
+    gks::ColorRead realizedColors(Gint first, std::size_t count, Gcobundl *colors) const override
+    {
+        if (first < 0 || first > static_cast<Gint>(slots.size())
+            || count > slots.size() - static_cast<std::size_t>(first))
+        {
+            return gks::ColorRead::Failed;
+        }
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            colors[index] = inks[slots[first + index]];
+        }
+        return gks::ColorRead::Complete;
+    }
 
     void resynchronize(std::string &output) override
     {
         position = {};
+        pen = {};
         open(output);
     }
 
     void polyline(const std::vector<Gpoint> &points, [[maybe_unused]] Gint lineType,
         Gint color, std::string &output, [[maybe_unused]] Gfloat width) override
     {
-        if (color == 1)
+        if (drawableColor(color))
         {
             gks::forEachClippedPolyline(points, bounds(), [&](const std::vector<Gpoint> &path) {
-                drawPath(path, output);
+                drawPath(path, color, output);
             });
         }
     }
@@ -127,7 +155,18 @@ private:
         return {static_cast<Gint>(std::lround(point.x)), static_cast<Gint>(std::lround(point.y))};
     }
 
-    void drawPath(const std::vector<Gpoint> &path, std::string &output)
+    static bool drawableColor(Gint color) { return color > 0 && color < 3; }
+
+    void selectPen(Gint color, std::string &output) const
+    {
+        if (pen.select(slots[color]))
+        {
+            control("BP" + std::to_string(slots[color]) + "\r", output);
+            position = {};
+        }
+    }
+
+    void drawPath(const std::vector<Gpoint> &path, Gint color, std::string &output)
     {
         if (path.size() < 2)
         {
@@ -140,6 +179,7 @@ private:
         {
             return;
         }
+        selectPen(color, output);
         if (position.select(start))
         {
             emitMove(start, output);
@@ -192,6 +232,9 @@ private:
     const char address;
     const Gipoint raster;
     const bool native;
+    const std::array<Gcobundl, 3> inks;
+    std::array<Gint, 3> slots{0, 1, 2};
+    mutable gks::TerminalAttribute<Gint> pen;
     mutable gks::TerminalAttribute<Position> position;
 };
 } // namespace
@@ -214,10 +257,22 @@ std::unique_ptr<gks::Workstation> gks::openTek4663(const Gconn *connection)
     {
         consumePrefix(path, "format=3:");
     }
+    std::array<Gcobundl, 3> inks = tek4663Inks;
+    if (consumePrefix(path, "pens="))
+    {
+        const std::optional<Gcobundl> first = consumePlotterInk(path, ',');
+        const std::optional<Gcobundl> second = consumePlotterInk(path, ':');
+        if (!first || !second)
+        {
+            return nullptr;
+        }
+        inks[1] = *first;
+        inks[2] = *second;
+    }
     if (!raster || !isPlotterCapturePath(path))
     {
         return nullptr;
     }
     return openCharacterTerminal(openTerminalByteStream(path.data()),
-        std::make_unique<Tek4663Protocol>(address, *raster, native), raster);
+        std::make_unique<Tek4663Protocol>(address, *raster, native, inks), raster);
 }

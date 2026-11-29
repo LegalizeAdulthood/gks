@@ -141,7 +141,7 @@ TEST_F(TestTek4663Capture, writesAConnectedFormat3Path)
     ASSERT_EQ(GERROR_NONE, gpolyline(3, line));
     closePlotter();
 
-    EXPECT_EQ(std::string(format3Startup) + "\x1d" " \x60\x60 @ \x60""a A \x60""b B", capture());
+    EXPECT_EQ(std::string(format3Startup) + "\x1b" "ABP1\x1a\x1d" " \x60\x60 @ \x60""a A \x60""b B", capture());
 }
 
 TEST_F(TestTek4663Capture, startsDisconnectedPathsWithPenUp)
@@ -169,5 +169,36 @@ TEST_F(TestTek4663Capture, writesAddressedNativeVectors)
     closePlotter();
 
     EXPECT_NE(std::string::npos, capture().find("\x1b" "AX4,8\x1a\x1b" "AY20,24\x1a"));
+}
+
+TEST_F(TestTek4663Capture, selectsTheSecondPenOnlyOnce)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter());
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    Gpoint first[]{{0.04f, 0.04f}, {0.08f, 0.08f}};
+    Gpoint second[]{{0.12f, 0.12f}, {0.16f, 0.16f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, first));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, second));
+    closePlotter();
+
+    const std::string bytes = capture();
+    const std::string_view pen = "\x1b" "ABP2\x1a";
+    const std::size_t selection = bytes.find(pen);
+    ASSERT_NE(std::string::npos, selection);
+    EXPECT_EQ(std::string::npos, bytes.find(pen, selection + 1));
+}
+
+TEST_F(TestTek4663Capture, realizesAnInkUsingBothLoadedPens)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("pens=ff0000,0000ff:"));
+    Gcobundl requested{0.1f, 0, 0.9f};
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &requested));
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 1, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(1, realized.blue);
 }
 } // namespace
