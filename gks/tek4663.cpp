@@ -306,12 +306,13 @@ public:
     {
         const bool locator = prompt.function == GFN_REQUEST_LOCATOR;
         stroke = prompt.function == GFN_REQUEST_STROKE && prompt.mode == GREQUEST;
-        if (!serial.locator || (!locator && !stroke))
+        if (!canWrite() || !serial.locator || (!locator && !stroke))
         {
             return;
         }
         remainingPoints = stroke && prompt.pointLimit > 0 ? std::min(prompt.pointLimit, 64) : 64;
         inputMode = prompt.mode;
+        inputPartial = false;
         if (inputMode == GSAMPLE)
         {
             return;
@@ -354,14 +355,17 @@ public:
             gks::takeTek4663Ascii(incoming, serial.signature, serial.ending);
         if (!reply)
         {
+            inputPartial = !incoming.empty();
             if (inputMode != GEVENT && std::chrono::steady_clock::now() >= inputDeadline)
             {
                 return InputEvent{InputEventKind::Break, {}};
             }
             return std::nullopt;
         }
+        inputPartial = false;
         if (reply->kind != gks::Tek4663ReplyKind::Data)
         {
+            outputCompleted(false);
             return InputEvent{InputEventKind::Failed, {}};
         }
         if (reply->tag >= 2)
@@ -376,6 +380,7 @@ public:
         const Gpoint point{static_cast<Gfloat>(reply->first), static_cast<Gfloat>(reply->second)};
         if (!contains(bounds(), point))
         {
+            outputCompleted(false);
             return InputEvent{InputEventKind::Failed, {}};
         }
         if (inputMode == GSAMPLE)
@@ -404,6 +409,15 @@ public:
 
     void endInput(std::string &output) override
     {
+        if (inputPartial || (inputMode == GSAMPLE && inputPhase == InputPhase::Waiting))
+        {
+            outputCompleted(false);
+        }
+        if (!canWrite())
+        {
+            replyBytes.clear();
+            return;
+        }
         if (panel)
         {
             control("AG0\r", output);
@@ -469,7 +483,7 @@ public:
     void polyline(const std::vector<Gpoint> &points, Gint lineType,
         Gint color, std::string &output, Gfloat width) override
     {
-        if (!drawableColor(color))
+        if (!canWrite() || !drawableColor(color))
         {
             return;
         }
@@ -539,7 +553,7 @@ public:
         {
             return false;
         }
-        if (output && drawableColor(text.colorIndex))
+        if (output && canWrite() && drawableColor(text.colorIndex))
         {
             selectPen(text.colorIndex, *output);
             emitMove(label->origin, *output);
@@ -605,7 +619,8 @@ public:
                 });
             });
     }
-    bool canClear() const override { return !sheet.marked(); }
+    bool canWrite() const override { return sheet.canWrite(); }
+    bool canClear() const override { return canWrite() && !sheet.marked(); }
 
     void clear(std::string &output) override
     {
@@ -625,6 +640,10 @@ public:
 
     void close(std::string &output) override
     {
+        if (!canWrite())
+        {
+            return;
+        }
         if (sheet.marked() || sheet.pending())
         {
             emitMove(position.current().value_or(Position{0, 0}), output);
@@ -886,7 +905,7 @@ private:
     void drawPath(const std::vector<Gpoint> &path, Gint color, std::string &output,
         Gint type = GLN_SOLID, bool physicalInk = false)
     {
-        if (path.size() < 2)
+        if (!canWrite() || path.size() < 2 || !drawableColor(color))
         {
             return;
         }
@@ -978,6 +997,7 @@ private:
     bool panel = false;
     bool drainPanel = false;
     bool inputPromptPending = false;
+    bool inputPartial = false;
     std::chrono::steady_clock::time_point inputDeadline;
     std::array<Gint, 3> slots{0, 1, 2};
     mutable gks::PlotterSheet sheet;

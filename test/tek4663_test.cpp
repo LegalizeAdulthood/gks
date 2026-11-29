@@ -654,4 +654,50 @@ TEST_F(TestTek4663Serial, restrictsContinuousModesToLocator)
 
     EXPECT_EQ(GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE, result);
 }
+
+TEST_F(TestTek4663Serial, blocksLaterWritesAfterAnInterruptedVector)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    stream->failNextWrite = true;
+    line({0, 0}, {8, 8});
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    line({10, 10}, {16, 16});
+    const bool accepted = workstation->update();
+
+    EXPECT_FALSE(accepted);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestTek4663Serial, refusesClearAfterALostBlockAcknowledgement)
+{
+    ASSERT_NO_FATAL_FAILURE(open("format=2:block=128:duplex:"));
+    line({0, 0}, {8, 8});
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestTek4663Serial, blocksOutputAfterAnIncompletePanelReply)
+{
+    ASSERT_NO_FATAL_FAILURE(open("format=2:locator:duplex:"));
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+    stream->replies = {"   100."};
+    ASSERT_EQ(gks::InputEventKind::Closed, input->read().kind);
+    stream->output.clear();
+
+    input->end();
+    line({10, 10}, {16, 16});
+    const bool accepted = workstation->update();
+
+    EXPECT_FALSE(accepted);
+    EXPECT_TRUE(stream->output.empty());
+}
 } // namespace
