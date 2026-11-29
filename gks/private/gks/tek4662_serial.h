@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gks/character_terminal.h>
+#include <gks/tek4662.h>
 
 #include <algorithm>
 #include <array>
@@ -9,6 +9,21 @@
 
 namespace gks
 {
+enum class Tek4662ReplyKind { Invalid, Accepted, Rejected, Point, Status, Size };
+
+struct Tek4662Reply
+{
+    Tek4662ReplyKind kind;
+    Gint first = 0;
+    Gint second = 0;
+    bool penDown = false;
+    bool messageEnd = true;
+};
+
+std::optional<Tek4662Reply> takeTek4662Reply(std::string &bytes, const Tek4662Setup &setup);
+std::optional<Tek4662Reply> readTek4662Reply(TerminalByteSink &sink, std::string &bytes,
+    const Tek4662Setup &setup);
+
 class Tek4662FlaggedSink : public TerminalByteSink
 {
 public:

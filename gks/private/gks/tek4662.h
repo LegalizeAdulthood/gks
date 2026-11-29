@@ -19,6 +19,8 @@ inline constexpr std::array<Gcobundl, 9> tek4662TurretInks{{
     {1, 1, 0}, {0, 1, 1}, {1, 0, 1}, {0.5f, 0.5f, 0.5f}
 }};
 
+enum class Tek4662ReplyEnd { None, Cr, CrEot };
+
 struct Tek4662Setup
 {
     char address = 'A';
@@ -29,6 +31,10 @@ struct Tek4662Setup
     Gint speed = 0;
     bool modifiedUnits = false;
     bool flagging = false;
+    bool verifyPage = false;
+    char signature = 0;
+    char prompt = 0;
+    Tek4662ReplyEnd replyEnd = Tek4662ReplyEnd::Cr;
     std::chrono::milliseconds timeout{30000};
     std::array<Gcobundl, 9> turretInks = tek4662TurretInks;
 };

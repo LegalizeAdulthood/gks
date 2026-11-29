@@ -46,6 +46,21 @@ bool parseNumber(std::string_view &path, std::string_view prefix, Gint &value)
     return true;
 }
 
+bool parseReplyCharacter(std::string_view &path, std::string_view prefix, char &value)
+{
+    if (!consumePrefix(path, prefix))
+    {
+        return true;
+    }
+    if (path.size() < 2 || path[1] != ':' || path.front() < '!' || path.front() > '~')
+    {
+        return false;
+    }
+    value = path.front();
+    path.remove_prefix(2);
+    return true;
+}
+
 bool validSetup(const gks::Tek4662Setup &setup)
 {
     return setup.address >= 'A' && setup.address <= 'D'
@@ -95,7 +110,17 @@ bool parseSetup(std::string_view &path, gks::Tek4662Setup &setup)
     }
     setup.modifiedUnits = consumePrefix(path, "units=modified:");
     setup.flagging = consumePrefix(path, "flagging:");
-    return validSetup(setup);
+    setup.verifyPage = consumePrefix(path, "verify:");
+    if (consumePrefix(path, "reply=none:"))
+    {
+        setup.replyEnd = gks::Tek4662ReplyEnd::None;
+    }
+    else if (consumePrefix(path, "reply=cr-eot:"))
+    {
+        setup.replyEnd = gks::Tek4662ReplyEnd::CrEot;
+    }
+    return parseReplyCharacter(path, "signature=", setup.signature)
+        && parseReplyCharacter(path, "prompt=", setup.prompt) && validSetup(setup);
 }
 
 Gipoint plotterRaster(const gks::Tek4662Setup &setup)
@@ -119,6 +144,29 @@ public:
         {
             control("BY" + std::to_string(setup.speed) + "\r", output);
         }
+    }
+
+    bool writeOutput(gks::TerminalByteSink &sink, std::string_view bytes) override
+    {
+        if (!gks::writeTerminalBytes(sink, bytes))
+        {
+            return false;
+        }
+        if (std::exchange(opened, true) || !setup.verifyPage)
+        {
+            return true;
+        }
+        std::string query;
+        control("Q", query);
+        if (!gks::writeTerminalBytes(sink, query))
+        {
+            return false;
+        }
+        const std::optional<gks::Tek4662Reply> reply = gks::readTek4662Reply(sink, replies, setup);
+        return reply && reply->kind == gks::Tek4662ReplyKind::Size && reply->messageEnd
+            && reply->first == (15 << 8) + 10
+            && ((reply->second & 0x8000) != 0) == setup.option31
+            && (!setup.firmware || (reply->second & 15) == setup.firmware);
     }
 
     void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint color,
@@ -494,6 +542,8 @@ private:
     }
 
     const gks::Tek4662Setup setup;
+    std::string replies;
+    bool opened = false;
     mutable gks::PlotterSheet sheet;
     mutable gks::TerminalAttribute<Position> position;
     mutable gks::TerminalAttribute<Position> alphaSize;
@@ -517,7 +567,7 @@ std::unique_ptr<gks::Workstation> gks::openTek4662(const Gconn *connection)
         return nullptr;
     }
     const bool duplex = path.substr(0, 7) == "duplex:";
-    if (!duplex && (setup.flagging || !isPlotterCapturePath(path)))
+    if (!duplex && (setup.flagging || setup.verifyPage || !isPlotterCapturePath(path)))
     {
         return nullptr;
     }
@@ -528,6 +578,10 @@ std::unique_ptr<gks::Workstation> gks::openTek4662WithSink(
     std::unique_ptr<TerminalByteSink> sink, Tek4662Setup setup)
 {
     if (!validSetup(setup))
+    {
+        return nullptr;
+    }
+    if (setup.verifyPage && (!sink || !sink->supportsRead()))
     {
         return nullptr;
     }

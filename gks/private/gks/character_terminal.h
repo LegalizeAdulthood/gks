@@ -88,6 +88,10 @@ class TerminalProtocol
 {
 public:
     virtual ~TerminalProtocol() = default;
+    virtual bool writeOutput(TerminalByteSink &sink, std::string_view bytes)
+    {
+        return writeTerminalBytes(sink, bytes);
+    }
     virtual void prepareUpdate([[maybe_unused]] std::string &output) {}
     virtual void outputCompleted([[maybe_unused]] bool written) {}
     virtual void open(std::string &output) = 0;

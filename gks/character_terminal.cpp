@@ -596,7 +596,7 @@ public:
         }
         prepareOutput();
         protocol->prepareUpdate(pending);
-        const bool written = gks::writeTerminalBytes(*sink, pending);
+        const bool written = protocol->writeOutput(*sink, pending);
         protocol->outputCompleted(written);
         pending.clear();
         if (!written)

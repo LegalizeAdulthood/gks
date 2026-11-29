@@ -1,6 +1,7 @@
 #include <gks/gks.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek4662.h>
+#include <gks/tek4662_serial.h>
 #include <gks/gkserror.h>
 
 #include <TestGKSOpen.h>
@@ -545,6 +546,63 @@ TEST_F(TestTek4662, refusesDrawingWhileThePlotterRemainsPaused)
 
     EXPECT_FALSE(written);
     EXPECT_TRUE(stream->output.empty());
+}
+
+
+TEST(TestTek4662Replies, decodesASignedSizeFrameAcrossFragments)
+{
+    gks::Tek4662Setup setup;
+    setup.signature = 'Z';
+    std::string bytes = "Z!0";
+
+    ASSERT_FALSE(gks::takeTek4662Reply(bytes, setup));
+    bytes.append("<!%\"K\r");
+
+    const std::optional<gks::Tek4662Reply> reply = gks::takeTek4662Reply(bytes, setup);
+    ASSERT_TRUE(reply);
+    EXPECT_EQ(gks::Tek4662ReplyKind::Size, reply->kind);
+    EXPECT_EQ(3850, reply->first);
+    EXPECT_EQ(0x8045, reply->second);
+}
+
+TEST(TestTek4662Replies, decodesARegisterThreeStatus)
+{
+    gks::Tek4662Setup setup;
+    std::string bytes = " ! ;!6R\r";
+
+    const std::optional<gks::Tek4662Reply> reply = gks::takeTek4662Reply(bytes, setup);
+
+    ASSERT_TRUE(reply);
+    EXPECT_EQ(gks::Tek4662ReplyKind::Status, reply->kind);
+    EXPECT_EQ(3, reply->first);
+    EXPECT_EQ(3820, reply->second);
+}
+
+TEST(TestTek4662Replies, keepsFlaggingOutsideTheControlReply)
+{
+    gks::Tek4662Setup setup;
+    setup.replyEnd = gks::Tek4662ReplyEnd::CrEot;
+    std::string bytes = "\x13" "A\x11\r\x04";
+
+    const std::optional<gks::Tek4662Reply> reply = gks::takeTek4662Reply(bytes, setup);
+
+    ASSERT_TRUE(reply);
+    EXPECT_EQ(gks::Tek4662ReplyKind::Accepted, reply->kind);
+    EXPECT_TRUE(reply->messageEnd);
+}
+
+TEST(TestTek4662Replies, refusesAMismatchedSizeProbe)
+{
+    gks::Tek4662Setup setup;
+    setup.verifyPage = true;
+    std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+    sink->duplex = true;
+    sink->replies = {"      C\r"};
+
+    const std::unique_ptr<gks::Workstation> workstation =
+        gks::openTek4662WithSink(std::move(sink), setup);
+
+    EXPECT_FALSE(workstation);
 }
 
 } // namespace
