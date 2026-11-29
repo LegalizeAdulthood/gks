@@ -193,6 +193,14 @@ public:
         return true;
     }
 
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform,
+        std::string &output) override
+    {
+        gks::plotIndexedCells(array, transform, grid, gks::calcomp81NibUnits,
+            [&](const std::vector<Gpoint> &span, Gint ink) { polyline(span, GLN_SOLID, ink, output, 1); },
+            [&](Gpoint point, Gint ink) { drawMarker(point, GMK_DOT, ink, output); });
+    }
+
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,

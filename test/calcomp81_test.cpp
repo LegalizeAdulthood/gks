@@ -338,4 +338,29 @@ TEST_F(TestCalcomp81, outlinesAHollowFill)
     EXPECT_EQ("F2 10/20K I 70/K 40/80K 10/20K H ", stream->output);
 }
 
+TEST_F(TestCalcomp81, mergesAdjacentIndexedCellsAndSkipsPaper)
+{
+    open();
+    stream->output.clear();
+    const gks::CellArray row{{{10, 60}, {40, 57}}, {3, 1}, 3, {2, 2, 0}, {}};
+
+    workstation->cellArray(row, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("F2 10/59K I 29/K H ", stream->output);
+}
+
+TEST_F(TestCalcomp81, clipsIndexedCellsAgainstTheOriginalGrid)
+{
+    open();
+    stream->output.clear();
+    const gks::CellArray row{{{10, 60}, {40, 57}}, {3, 1}, 3, {2, 3, 4},
+        Glimit{20, 29, 0, 100}};
+
+    workstation->cellArray(row, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("F3 20/59K I 29/K H ", stream->output);
+}
+
 } // namespace
