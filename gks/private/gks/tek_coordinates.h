@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 namespace gks
 {
@@ -25,5 +26,26 @@ inline void appendTekCoordinate(int x, int y, bool enhanced, bool escapeDel, std
     }
     output.push_back(static_cast<char>(0x20 | (coarseX >> 5)));
     output.push_back(static_cast<char>(0x40 | (coarseX & 0x1f)));
+}
+
+inline void appendTekPlotterMove(int x, int y, std::string &output)
+{
+    output.push_back('\x1d');
+    appendTekCoordinate(x, y, true, false, output);
+}
+
+inline void appendTekPlotterCommand(char address, std::string_view command, std::string &output)
+{
+    output.push_back('\x1b');
+    output.push_back(address);
+    if (!command.empty() && command.back() == '\r')
+    {
+        // SUB terminates an argument without a reprocessed Alpha CR.
+        output.append(command.substr(0, command.size() - 1)).push_back('\x1a');
+    }
+    else
+    {
+        output.append(command);
+    }
 }
 } // namespace gks

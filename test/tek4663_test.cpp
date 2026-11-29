@@ -23,8 +23,21 @@ protected:
 
     void closePlotter()
     {
+        if (active)
+        {
+            ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+            active = false;
+        }
         ASSERT_EQ(GERROR_NONE, gclosews(wsId));
         opened = false;
+    }
+
+    void beginDrawing()
+    {
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        active = true;
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
     }
 
     std::string capture() const
@@ -54,6 +67,7 @@ protected:
     static constexpr Gint wsId = 42;
     const std::string path = capturePath();
     bool opened = false;
+    bool active = false;
 };
 
 TEST_F(TestTek4663Capture, registersAsAVectorWorkstation)
@@ -114,5 +128,34 @@ TEST_F(TestTek4663Capture, rejectsAnUnqualifiedHardClippedPage)
     opened = result == GERROR_NONE;
 
     EXPECT_EQ(GERROR_WS_CANT_OPEN, result);
+}
+
+constexpr std::string_view format3Startup = "\x1b" "AE\x1b" "ACC3\x1a";
+
+TEST_F(TestTek4663Capture, writesAConnectedFormat3Path)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter());
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint line[]{{0, 0}, {0.04f, 0.04f}, {0.08f, 0.08f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(3, line));
+    closePlotter();
+
+    EXPECT_EQ(std::string(format3Startup) + "\x1d" " \x60\x60 @ \x60""a A \x60""b B", capture());
+}
+
+TEST_F(TestTek4663Capture, startsDisconnectedPathsWithPenUp)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter());
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint first[]{{0, 0}, {0.04f, 0.04f}};
+    Gpoint second[]{{0.08f, 0.08f}, {0.12f, 0.12f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, first));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, second));
+    closePlotter();
+
+    const std::string bytes = capture();
+    EXPECT_EQ(2, std::count(bytes.begin(), bytes.end(), '\x1d'));
 }
 } // namespace

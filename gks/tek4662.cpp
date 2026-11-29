@@ -814,8 +814,7 @@ private:
         }
         else
         {
-            output.push_back('\x1d');
-            address(point, output);
+            gks::appendTekPlotterMove(point[0], point[1], output);
         }
     }
 
@@ -838,17 +837,7 @@ private:
             output.append(command);
             return;
         }
-        output.push_back('\x1b');
-        output.push_back(setup.address);
-        if (!command.empty() && command.back() == '\r')
-        {
-            // SUB terminates the argument without a reprocessed Alpha CR.
-            output.append(command.substr(0, command.size() - 1)).push_back('\x1a');
-        }
-        else
-        {
-            output.append(command);
-        }
+        gks::appendTekPlotterCommand(setup.address, command, output);
     }
 
     const gks::Tek4662Setup setup;

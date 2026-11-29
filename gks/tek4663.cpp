@@ -1,5 +1,7 @@
 #include <gks/tek4663.h>
 #include <gks/plotter_capture.h>
+#include <gks/tek_coordinates.h>
+#include <gks/polyline.h>
 
 #include <array>
 #include <cmath>
@@ -79,7 +81,7 @@ std::optional<Gipoint> parsePage(std::string_view &path)
 class Tek4663Protocol : public gks::TerminalProtocol
 {
 public:
-    explicit Tek4663Protocol(char address) : address(address) {}
+    Tek4663Protocol(char address, Gipoint raster) : address(address), raster(raster) {}
 
     void open(std::string &output) override
     {
@@ -87,22 +89,82 @@ public:
         control("CC3\x1a", output);
     }
 
-    void resynchronize(std::string &output) override { open(output); }
-    void polyline([[maybe_unused]] const std::vector<Gpoint> &points,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint color,
-        [[maybe_unused]] std::string &output, [[maybe_unused]] Gfloat width) override {}
+    void outputCompleted(bool written) override { position.outputCompleted(written); }
+
+    void resynchronize(std::string &output) override
+    {
+        position = {};
+        open(output);
+    }
+
+    void polyline(const std::vector<Gpoint> &points, [[maybe_unused]] Gint lineType,
+        Gint color, std::string &output, [[maybe_unused]] Gfloat width) override
+    {
+        if (color == 1)
+        {
+            gks::forEachClippedPolyline(points, bounds(), [&](const std::vector<Gpoint> &path) {
+                drawPath(path, output);
+            });
+        }
+    }
     void clear([[maybe_unused]] std::string &output) override {}
     void close([[maybe_unused]] std::string &output) override {}
 
 private:
+    using Position = std::array<Gint, 2>;
+
+    Glimit bounds() const { return {0, raster.x - 1.0f, 0, raster.y - 1.0f}; }
+
+    static Position quantize(Gpoint point)
+    {
+        return {static_cast<Gint>(std::lround(point.x)), static_cast<Gint>(std::lround(point.y))};
+    }
+
+    void drawPath(const std::vector<Gpoint> &path, std::string &output)
+    {
+        if (path.size() < 2)
+        {
+            return;
+        }
+        const Position start = quantize(path.front());
+        const auto firstDraw = std::find_if(path.begin() + 1, path.end(),
+            [&](Gpoint point) { return quantize(point) != start; });
+        if (firstDraw == path.end())
+        {
+            return;
+        }
+        if (position.select(start))
+        {
+            emitMove(start, output);
+        }
+        for (auto point = firstDraw; point != path.end(); ++point)
+        {
+            const Position next = quantize(*point);
+            if (position.select(next))
+            {
+                emitDraw(next, output);
+            }
+        }
+    }
+
+    void emitMove(const Position &point, std::string &output) const
+    {
+        gks::appendTekPlotterMove(point[0], point[1], output);
+    }
+
+    void emitDraw(const Position &point, std::string &output) const
+    {
+        gks::appendTekCoordinate(point[0], point[1], true, false, output);
+    }
+
     void control(std::string_view command, std::string &output) const
     {
-        output.push_back('\x1b');
-        output.push_back(address);
-        output.append(command);
+        gks::appendTekPlotterCommand(address, command, output);
     }
 
     const char address;
+    const Gipoint raster;
+    mutable gks::TerminalAttribute<Position> position;
 };
 } // namespace
 
@@ -124,5 +186,5 @@ std::unique_ptr<gks::Workstation> gks::openTek4663(const Gconn *connection)
         return nullptr;
     }
     return openCharacterTerminal(openTerminalByteStream(path.data()),
-        std::make_unique<Tek4663Protocol>(address), raster);
+        std::make_unique<Tek4663Protocol>(address, *raster), raster);
 }
