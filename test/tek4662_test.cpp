@@ -179,4 +179,25 @@ TEST_F(TestTek4662, ignoresAPathTouchingOnlyThePageCorner)
     EXPECT_TRUE(stream->output.empty());
 }
 
+
+TEST_F(TestTek4662, movesPenUpAcrossDashGaps)
+{
+    open();
+
+    line({10, 20}, {100, 20}, GLN_DASHED);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_GT(std::count(stream->output.begin(), stream->output.end(), graphMode), 1);
+}
+
+TEST_F(TestTek4662, strokesAWideLineWithMultiplePasses)
+{
+    open();
+
+    line({10, 20}, {100, 20}, GLN_SOLID, 1, 2);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_GT(std::count(stream->output.begin(), stream->output.end(), graphMode), 1);
+}
+
 } // namespace

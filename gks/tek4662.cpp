@@ -1,4 +1,5 @@
 #include <gks/plotter_capture.h>
+#include <gks/plotter_raster.h>
 #include <gks/polyline.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek4662.h>
@@ -41,11 +42,24 @@ public:
 
     void open(std::string &output) override { control("E", output); }
 
-    void polyline(const std::vector<Gpoint> &points, [[maybe_unused]] Gint lineType,
-        Gint color, std::string &output, [[maybe_unused]] Gfloat width) override
+    void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint color,
+        std::string &output, [[maybe_unused]] Gfloat width) override
     {
-        gks::forEachClippedPolyline(points, bounds(),
-            [&](const std::vector<Gpoint> &path) { drawPath(path, color, output); });
+        gks::forEachClippedPolyline(points, bounds(), [&](const std::vector<Gpoint> &path) {
+            gks::forEachDashedPolyline(path, lineType,
+                [&](const std::vector<Gpoint> &run) { drawPath(run, color, output); },
+                static_cast<Gfloat>(nib()));
+        });
+    }
+
+    bool usesSoftwareLineWidths() const override { return true; }
+
+    bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint type, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
+    {
+        return gks::strokePlotterPolyline(points, transform, type, width, clip,
+            raster(), nib(), gks::tek4662MaxLineWidth,
+            [&](const std::vector<Gpoint> &span) { drawPath(span, color, output); });
     }
 
     void outputCompleted(bool written) override { position.outputCompleted(written); }
@@ -56,6 +70,9 @@ public:
 
 private:
     using Position = std::array<Gint, 2>;
+
+    static Gipoint raster() { return gks::tek4662Raster; }
+    static Gint nib() { return gks::tek4662Nib; }
 
     static Glimit bounds()
     {
