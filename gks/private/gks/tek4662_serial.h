@@ -27,10 +27,10 @@ std::optional<Tek4662Reply> readTek4662Reply(TerminalByteSink &sink, std::string
 std::string frameTek4662Block(char address, std::string_view payload, bool ignoreDel = false);
 std::optional<std::vector<std::string>> splitTek4662Blocks(std::string_view bytes, bool &graph);
 
-class Tek4662FlaggedSink : public TerminalByteSink
+class TekPlotterFlaggedSink : public TerminalByteSink
 {
 public:
-    Tek4662FlaggedSink(std::unique_ptr<TerminalByteSink> sink, std::chrono::milliseconds timeout)
+    TekPlotterFlaggedSink(std::unique_ptr<TerminalByteSink> sink, std::chrono::milliseconds timeout)
         : sink(std::move(sink)), timeout(timeout) {}
 
     bool supportsRead() const override { return true; }

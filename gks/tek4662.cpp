@@ -801,7 +801,7 @@ std::unique_ptr<gks::Workstation> gks::openTek4662WithSink(
         {
             return nullptr;
         }
-        sink = std::make_unique<Tek4662FlaggedSink>(std::move(sink), setup.timeout);
+        sink = std::make_unique<TekPlotterFlaggedSink>(std::move(sink), setup.timeout);
     }
     return openCharacterTerminal(std::move(sink), std::make_unique<Tek4662Protocol>(setup),
         plotterRaster(setup));

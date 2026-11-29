@@ -1,7 +1,9 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
+#include <gks/tek4663_serial.h>
 
 #include <TestGKSOpen.h>
+#include <hp_test_stream.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -416,5 +418,47 @@ TEST_F(TestTek4663Capture, leavesTheRollStillWhenClearingUnsentWork)
     closePlotter();
 
     EXPECT_EQ(std::string::npos, capture().find("\x1b" "ABC"));
+}
+
+class TestTek4663Serial : public testing::Test
+{
+protected:
+    void open(std::string_view options = "duplex:", std::deque<std::string> replies = {})
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        stream->duplex = true;
+        stream->replies = std::move(replies);
+        workstation = gks::openTek4663WithSink(std::move(sink), options);
+        ASSERT_TRUE(workstation);
+    }
+
+    void line(Gpoint start, Gpoint finish)
+    {
+        workstation->polyline({start, finish}, coordinates, GLN_SOLID, 1, 1, nullptr);
+    }
+
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+};
+
+TEST_F(TestTek4663Serial, resumesAfterTheStartFlag)
+{
+    ASSERT_NO_FATAL_FAILURE(open("flagging:duplex:", {"\x13", "\x11"}));
+
+    EXPECT_EQ(format3Startup, stream->output);
+}
+
+TEST_F(TestTek4663Serial, stopsWritingWhileTheStopFlagIsUnanswered)
+{
+    ASSERT_NO_FATAL_FAILURE(open("flagging:duplex:"));
+    stream->output.clear();
+    stream->replies.push_back("\x13");
+    line({0, 0}, {8, 8});
+
+    ASSERT_FALSE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
 }
 } // namespace

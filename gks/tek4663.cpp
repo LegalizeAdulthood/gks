@@ -1,4 +1,6 @@
 #include <gks/tek4663.h>
+#include <gks/tek4663_serial.h>
+#include <gks/tek4662_serial.h>
 #include <gks/marker.h>
 #include <gks/plotter_capture.h>
 #include <gks/plotter_pen.h>
@@ -32,7 +34,7 @@ bool parseAddress(std::string_view &path, char &address)
     {
         return true;
     }
-    if (path.size() < 2 || path[1] != ':' || path.front() < 'A' || path.front() > 'D')
+    if (path.size() < 2 || path[1] != ':' || path.front() < 'A' || path.front() > 'H')
     {
         return false;
     }
@@ -115,12 +117,67 @@ bool parseMediaChange(std::string_view &path, MediaChange &change)
     return true;
 }
 
+struct Connection
+{
+    char address = 'A';
+    Gipoint raster = gks::tek4663Raster;
+    bool native = false;
+    std::array<Gcobundl, 3> inks = gks::tek4663Inks;
+    bool circles = false;
+    MediaChange change;
+    bool flagging = false;
+    bool duplex = false;
+};
+
+std::optional<Connection> parseConnection(std::string_view &path)
+{
+    Connection settings;
+    if (!parseAddress(path, settings.address))
+    {
+        return std::nullopt;
+    }
+    const std::optional<Gipoint> raster = parsePage(path);
+    if (!raster)
+    {
+        return std::nullopt;
+    }
+    settings.raster = *raster;
+    settings.native = consumePrefix(path, "format=2:");
+    if (!settings.native)
+    {
+        consumePrefix(path, "format=3:");
+    }
+    if (consumePrefix(path, "pens="))
+    {
+        const std::optional<Gcobundl> first = gks::consumePlotterInk(path, ',');
+        const std::optional<Gcobundl> second = gks::consumePlotterInk(path, ':');
+        if (!first || !second)
+        {
+            return std::nullopt;
+        }
+        settings.inks[1] = *first;
+        settings.inks[2] = *second;
+    }
+    settings.circles = consumePrefix(path, "option31:");
+    if (!parseMediaChange(path, settings.change))
+    {
+        return std::nullopt;
+    }
+    settings.flagging = consumePrefix(path, "flagging:");
+    settings.duplex = path.substr(0, 7) == "duplex:";
+    if (settings.flagging && !settings.duplex)
+    {
+        return std::nullopt;
+    }
+    return settings;
+}
+
 class Tek4663Protocol : public gks::TerminalProtocol
 {
 public:
-    Tek4663Protocol(char address, Gipoint raster, bool native, std::array<Gcobundl, 3> inks,
-        bool circles, MediaChange change)
-        : address(address), raster(raster), native(native), inks(inks), circles(circles), change(change) {}
+    explicit Tek4663Protocol(const Connection &settings)
+        : address(settings.address), raster(settings.raster), native(settings.native),
+          inks(settings.inks), circles(settings.circles), change(settings.change) {}
 
     void open(std::string &output) override
     {
@@ -516,6 +573,20 @@ private:
     mutable gks::TerminalAttribute<Gint> alphaFont;
     mutable gks::TerminalAttribute<Position> position;
 };
+std::unique_ptr<gks::Workstation> openConfigured(std::unique_ptr<gks::TerminalByteSink> sink,
+    const Connection &settings)
+{
+    if (!sink || (settings.duplex && !sink->supportsRead()))
+    {
+        return nullptr;
+    }
+    if (settings.flagging)
+    {
+        sink = std::make_unique<gks::TekPlotterFlaggedSink>(std::move(sink), std::chrono::seconds(30));
+    }
+    return gks::openCharacterTerminal(std::move(sink),
+        std::make_unique<Tek4663Protocol>(settings), settings.raster);
+}
 } // namespace
 
 std::unique_ptr<gks::Workstation> gks::openTek4663(const Gconn *connection)
@@ -525,35 +596,21 @@ std::unique_ptr<gks::Workstation> gks::openTek4663(const Gconn *connection)
         return nullptr;
     }
     std::string_view path(connection);
-    char address = 'A';
-    if (!parseAddress(path, address))
+    const std::optional<Connection> settings = parseConnection(path);
+    if (!settings || (settings->duplex ? path.size() <= 7 : !isPlotterCapturePath(path)))
     {
         return nullptr;
     }
-    const std::optional<Gipoint> raster = parsePage(path);
-    const bool native = consumePrefix(path, "format=2:");
-    if (!native)
-    {
-        consumePrefix(path, "format=3:");
-    }
-    std::array<Gcobundl, 3> inks = tek4663Inks;
-    if (consumePrefix(path, "pens="))
-    {
-        const std::optional<Gcobundl> first = consumePlotterInk(path, ',');
-        const std::optional<Gcobundl> second = consumePlotterInk(path, ':');
-        if (!first || !second)
-        {
-            return nullptr;
-        }
-        inks[1] = *first;
-        inks[2] = *second;
-    }
-    const bool circles = consumePrefix(path, "option31:");
-    MediaChange change;
-    if (!raster || !parseMediaChange(path, change) || !isPlotterCapturePath(path))
+    return openConfigured(openTerminalByteStream(path.data()), *settings);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4663WithSink(
+    std::unique_ptr<TerminalByteSink> sink, std::string_view options)
+{
+    const std::optional<Connection> settings = parseConnection(options);
+    if (!settings || (!options.empty() && options != "duplex:"))
     {
         return nullptr;
     }
-    return openCharacterTerminal(openTerminalByteStream(path.data()),
-        std::make_unique<Tek4663Protocol>(address, *raster, native, inks, circles, change), raster);
+    return openConfigured(std::move(sink), *settings);
 }
