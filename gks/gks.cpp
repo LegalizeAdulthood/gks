@@ -10,6 +10,7 @@
 #include <gks/tek4661.h>
 #include <gks/tek4662.h>
 #include <gks/tek4663.h>
+#include <gks/postscript.h>
 #include <gks/wy370_palette.h>
 #include <gks/aed512.h>
 #include <gks/aed_color.h>
@@ -710,6 +711,16 @@ WorkstationType tek4662WorkstationType()
     return type;
 }
 
+WorkstationType postScriptWorkstationType()
+{
+    constexpr Gipoint page = gks::postScriptPage;
+    WorkstationType type = polylineWorkstation(GWSTYPE_POSTSCRIPT, page.x, page.y, gks::openPostScript);
+    type.category = GOUTPUT;
+    type.classification = GVECTOR;
+    type.inputDevices = {};
+    return type;
+}
+
 WorkstationType tek4663WorkstationType()
 {
     constexpr Gipoint size = gks::tek4663Raster;
@@ -860,6 +871,7 @@ static const WorkstationType g_workstationTypes[] =
     tek4661WorkstationType(),
     tek4662WorkstationType(),
     tek4663WorkstationType(),
+    postScriptWorkstationType(),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,

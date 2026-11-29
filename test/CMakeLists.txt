@@ -12,6 +12,7 @@ add_executable(test-gks
     tek4661_test.cpp
     tek4662_test.cpp
     tek4663_test.cpp
+    postscript_test.cpp
     calcomp81_test.cpp
     calcomp1043gt_test.cpp
     aed512_test.cpp
