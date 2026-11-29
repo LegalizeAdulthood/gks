@@ -1,5 +1,6 @@
 #include <gks/calcomp1043gt.h>
 #include <gks/gkserror.h>
+#include <gks/stroke_text.h>
 
 #include <TestGKSOpen.h>
 #include <hp_test_stream.h>
@@ -251,5 +252,29 @@ TEST_F(TestCalcomp1043gt, requestsSharedGeometryForOutlineMarkers)
     const bool drawn = workstation->drawMarker({40, 50}, units, nullptr, GMK_PLUS, 1, 1, 3);
 
     EXPECT_FALSE(drawn);
+}
+TEST_F(TestCalcomp1043gt, rendersStrokeTextInTheSelectedInk)
+{
+    open();
+    const gks::Text label{{20, 20}, {12, 0}, {0, 12}, "A", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STROKE}, 4, 1, 0};
+
+    workstation->drawText(label, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(0, stream->output.find("\x02$$"));
+}
+
+TEST_F(TestCalcomp1043gt, reportsTheStrokeTextAdvance)
+{
+    open();
+    const gks::Text label{{20, 20}, {12, 0}, {0, 12}, "AA", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STROKE}, 1, 1, 0};
+    const Gextent expected = gks::strokeTextExtent(label);
+    Gextent extent{};
+
+    ASSERT_TRUE(workstation->textExtent(label, units, extent));
+
+    EXPECT_FLOAT_EQ(expected.concat.x, extent.concat.x);
 }
 } // namespace
