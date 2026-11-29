@@ -321,4 +321,45 @@ TEST_F(TestPdf, reusesUnchangedStrokeColorInsideTheClip)
 
     EXPECT_EQ(1, count(capture(), "0 0 0 RG\n"));
 }
+TEST_F(TestPdf, emitsWidthScaledDashOperands)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(2));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("2 w\n[16 10] 0 d\n"));
+}
+
+TEST_F(TestPdf, restoresSolidDashesWhenTheLineTypeChanges)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DOTTED));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_SOLID));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    const std::size_t dots = file.find("[1 2] 0 d\n");
+    ASSERT_NE(std::string::npos, dots);
+    EXPECT_NE(std::string::npos, file.find("[] 0 d\n", dots));
+}
+
+TEST_F(TestPdf, keepsTheWidthForAdjacentPaths)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_EQ(1, count(capture(), "1 w\n"));
+}
 } // namespace

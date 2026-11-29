@@ -119,15 +119,16 @@ public:
     std::optional<Gipoint> rasterSize() const override { return gks::postScriptRaster(landscape); }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        [[maybe_unused]] Gint lineType, Gint colorIndex,
-        [[maybe_unused]] Gfloat widthScale, const Glimit *clip) override
+        Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
     {
         const std::optional<Glimit> bounds = clipBounds(transform, clip);
         const std::vector<Gpoint> path = mapPath(points, transform);
-        if (bounds && path.size() > 1 && gks::epsStrokeBounds(path, GLN_SOLID, 1, *bounds))
+        const Gfloat width = std::isfinite(widthScale) ? std::clamp(widthScale, 1.0f, 64.0f) : 1.0f;
+        if (bounds && path.size() > 1 && gks::epsStrokeBounds(path, lineType, width, *bounds))
         {
             selectClip(*bounds);
             selectColor(colorIndex, true);
+            selectStroke(lineType, width);
             writePath(content, path);
             content << "S\n";
         }
@@ -225,6 +226,37 @@ private:
         }
     }
 
+    void selectStroke(Gint lineType, Gfloat width)
+    {
+        if (activeWidth != width)
+        {
+            writeNumber(content, width);
+            content << " w\n";
+        }
+        if (activeLine != lineType || (lineType != GLN_SOLID && activeWidth != width))
+        {
+            content << '[';
+            const char *space = "";
+            for (Gint segment : gks::lineDashPattern(lineType))
+            {
+                content << space;
+                writeNumber(content, segment * width);
+                space = " ";
+            }
+            content << "] 0 d\n";
+        }
+        activeWidth = width;
+        activeLine = lineType;
+    }
+
+    void resetAttributes()
+    {
+        strokeColor.reset();
+        fillColor.reset();
+        activeWidth.reset();
+        activeLine.reset();
+    }
+
     void selectClip(const Glimit &bounds)
     {
         if (activeClip && sameLimits(*activeClip, bounds))
@@ -245,8 +277,7 @@ private:
                 content << " f\n";
             }
         }
-        strokeColor.reset();
-        fillColor.reset();
+        resetAttributes();
         activeClip = bounds;
         content << "q\n";
         writeRectangle(content, bounds);
@@ -269,7 +300,7 @@ private:
         if (!commands.empty())
         {
             const std::string margin = std::to_string(gks::postScriptMargin);
-            commands = "q\n1 0 0 1 " + margin + ' ' + margin + " cm\n" + commands
+            commands = "q\n1 0 0 1 " + margin + ' ' + margin + " cm\n0 J\n1 j\n" + commands
                 + (activeClip ? "Q\nQ\n" : "Q\n");
         }
         const gks::PdfObject page = writer.reserveObject();
@@ -284,8 +315,7 @@ private:
         pages.push_back(page);
         content.str({});
         activeClip.reset();
-        strokeColor.reset();
-        fillColor.reset();
+        resetAttributes();
         return writer.flush();
     }
 
@@ -309,6 +339,8 @@ private:
     std::vector<gks::PdfObject> pages;
     std::ostringstream content;
     std::optional<Glimit> activeClip;
+    std::optional<Gfloat> activeWidth;
+    std::optional<Gint> activeLine;
     std::optional<Gcobundl> strokeColor;
     std::optional<Gcobundl> fillColor;
     std::vector<Gcobundl> palette;
