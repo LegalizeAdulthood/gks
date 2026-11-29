@@ -528,4 +528,70 @@ TEST_F(TestPdf, isolatesAHollowPathFromTheNextDash)
     EXPECT_NE(std::string::npos, file.find("h\nS\nQ\n"));
     EXPECT_EQ(1, count(file, "[16 10] 0 d\n"));
 }
+TEST_F(TestPdf, reusesTheSameNativePatternResource)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Gint indices[]{2, 4};
+    Gptbundl pattern{{2, 1}, indices};
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 2, 2, &pattern));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(2));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    close();
+
+    const std::string file = capture();
+    EXPECT_EQ(1, count(file, "/PatternType 1"));
+    EXPECT_EQ(2, count(file, "/Pattern cs /P1 scn"));
+}
+
+TEST_F(TestPdf, positionsThePatternUsingTheBasisAndReferencePoint)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    Gpoint dimensions{0.25f, 0.125f};
+    Gpoint reference{0.125f, 0.25f};
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&dimensions));
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&reference));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("/Matrix [25 0 0 12.5 30.5 43]"));
+}
+
+TEST_F(TestPdf, createsANewTileWhenItsPaletteChanges)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Gint indices[]{2, 4};
+    Gptbundl pattern{{2, 1}, indices};
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 2, 2, &pattern));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(2));
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    Gcobundl green{0, 1, 0};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &green));
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("/Pattern cs /P2 scn"));
+    EXPECT_NE(std::string::npos, file.find("1 0 0 rg\n0 0 0.5 1 re f"));
+    EXPECT_NE(std::string::npos, file.find("0 1 0 rg\n0 0 0.5 1 re f"));
+}
+
+TEST_F(TestPdf, usesSharedHatchStrokes)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(-1));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GHATCH));
+    close();
+
+    EXPECT_GT(count(capture(), "\nS\n"), 0);
+}
 } // namespace

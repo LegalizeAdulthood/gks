@@ -45,6 +45,7 @@ std::unique_ptr<Workstation> openEpsOutput(std::unique_ptr<PostScriptOutput> out
 std::unique_ptr<Workstation> openPostScriptOutput(std::unique_ptr<PostScriptOutput> output,
     bool landscape = false, bool grayscale = false);
 
+const IndexedPattern &fileDefaultPattern();
 void postScriptPredefinedPattern(Gint index, Gint count, Gptbundl &pattern);
 std::unique_ptr<Workstation> openPostScript(const Gconn *connection);
 std::unique_ptr<Workstation> openEps(const Gconn *connection);

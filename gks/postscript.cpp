@@ -1021,6 +1021,11 @@ private:
 };
 } // namespace
 
+const gks::IndexedPattern &gks::fileDefaultPattern()
+{
+    return defaultPattern;
+}
+
 void gks::postScriptPredefinedPattern([[maybe_unused]] Gint index, Gint count, Gptbundl &pattern)
 {
     pattern.dimensions = defaultPattern.dimensions;

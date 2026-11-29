@@ -185,6 +185,12 @@ std::optional<gks::NativeText> nativeLayout(const gks::Text &text)
     return text.string.size() <= 32767 ? gks::courierLayout(text) : std::nullopt;
 }
 
+struct StreamResource
+{
+    std::string entries;
+    std::string bytes;
+};
+
 class PdfWorkstation : public gks::Workstation
 {
 public:
@@ -307,13 +313,18 @@ public:
 
     void fillArea(const gks::FillArea &area, const Gtran &transform) override
     {
-        const bool hollow = area.interior == GHOLLOW;
-        if (!hollow && area.interior != GSOLID)
+        const Glimit *requestedClip = area.clip ? &*area.clip : nullptr;
+        if (area.interior == GHATCH)
         {
+            gks::forEachGliHatchSpan(area.points, transform.w, requestedClip, area.styleIndex,
+                [&](const std::vector<Gpoint> &span)
+                {
+                    polyline(span, transform, GLN_SOLID, area.colorIndex, 1, requestedClip);
+                });
             return;
         }
-
-        const std::optional<Glimit> clip = clipBounds(transform, area.clip ? &*area.clip : nullptr);
+        const bool hollow = area.interior == GHOLLOW;
+        const std::optional<Glimit> clip = clipBounds(transform, requestedClip);
         const std::vector<Gpoint> path = mapPath(area.points, transform);
         if (!clip || path.size() < 3)
         {
@@ -327,6 +338,10 @@ public:
         }
 
         selectClip(*clip);
+        if (area.interior == GPATTERN && fillPattern(area, transform, path))
+        {
+            return;
+        }
         selectColor(area.colorIndex, hollow);
         if (hollow)
         {
@@ -499,11 +514,73 @@ private:
         content << " W n\n";
     }
 
-    std::string resources()
+    bool fillPattern(const gks::FillArea &area, const Gtran &transform,
+        const std::vector<Gpoint> &path)
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint origin = gks::mapWorkstationPoint(area.patternReference, transform, scale);
+        const Gpoint x{area.patternWidth.x * scale, area.patternWidth.y * scale};
+        const Gpoint y{area.patternHeight.x * scale, area.patternHeight.y * scale};
+        if (!finitePoint(origin) || !finitePoint(x) || !finitePoint(y)
+            || x.x * y.y == x.y * y.x)
+        {
+            return false;
+        }
+
+        const gks::IndexedPattern &tile = area.indexedPattern
+            ? *area.indexedPattern : gks::fileDefaultPattern();
+        StreamResource desired = patternResource(tile, x, y, origin);
+        const auto duplicate = std::find_if(patterns.begin(), patterns.end(),
+            [&](const StreamResource &other)
+            {
+                return other.entries == desired.entries && other.bytes == desired.bytes;
+            });
+        std::size_t index = static_cast<std::size_t>(duplicate - patterns.begin()) + 1;
+        if (duplicate == patterns.end())
+        {
+            patterns.push_back(std::move(desired));
+        }
+        content << "q\n/Pattern cs /P" << index << " scn\n";
+        writePath(content, path);
+        content << "h\nf*\nQ\n";
+        return true;
+    }
+
+    StreamResource patternResource(const gks::IndexedPattern &tile, Gpoint x, Gpoint y,
+        Gpoint origin) const
+    {
+        std::ostringstream entries;
+        entries << "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 "
+            "/BBox [0 0 1 1] /XStep 1 /YStep 1 /Resources << >> /Matrix [";
+        writePoint(entries, x);
+        entries << ' ';
+        writePoint(entries, y);
+        entries << ' ';
+        writePoint(entries, {origin.x + gks::postScriptMargin, origin.y + gks::postScriptMargin});
+        entries << "] ";
+
+        const Gfloat width = 1.0f / tile.dimensions.x_dim;
+        const Gfloat height = 1.0f / tile.dimensions.y_dim;
+        std::ostringstream paint;
+        for (Guint row = 0; row < tile.dimensions.y_dim; ++row)
+        {
+            for (Guint column = 0; column < tile.dimensions.x_dim; ++column)
+            {
+                const std::size_t index = static_cast<std::size_t>(row) * tile.dimensions.x_dim + column;
+                emitColor(paint, realizedColor(tile.colors[index]), false);
+                const Gfloat bottom = 1 - (row + 1) * height;
+                writeRectangle(paint, {column * width, (column + 1) * width, bottom, bottom + height});
+                paint << " f\n";
+            }
+        }
+        return {entries.str(), paint.str()};
+    }
+
+    std::string fontResources()
     {
         if (!usesCourier)
         {
-            return "<< >>";
+            return {};
         }
         if (!courierFont)
         {
@@ -516,7 +593,31 @@ private:
                 "/Differences [39 /quoteright 45 /minus 96 /quoteleft 160 /space] >> /ToUnicode "
                 + reference(unicode) + " >>");
         }
-        return "<< /Font << /F1 " + reference(courierFont) + " >> >>";
+        return "/Font << /F1 " + reference(courierFont) + " >> ";
+    }
+
+    std::string streamResources(std::string_view kind, char prefix,
+        const std::vector<StreamResource> &streams)
+    {
+        if (streams.empty())
+        {
+            return {};
+        }
+        std::string entries = "/" + std::string(kind) + " << ";
+        for (std::size_t index = 0; index < streams.size(); ++index)
+        {
+            const gks::PdfObject object = writer.reserveObject();
+            writer.streamObject(object, streams[index].entries, streams[index].bytes);
+            entries += '/';
+            entries += prefix;
+            entries += std::to_string(index + 1) + ' ' + reference(object) + ' ';
+        }
+        return entries + ">> ";
+    }
+
+    std::string resources()
+    {
+        return "<< " + fontResources() + streamResources("Pattern", 'P', patterns) + ">>";
     }
 
     bool commitPage(bool allowBlank)
@@ -551,6 +652,7 @@ private:
         content.str({});
         activeClip.reset();
         usesCourier = false;
+        patterns.clear();
         resetAttributes();
         return writer.flush();
     }
@@ -584,6 +686,7 @@ private:
     bool grayscale;
     bool usesCourier = false;
     gks::PdfObject courierFont = 0;
+    std::vector<StreamResource> patterns;
 };
 } // namespace
 
