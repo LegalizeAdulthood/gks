@@ -180,4 +180,28 @@ TEST_F(TestIbm7372, travelsPenUpBetweenDisconnectedPaths)
 
     EXPECT_EQ("SP1;PA10,10;PD20,20;PU;PA40,40;PD50,50;PU;", stream->output);
 }
+TEST_F(TestIbm7372, cachesTheLongDashPatternAcrossPaths)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 20}, {20, 20}, GLN_LONG_DASHED);
+    line({30, 20}, {40, 20}, GLN_LONG_DASHED);
+    line({50, 20}, {60, 20});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;LT3;PA10,20;PD20,20;PU;PA30,20;PD40,20;PU;"
+        "LT;PA50,20;PD60,20;PU;", stream->output);
+}
+
+TEST_F(TestIbm7372, strokesWideLinesAtPenSpacing)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 48}, {80, 48}, GLN_SOLID, 1, 2);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("PA10,36;PD80,36;"));
+}
 } // namespace

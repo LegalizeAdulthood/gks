@@ -630,6 +630,14 @@ WorkstationType hpglWorkstationType()
     return type;
 }
 
+void describeIbmPlotterLines(WorkstationType &type)
+{
+    static Gint styles[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
+    type.description.lineFacilities.types = {numOf(styles), styles};
+    type.description.lineFacilities.widths = gks::hpglMaxWidth;
+    type.description.lineFacilities.max_width = gks::hpglMaxWidth;
+}
+
 WorkstationType ibm7371WorkstationType()
 {
     WorkstationType type = hpglWorkstationType();
@@ -641,8 +649,7 @@ WorkstationType ibm7371WorkstationType()
     type.defaultColors = gks::ibm7371Inks.data();
     type.realizeColor = gks::realizeIbm7371Ink;
     type.defaultDeferral = {GASTI, GSUPPRESSED};
-    static Gint styles[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
-    type.description.lineFacilities.types = {numOf(styles), styles};
+    describeIbmPlotterLines(type);
     constexpr Gipoint size = gks::ibm7371Raster(gks::HpglPaper::A);
     type.defaultViewport = {0, size.x - 1.0f, 0, size.y - 1.0f};
     type.description.displaySpaceSize = {GDC_METERS,
@@ -658,6 +665,7 @@ WorkstationType ibm7372WorkstationType()
     constexpr Gint colors = static_cast<Gint>(gks::hpglColors.size());
     WorkstationType type = polylineWorkstation(GWSTYPE_IBM7372, size.x, size.y, gks::openIbm7372,
         {colors, GCOLOR, colors}, gks::hpglColors.data());
+    describeIbmPlotterLines(type);
     type.description.displaySpaceSize = {GDC_METERS,
         {(size.x - 1) * gks::hpglMetersPerStep, (size.y - 1) * gks::hpglMetersPerStep}, size};
     type.realizeColor = gks::realizeHpglInk;
