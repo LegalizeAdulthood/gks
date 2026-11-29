@@ -716,6 +716,7 @@ WorkstationType tek4663WorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_TEK4663, size.x, size.y, gks::openTek4663,
         {3, GCOLOR, 3}, gks::tek4663Inks.data());
     type.description.displaySpaceSize = {GDC_METERS, gks::tek4663PageMeters, size};
+    type.description.textFacilities = gks::terminalTextFacilities();
     static Gint styles[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
     Glnfac &lines = type.description.lineFacilities;
     lines.types = {numOf(styles), styles};

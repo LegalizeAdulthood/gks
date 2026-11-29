@@ -260,4 +260,38 @@ TEST_F(TestTek4663Capture, usesOption31CircleInterpolation)
 
     EXPECT_NE(std::string::npos, capture().find("\x1b" "AAC3\x1a"));
 }
+
+TEST_F(TestTek4663Capture, writesNativeAlphaAttributes)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter());
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gtxfp font{1, GP_STRING};
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.22f));
+    Gpoint start{0.2f, 0.2f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&start, "AB"));
+    closePlotter();
+
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "AI20,36\x1a\x1b" "AJ0\x1a\x1b" "AT0\x1a" "AB"));
+}
+
+TEST_F(TestTek4663Capture, returnsTheQuantizedNativeTextAdvance)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter());
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gtxfp font{1, GP_STRING};
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.22f));
+    Gpoint start{0.2f, 0.2f};
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &start, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(0.6f, extent.concat.x);
+}
 } // namespace

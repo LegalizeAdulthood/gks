@@ -4,6 +4,7 @@
 #include <gks/plotter_pen.h>
 #include <gks/plotter_raster.h>
 #include <gks/tek_coordinates.h>
+#include <gks/tek_plotter_alpha.h>
 #include <gks/polyline.h>
 
 #include <array>
@@ -105,6 +106,9 @@ public:
         pen.outputCompleted(written);
         lineMode.outputCompleted(written);
         dashType.outputCompleted(written);
+        alphaSize.outputCompleted(written);
+        alphaRotation.outputCompleted(written);
+        alphaFont.outputCompleted(written);
     }
 
     void setColor(Gint index, const Gcobundl &color, [[maybe_unused]] std::string &output) override
@@ -135,6 +139,9 @@ public:
         pen = {};
         lineMode = {};
         dashType = {};
+        alphaSize = {};
+        alphaRotation = {};
+        alphaFont = {};
         open(output);
     }
 
@@ -199,6 +206,41 @@ public:
             emitMove({target[0] == 0 ? 1 : target[0] - 1, target[1]}, output);
             emitDraw(target, output);
             position.select(target);
+        }
+        return true;
+    }
+
+    bool supportsStrokeText() const override { return true; }
+
+    bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
+        std::string *output) const override
+    {
+        const std::optional<gks::TekPlotterAlpha> label =
+            gks::realizeTekPlotterAlpha(text, transform, bounds(), extent);
+        if (!label)
+        {
+            return false;
+        }
+        if (output && drawableColor(text.colorIndex))
+        {
+            selectPen(text.colorIndex, *output);
+            emitMove(label->origin, *output);
+            output->push_back('\x1f');
+            if (alphaSize.select({label->characters, label->lines}))
+            {
+                control("I" + std::to_string(label->characters) + ","
+                    + std::to_string(label->lines) + "\r", *output);
+            }
+            if (alphaRotation.select(label->rotation))
+            {
+                control("J" + std::to_string(label->rotation) + "\r", *output);
+            }
+            if (alphaFont.select(label->font))
+            {
+                control("T" + std::to_string(label->font) + "\r", *output);
+            }
+            output->append(text.string);
+            position = {};
         }
         return true;
     }
@@ -360,6 +402,9 @@ private:
     mutable gks::TerminalAttribute<Gint> pen;
     mutable gks::TerminalAttribute<Gint> lineMode;
     gks::TerminalAttribute<Gint> dashType;
+    mutable gks::TerminalAttribute<Position> alphaSize;
+    mutable gks::TerminalAttribute<Gint> alphaRotation;
+    mutable gks::TerminalAttribute<Gint> alphaFont;
     mutable gks::TerminalAttribute<Position> position;
 };
 } // namespace
