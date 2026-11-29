@@ -221,4 +221,16 @@ TEST_F(TestIbm7371, doesNotFillInThePaperColor)
 
     EXPECT_TRUE(stream->output.empty());
 }
+TEST_F(TestIbm7371, mergesReversedCellsWithIdenticalRealizedInk)
+{
+    open();
+    stream->output.clear();
+    workstation->setColor(2, {0, 0, 1});
+    const gks::CellArray row{{{40, 60}, {10, 57}}, {3, 1}, 3, {1, 2, 0}, {}};
+
+    workstation->cellArray(row, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;PA20,59;PD39,59;PU;", stream->output);
+}
 } // namespace

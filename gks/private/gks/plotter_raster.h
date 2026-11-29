@@ -41,9 +41,9 @@ inline void forEachPlotterFillSpan(const FillArea &area, const Gtran &transform,
     }, nib);
 }
 
-template<typename Line, typename Dot>
+template<typename Line, typename Dot, typename ResolveInk>
 void plotIndexedCells(const CellArray &array, const Gtran &transform, Gipoint grid,
-    Gint nib, const Line &line, const Dot &dot)
+    Gint nib, const Line &line, const Dot &dot, const ResolveInk &resolveInk)
 {
     std::optional<CellPixelRect> run;
     Gint runColor = 0;
@@ -67,7 +67,8 @@ void plotIndexedCells(const CellArray &array, const Gtran &transform, Gipoint gr
             }
         }
     };
-    forEachRasterCell(array, transform, grid, [&](CellPixelRect cell, Gint color) {
+    forEachRasterCell(array, transform, grid, [&](CellPixelRect cell, Gint index) {
+        const Gint color = resolveInk(index);
         if (run && color == runColor && cell.top == run->top && cell.bottom == run->bottom
             && (cell.left == run->right || cell.right == run->left))
         {
@@ -80,5 +81,12 @@ void plotIndexedCells(const CellArray &array, const Gtran &transform, Gipoint gr
         runColor = color;
     });
     flush();
+}
+
+template<typename Line, typename Dot>
+void plotIndexedCells(const CellArray &array, const Gtran &transform, Gipoint grid,
+    Gint nib, const Line &line, const Dot &dot)
+{
+    plotIndexedCells(array, transform, grid, nib, line, dot, [](Gint color) { return color; });
 }
 }

@@ -376,7 +376,10 @@ public:
     {
         gks::plotIndexedCells(array, transform, size, gks::hpglNibUnits,
             [&](const std::vector<Gpoint> &span, Gint ink) { polyline(span, GLN_SOLID, ink, output, 1); },
-            [&](Gpoint point, Gint ink) { drawMarker(point, GMK_DOT, ink, output); });
+            [&](Gpoint point, Gint ink) { drawMarker(point, GMK_DOT, ink, output); },
+            [&](Gint color) {
+                return model == HpglModel::Ibm7371 && color == 2 && inkSlots[1] == inkSlots[2] ? 1 : color;
+            });
     }
 
     bool usesSoftwareLineWidths() const override { return true; }
