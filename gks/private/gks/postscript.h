@@ -37,4 +37,5 @@ std::unique_ptr<Workstation> openPostScriptOutput(std::unique_ptr<PostScriptOutp
 
 void postScriptPredefinedPattern(Gint index, Gint count, Gptbundl &pattern);
 std::unique_ptr<Workstation> openPostScript(const Gconn *connection);
+std::unique_ptr<Workstation> openEps(const Gconn *connection);
 }

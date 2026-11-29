@@ -403,17 +403,20 @@ class PostScriptWorkstation : public gks::Workstation
 {
 public:
     PostScriptWorkstation(std::unique_ptr<gks::PostScriptOutput> output,
-        bool landscape, bool grayscale)
+        bool landscape, bool grayscale, bool encapsulated = false)
         : output(std::move(output)), stream(this->output->stream()),
           palette(gks::makeWorkstationColorTable(gks::postScriptColorCount,
               gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()))),
-          landscape(landscape), grayscale(grayscale)
+          landscape(landscape), grayscale(grayscale), encapsulated(encapsulated)
     {
         stream.imbue(std::locale::classic());
         body.imbue(std::locale::classic());
         body << std::setprecision(std::numeric_limits<Gfloat>::max_digits10);
-        stream << "%!PS-Adobe-3.0\n%%LanguageLevel: 2\n%%Pages: (atend)\n%%BoundingBox: (atend)\n"
-            "%%EndComments\n%%BeginProlog\n" << markerProcedures << fontProcedure << "%%EndProlog\n";
+        if (!encapsulated)
+        {
+            stream << "%!PS-Adobe-3.0\n%%LanguageLevel: 2\n%%Pages: (atend)\n%%BoundingBox: (atend)\n"
+                "%%EndComments\n%%BeginProlog\n" << markerProcedures << fontProcedure << "%%EndProlog\n";
+        }
     }
 
     bool ready() const { return static_cast<bool>(stream); }
@@ -627,7 +630,7 @@ public:
 
     bool clear([[maybe_unused]] Gclrflag flag) override
     {
-        return completePage();
+        return encapsulated ? clearForRegeneration() : completePage();
     }
 
     bool clearForRegeneration() override
@@ -652,7 +655,7 @@ public:
 
     bool close() override
     {
-        if (completePage())
+        if (!encapsulated && completePage())
         {
             stream << "%%Trailer\n%%BoundingBox: ";
             writeBounds(stream, documentBounds.value_or(Glimit{}));
@@ -889,6 +892,7 @@ private:
     unsigned pages = 0;
     bool landscape;
     bool grayscale;
+    bool encapsulated;
     bool courierSelected = false;
     bool failed = false;
 };
@@ -920,6 +924,20 @@ std::unique_ptr<gks::Workstation> gks::openPostScript(const Gconn *connection)
         path.remove_prefix(grayscaleOption.size());
     }
     return openPostScriptOutput(std::make_unique<FileOutput>(std::string(path)), landscape, grayscale);
+}
+
+std::unique_ptr<gks::Workstation> gks::openEps(const Gconn *connection)
+{
+    if (!connection || !*connection)
+    {
+        return {};
+    }
+    std::unique_ptr<FileOutput> output = std::make_unique<FileOutput>(connection);
+    if (!output->stream())
+    {
+        return {};
+    }
+    return std::make_unique<PostScriptWorkstation>(std::move(output), false, false, true);
 }
 
 std::unique_ptr<gks::Workstation> gks::openPostScriptOutput(std::unique_ptr<PostScriptOutput> output,

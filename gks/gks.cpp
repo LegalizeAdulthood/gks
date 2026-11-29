@@ -711,10 +711,11 @@ WorkstationType tek4662WorkstationType()
     return type;
 }
 
-WorkstationType postScriptWorkstationType()
+WorkstationType postScriptWorkstationType(Gwstype id = GWSTYPE_POSTSCRIPT,
+    gks::WorkstationFactory open = gks::openPostScript)
 {
     constexpr Gipoint page = gks::postScriptRaster(false);
-    WorkstationType type = polylineWorkstation(GWSTYPE_POSTSCRIPT, page.x, page.y, gks::openPostScript,
+    WorkstationType type = polylineWorkstation(id, page.x, page.y, std::move(open),
         {gks::postScriptColorCount, GCOLOR, static_cast<Gint>(gks::postScriptColors.size())},
         gks::postScriptColors.data());
     static Gint lineTypes[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
@@ -888,6 +889,7 @@ static const WorkstationType g_workstationTypes[] =
     tek4662WorkstationType(),
     tek4663WorkstationType(),
     postScriptWorkstationType(),
+    postScriptWorkstationType(GWSTYPE_EPS, gks::openEps),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
