@@ -266,8 +266,8 @@ TEST_F(TestTek4662, printsARepresentableAlphaLabel)
     workstation->drawText(label, coordinates);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1f\x1b" "AI20,36\r"
-        "\x1b" "AJ0\r\x1b" "AT0\rAB"));
+    EXPECT_NE(std::string::npos, stream->output.find("\x1f\x1b" "AI20,36\x1a"
+        "\x1b" "AJ0\x1a\x1b" "AT0\x1a" "AB"));
 }
 
 TEST_F(TestTek4662, measuresTheQuantizedAlphaAdvance)
@@ -292,7 +292,7 @@ TEST_F(TestTek4662, rotatesResidentAlphaText)
     workstation->drawText(label, coordinates);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b" "AJ90\r\x1b" "AT1\rAB"));
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b" "AJ90\x1a\x1b" "AT1\x1a" "AB"));
 }
 
 TEST_F(TestTek4662, reusesTheAcceptedAlphaSetup)
@@ -395,7 +395,7 @@ TEST_F(TestTek4662, cachesTheTurretSelection)
     line({20, 20}, {30, 20}, GLN_SOLID, 8);
     ASSERT_TRUE(workstation->update());
 
-    const std::string selection = "\x1b" "ABP8\r";
+    const std::string selection = "\x1b" "ABP8\x1a";
     const std::size_t first = stream->output.find(selection);
     ASSERT_NE(std::string::npos, first);
     EXPECT_EQ(std::string::npos, stream->output.find(selection, first + selection.size()));
@@ -410,7 +410,7 @@ TEST_F(TestTek4662, unloadsTheTurretPenOnClose)
 
     ASSERT_TRUE(workstation->close());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b" "ABP0\r"));
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b" "ABP0\x1a"));
 }
 
 
@@ -425,7 +425,7 @@ TEST_F(TestTek4662, selectsTheNearestConfiguredTurretInk)
     line({10, 20}, {20, 20}, GLN_SOLID, 2);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(0U, stream->output.find("\x1b" "ABP8\r"));
+    EXPECT_EQ(0U, stream->output.find("\x1b" "ABP8\x1a"));
 }
 
 
@@ -440,7 +440,7 @@ TEST_F(TestTek4662Capture, opensAnExplicitOption31SpeedProfile)
 
     std::ifstream capture(path, std::ios::binary);
     const std::string output{std::istreambuf_iterator<char>(capture), std::istreambuf_iterator<char>()};
-    EXPECT_NE(std::string::npos, output.find("\x1b" "ABY230\r"));
+    EXPECT_NE(std::string::npos, output.find("\x1b" "ABY230\x1a"));
 }
 
 TEST_F(TestTek4662Capture, rejectsAnOutOfRangeTurretSpeed)
@@ -996,4 +996,95 @@ TEST_F(TestTek4662, refusesReplayAfterAnAmbiguousBlock)
     EXPECT_FALSE(cleared);
 }
 
+
+struct Tek4662Mark
+{
+    Gipoint first;
+    Gipoint last;
+
+    bool operator==(const Tek4662Mark &other) const
+    {
+        return first.x == other.first.x && first.y == other.first.y
+            && last.x == other.last.x && last.y == other.last.y;
+    }
+};
+
+void PrintTo(const Tek4662Mark &mark, std::ostream *output)
+{
+    *output << "(" << mark.first.x << ", " << mark.first.y << ") to ("
+        << mark.last.x << ", " << mark.last.y << ")";
+}
+
+std::optional<std::vector<Tek4662Mark>> decodeGraphCapture(std::string_view capture)
+{
+    std::vector<Tek4662Mark> strokes;
+    Gipoint pen{};
+    while (!capture.empty())
+    {
+        const bool move = capture.front() == graphMode;
+        if (move)
+        {
+            capture.remove_prefix(1);
+        }
+        if (capture.size() < 5 || capture[0] < ' ' || capture[0] > '?'
+            || capture[1] < '`' || capture[1] > 'o' || capture[2] < '`'
+            || capture[3] < ' ' || capture[3] > '?' || capture[4] < '@' || capture[4] > '_')
+        {
+            return std::nullopt;
+        }
+        const Gipoint target{(capture[3] - ' ') * 128 + (capture[4] - '@') * 4 + (capture[1] & 3),
+            (capture[0] - ' ') * 128 + (capture[2] - '`') * 4 + ((capture[1] >> 2) & 3)};
+        if (!move)
+        {
+            strokes.push_back({pen, target});
+        }
+        pen = target;
+        capture.remove_prefix(5);
+    }
+    return strokes;
+}
+
+TEST_F(TestTek4662Gks, producesTheExpectedMixedLineAndMarkerGeometry)
+{
+    openPlotter({});
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    Gpoint line[]{{0.1f, 0.2f}, {0.3f, 0.4f}};
+    Gpoint dot[]{{0.6f, 0.5f}};
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, dot));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::optional<std::vector<Tek4662Mark>> decoded = decodeGraphCapture(stream->output);
+    const std::vector<Tek4662Mark> expected{{{10, 20}, {30, 40}}, {{59, 50}, {61, 50}}};
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(expected, *decoded);
+}
+
+TEST_F(TestTek4662, raisesThePenWhenTheLastAlphaPositionIsUnknown)
+{
+    open();
+    workstation->drawText(labelAt({20, 20}), coordinates);
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_EQ(std::string(1, graphMode) + " `` @\x1b" "AF", stream->output);
+}
+
+
+TEST_F(TestTek4662, terminatesAlphaArgumentsWithoutMovingTheCarriage)
+{
+    open();
+    workstation->drawText(labelAt({20, 20}), coordinates);
+
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find('\r'));
+    EXPECT_NE(std::string::npos, stream->output.find('\x1a'));
+}
 } // namespace

@@ -58,6 +58,46 @@ also requires a new job. Physical verification is in slice 20.37.
 [HP 7470A Interfacing and Programming Manual](https://scruss.com/wordpress/wp-content/uploads/2014/03/HP-7470A_Graphics_Plotter-Interfacing_and_Programming_Manual.pdf)
 [NPS IBM 7371 and 7372 programming example](https://upload.wikimedia.org/wikipedia/commons/0/0b/Function_plotting_software_for_the_IBM-PC_and_IBM-7371-7372_plotters_%28IA_functionplotting00andr%29.pdf)
 
+## Tektronix 4662 interactive digital plotter workstation
+
+Open `GWSTYPE_TEK4662` with a filename for a binary capture of the
+serial Continuous command stream. The standard profile uses one
+pen and the non-Copy 15 by 10 inch page. Its 12-bit command grid
+runs from (0, 0) through (4095, 2730). The plotter's physical
+resolution and operator page settings determine the actual marks.
+Color zero leaves paper unmarked.
+
+Connection prefixes are optional and are parsed in the following
+order. Use `address=A:` through `address=D:` to match the plotter.
+Use `option31:` for the turret. Supply its eight loaded colors
+in `pens=RRGGBB,...:` or supply a standard pen with `ink=RRGGBB:`.
+For a turret with verified firmware level 5 or later, use
+`firmware=N:` followed by an optional `speed=N:` in 10 mm/s steps
+from 10 to 570. Use `units=modified:` for the alternate ADU grid.
+
+Connect to an externally configured RS-232 endpoint with
+`duplex:<device>`. Match line rate, parity, flagging, panel settings
+and reply format before opening. Optional duplex prefixes, after
+the drawing options, are `flagging:` for Option 31 DC1/DC3,
+`verify:` to check SIZE and identification, and `block:` for
+acknowledged Block delivery. Use `locator:` for requests or
+`locator-modes:` to enable Continuous sample and event modes.
+For sample mode, reserve the panel CALL switch for event or
+request sessions. Reply settings follow these mode prefixes.
+The default is CR. Use `reply=cr-eot:` or `reply=none:` to match
+the device. Use `signature=X:` and `prompt=X:` for a configured
+single-character signature or prompt. An example connection is
+`address=A:block:locator:duplex:COM3`.
+
+Update writes queued marks. Regeneration can replace unsent output.
+Use a fresh sheet and session after marks have reached a sheet or
+I/O has failed ambiguously. Qualify the panel, turret, pen dots,
+serial settings, timing and a live GPIB adapter in physical slice
+20.40. GPIB DAB/MSA and digitizing are exercised through the injected
+controller interface. A file capture has no interactive locator.
+
+[Tektronix 4662 Programmer's Reference](https://w140.com/tekwiki/images/5/51/070-4164-00.pdf)
+
 ## Tektronix 4661 calculator-bus plotter workstation
 
 Open `GWSTYPE_TEK4661` with a filename to capture the Tektronix

@@ -515,9 +515,9 @@ public:
         {
             return;
         }
-        if (position.current())
+        if (sheet.marked() || sheet.pending())
         {
-            emitMove(*position.current(), output);
+            emitMove(position.current().value_or(Position{}), output);
         }
         if (selectedPen.current())
         {
@@ -833,12 +833,22 @@ private:
 
     void control(std::string_view command, std::string &output) const
     {
-        if (!gpib)
+        if (gpib)
         {
-            output.push_back('\x1b');
-            output.push_back(setup.address);
+            output.append(command);
+            return;
         }
-        output.append(command);
+        output.push_back('\x1b');
+        output.push_back(setup.address);
+        if (!command.empty() && command.back() == '\r')
+        {
+            // SUB terminates the argument without a reprocessed Alpha CR.
+            output.append(command.substr(0, command.size() - 1)).push_back('\x1a');
+        }
+        else
+        {
+            output.append(command);
+        }
     }
 
     const gks::Tek4662Setup setup;

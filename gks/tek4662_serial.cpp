@@ -17,7 +17,7 @@ std::size_t commandSize(std::string_view bytes, bool &graph)
         {
             return 3;
         }
-        if (const std::size_t end = bytes.find('\r', 3); end != std::string_view::npos)
+        if (const std::size_t end = bytes.find('\x1a', 3); end != std::string_view::npos)
         {
             return end + 1;
         }
