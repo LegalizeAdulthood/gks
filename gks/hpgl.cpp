@@ -241,7 +241,15 @@ public:
     bool drawScaledMarker(const Gpoint &point, Gint marker, Gint color, Gfloat radius,
         std::string &output) override
     {
-        if (marker != GMK_DOT && marker != GMK_CIRCLE)
+        const bool symbol = model == HpglModel::Ibm7371 && marker == GMK_PLUS;
+        const Glimit paper{0, size.x - 1.0f, 0, size.y - 1.0f};
+        if (symbol && (!(radius >= 1 && radius <= gks::maxMarkerRadius)
+                || !inside({point.x - radius, point.y - radius}, paper)
+                || !inside({point.x + radius, point.y + radius}, paper)))
+        {
+            return false;
+        }
+        if (!symbol && marker != GMK_DOT && marker != GMK_CIRCLE)
         {
             return false;
         }
@@ -250,6 +258,20 @@ public:
             return true;
         }
         selectPattern(GLN_SOLID, output);
+        if (symbol)
+        {
+            const Gint diameter = std::lround(2 * radius);
+            if (labelDirection.select(true))
+            {
+                output.append("DI1,0;");
+            }
+            selectLabelSize({diameter, diameter}, output);
+            output.append("SM+;PA");
+            appendPoint(point, output);
+            output.append(";SM;");
+            penPosition.select(encodedPoint(point));
+            return true;
+        }
         movePen(point, output);
         if (marker == GMK_DOT)
         {
@@ -278,14 +300,7 @@ public:
             {
                 output->append("DI1,0;");
             }
-            if (labelSize.select(label->size))
-            {
-                output->append("SI");
-                appendDecimal(label->size[0] / 400.0f, *output);
-                output->push_back(',');
-                appendDecimal(label->size[1] / 400.0f, *output);
-                output->push_back(';');
-            }
+            selectLabelSize(label->size, *output);
             movePen(label->origin, *output);
             output->append("LB").append(text.string).push_back('\x03');
             output->append("PU;");
@@ -378,6 +393,18 @@ public:
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
+    void selectLabelSize(const std::array<Gint, 2> &size, std::string &output) const
+    {
+        if (labelSize.select(size))
+        {
+            output.append("SI");
+            appendDecimal(size[0] / 400.0f, output);
+            output.push_back(',');
+            appendDecimal(size[1] / 400.0f, output);
+            output.push_back(';');
+        }
+    }
+
     void resetAttributes()
     {
         selectedPen = {};

@@ -150,4 +150,26 @@ TEST_F(TestIbm7371, rendersWideLinesWithPenSpacedStrokes)
 
     EXPECT_NE(std::string::npos, stream->output.find("PA10,36;PD80,36;"));
 }
+TEST_F(TestIbm7371, plotsACenteredPlusAndRestoresSymbolMode)
+{
+    open();
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({20, 20}, coordinates, nullptr, GMK_PLUS, 2, 1, 6));
+    line({20, 20}, {30, 30});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;DI1,0;SI0.0300,0.0300;SM+;PA20,20;SM;PD30,30;PU;", stream->output);
+}
+
+TEST_F(TestIbm7371, requestsVectorGeometryForClippedPlusMarkers)
+{
+    open();
+    const Glimit clip{10, 22, 0, 100};
+
+    const bool usedNative = workstation->drawMarker({20, 20}, coordinates, &clip,
+        GMK_PLUS, 2, 1, 6);
+
+    EXPECT_FALSE(usedNative);
+}
 } // namespace
