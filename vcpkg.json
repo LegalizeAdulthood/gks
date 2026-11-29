@@ -9,6 +9,10 @@
       "description": "Build the X11 Xlib workstation",
       "dependencies": ["libx11"]
     },
+    "svg-png": {
+      "description": "Embed PNG cell images in the SVG file workstation",
+      "dependencies": ["libpng"]
+    },
     "win32": {
       "description": "Build the Win32 GDI workstation"
     },

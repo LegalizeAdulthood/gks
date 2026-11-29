@@ -2,6 +2,10 @@
 #include <gks/gkserror.h>
 #include <gks/svg.h>
 
+#ifdef GKS_HAVE_SVG_PNG
+#include <png.h>
+#endif
+
 #include <TestGKSOpen.h>
 
 #include <filesystem>
@@ -726,4 +730,84 @@ TEST_F(TestSvg, skipsPaddedCellsInGrayscale)
     EXPECT_NE(std::string::npos, file.find("fill=\"#969696\""));
     EXPECT_EQ(std::string::npos, file.find("fill=\"#e3e3e3\""));
 }
+TEST(TestSvgPng, reportsEncoderAvailability)
+{
+    const bool available = gks::svgSupportsPng();
+
+#ifdef GKS_HAVE_SVG_PNG
+    EXPECT_TRUE(available);
+#else
+    EXPECT_FALSE(available);
+#endif
+}
+
+std::optional<std::string> failedPng([[maybe_unused]] Guint width, [[maybe_unused]] Guint height,
+    [[maybe_unused]] bool grayscale, [[maybe_unused]] std::string_view samples)
+{
+    return std::nullopt;
+}
+
+TEST_F(TestSvg, drawsColorRunsWhenTheEncoderFails)
+{
+    std::unique_ptr<gks::Workstation> svg = gks::openSvgOutput(gks::openBinaryFile(path), {}, false, &failedPng);
+    ASSERT_TRUE(svg);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::CellArray cells{{{0, 1}, {1, 0}}, {2, 1}, 2, {2, 4}, std::nullopt};
+
+    svg->cellArray(cells, transform);
+    ASSERT_TRUE(svg->close());
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("fill=\"#ff0000\""));
+    EXPECT_EQ(std::string::npos, file.find("<image "));
+}
+
+#ifdef GKS_HAVE_SVG_PNG
+TEST(TestSvgPng, preservesSamplesAndGridSizeInTheEncodedPng)
+{
+    const std::string samples("\377\0\0\0\0\377", 6);
+
+    const std::optional<std::string> encoded = gks::encodeSvgPng(2, 1, false, samples);
+
+    ASSERT_TRUE(encoded);
+    png_image image{};
+    image.version = PNG_IMAGE_VERSION;
+    ASSERT_TRUE(png_image_begin_read_from_memory(&image, encoded->data(), encoded->size()));
+    image.format = PNG_FORMAT_RGB;
+    std::string actual(PNG_IMAGE_SIZE(image), '\0');
+    const bool decoded = png_image_finish_read(&image, nullptr, actual.data(), 0, nullptr) != 0;
+    EXPECT_EQ(2u, image.width);
+    EXPECT_EQ(1u, image.height);
+    png_image_free(&image);
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(samples, actual);
+}
+
+TEST_F(TestSvg, embedsPngWithTheDirectedPlacement)
+{
+    ASSERT_NO_FATAL_FAILURE(open("png:"));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    Grect corners{{0.75f, 0.25f}, {0.25f, 0.75f}};
+    Gidim size{2, 2};
+    Gint colors[]{2, 3, 4, 1};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&corners, &size, colors));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("transform=\"matrix(-25 0 0 -25 75 475)\""));
+    EXPECT_NE(std::string::npos, file.find("href=\"data:image/png;base64,iVBORw0KGgo"));
+}
+#else
+TEST_F(TestSvg, reportsAnUnavailablePngProfile)
+{
+    const std::string connection = "png:" + path;
+
+    const Gint status = gopenws(wsId, connection.c_str(), GWSTYPE_SVG);
+    opened = status == GERROR_NONE;
+
+    EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
+}
+#endif
 } // namespace

@@ -45,6 +45,11 @@ if(GKS_ENABLE_PDF_FLATE)
     target_link_libraries(test-gks PRIVATE ZLIB::ZLIB)
 endif()
 
+if(GKS_ENABLE_SVG_PNG)
+    set_source_files_properties(svg_test.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_SVG_PNG)
+    target_link_libraries(test-gks PRIVATE PNG::PNG)
+endif()
+
 gtest_discover_tests(test-gks)
 
 if(GKS_ENABLE_X11)

@@ -26,6 +26,8 @@ add_library(gks
     private/gks/file_output.h
     pdf.cpp
     svg.cpp
+    svg_png.cpp
+    private/gks/svg_png.h
     private/gks/svg.h
     pdf_writer.cpp
     private/gks/pdf_writer.h
@@ -101,6 +103,11 @@ endif()
 if(GKS_ENABLE_PDF_FLATE)
     set_source_files_properties(pdf_writer.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_PDF_FLATE)
     target_link_libraries(gks PRIVATE ZLIB::ZLIB)
+endif()
+
+if(GKS_ENABLE_SVG_PNG)
+    set_source_files_properties(svg_png.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_SVG_PNG)
+    target_link_libraries(gks PRIVATE PNG::PNG)
 endif()
 
 add_library(gks-error gkserror.cpp)

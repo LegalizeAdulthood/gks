@@ -30,6 +30,12 @@ if("pdf-flate" IN_LIST VCPKG_MANIFEST_FEATURES)
     find_package(ZLIB REQUIRED)
 endif()
 
+set(GKS_ENABLE_SVG_PNG OFF)
+if("svg-png" IN_LIST VCPKG_MANIFEST_FEATURES)
+    set(GKS_ENABLE_SVG_PNG ON)
+    find_package(PNG REQUIRED)
+endif()
+
 set_cxx_standard(17)
 
 add_subdirectory(gks)
