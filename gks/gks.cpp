@@ -723,8 +723,11 @@ WorkstationType postScriptWorkstationType()
     lines.widths = 64;
     lines.max_width = 64;
     type.description.textFacilities = gks::terminalTextFacilities();
-    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID};
-    describeFill(type, {numOf(interiors), interiors, {0, nullptr}, 1});
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
+    static Gint hatches[]{-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12};
+    describeFill(type, {numOf(interiors), interiors, {numOf(hatches), hatches}, 1});
+    type.predefinedPatterns = 1;
+    type.predefinedPattern = gks::postScriptPredefinedPattern;
     type.description.displaySpaceSize = {GDC_METERS,
         {(page.x - 1) * gks::metersPerPostScriptPoint,
             (page.y - 1) * gks::metersPerPostScriptPoint}, page};

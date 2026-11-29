@@ -13,6 +13,8 @@
 
 namespace
 {
+const gks::IndexedPattern defaultPattern{{2, 2}, {1, 0, 0, 1}};
+
 constexpr const char *markerProcedures = R"PS(
 /gksDot { newpath 0 0 3 -1 roll 0 360 arc fill } bind def
 /gksCircle { newpath 0 0 3 -1 roll 0 360 arc stroke } bind def
@@ -269,8 +271,22 @@ public:
 
     void fillArea(const gks::FillArea &area, const Gtran &transform) override
     {
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        if (area.interior == GHATCH)
+        {
+            gks::forEachGliHatchSpan(area.points, transform.w, clip, area.styleIndex,
+                [&](const std::vector<Gpoint> &span)
+                {
+                    polyline(span, transform, GLN_SOLID, area.colorIndex, 1, clip);
+                });
+            return;
+        }
         const std::vector<Gpoint> path = mapPath(area.points, transform);
-        if (path.size() < 3 || !selectClip(transform, area.clip ? &*area.clip : nullptr))
+        if (path.size() < 3 || !selectClip(transform, clip))
+        {
+            return;
+        }
+        if (area.interior == GPATTERN && paintPattern(area, transform, path))
         {
             return;
         }
@@ -367,6 +383,48 @@ public:
     }
 
 private:
+    bool paintPattern(const gks::FillArea &area, const Gtran &transform,
+        const std::vector<Gpoint> &path)
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint origin = gks::mapWorkstationPoint(area.patternReference, transform, scale);
+        const Gpoint x{area.patternWidth.x * scale, area.patternWidth.y * scale};
+        const Gpoint y{area.patternHeight.x * scale, area.patternHeight.y * scale};
+        if (!finitePoint(origin) || !finitePoint(x) || !finitePoint(y)
+            || x.x * y.y == x.y * y.x)
+        {
+            return false;
+        }
+
+        const gks::IndexedPattern &pattern = area.indexedPattern ? *area.indexedPattern : defaultPattern;
+        const double width = 1.0 / pattern.dimensions.x_dim;
+        const double height = 1.0 / pattern.dimensions.y_dim;
+        body << "gsave\n<< /PatternType 1 /PaintType 1 /TilingType 1\n"
+            "/BBox [0 0 1 1] /XStep 1 /YStep 1\n/PaintProc { pop\n";
+        const std::optional<Gcobundl> savedColor = std::exchange(activeColor, std::nullopt);
+        for (Guint row = 0; row < pattern.dimensions.y_dim; ++row)
+        {
+            for (Guint column = 0; column < pattern.dimensions.x_dim; ++column)
+            {
+                const std::size_t index = static_cast<std::size_t>(row) * pattern.dimensions.x_dim + column;
+                selectColor(pattern.colors[index]);
+                body << column * width << ' ' << 1 - (row + 1) * height
+                    << ' ' << width << ' ' << height << " rectfill\n";
+            }
+        }
+        activeColor = savedColor;
+        body << "} bind\n>> [";
+        writePoint(body, x);
+        body << ' ';
+        writePoint(body, y);
+        body << ' ';
+        writePoint(body, origin);
+        body << "] makepattern\n/Pattern setcolorspace setpattern\n";
+        writePath(body, path);
+        body << "closepath\neofill\ngrestore\n";
+        return true;
+    }
+
     void selectStroke(Gint lineType, Gfloat width)
     {
         width = std::isfinite(width) ? std::clamp(width, 1.0f, 64.0f) : 1.0f;
@@ -510,6 +568,12 @@ private:
     bool courierSelected = false;
 };
 } // namespace
+
+void gks::postScriptPredefinedPattern([[maybe_unused]] Gint index, Gint count, Gptbundl &pattern)
+{
+    pattern.dimensions = defaultPattern.dimensions;
+    std::copy_n(defaultPattern.colors.begin(), std::min<Gint>(count, 4), pattern.colors);
+}
 
 std::unique_ptr<gks::Workstation> gks::openPostScript(const Gconn *connection)
 {

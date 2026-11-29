@@ -413,4 +413,37 @@ TEST_F(TestPostScript, outlinesAHollowNativePath)
 
     EXPECT_NE(std::string::npos, capture().find("closepath\nstroke\n"));
 }
+TEST_F(TestPostScript, anchorsTheNativePatternAtTheGksReference)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Glimit viewport{0, 100, 0, 100};
+    Gpoint size{0.25f, 0.125f};
+    Gpoint reference{0.125f, 0.25f};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&reference));
+    Gint colors[]{2, 4};
+    Gptbundl representation{{2, 1}, colors};
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 2, 2, &representation));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(2));
+
+    ASSERT_NO_FATAL_FAILURE(drawArea(GPATTERN));
+    close();
+
+    EXPECT_NE(std::string::npos,
+        capture().find(">> [25 0 0 12.5 12.5 25] makepattern\n/Pattern setcolorspace setpattern\n"));
+}
+
+TEST_F(TestPostScript, usesSharedHatchSpans)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(-1));
+
+    ASSERT_NO_FATAL_FAILURE(drawArea(GHATCH));
+    close();
+
+    EXPECT_GT(count(capture(), "stroke\n"), 0);
+}
 } // namespace

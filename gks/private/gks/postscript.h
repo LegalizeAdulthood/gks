@@ -23,5 +23,6 @@ inline constexpr Gipoint postScriptRaster(bool landscape)
         (landscape ? letterWidth : letterHeight) - 2 * postScriptMargin + 1 };
 }
 
+void postScriptPredefinedPattern(Gint index, Gint count, Gptbundl &pattern);
 std::unique_ptr<Workstation> openPostScript(const Gconn *connection);
 }
