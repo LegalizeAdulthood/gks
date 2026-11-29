@@ -652,6 +652,19 @@ WorkstationType ibm7371WorkstationType()
     return type;
 }
 
+WorkstationType ibm7372WorkstationType()
+{
+    constexpr Gipoint size = gks::hpglRaster(gks::HpglPaper::A);
+    constexpr Gint colors = static_cast<Gint>(gks::hpglColors.size());
+    WorkstationType type = polylineWorkstation(GWSTYPE_IBM7372, size.x, size.y, gks::openIbm7372,
+        {colors, GCOLOR, colors}, gks::hpglColors.data());
+    type.realizeColor = gks::realizeHpglInk;
+    type.category = GOUTPUT;
+    type.classification = GVECTOR;
+    type.inputDevices = {};
+    return type;
+}
+
 WorkstationType wy370WorkstationType()
 {
     constexpr Gipoint raster = gks::wy370Profile(false).raster;
@@ -777,6 +790,7 @@ static const WorkstationType g_workstationTypes[] =
     calcomp81WorkstationType(),
     calcomp1043gtWorkstationType(),
     ibm7371WorkstationType(),
+    ibm7372WorkstationType(),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,

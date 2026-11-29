@@ -265,7 +265,7 @@ std::optional<Gcobundl> consumeSecondInk(std::string_view &address)
         (rgb & 255) / 255.0f};
 }
 
-enum class HpglModel { Classic, Ibm7371 };
+enum class HpglModel { Classic, Ibm7371, Ibm7372 };
 
 std::optional<Gpoint> parseHpglLocatorPoint(std::string_view reply, Gipoint size)
 {
@@ -914,4 +914,21 @@ std::unique_ptr<gks::Workstation> gks::openIbm7371WithSink(
     const Gipoint size = ibm7371Raster(paper);
     return openCharacterTerminal(std::move(sink),
         std::make_unique<HpglProtocol>(size, false, HpglModel::Ibm7371, options), size);
+}
+
+std::unique_ptr<gks::Workstation> gks::openIbm7372(const Gconn *connection)
+{
+    if (!connection || std::string_view(connection).substr(0, 7) == "duplex:")
+    {
+        return nullptr;
+    }
+    return openIbm7372WithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openIbm7372WithSink(
+    std::unique_ptr<TerminalByteSink> sink, HpglPaper paper)
+{
+    const Gipoint size = hpglRaster(paper);
+    return openCharacterTerminal(std::move(sink),
+        std::make_unique<HpglProtocol>(size, false, HpglModel::Ibm7372), size);
 }
