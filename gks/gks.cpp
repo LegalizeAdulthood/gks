@@ -745,6 +745,15 @@ WorkstationType postScriptWorkstationType(Gwstype id = GWSTYPE_POSTSCRIPT,
     return type;
 }
 
+WorkstationType svgWorkstationType()
+{
+    WorkstationType type = postScriptWorkstationType(GWSTYPE_SVG, gks::openSvg);
+    type.defaultViewport = {0, gks::svgCanvasSize, 0, gks::svgCanvasSize};
+    type.description.displaySpaceSize = {GDC_OTHER,
+        {gks::svgCanvasSize, gks::svgCanvasSize}, gks::svgRaster};
+    return type;
+}
+
 WorkstationType tek4663WorkstationType()
 {
     constexpr Gipoint size = gks::tek4663Raster;
@@ -898,7 +907,7 @@ static const WorkstationType g_workstationTypes[] =
     postScriptWorkstationType(),
     postScriptWorkstationType(GWSTYPE_EPS, gks::openEps),
     postScriptWorkstationType(GWSTYPE_PDF, gks::openPdf),
-    postScriptWorkstationType(GWSTYPE_SVG, gks::openSvg),
+    svgWorkstationType(),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,

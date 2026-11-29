@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <locale>
 #include <string>
 #include <string_view>
 
@@ -26,6 +27,11 @@ protected:
     {
         Gpoint points[]{first, last};
         ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
+
+    void viewport(Glimit bounds)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &bounds));
     }
 
     std::string successor() const
@@ -198,5 +204,49 @@ TEST_F(TestSvg, doesNotWriteABlankSuccessorOnClose)
     close();
 
     EXPECT_FALSE(std::filesystem::exists(successor()));
+}
+TEST_F(TestSvg, reportsTheLogicalCanvas)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_SVG, &size));
+
+    EXPECT_EQ(GDC_OTHER, size.units);
+    EXPECT_EQ(501, size.raster.x);
+    EXPECT_EQ(501, size.raster.y);
+}
+
+TEST_F(TestSvg, mapsFractionalCoordinatesInTheSelectedViewport)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Glimit window{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    ASSERT_NO_FATAL_FAILURE(viewport({10.25f, 110.25f, 20.5f, 120.5f}));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("d=\"M10.25 479.5 L110.25 379.5\""));
+}
+
+class CommaDecimal : public std::numpunct<char>
+{
+    char do_decimal_point() const override { return ','; }
+};
+
+TEST_F(TestSvg, writesDecimalPointsUnderACommaLocale)
+{
+    const std::locale original = std::locale::global(std::locale(std::locale::classic(), new CommaDecimal));
+    open();
+    std::locale::global(original);
+    ASSERT_TRUE(opened);
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0.25f, 100.25f, 0, 100}));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("M25.25 "));
 }
 } // namespace

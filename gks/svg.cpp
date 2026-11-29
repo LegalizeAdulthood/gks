@@ -1,6 +1,10 @@
 #include <gks/file_output.h>
+#include <gks/polyline.h>
 #include <gks/svg.h>
 
+#include <cmath>
+#include <iomanip>
+#include <limits>
 #include <locale>
 #include <ostream>
 #include <sstream>
@@ -8,11 +12,55 @@
 
 namespace
 {
-constexpr Gfloat canvasSize = 500;
 constexpr std::string_view documentStart =
     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
     "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"500\" height=\"500\""
     " viewBox=\"0 0 500 500\">\n";
+
+bool finite(Gpoint point)
+{
+    return std::isfinite(point.x) && std::isfinite(point.y);
+}
+
+Gpoint svgPoint(Gpoint point, const Gtran &transform, Gfloat scale)
+{
+    Gpoint device = gks::mapWorkstationPoint(point, transform, scale);
+    device.y = gks::svgCanvasSize - device.y;
+    return device;
+}
+
+std::vector<Gpoint> mapPath(const std::vector<Gpoint> &points, const Gtran &transform)
+{
+    const Gfloat scale = gks::workstationScale(transform);
+    std::vector<Gpoint> path;
+    path.reserve(points.size());
+    for (Gpoint point : points)
+    {
+        const Gpoint mapped = svgPoint(point, transform, scale);
+        if (!finite(mapped))
+        {
+            return {};
+        }
+        path.push_back(mapped);
+    }
+    return path;
+}
+
+void writePath(std::ostream &out, const std::vector<Gpoint> &path)
+{
+    const char *command = "M";
+    for (Gpoint point : path)
+    {
+        out << command << point.x << ' ' << point.y;
+        command = " L";
+    }
+}
+
+void svgNumbers(std::ostream &out)
+{
+    out.imbue(std::locale::classic());
+    out << std::setprecision(std::numeric_limits<Gfloat>::max_digits10);
+}
 
 class SvgWorkstation : public gks::Workstation
 {
@@ -20,24 +68,22 @@ public:
     SvgWorkstation(std::unique_ptr<gks::FileOutput> output, gks::FileFrameFactory nextFrame)
         : output(std::move(output)), nextFrame(std::move(nextFrame))
     {
-        body.imbue(std::locale::classic());
+        svgNumbers(body);
     }
 
-    void polyline(const std::vector<Gpoint> &points, [[maybe_unused]] const Gtran &transform,
+    std::optional<Gipoint> rasterSize() const override { return gks::svgRaster; }
+
+    void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
         [[maybe_unused]] Gfloat widthScale, [[maybe_unused]] const Glimit *clip) override
     {
-        if (points.size() < 2)
+        const std::vector<Gpoint> path = mapPath(points, transform);
+        if (path.size() < 2)
         {
             return;
         }
-        const char *command = "M";
         body << "<path fill=\"none\" stroke=\"#000000\" d=\"";
-        for (Gpoint point : points)
-        {
-            body << command << point.x * canvasSize << ' ' << point.y * canvasSize;
-            command = " L";
-        }
+        writePath(body, path);
         body << "\"/>\n";
     }
 
