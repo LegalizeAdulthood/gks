@@ -577,4 +577,47 @@ TEST_F(TestTek4661, closesWithThePenUpAndKeepsTheOrigin)
         "REMOTE 31 0.150\nREMOTE 32 0.200\nREMOTE 34\n", stream->output);
 }
 
+
+class TestTek4661Interrupted : public TestTek4661,
+    public testing::WithParamInterface<std::size_t>
+{
+protected:
+    void SetUp() override
+    {
+        open();
+        line({10, 20}, {30, 40});
+        stream->acceptedBeforeFailure = GetParam();
+        stream->failNextWrite = true;
+        ASSERT_FALSE(workstation->update());
+        stream->output.clear();
+    }
+};
+
+TEST_P(TestTek4661Interrupted, refusesToAppendAfterAnInterruptedRecord)
+{
+    line({30, 40}, {50, 60});
+
+    const bool written = workstation->update();
+
+    EXPECT_FALSE(written);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_P(TestTek4661Interrupted, refusesToReplayAfterAnInterruptedRecord)
+{
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
+}
+
+TEST_P(TestTek4661Interrupted, doesNotAppendAPenCommandOnClose)
+{
+    const bool closed = workstation->close();
+
+    EXPECT_FALSE(closed);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(MoveAndPenRecords, TestTek4661Interrupted, testing::Values(21U, 39U));
+
 } // namespace

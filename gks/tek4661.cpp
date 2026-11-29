@@ -125,7 +125,7 @@ public:
             return false;
         }
         const Glimit bounds = drawingBounds();
-        if (color == 1 && point.x >= bounds.xmin && point.x <= bounds.xmax
+        if (canWrite() && color == 1 && point.x >= bounds.xmin && point.x <= bounds.xmax
             && point.y >= bounds.ymin && point.y <= bounds.ymax)
         {
             setPenUp(true, output);
@@ -157,7 +157,8 @@ public:
         sheet.outputCompleted(written);
     }
 
-    bool canClear() const override { return !sheet.marked(); }
+    bool canWrite() const override { return sheet.canWrite(); }
+    bool canClear() const override { return canWrite() && !sheet.marked(); }
 
     void clear(std::string &output) override
     {
@@ -171,7 +172,15 @@ public:
         }
     }
 
-    void close(std::string &output) override { setPenUp(true, output); }
+    void close(std::string &output) override
+    {
+        if (canWrite())
+        {
+            setPenUp(true, output);
+        }
+    }
+
+    // A partial record cannot be repaired in the current session.
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
@@ -229,7 +238,7 @@ private:
 
     void drawPath(const std::vector<Gpoint> &path, Gint color, std::string &output)
     {
-        if (path.size() < 2 || color != 1)
+        if (!canWrite() || path.size() < 2 || color != 1)
         {
             return;
         }
