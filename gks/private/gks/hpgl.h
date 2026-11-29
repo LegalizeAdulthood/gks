@@ -57,7 +57,12 @@ struct Ibm7371Options
 std::unique_ptr<Workstation> openIbm7371(const Gconn *connection);
 std::unique_ptr<Workstation> openIbm7371WithSink(std::unique_ptr<TerminalByteSink> sink,
     HpglPaper paper = HpglPaper::A, Ibm7371Options options = {});
+struct Ibm7372Options
+{
+    std::array<Gcobundl, hpglColors.size()> inks = hpglColors;
+};
+
 std::unique_ptr<Workstation> openIbm7372(const Gconn *connection);
 std::unique_ptr<Workstation> openIbm7372WithSink(std::unique_ptr<TerminalByteSink> sink,
-    HpglPaper paper = HpglPaper::A);
+    HpglPaper paper = HpglPaper::A, Ibm7372Options options = {});
 } // namespace gks

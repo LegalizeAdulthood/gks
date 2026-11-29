@@ -108,4 +108,53 @@ TEST_F(TestIbm7372Type, reportsTheDefaultSheetInMeters)
     EXPECT_FLOAT_EQ(0.259125f, size.device.x);
     EXPECT_FLOAT_EQ(0.19905f, size.device.y);
 }
+class TestIbm7372Connection : public testing::Test
+{
+protected:
+    void TearDown() override
+    {
+        std::error_code error;
+        std::filesystem::remove(path, error);
+    }
+
+    const std::string path = std::string("ibm7372-") + testing::UnitTest::GetInstance()
+        ->current_test_info()->name() + ".plt";
+};
+
+TEST_F(TestIbm7372Connection, reportsACustomInstalledPalette)
+{
+    const std::string connection = "pens=000000,ff0000,00ff00,0000ff,ff00ff,ffffff:" + path;
+    const std::unique_ptr<gks::Workstation> workstation = gks::openIbm7372(connection.c_str());
+    ASSERT_TRUE(workstation);
+    Gcobundl ink{};
+
+    ASSERT_EQ(gks::ColorRead::Complete, workstation->readColors(6, 1, &ink));
+
+    EXPECT_FLOAT_EQ(1, ink.red);
+    EXPECT_FLOAT_EQ(1, ink.green);
+    EXPECT_FLOAT_EQ(1, ink.blue);
+}
+
+TEST_F(TestIbm7372, keepsTheSixthStationSelected)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 10}, {20, 20}, GLN_SOLID, 6);
+    line({20, 20}, {30, 30}, GLN_SOLID, 6);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP6;PA10,10;PD20,20;PU;PD30,30;PU;", stream->output);
+}
+
+TEST_F(TestIbm7372, leavesThePaperIndexUnmarked)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 10}, {20, 20}, GLN_SOLID, 0);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_TRUE(stream->output.empty());
+}
 } // namespace
