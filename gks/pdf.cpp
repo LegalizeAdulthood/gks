@@ -1,3 +1,4 @@
+#include <gks/courier_layout.h>
 #include <gks/pdf.h>
 #include <gks/pdf_writer.h>
 #include <gks/polyline.h>
@@ -237,6 +238,50 @@ public:
         return true;
     }
 
+    void drawText(const gks::Text &text, const Gtran &transform) override
+    {
+        const std::optional<Glimit> area = clipBounds(transform, text.clip ? &*text.clip : nullptr);
+        const std::optional<gks::NativeText> layout = gks::courierLayout(text);
+        if (!area || !layout || text.string.empty())
+        {
+            return;
+        }
+        const Gextent extent = layout->extent();
+        const std::vector<Gpoint> ink = mapPath(
+            {extent.corner_1, extent.corner_2, extent.corner_3, extent.corner_4}, transform);
+        if (!gks::epsPolygonBounds(ink, *area))
+        {
+            return;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint origin = gks::mapWorkstationPoint(layout->origin, transform, scale);
+        const Gpoint x{layout->x.x * scale, layout->x.y * scale};
+        const Gpoint y{layout->y.x * scale, layout->y.y * scale};
+        if (!finitePoint(origin) || !finitePoint(x) || !finitePoint(y))
+        {
+            return;
+        }
+        selectClip(*area);
+        selectColor(text.colorIndex, false);
+        usesCourier = true;
+        content << "BT\n/F1 1 Tf\n";
+        writeMatrix(content, {x.x, x.y, y.x, y.y, origin.x, origin.y}, "Tm");
+        gks::writeLiteral(content, text.string);
+        content << " Tj\nET\n";
+    }
+
+    bool textExtent(const gks::Text &text, [[maybe_unused]] const Gtran &transform,
+        Gextent &extent) const override
+    {
+        const std::optional<gks::NativeText> layout = gks::courierLayout(text);
+        if (!layout)
+        {
+            return false;
+        }
+        extent = layout->extent();
+        return true;
+    }
+
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
 
     gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
@@ -387,6 +432,23 @@ private:
         content << " W n\n";
     }
 
+    std::string resources()
+    {
+        if (!usesCourier)
+        {
+            return "<< >>";
+        }
+        if (!courierFont)
+        {
+            courierFont = writer.reserveObject();
+            writer.object(courierFont,
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Courier "
+                "/Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding "
+                "/Differences [39 /quoteright 45 /minus 96 /quoteleft 160 /space] >> >>");
+        }
+        return "<< /Font << /F1 " + reference(courierFont) + " >> >>";
+    }
+
     bool commitPage(bool allowBlank)
     {
         if (!writer.good())
@@ -411,13 +473,14 @@ private:
         if (!writer.streamObject(stream, {}, commands)
             || !writer.object(page, "<< /Type /Page /Parent " + reference(pagesObject)
                 + " /MediaBox [0 0 " + std::to_string(width) + ' ' + std::to_string(height)
-                + "] /Resources << >> /Contents " + reference(stream) + " >>"))
+                + "] /Resources " + resources() + " /Contents " + reference(stream) + " >>"))
         {
             return false;
         }
         pages.push_back(page);
         content.str({});
         activeClip.reset();
+        usesCourier = false;
         resetAttributes();
         return writer.flush();
     }
@@ -449,6 +512,8 @@ private:
     std::vector<Gcobundl> palette;
     bool landscape;
     bool grayscale;
+    bool usesCourier = false;
+    gks::PdfObject courierFont = 0;
 };
 } // namespace
 

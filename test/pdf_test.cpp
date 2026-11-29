@@ -52,6 +52,13 @@ protected:
         return total;
     }
 
+    void useCourier()
+    {
+        Gtxfp font{1, GP_STRING};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
+    }
+
     void close()
     {
         if (active)
@@ -408,5 +415,49 @@ TEST_F(TestPdf, restoresStrokeStateAfterAMarker)
     close();
 
     EXPECT_EQ(1, count(capture(), "[16 10] 0 d\n"));
+}
+TEST_F(TestPdf, usesANativeTextObjectForCourier)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint point{0.25f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "(\\)\351"));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("BT\n/F1 1 Tf\n"));
+    EXPECT_NE(std::string::npos, file.find("(\\(\\\\\\)\\351) Tj\nET\n"));
+}
+
+TEST_F(TestPdf, sharesTheFontObjectAcrossPages)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint point{0.25f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "First"));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "Second"));
+    close();
+
+    const std::string file = capture();
+    EXPECT_EQ(1, count(file, "/BaseFont /Courier"));
+    EXPECT_EQ(2, count(file, "/Font << /F1"));
+}
+
+TEST_F(TestPdf, reportsTheCourierAdvanceFromItsLayout)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(useCourier());
+    Gpoint point{0.25f, 0.5f};
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &point, "AB", &extent));
+
+    EXPECT_NEAR(0.25f + 0.1f * 1.2f / 0.562f, extent.concat.x, 1e-6f);
 }
 } // namespace
