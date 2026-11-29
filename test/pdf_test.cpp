@@ -213,4 +213,38 @@ TEST_F(TestPdf, closesAnUnusedConnectionWithOneBlankPage)
     EXPECT_NE(std::string::npos, file.find("/Type /Pages /Count 1"));
     EXPECT_NE(std::string::npos, file.find("/Length 0"));
 }
+TEST_F(TestPdf, usesTheLandscapeMediaBox)
+{
+    ASSERT_NO_FATAL_FAILURE(open("landscape:"));
+
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("/MediaBox [0 0 792 612]"));
+}
+
+TEST_F(TestPdf, translatesToTheDrawableOrigin)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("1 0 0 1 18 18 cm\n"));
+}
+
+TEST_F(TestPdf, preservesFractionsFromTheWorkstationWindow)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Glimit window{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    ASSERT_NO_FATAL_FAILURE(viewport({10.25f, 110.25f, 20.5f, 120.5f}));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("10.25 20.5 m\n110.25 120.5 l\n"));
+}
 } // namespace
