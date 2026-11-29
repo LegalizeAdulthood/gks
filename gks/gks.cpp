@@ -579,6 +579,7 @@ WorkstationType calcomp81WorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_CALCOMP81, size.x, size.y,
         gks::openCalcomp81, {colors, GCOLOR, colors}, gks::calcomp81Colors.data());
     type.realizeColor = gks::realizeCalcomp81Ink;
+    describeFill(type, gks::tek4014FillFacilities());
     type.description.textFacilities = gks::terminalTextFacilities();
     static Gint types[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
     type.description.lineFacilities.types = {numOf(types), types};

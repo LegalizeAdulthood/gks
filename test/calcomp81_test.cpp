@@ -312,4 +312,30 @@ TEST_F(TestCalcomp81, fallsBackForAClippedNativeLabel)
     EXPECT_EQ(std::string::npos, stream->output.find(" BA\r"));
 }
 
+TEST_F(TestCalcomp81, shadesSolidPolygonsWithSharedClippedSpans)
+{
+    open();
+    stream->output.clear();
+    const gks::FillArea triangle{{{10, 20}, {70, 20}, {40, 80}}, Glimit{32, 60, 20, 70},
+        GSOLID, 1, 1, {}, {}, {}, {}};
+
+    workstation->fillArea(triangle, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(0, stream->output.find("F1 32/20K I 60/K H "));
+}
+
+TEST_F(TestCalcomp81, outlinesAHollowFill)
+{
+    open();
+    stream->output.clear();
+    const gks::FillArea polygon{{{10, 20}, {70, 20}, {40, 80}}, {},
+        GHOLLOW, 1, 2, {}, {}, {}, {}};
+
+    workstation->fillArea(polygon, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("F2 10/20K I 70/K 40/80K 10/20K H ", stream->output);
+}
+
 } // namespace

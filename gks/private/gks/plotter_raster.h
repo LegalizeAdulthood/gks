@@ -18,4 +18,26 @@ inline bool strokePlotterPolyline(const std::vector<Gpoint> &points, const Gtran
             }
         }, static_cast<Gfloat>(nib));
 }
+
+inline void forEachPlotterFillSpan(const FillArea &area, const Gtran &transform,
+    Gint nib, const PolylineVisitor &draw)
+{
+    const Gfloat scale = workstationScale(transform);
+    if (!(scale > 0) || !std::isfinite(scale))
+    {
+        return;
+    }
+    Glimit clip = transform.w;
+    if (area.clip)
+    {
+        clip = {std::max(clip.xmin, area.clip->xmin), std::min(clip.xmax, area.clip->xmax),
+            std::max(clip.ymin, area.clip->ymin), std::min(clip.ymax, area.clip->ymax)};
+    }
+    forEachFillSpan(area.points, transform, &clip, [&](const std::vector<Gpoint> &span) {
+        forEachClippedPolyline(span, clip, [&](const std::vector<Gpoint> &clipped) {
+            draw({mapWorkstationPoint(clipped.front(), transform, scale),
+                mapWorkstationPoint(clipped.back(), transform, scale)});
+        });
+    }, nib);
+}
 }

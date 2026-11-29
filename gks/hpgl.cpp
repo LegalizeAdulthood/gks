@@ -298,19 +298,8 @@ public:
             shadeRectangle(area, transform, scale, output);
             return true;
         }
-        Glimit clip = transform.w;
-        if (area.clip)
-        {
-            clip = {std::max(clip.xmin, area.clip->xmin), std::min(clip.xmax, area.clip->xmax),
-                std::max(clip.ymin, area.clip->ymin), std::min(clip.ymax, area.clip->ymax)};
-        }
-        gks::forEachFillSpan(area.points, transform, &clip, [&](const std::vector<Gpoint> &span) {
-            gks::forEachClippedPolyline(span, clip, [&](const std::vector<Gpoint> &clipped) {
-                polyline({gks::mapWorkstationPoint(clipped.front(), transform, scale),
-                    gks::mapWorkstationPoint(clipped.back(), transform, scale)},
-                    GLN_SOLID, area.colorIndex, output, 1);
-            });
-        }, gks::hpglNibUnits);
+        gks::forEachPlotterFillSpan(area, transform, gks::hpglNibUnits,
+            [&](const std::vector<Gpoint> &span) { polyline(span, GLN_SOLID, area.colorIndex, output, 1); });
         return true;
     }
 

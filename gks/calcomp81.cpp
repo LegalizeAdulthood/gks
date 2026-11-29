@@ -176,6 +176,23 @@ public:
         return true;
     }
 
+    bool supportsVectorFill() const override { return true; }
+
+    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
+        std::string &output) override
+    {
+        if (area.interior != GSOLID)
+        {
+            return false;
+        }
+        if (area.colorIndex > 0)
+        {
+            gks::forEachPlotterFillSpan(area, transform, gks::calcomp81NibUnits,
+                [&](const std::vector<Gpoint> &span) { polyline(span, GLN_SOLID, area.colorIndex, output, 1); });
+        }
+        return true;
+    }
+
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
