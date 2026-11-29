@@ -3,6 +3,7 @@
 #include <gks/character_terminal.h>
 
 #include <array>
+#include <chrono>
 
 namespace gks
 {
@@ -48,6 +49,7 @@ inline constexpr Gfloat ibm7371MetersPerStep = 0.000025f;
 struct Ibm7371Options
 {
     bool locator = false;
+    std::chrono::milliseconds locatorTimeout{30000};
 };
 
 std::unique_ptr<Workstation> openIbm7371(const Gconn *connection);

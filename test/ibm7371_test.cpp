@@ -24,11 +24,12 @@ TEST_F(TestIbm7371Type, registersThePlotterCategory)
 class TestIbm7371 : public testing::Test
 {
 protected:
-    void open(gks::HpglPaper paper = gks::HpglPaper::A)
+    void open(gks::HpglPaper paper = gks::HpglPaper::A, gks::Ibm7371Options options = {})
     {
         std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
         stream = sink.get();
-        workstation = gks::openIbm7371WithSink(std::move(sink), paper);
+        sink->duplex = options.locator;
+        workstation = gks::openIbm7371WithSink(std::move(sink), paper, options);
         ASSERT_TRUE(workstation);
     }
 
@@ -395,5 +396,55 @@ TEST_F(TestIbm7371, keepsNativeLocatorInputOutOfFileCaptures)
     open();
 
     EXPECT_EQ(nullptr, workstation->requestInput());
+}
+TEST_F(TestIbm7371, repositionsThePenAfterAFrontPanelRequest)
+{
+    open(gks::HpglPaper::A, {true});
+    line({10, 20}, {30, 40});
+    ASSERT_TRUE(workstation->update());
+    stream->replies = {"4\r", "75,85,0\r"};
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+    ASSERT_EQ(gks::InputEventKind::Position, input->read().kind);
+    ASSERT_EQ(gks::InputEventKind::Trigger, input->read().kind);
+    input->end();
+    stream->output.clear();
+
+    line({30, 40}, {40, 50});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("PA30,40;PD40,50;PU;", stream->output);
+}
+
+TEST_F(TestIbm7371, cancelsDigitizingAfterAMalformedPoint)
+{
+    open(gks::HpglPaper::A, {true});
+    stream->output.clear();
+    stream->replies = {"4\r", "1,2,7\r"};
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+
+    const gks::InputEvent event = input->read();
+    input->end();
+
+    EXPECT_EQ(gks::InputEventKind::Failed, event.kind);
+    EXPECT_EQ("PU;DP;OS;OD;DC;PU;", stream->output);
+}
+TEST_F(TestIbm7371, boundsAnUnansweredLocatorRequest)
+{
+    gks::Ibm7371Options options;
+    options.locator = true;
+    options.locatorTimeout = std::chrono::milliseconds::zero();
+    open(gks::HpglPaper::A, options);
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    ASSERT_TRUE(input->begin({GNOECHO, {}}));
+
+    const gks::InputEvent event = input->read();
+    input->end();
+
+    EXPECT_EQ(gks::InputEventKind::Failed, event.kind);
 }
 } // namespace

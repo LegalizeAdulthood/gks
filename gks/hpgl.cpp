@@ -451,6 +451,7 @@ public:
         if (options.locator && prompt.function == GFN_REQUEST_LOCATOR)
         {
             output.append("PU;DP;OS;");
+            locatorDeadline = HpglClock::now() + options.locatorTimeout;
             locatorPhase = LocatorPhase::Status;
         }
     }
@@ -471,8 +472,11 @@ public:
         const std::size_t terminator = bytes.find('\r');
         if (terminator == std::string::npos)
         {
-            return bytes.size() <= 15 ? std::nullopt
-                : std::optional<InputEvent>{InputEvent{InputEventKind::Failed, {}}};
+            if (HpglClock::now() >= locatorDeadline || bytes.size() > 15)
+            {
+                return InputEvent{InputEventKind::Failed, {}};
+            }
+            return std::nullopt;
         }
         if (terminator > 15 || terminator + 1 != bytes.size())
         {
@@ -498,6 +502,7 @@ public:
         if (std::exchange(locatorPhase, LocatorPhase::Idle) != LocatorPhase::Idle)
         {
             output.append("DC;PU;");
+            penPosition = {};
         }
     }
 
@@ -551,6 +556,11 @@ private:
         }
         else
         {
+            if (HpglClock::now() >= locatorDeadline)
+            {
+                endInput(output);
+                return InputEvent{InputEventKind::Break, {}};
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
             output.append("OS;");
         }
@@ -654,6 +664,7 @@ private:
     const HpglModel model;
     const gks::Ibm7371Options options;
     LocatorPhase locatorPhase = LocatorPhase::Idle;
+    HpglClock::time_point locatorDeadline;
     mutable gks::PlotterSheet sheet;
     gks::TerminalAttribute<Gint> linePattern;
     gks::TerminalAttribute<bool> solidFill;
