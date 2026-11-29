@@ -473,9 +473,7 @@ public:
         gks::plotIndexedCells(array, transform, size, gks::hpglNibUnits,
             [&](const std::vector<Gpoint> &span, Gint ink) { polyline(span, GLN_SOLID, ink, output, 1); },
             [&](Gpoint point, Gint ink) { drawMarker(point, GMK_DOT, ink, output); },
-            [&](Gint color) {
-                return model == HpglModel::Ibm7371 && color == 2 && inkSlots[1] == inkSlots[2] ? 1 : color;
-            });
+            [&](Gint color) { return cellInkIndex(color); });
     }
 
     bool usesSoftwareLineWidths() const override { return true; }
@@ -751,6 +749,17 @@ private:
     std::size_t colorCount() const
     {
         return model == HpglModel::Ibm7371 ? gks::ibm7371Inks.size() : installedInks.size();
+    }
+
+    Gint cellInkIndex(Gint color) const
+    {
+        if (model == HpglModel::Classic || color <= 0 || static_cast<std::size_t>(color) >= colorCount())
+        {
+            return color;
+        }
+        const auto last = inkSlots.begin() + color;
+        return static_cast<Gint>(std::find(inkSlots.begin() + 1, last, inkSlots[color])
+            - inkSlots.begin());
     }
 
     bool preparePen(Gint color, std::string &output) const

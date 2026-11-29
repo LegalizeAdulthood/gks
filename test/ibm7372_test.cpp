@@ -383,4 +383,31 @@ TEST_F(TestIbm7372, rendersAllInksInAnIndexedFill)
     EXPECT_NE(std::string::npos, stream->output.find("SP6;"));
 }
 
+
+TEST_F(TestIbm7372, mergesReversedCellsWithTheSameRealizedPen)
+{
+    open(gks::HpglPaper::B);
+    stream->output.clear();
+    workstation->setColor(6, {1, 0, 1});
+    const gks::CellArray row{{{40, 60}, {10, 57}}, {3, 1}, 3, {5, 6, 0}, {}};
+
+    workstation->cellArray(row, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP5;PA20,59;PD39,59;PU;", stream->output);
+}
+
+TEST_F(TestIbm7372, clipsCellsAtTheLargeSheetBoundary)
+{
+    open(gks::HpglPaper::B);
+    stream->output.clear();
+    const Gtran edge{{0, 100, 0, 100}, {16590, 16690, 0, 100}};
+    const gks::CellArray row{{{47, 13}, {53, 10}}, {2, 1}, 2, {4, 6}, {}};
+
+    workstation->cellArray(row, edge);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP4;PA16637,12;PD16639,12;PU;SP6;PA16640,12;PD;PU;", stream->output);
+}
+
 } // namespace
