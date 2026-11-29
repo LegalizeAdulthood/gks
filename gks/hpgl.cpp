@@ -119,6 +119,37 @@ Gint closestPen(const Gcobundl &color)
     return gks::nearestPlotterInk(color, gks::hpglColors);
 }
 
+using HpglClock = std::chrono::steady_clock;
+
+std::optional<std::string> readHpglReply(gks::TerminalByteSink &sink, HpglClock::time_point deadline,
+    std::size_t limit)
+{
+    std::string reply;
+    while (HpglClock::now() < deadline)
+    {
+        char value = 0;
+        const gks::TerminalReadResult result = sink.readSome(&value, 1);
+        if (result.status == gks::TerminalReadStatus::Timeout)
+        {
+            continue;
+        }
+        if (result.status != gks::TerminalReadStatus::Data || result.count != 1)
+        {
+            return std::nullopt;
+        }
+        if (value == '\r')
+        {
+            return reply;
+        }
+        if (reply.size() == limit)
+        {
+            return std::nullopt;
+        }
+        reply.push_back(value);
+    }
+    return std::nullopt;
+}
+
 // ESC . B reports free space on the RS-232 transport, outside HP-GL.
 class BufferedHpglSink : public gks::TerminalByteSink
 {
@@ -154,7 +185,9 @@ private:
             {
                 return false;
             }
-            const std::optional<std::size_t> available = readCredit(deadline);
+            const std::optional<std::string> reply = readHpglReply(*sink, deadline, 4);
+            const std::optional<std::size_t> available =
+                reply ? gks::parseHpglCredit(*reply, 1024) : std::nullopt;
             if (!available)
             {
                 return false;
@@ -167,41 +200,6 @@ private:
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
         return false;
-    }
-
-    std::optional<std::size_t> readCredit(Clock::time_point deadline)
-    {
-        char digits[4]{};
-        std::size_t count = 0;
-        while (Clock::now() < deadline)
-        {
-            char value = 0;
-            const gks::TerminalReadResult result = sink->readSome(&value, 1);
-            if (result.status == gks::TerminalReadStatus::Timeout)
-            {
-                continue;
-            }
-            if (result.status != gks::TerminalReadStatus::Data || result.count != 1)
-            {
-                return std::nullopt;
-            }
-            if (value == '\r')
-            {
-                std::size_t available = 0;
-                const std::from_chars_result parsed = std::from_chars(digits, digits + count, available);
-                if (parsed.ec == std::errc{} && parsed.ptr == digits + count && available <= 1024)
-                {
-                    return available;
-                }
-                return std::nullopt;
-            }
-            if (value < '0' || value > '9' || count == sizeof(digits))
-            {
-                return std::nullopt;
-            }
-            digits[count++] = value;
-        }
-        return std::nullopt;
     }
 
     std::unique_ptr<gks::TerminalByteSink> sink;
@@ -584,6 +582,19 @@ private:
 };
 } // namespace
 
+std::optional<std::size_t> gks::parseHpglCredit(std::string_view response, std::size_t limit)
+{
+    if (response.empty())
+    {
+        return std::nullopt;
+    }
+    std::size_t available = 0;
+    const char *end = response.data() + response.size();
+    const std::from_chars_result parsed = std::from_chars(response.data(), end, available);
+    return parsed.ec == std::errc{} && parsed.ptr == end && available <= limit
+        ? std::optional<std::size_t>{available} : std::nullopt;
+}
+
 Gcobundl gks::realizeHpglInk(const Gcobundl &color)
 {
     return hpglColors[closestPen(color)];
@@ -651,7 +662,8 @@ std::unique_ptr<gks::Workstation> gks::openIbm7371(const Gconn *connection)
     }
     std::string_view address(connection);
     const std::optional<HpglPaper> paper = consumePaper(address);
-    if (!paper || !ibm7371AcceptsPaper(*paper))
+    // The 7470A software credit query is unconfirmed on IBM hardware.
+    if (!paper || !ibm7371AcceptsPaper(*paper) || address.substr(0, 7) == "buffer:")
     {
         return nullptr;
     }

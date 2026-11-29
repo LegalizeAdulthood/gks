@@ -348,4 +348,29 @@ TEST_F(TestIbm7371Connection, writesTheSharedInitializationToAFile)
 
     EXPECT_EQ("IN;PU;PA;", output);
 }
+struct CreditReply
+{
+    std::string_view data;
+    std::optional<std::size_t> expected;
+};
+
+void PrintTo(const CreditReply &reply, std::ostream *output)
+{
+    *output << testing::PrintToString(reply.data);
+}
+
+class TestIbm7371Credit : public testing::TestWithParam<CreditReply> {};
+
+TEST_P(TestIbm7371Credit, decodesBoundedFamilyCredit)
+{
+    const CreditReply &reply = GetParam();
+
+    const std::optional<std::size_t> credit = gks::parseHpglCredit(reply.data, 255);
+
+    EXPECT_EQ(reply.expected, credit);
+}
+
+INSTANTIATE_TEST_SUITE_P(ReferenceReplies, TestIbm7371Credit, testing::Values(
+    CreditReply{"255", 255}, CreditReply{"0", 0}, CreditReply{"256", std::nullopt},
+    CreditReply{"3x", std::nullopt}, CreditReply{"", std::nullopt}));
 } // namespace

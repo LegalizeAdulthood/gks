@@ -15,6 +15,8 @@ Gcobundl realizeHpglInk(const Gcobundl &color);
 inline constexpr Gint hpglNibUnits = 12;
 inline constexpr Gint hpglMaxWidth = 8;
 
+std::optional<std::size_t> parseHpglCredit(std::string_view response, std::size_t limit);
+
 enum class HpglPaper { A, A4, B, A3 };
 
 constexpr Gipoint hpglRaster(HpglPaper paper)
