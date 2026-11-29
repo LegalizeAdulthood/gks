@@ -495,4 +495,37 @@ TEST_F(TestIbm7372, parksThePenOnClose)
     EXPECT_EQ("PU;SP0;", stream->output);
 }
 
+
+TEST_F(TestIbm7372Connection, opensAnExplicitDuplexEndpointOnBSheets)
+{
+    std::ofstream endpoint(path, std::ios::binary);
+    ASSERT_TRUE(endpoint);
+    endpoint.close();
+    const std::string address = "paper=B:duplex:" + path;
+
+    const std::unique_ptr<gks::Workstation> workstation = gks::openIbm7372(address.c_str());
+
+    ASSERT_TRUE(workstation);
+    const std::optional<Gipoint> raster = workstation->rasterSize();
+    ASSERT_TRUE(raster);
+    EXPECT_EQ(16641, raster->x);
+}
+
+TEST_F(TestIbm7372Connection, writesTheBinaryLabelTerminatorToACapture)
+{
+    std::unique_ptr<gks::Workstation> workstation = gks::openIbm7372(path.c_str());
+    ASSERT_TRUE(workstation);
+    const gks::Text label{{20, 20}, {10, 0}, {0, 10}, "AB", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->close());
+    workstation.reset();
+
+    std::ifstream capture(path, std::ios::binary);
+    const std::string bytes{std::istreambuf_iterator<char>(capture), std::istreambuf_iterator<char>()};
+    EXPECT_EQ("IN;PU;PA;SP1;DI1,0;SI0.0150,0.0250;PA20,20;LBAB\x03PU;PU;SP0;", bytes);
+}
+
 } // namespace

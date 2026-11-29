@@ -958,13 +958,13 @@ std::unique_ptr<gks::Workstation> gks::openIbm7371WithSink(
 
 std::unique_ptr<gks::Workstation> gks::openIbm7372(const Gconn *connection)
 {
-    if (!connection || std::string_view(connection).substr(0, 7) == "duplex:")
+    if (!connection)
     {
         return nullptr;
     }
     std::string_view address(connection);
     const std::optional<HpglPaper> paper = consumePaper(address);
-    if (!paper || address.substr(0, 7) == "duplex:")
+    if (!paper)
     {
         return nullptr;
     }
