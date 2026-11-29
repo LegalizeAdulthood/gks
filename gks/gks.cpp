@@ -12,6 +12,7 @@
 #include <gks/tek4663.h>
 #include <gks/postscript.h>
 #include <gks/pdf.h>
+#include <gks/svg.h>
 #include <gks/wy370_palette.h>
 #include <gks/aed512.h>
 #include <gks/aed_color.h>
@@ -897,6 +898,7 @@ static const WorkstationType g_workstationTypes[] =
     postScriptWorkstationType(),
     postScriptWorkstationType(GWSTYPE_EPS, gks::openEps),
     postScriptWorkstationType(GWSTYPE_PDF, gks::openPdf),
+    postScriptWorkstationType(GWSTYPE_SVG, gks::openSvg),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,

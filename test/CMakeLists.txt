@@ -15,6 +15,7 @@ add_executable(test-gks
     postscript_test.cpp
     eps_test.cpp
     pdf_test.cpp
+    svg_test.cpp
     postscript_test_output.h
     calcomp81_test.cpp
     calcomp1043gt_test.cpp

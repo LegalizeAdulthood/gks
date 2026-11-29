@@ -25,6 +25,8 @@ add_library(gks
     file_output.cpp
     private/gks/file_output.h
     pdf.cpp
+    svg.cpp
+    private/gks/svg.h
     pdf_writer.cpp
     private/gks/pdf_writer.h
     private/gks/courier_layout.h
