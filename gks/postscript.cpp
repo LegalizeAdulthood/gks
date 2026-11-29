@@ -563,6 +563,12 @@ public:
         return completePage();
     }
 
+    bool clearForRegeneration() override
+    {
+        resetPendingPage();
+        return true;
+    }
+
     bool update() override
     {
         stream.flush();
@@ -746,13 +752,18 @@ private:
             stream << "grestore\n";
         }
         stream << "grestore\nshowpage\n";
+        resetPendingPage();
+        return static_cast<bool>(stream);
+    }
+
+    void resetPendingPage()
+    {
         body.str({});
         activeClip.reset();
         activeColor.reset();
         activeWidth.reset();
         activeLine.reset();
         courierSelected = false;
-        return static_cast<bool>(stream);
     }
 
     std::ofstream stream;

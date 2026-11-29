@@ -129,6 +129,7 @@ public:
         [[maybe_unused]] std::size_t stride) const { return false; }
     virtual void setViewport([[maybe_unused]] const Glimit &viewport) {}
     virtual bool clear(Gclrflag flag) { return true; }
+    virtual bool clearForRegeneration() { return clear(GALWAYS); }
     // Report the new client size when a backing surface was resized.
     virtual bool prepareRegeneration([[maybe_unused]] Gipoint &newSize) { return true; }
     virtual GError inspectMetafileItem([[maybe_unused]] Ggksmit &item)

@@ -506,4 +506,34 @@ TEST_F(TestPostScript, closesEachCompressedImageBeforeTheNextPath)
     EXPECT_EQ(2, count(document, "~>\ngrestore\n"));
     EXPECT_LT(document.rfind("~>\ngrestore\n"), document.find("stroke\n", document.rfind("~>")));
 }
+TEST_F(TestPostScript, doesNotCommitTheOldPageWhenRegenerating)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetvis(1, GINVISIBLE));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    close();
+
+    EXPECT_EQ(1, count(capture(), "showpage\n"));
+}
+
+TEST_F(TestPostScript, preservesCommittedPagesAcrossRepeatedUpdates)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    close();
+
+    EXPECT_EQ(2, count(capture(), "\nstroke\n"));
+}
 } // namespace

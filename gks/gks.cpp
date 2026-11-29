@@ -2953,7 +2953,7 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly)
         return true;
     }
 
-    if (!state.backend->clear(GALWAYS))
+    if (!state.backend->clearForRegeneration())
     {
         return false;
     }
