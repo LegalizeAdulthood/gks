@@ -169,6 +169,32 @@ void writeLiteral(std::ostream &out, std::string_view text)
     out << ')';
 }
 
+class HexImage
+{
+public:
+    explicit HexImage(std::ostream &out) : out(out) {}
+
+    void write(unsigned char byte)
+    {
+        constexpr char digits[] = "0123456789abcdef";
+        out << digits[byte >> 4] << digits[byte & 15];
+        if (++column == 36)
+        {
+            out << '\n';
+            column = 0;
+        }
+    }
+
+    void close()
+    {
+        out << ">\n";
+    }
+
+private:
+    std::ostream &out;
+    unsigned column = 0;
+};
+
 void writePoint(std::ostream &out, Gpoint point)
 {
     out << point.x << ' ' << point.y;
@@ -297,6 +323,51 @@ public:
         }
         writePath(body, path);
         body << "closepath\n" << (area.interior == GHOLLOW ? "stroke\n" : "eofill\n");
+    }
+
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint first = gks::mapWorkstationPoint(array.rectangle.ul, transform, scale);
+        const Gpoint last = gks::mapWorkstationPoint(array.rectangle.lr, transform, scale);
+        const Gpoint span{last.x - first.x, last.y - first.y};
+        const Guint width = array.dimensions.x_dim;
+        const Guint height = array.dimensions.y_dim;
+        if (!finitePoint(first) || !finitePoint(span) || span.x == 0 || span.y == 0
+            || width == 0 || height == 0 || width > std::numeric_limits<Gint>::max()
+            || height > std::numeric_limits<Gint>::max()
+            || !selectClip(transform, array.clip ? &*array.clip : nullptr))
+        {
+            return;
+        }
+
+        body << "gsave\n";
+        writePoint(body, first);
+        body << " translate\n";
+        writePoint(body, span);
+        body << " scale\n/" << (grayscale ? "DeviceGray" : "DeviceRGB") << " setcolorspace\n"
+            "{ 1 dict begin /samples currentfile /ASCIIHexDecode filter def\n"
+            "<< /ImageType 1 /Width " << width << " /Height " << height
+            << " /BitsPerComponent 8\n/Decode " << (grayscale ? "[0 1]" : "[0 1 0 1 0 1]")
+            << " /ImageMatrix [" << width << " 0 0 " << height << " 0 0]\n"
+            "/DataSource samples >> image\nsamples flushfile end } exec\n";
+
+        HexImage image(body);
+        for (Guint row = 0; row < height; ++row)
+        {
+            for (Guint column = 0; column < width; ++column)
+            {
+                const Gcobundl color = realizedColor(array.colorAt(column, row));
+                image.write(colorSample(color.red));
+                if (!grayscale)
+                {
+                    image.write(colorSample(color.green));
+                    image.write(colorSample(color.blue));
+                }
+            }
+        }
+        image.close();
+        body << "grestore\n";
     }
 
     void drawText(const gks::Text &text, const Gtran &transform) override
@@ -445,6 +516,11 @@ private:
         }
         activeWidth = width;
         activeLine = lineType;
+    }
+
+    static unsigned char colorSample(Gfloat component)
+    {
+        return static_cast<unsigned char>(std::lround(component * 255.0f));
     }
 
     Gcobundl realizedColor(Gint index) const

@@ -1,5 +1,6 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
+#include <gks/postscript.h>
 
 #include <TestGKSOpen.h>
 
@@ -445,5 +446,47 @@ TEST_F(TestPostScript, usesSharedHatchSpans)
     close();
 
     EXPECT_GT(count(capture(), "stroke\n"), 0);
+}
+TEST_F(TestPostScript, writesCellRowsInTheOriginalGridOrder)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Grect rectangle{{0.25f, 0.75f}, {0.75f, 0.25f}};
+    Gidim dimensions{3, 2};
+    Gint cells[]{2, 3, 4, 0, 1, 7};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, cells));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("ff000000ff000000ffffffff000000ffff00>\n"));
+}
+
+TEST_F(TestPostScript, skipsRowPaddingWhenWritingImages)
+{
+    std::unique_ptr<gks::Workstation> backend = gks::openPostScript(path.c_str());
+    ASSERT_TRUE(backend);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::CellArray array{{{0, 1}, {1, 0}}, {2, 2}, 3, {2, 4, 7, 3, 1, 7}, std::nullopt};
+
+    backend->cellArray(array, transform);
+    ASSERT_TRUE(backend->close());
+
+    EXPECT_NE(std::string::npos, capture().find("ff00000000ff00ff00000000>\n"));
+}
+
+TEST_F(TestPostScript, preservesTheDirectedCellRectangle)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    Grect rectangle{{0.75f, 0.25f}, {0.25f, 0.75f}};
+    Gidim dimensions{2, 1};
+    Gint cells[]{2, 4};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, cells));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("75 25 translate\n-50 50 scale\n"));
 }
 } // namespace
