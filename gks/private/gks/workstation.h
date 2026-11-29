@@ -110,6 +110,11 @@ public:
     virtual std::optional<Gipoint> rasterSize() const { return std::nullopt; }
     virtual bool supportsInteractiveInput() const { return false; }
     virtual RequestInput *requestInput() { return nullptr; }
+    virtual GError exchangePlotterPen([[maybe_unused]] const Gcobundl &ink,
+        [[maybe_unused]] Gibm7371penhandler handler, [[maybe_unused]] void *context)
+    {
+        return GERROR_INVALID_CONNID;
+    }
     virtual bool supportsPixelReadback() const { return false; }
     // The origin is in upward device coordinates. Rows run down the surface.
     virtual bool readPixels([[maybe_unused]] Gipoint upperLeft,

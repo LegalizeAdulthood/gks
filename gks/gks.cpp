@@ -4603,6 +4603,38 @@ static bool isColorComponent(Gfloat component)
     return component >= 0.0f && component <= 1.0f;
 }
 
+Gint gexchangeibm7371pen(Gint wsId, const Gcobundl *ink,
+    Gibm7371penhandler handler, void *context)
+{
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (const GError error = checkWorkstationMutation(wsId, true))
+    {
+        return error;
+    }
+    GWSState &state = *findWorkstation(wsId);
+    if (state.type != GWSTYPE_IBM7371)
+    {
+        return GERROR_INVALID_WSTYPE;
+    }
+    if (!ink || !handler)
+    {
+        return GERROR_C_NULLPTR;
+    }
+    if (!isColorComponent(ink->red) || !isColorComponent(ink->green) || !isColorComponent(ink->blue))
+    {
+        return GERROR_INVALID_COLOR;
+    }
+    struct CallbackGuard
+    {
+        CallbackGuard() { g_inErrorHandler = true; }
+        ~CallbackGuard() { g_inErrorHandler = false; }
+    } guard;
+    return state.backend->exchangePlotterPen(*ink, handler, context);
+}
+
 Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
 {
     if (g_inErrorHandler)

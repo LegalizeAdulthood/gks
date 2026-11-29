@@ -242,13 +242,16 @@ TEST_F(TestIbm7371, mergesReversedCellsWithIdenticalRealizedInk)
 class TestIbm7371Gks : public TestGKSOpen
 {
 protected:
-    void openPlotter(bool duplex = false)
+    void openPlotter(bool duplex = false, bool penExchange = false)
     {
         gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
             std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
             sink->duplex = duplex;
             stream = sink.get();
-            return gks::openIbm7371WithSink(std::move(sink), gks::HpglPaper::A, {duplex});
+            gks::Ibm7371Options options;
+            options.locator = duplex;
+            options.penExchange = penExchange;
+            return gks::openIbm7371WithSink(std::move(sink), gks::HpglPaper::A, options);
         });
         const Gint result = gopenws(wsId, nullptr, GWSTYPE_IBM7371);
         gks::setWorkstationFactoryForTest({});
@@ -446,5 +449,71 @@ TEST_F(TestIbm7371, boundsAnUnansweredLocatorRequest)
     input->end();
 
     EXPECT_EQ(gks::InputEventKind::Failed, event.kind);
+}
+struct Ibm7371Exchange
+{
+    Hp2393aStream &stream;
+    std::vector<Gibm7371penstage> stages;
+    bool acceptReplacement = true;
+
+    static Gint confirm(Gibm7371penstage stage, const Gcobundl *ink, void *context)
+    {
+        EXPECT_NE(nullptr, ink);
+        Ibm7371Exchange &exchange = *static_cast<Ibm7371Exchange *>(context);
+        EXPECT_NE(std::string::npos, exchange.stream.output.find("PU;SP0;"));
+        exchange.stages.push_back(stage);
+        return stage != GIBM7371_REPLACE_PEN || exchange.acceptReplacement;
+    }
+};
+
+TEST_F(TestIbm7371Gks, changesTheRealizedInkAfterOperatorAcknowledgement)
+{
+    openPlotter(true, true);
+    Gcobundl blue{0, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &blue));
+    Ibm7371Exchange exchange{*stream};
+
+    ASSERT_EQ(GERROR_NONE, gexchangeibm7371pen(wsId, &blue, Ibm7371Exchange::confirm, &exchange));
+
+    const std::vector<Gibm7371penstage> order{GIBM7371_VERIFY_PARKED, GIBM7371_REPLACE_PEN};
+    EXPECT_EQ(order, exchange.stages);
+    Gcobundl realized{};
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &realized));
+    EXPECT_FLOAT_EQ(1.0f, realized.blue);
+}
+
+TEST_F(TestIbm7371Gks, preservesTheOriginalInkWhenReplacementIsDeclined)
+{
+    openPlotter(true, true);
+    Gcobundl blue{0, 0, 1};
+    Ibm7371Exchange exchange{*stream, {}, false};
+
+    ASSERT_EQ(GERROR_NONE, gexchangeibm7371pen(wsId, &blue, Ibm7371Exchange::confirm, &exchange));
+
+    Gcobundl realized{};
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &realized));
+    EXPECT_FLOAT_EQ(1.0f, realized.red);
+}
+
+TEST_F(TestIbm7371Gks, rejectsPenChangesForACapture)
+{
+    openPlotter();
+    Gcobundl blue{0, 0, 1};
+    Ibm7371Exchange exchange{*stream};
+
+    const Gint status = gexchangeibm7371pen(wsId, &blue, Ibm7371Exchange::confirm, &exchange);
+
+    EXPECT_EQ(GERROR_INVALID_CONNID, status);
+}
+TEST_F(TestIbm7371Connection, reportsTheConfiguredSecondInk)
+{
+    const std::string connection = std::string("ink=0033ff:") + path;
+    const std::unique_ptr<gks::Workstation> workstation = gks::openIbm7371(connection.c_str());
+    ASSERT_TRUE(workstation);
+    Gcobundl color{};
+
+    ASSERT_EQ(gks::ColorRead::Complete, workstation->readColors(2, 1, &color));
+
+    EXPECT_FLOAT_EQ(1.0f, color.blue);
 }
 } // namespace

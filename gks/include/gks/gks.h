@@ -903,6 +903,17 @@ Gint ginqwsdeferupdatest(Gint wsId, Gwsdus *value);
 Gint ginqwstran(Gint wsId, Gwsti *value);
 
 Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value);
+
+typedef enum Gibm7371penstage
+{
+    GIBM7371_VERIFY_PARKED,
+    GIBM7371_REPLACE_PEN
+} Gibm7371penstage;
+
+// Return nonzero after visually confirming park or replacing the ink.
+typedef Gint (*Gibm7371penhandler)(Gibm7371penstage stage, const Gcobundl *ink, void *context);
+Gint gexchangeibm7371pen(Gint wsId, const Gcobundl *ink,
+    Gibm7371penhandler handler, void *context);
 Gint gsetwsviewport(Gint wsId, Glimit *value);
 Gint gsetwswindow(Gint wsId, Glimit *value);
 

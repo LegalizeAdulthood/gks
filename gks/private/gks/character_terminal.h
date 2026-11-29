@@ -95,6 +95,18 @@ public:
     {
         return ColorRead::Unavailable;
     }
+    virtual ColorRead realizedColors([[maybe_unused]] Gint first,
+        [[maybe_unused]] std::size_t count, [[maybe_unused]] Gcobundl *colors) const
+    {
+        return ColorRead::Unavailable;
+    }
+    virtual bool supportsPenExchange() const { return false; }
+    virtual GError exchangePen([[maybe_unused]] TerminalByteSink &sink,
+        [[maybe_unused]] const Gcobundl &ink, [[maybe_unused]] Gibm7371penhandler handler,
+        [[maybe_unused]] void *context)
+    {
+        return GERROR_INVALID_CONNID;
+    }
     virtual bool supportsPixelReadback() const { return false; }
     virtual bool canReadPixelsFromStream(bool inputActive, [[maybe_unused]] bool outputPending) const
     {

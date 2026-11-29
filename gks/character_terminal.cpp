@@ -609,8 +609,27 @@ public:
         return written;
     }
 
+    GError exchangePlotterPen(const Gcobundl &ink,
+        Gibm7371penhandler handler, void *context) override
+    {
+        if (!protocol->supportsPenExchange() || inputActive || !sink->supportsRead())
+        {
+            return GERROR_INVALID_CONNID;
+        }
+        if (!update())
+        {
+            return GERROR_IO_ERROR_WHILE_WRITING_WS;
+        }
+        return protocol->exchangePen(*sink, ink, handler, context);
+    }
+
     gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
     {
+        const gks::ColorRead realized = protocol->realizedColors(first, count, colors);
+        if (realized != gks::ColorRead::Unavailable)
+        {
+            return realized;
+        }
         if (inputActive || needsRecovery || !pending.empty() || !sink->supportsRead())
         {
             return gks::ColorRead::Unavailable;

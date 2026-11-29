@@ -233,6 +233,38 @@ bool ibm7371AcceptsPaper(gks::HpglPaper paper)
     return paper == gks::HpglPaper::A || paper == gks::HpglPaper::A4;
 }
 
+bool consumePrefix(std::string_view &address, std::string_view prefix)
+{
+    if (address.substr(0, prefix.size()) != prefix)
+    {
+        return false;
+    }
+    address.remove_prefix(prefix.size());
+    return true;
+}
+
+std::optional<Gcobundl> consumeSecondInk(std::string_view &address)
+{
+    if (!consumePrefix(address, "ink="))
+    {
+        return gks::ibm7371Inks[2];
+    }
+    if (address.size() <= 6 || address[6] != ':')
+    {
+        return std::nullopt;
+    }
+    unsigned rgb = 0;
+    const char *end = address.data() + 6;
+    const std::from_chars_result parsed = std::from_chars(address.data(), end, rgb, 16);
+    if (parsed.ec != std::errc{} || parsed.ptr != end)
+    {
+        return std::nullopt;
+    }
+    address.remove_prefix(7);
+    return Gcobundl{((rgb >> 16) & 255) / 255.0f, ((rgb >> 8) & 255) / 255.0f,
+        (rgb & 255) / 255.0f};
+}
+
 enum class HpglModel { Classic, Ibm7371 };
 
 std::optional<Gpoint> parseHpglLocatorPoint(std::string_view reply, Gipoint size)
@@ -265,7 +297,11 @@ class HpglProtocol : public gks::TerminalProtocol
 public:
     HpglProtocol(Gipoint size, bool automaticFeed, HpglModel model,
         gks::Ibm7371Options options = {})
-        : size(size), automaticFeed(automaticFeed), model(model), options(options) {}
+        : size(size), automaticFeed(automaticFeed), model(model), options(options)
+    {
+        installedIbmInks[2] = options.secondInk;
+        requestedIbmInks[2] = options.secondInk;
+    }
 
 
     void open(std::string &output) override
@@ -314,10 +350,18 @@ public:
     void setColor(Gint index, const Gcobundl &color,
         [[maybe_unused]] std::string &output) override
     {
+        if (model == HpglModel::Ibm7371)
+        {
+            if (index > 0 && index < static_cast<Gint>(installedIbmInks.size()))
+            {
+                requestedIbmInks[index] = color;
+                inkSlots[index] = gks::nearestPlotterInk(color, installedIbmInks);
+            }
+            return;
+        }
         if (index > 0 && index < static_cast<Gint>(inkSlots.size()))
         {
-            inkSlots[index] = model == HpglModel::Ibm7371
-                ? gks::nearestPlotterInk(color, gks::ibm7371Inks) : closestPen(color);
+            inkSlots[index] = closestPen(color);
         }
     }
 
@@ -442,6 +486,45 @@ public:
             size, gks::hpglNibUnits, gks::hpglMaxWidth, [&](const std::vector<Gpoint> &span) {
                 polyline(span, GLN_SOLID, color, output, 1);
             });
+    }
+
+    gks::ColorRead realizedColors(Gint first, std::size_t count, Gcobundl *colors) const override
+    {
+        if (model != HpglModel::Ibm7371 || first < 0
+            || static_cast<std::size_t>(first) > installedIbmInks.size()
+            || count > installedIbmInks.size() - static_cast<std::size_t>(first))
+        {
+            return gks::ColorRead::Unavailable;
+        }
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            colors[index] = installedIbmInks[inkSlots[first + index]];
+        }
+        return gks::ColorRead::Complete;
+    }
+
+    bool supportsPenExchange() const override { return options.penExchange; }
+
+    GError exchangePen(gks::TerminalByteSink &sink, const Gcobundl &ink,
+        Gibm7371penhandler handler, void *context) override
+    {
+        if (!gks::writeTerminalBytes(sink, "PU;SP0;"))
+        {
+            outputCompleted(false);
+            return GERROR_IO_ERROR_WHILE_WRITING_WS;
+        }
+        selectedPen = {};
+        penPosition = {};
+        if (handler(GIBM7371_VERIFY_PARKED, &ink, context)
+            && handler(GIBM7371_REPLACE_PEN, &ink, context))
+        {
+            installedIbmInks[2] = ink;
+            for (std::size_t index = 1; index < installedIbmInks.size(); ++index)
+            {
+                inkSlots[index] = gks::nearestPlotterInk(requestedIbmInks[index], installedIbmInks);
+            }
+        }
+        return GERROR_NONE;
     }
 
     bool supportsRequests() const override { return options.locator; }
@@ -663,6 +746,8 @@ private:
     const bool automaticFeed;
     const HpglModel model;
     const gks::Ibm7371Options options;
+    std::array<Gcobundl, gks::ibm7371Inks.size()> installedIbmInks = gks::ibm7371Inks;
+    std::array<Gcobundl, gks::ibm7371Inks.size()> requestedIbmInks = gks::ibm7371Inks;
     LocatorPhase locatorPhase = LocatorPhase::Idle;
     HpglClock::time_point locatorDeadline;
     mutable gks::PlotterSheet sheet;
@@ -785,24 +870,23 @@ std::unique_ptr<gks::Workstation> gks::openIbm7371(const Gconn *connection)
     {
         return nullptr;
     }
+    const std::optional<Gcobundl> ink = consumeSecondInk(address);
     Ibm7371Options options;
-    constexpr std::string_view locator = "locator:";
-    options.locator = address.substr(0, locator.size()) == locator;
-    if (options.locator)
+    options.locator = consumePrefix(address, "locator:");
+    options.penExchange = consumePrefix(address, "pen-change:");
+    if (!ink || ((options.locator || options.penExchange) && address.substr(0, 7) != "duplex:"))
     {
-        address.remove_prefix(locator.size());
-        if (address.substr(0, 7) != "duplex:")
-        {
-            return nullptr;
-        }
+        return nullptr;
     }
+    options.secondInk = *ink;
     return openIbm7371WithSink(openTerminalByteStream(address.data()), *paper, options);
 }
 
 std::unique_ptr<gks::Workstation> gks::openIbm7371WithSink(
     std::unique_ptr<TerminalByteSink> sink, HpglPaper paper, Ibm7371Options options)
 {
-    if (!sink || !ibm7371AcceptsPaper(paper) || (options.locator && !sink->supportsRead()))
+    if (!sink || !ibm7371AcceptsPaper(paper)
+        || ((options.locator || options.penExchange) && !sink->supportsRead()))
     {
         return nullptr;
     }
