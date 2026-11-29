@@ -797,7 +797,40 @@ public:
         return true;
     }
 
+    bool talk(Guint address) override
+    {
+        events.push_back("T" + std::to_string(address));
+        return true;
+    }
+
+    gks::TerminalReadResult read(char *bytes, std::size_t capacity, bool wait) override
+    {
+        if (replies.empty())
+        {
+            return {wait ? gks::TerminalReadStatus::Closed : gks::TerminalReadStatus::Timeout, 0};
+        }
+        const std::size_t count = std::min(capacity, replies.front().size());
+        std::copy_n(replies.front().data(), count, bytes);
+        replies.front().erase(0, count);
+        if (replies.front().empty())
+        {
+            replies.pop_front();
+        }
+        return {gks::TerminalReadStatus::Data, count};
+    }
+
+    bool servicePending(Guint address) override { return pendingService && address == 1; }
+
+    bool serialPoll(Guint address) override
+    {
+        events.push_back("SRQ" + std::to_string(address));
+        pendingService = false;
+        return true;
+    }
+
+    bool pendingService = false;
     std::vector<std::string> events;
+    std::deque<std::string> replies;
 };
 
 class TestTek4662GpibOutput : public testing::TestWithParam<bool> {};
@@ -824,5 +857,93 @@ TEST_P(TestTek4662GpibOutput, writesTheMoveWithItsCommandAddressAndEoi)
 }
 
 INSTANTIATE_TEST_SUITE_P(CommandForms, TestTek4662GpibOutput, testing::Bool());
+
+
+
+class TestTek4662GpibInput : public testing::Test
+{
+protected:
+    void beginInput(bool msa = false, bool immediate = false)
+    {
+        std::unique_ptr<TestTek4662Controller> controller = std::make_unique<TestTek4662Controller>();
+        trace = controller.get();
+        gks::Tek4662Setup setup;
+        setup.locator = true;
+        setup.gpibImmediate = immediate;
+        workstation = gks::openTek4662WithController(std::move(controller), 1, msa, setup);
+        ASSERT_TRUE(workstation);
+        input = workstation->requestInput();
+        ASSERT_TRUE(input);
+        ASSERT_TRUE(input->begin({GNOECHO, {}}));
+    }
+
+    void TearDown() override
+    {
+        if (input)
+        {
+            input->end();
+        }
+    }
+
+    std::unique_ptr<gks::Workstation> workstation;
+    TestTek4662Controller *trace = nullptr;
+    gks::RequestInput *input = nullptr;
+};
+
+TEST_F(TestTek4662GpibInput, readsTheCallPointInGdu)
+{
+    ASSERT_NO_FATAL_FAILURE(beginInput());
+    trace->replies = {"+5.05E+1,+5.10E+1,0\r\n"};
+
+    const gks::InputEvent point = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, point.kind);
+    EXPECT_FLOAT_EQ(1010, point.position.x);
+    EXPECT_FLOAT_EQ(1020, point.position.y);
+}
+
+TEST_F(TestTek4662GpibInput, turnsOffThePromptAfterCall)
+{
+    ASSERT_NO_FATAL_FAILURE(beginInput());
+    trace->replies = {"50.5,51,0\r\n"};
+    trace->events.clear();
+
+    ASSERT_EQ(gks::InputEventKind::Position, input->read().kind);
+
+    ASSERT_GE(trace->events.size(), 2U);
+    EXPECT_EQ("T0 [EOI]", trace->events[trace->events.size() - 2]);
+}
+
+
+TEST_F(TestTek4662GpibInput, acknowledgesPendingServiceBeforeTalk)
+{
+    ASSERT_NO_FATAL_FAILURE(beginInput(true));
+    trace->events.clear();
+    trace->pendingService = true;
+    trace->replies = {"0,0,1\r\n"};
+
+    ASSERT_EQ(gks::InputEventKind::Position, input->read().kind);
+
+    ASSERT_GE(trace->events.size(), 2U);
+    EXPECT_EQ("SRQ1", trace->events[0]);
+    EXPECT_EQ("T1", trace->events[1]);
+}
+
+TEST_F(TestTek4662GpibInput, requestsTheCurrentPositionInImmediateMode)
+{
+    ASSERT_NO_FATAL_FAILURE(beginInput(false, true));
+
+    EXPECT_NE(trace->events.end(), std::find(trace->events.begin(), trace->events.end(), "G [EOI]"));
+}
+
+TEST_F(TestTek4662GpibInput, endsCallOnASingleStatusValue)
+{
+    ASSERT_NO_FATAL_FAILURE(beginInput());
+    trace->replies = {"0\r\n"};
+
+    const gks::InputEvent event = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Break, event.kind);
+}
 
 } // namespace

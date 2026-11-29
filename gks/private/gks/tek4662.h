@@ -35,6 +35,7 @@ struct Tek4662Setup
     bool block = false;
     bool locator = false;
     bool continuousLocator = false;
+    bool gpibImmediate = false;
     char signature = 0;
     char prompt = 0;
     Tek4662ReplyEnd replyEnd = Tek4662ReplyEnd::Cr;

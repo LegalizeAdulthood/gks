@@ -197,7 +197,7 @@ public:
     }
 
     bool supportsRequests() const override { return setup.locator; }
-    bool supportsContinuousInput() const override { return setup.continuousLocator && !setup.block; }
+    bool supportsContinuousInput() const override { return setup.continuousLocator && !setup.block && !gpib; }
     bool staysArmedAfterTrigger() const override { return inputMode == GEVENT; }
 
     void pollInput(std::string &output) override
@@ -232,7 +232,14 @@ public:
         {
             moveTo(*starting, output);
         }
-        control("K", output);
+        if (gpib)
+        {
+            output.append(setup.gpibImmediate ? "G\r" : "T1\rC\r");
+        }
+        else
+        {
+            control("K", output);
+        }
         inputPhase = InputPhase::Waiting;
         inputDeadline = std::chrono::steady_clock::now() + setup.timeout;
         inputPromptPending = setup.prompt != 0 && !setup.block;
@@ -250,6 +257,23 @@ public:
         if (inputPhase != InputPhase::Waiting)
         {
             return std::nullopt;
+        }
+        if (gpib)
+        {
+            const gks::Tek4662GpibPoint reply = gks::takeTek4662GpibPoint(incoming);
+            if (reply.complete)
+            {
+                if (reply.endOfCall && !setup.gpibImmediate)
+                {
+                    turnOffPrompt(output);
+                    inputPhase = InputPhase::Idle;
+                    return InputEvent{InputEventKind::Break, {}};
+                }
+                return reply.valid && contains(bounds(), reply.position)
+                    ? acceptPoint(reply.position, output) : InputEvent{InputEventKind::Failed, {}};
+            }
+            return std::chrono::steady_clock::now() >= inputDeadline
+                ? std::optional<InputEvent>{InputEvent{InputEventKind::Break, {}}} : std::nullopt;
         }
         const std::optional<gks::Tek4662Reply> reply = gks::takeTek4662Reply(incoming, setup);
         if (!reply)
@@ -273,6 +297,11 @@ public:
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
+        return acceptPoint(point, output);
+    }
+
+    gks::InputEvent acceptPoint(Gpoint point, std::string &output)
+    {
         position = {};
         if (inputMode == GSAMPLE)
         {
@@ -282,23 +311,38 @@ public:
         {
             if (inputMode == GREQUEST)
             {
-                control("L", output);
+                turnOffPrompt(output);
             }
             inputPhase = InputPhase::Trigger;
             inputPromptPending = inputMode == GEVENT && setup.prompt != 0;
         }
-        return InputEvent{InputEventKind::Position, point};
+        return {gks::InputEventKind::Position, point};
     }
 
     void endInput(std::string &output) override
     {
         if (inputMode == GEVENT || (inputMode == GREQUEST && inputPhase == InputPhase::Waiting))
         {
-            control("L", output);
+            turnOffPrompt(output);
         }
         inputMode = GREQUEST;
         inputPhase = InputPhase::Idle;
         position = {};
+    }
+
+    void turnOffPrompt(std::string &output) const
+    {
+        if (gpib)
+        {
+            if (!setup.gpibImmediate)
+            {
+                output.append("T0\r");
+            }
+        }
+        else
+        {
+            control("L", output);
+        }
     }
 
     void polyline(const std::vector<Gpoint> &points, Gint lineType, Gint color,
@@ -840,7 +884,7 @@ std::unique_ptr<gks::Workstation> gks::openTek4662WithController(
     std::unique_ptr<Tek4662GpibController> controller, Guint address, bool msa, Tek4662Setup setup)
 {
     if (!validSetup(setup) || setup.flagging || setup.block || setup.verifyPage
-        || setup.modifiedUnits || setup.speed || setup.locator)
+        || setup.modifiedUnits || setup.speed || setup.prompt)
     {
         return nullptr;
     }
