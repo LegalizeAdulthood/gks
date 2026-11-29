@@ -2,6 +2,7 @@
 #include <gks/stroke_text.h>
 
 #include <TestGKSOpen.h>
+#include <error.h>
 #include <hp_test_stream.h>
 
 #include <filesystem>
@@ -408,6 +409,90 @@ TEST_F(TestIbm7372, clipsCellsAtTheLargeSheetBoundary)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_EQ("SP4;PA16637,12;PD16639,12;PU;SP6;PA16640,12;PD;PU;", stream->output);
+}
+
+
+class TestIbm7372Gks : public TestGKSOpen
+{
+protected:
+    void openPlotter(gks::HpglPaper paper = gks::HpglPaper::A)
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            return gks::openIbm7372WithSink(std::move(sink), paper);
+        });
+        const Gint result = gopenws(wsId, nullptr, GWSTYPE_IBM7372);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, result);
+        opened = true;
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (opened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    static constexpr Gint wsId = 43;
+    Hp2393aStream *stream = nullptr;
+    bool opened = false;
+};
+
+TEST_F(TestIbm7372Gks, replaysThePendingDrawingAtTheNewViewport)
+{
+    openPlotter();
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit before{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &before));
+    Gpoint points[]{{0, 0}, {0.5f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    Glimit after{0, 40, 0, 40};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &after));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, stream->output.find("PD20,20;PU;"));
+}
+
+TEST_F(TestIbm7372, discardsUnsentMarksOnClear)
+{
+    open();
+    stream->output.clear();
+    line({10, 20}, {30, 40});
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("IN;PU;PA;", stream->output);
+}
+
+TEST_F(TestIbm7372, requiresFreshPaperAfterTransmittedMarks)
+{
+    open();
+    line({10, 20}, {30, 40});
+    ASSERT_TRUE(workstation->update());
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
+}
+
+TEST_F(TestIbm7372, parksThePenOnClose)
+{
+    open();
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_EQ("PU;SP0;", stream->output);
 }
 
 } // namespace

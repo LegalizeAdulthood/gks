@@ -666,6 +666,7 @@ WorkstationType ibm7372WorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_IBM7372, size.x, size.y, gks::openIbm7372,
         {colors, GCOLOR, colors}, gks::hpglColors.data());
     describeIbmPlotterLines(type);
+    type.defaultDeferral = {GASTI, GSUPPRESSED};
     type.description.displaySpaceSize = {GDC_METERS,
         {(size.x - 1) * gks::hpglMetersPerStep, (size.y - 1) * gks::hpglMetersPerStep}, size};
     type.realizeColor = gks::realizeHpglInk;
