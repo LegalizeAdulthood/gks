@@ -362,4 +362,51 @@ TEST_F(TestPdf, keepsTheWidthForAdjacentPaths)
 
     EXPECT_EQ(1, count(capture(), "1 w\n"));
 }
+TEST_F(TestPdf, usesFourCubicCurvesForANativeCircle)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_CIRCLE));
+    Gpoint point[]{ {0.5f, 0.5f} };
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, point));
+    close();
+
+    EXPECT_EQ(4, count(capture(), " c\n"));
+}
+
+TEST_F(TestPdf, rotatesTheNativeMarkerWithItsSegment)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    const Gfloat rotation[2][3]{{0, 1, 1}, {-1, 0, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(1, rotation));
+    Gpoint point[]{{0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, point));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("0 1 -1 0 50 50 cm\n"));
+}
+
+TEST_F(TestPdf, restoresStrokeStateAfterAMarker)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(2));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_CIRCLE));
+    Gpoint point[]{{0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, point));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_EQ(1, count(capture(), "[16 10] 0 d\n"));
+}
 } // namespace

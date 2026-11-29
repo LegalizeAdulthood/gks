@@ -5,6 +5,7 @@
 #include <gks/postscript_bounds.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <iterator>
@@ -105,6 +106,59 @@ void writeRectangle(std::ostream &out, const Glimit &bounds)
     out << " re";
 }
 
+void writeMatrix(std::ostream &out, const std::array<double, 6> &matrix, std::string_view operation)
+{
+    for (double value : matrix)
+    {
+        writeNumber(out, value);
+        out << ' ';
+    }
+    out << operation << '\n';
+}
+
+void writeCircle(std::ostream &out, Gfloat radius)
+{
+    constexpr Gfloat kappa = 0.5522847498f;
+    const Gfloat tangent = radius * kappa;
+    const std::array<std::array<Gpoint, 3>, 4> quarters{{
+        {{{radius, tangent}, {tangent, radius}, {0, radius}}},
+        {{{-tangent, radius}, {-radius, tangent}, {-radius, 0}}},
+        {{{-radius, -tangent}, {-tangent, -radius}, {0, -radius}}},
+        {{{tangent, -radius}, {radius, -tangent}, {radius, 0}}}
+    }};
+    writePoint(out, {radius, 0});
+    out << " m\n";
+    for (const std::array<Gpoint, 3> &quarter : quarters)
+    {
+        for (Gpoint point : quarter)
+        {
+            writePoint(out, point);
+            out << ' ';
+        }
+        out << "c\n";
+    }
+    out << "h\n";
+}
+
+void writeMarkerStrokes(std::ostream &out, Gint type, Gfloat radius)
+{
+    const auto axis = [&](Gpoint direction)
+    {
+        const Gpoint end{radius * direction.x, radius * direction.y};
+        writePath(out, {{-end.x, -end.y}, end});
+    };
+    if (type == GMK_PLUS || type == GMK_STAR)
+    {
+        axis({1, 0});
+        axis({0, 1});
+    }
+    if (type == GMK_DIAGONAL_CROSS || type == GMK_STAR)
+    {
+        axis({1, 1});
+        axis({1, -1});
+    }
+}
+
 class PdfWorkstation : public gks::Workstation
 {
 public:
@@ -132,6 +186,55 @@ public:
             writePath(content, path);
             content << "S\n";
         }
+    }
+
+    bool drawOrientedMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
+        Gint type, [[maybe_unused]] Gfloat size, Gint colorIndex, Gfloat deviceRadius,
+        const Gpoint &markerUp) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint position = gks::mapWorkstationPoint(center, transform, scale);
+        const Gfloat factor = std::hypot(markerUp.x, markerUp.y);
+        if (!finitePoint(position) || !(factor > 0) || !std::isfinite(factor)
+            || type < GMK_DOT || type > GMK_DIAGONAL_CROSS)
+        {
+            return false;
+        }
+        const std::optional<Glimit> bounds = clipBounds(transform, clip);
+        const Gfloat radius = type == GMK_DOT ? 0.5f : std::min(64.0f, deviceRadius * factor);
+        const double angle = std::atan2(-static_cast<double>(markerUp.x), markerUp.y);
+        if (!bounds || !gks::epsMarkerBounds(position, type, radius, angle, *bounds))
+        {
+            return true;
+        }
+        selectClip(*bounds);
+        const bool dot = type == GMK_DOT;
+        selectColor(colorIndex, !dot);
+        content << "q\n";
+        const double cosine = std::cos(angle);
+        const double sine = std::sin(angle);
+        writeMatrix(content, {cosine, sine, -sine, cosine, position.x, position.y}, "cm");
+        if (!dot)
+        {
+            if (activeWidth != 1)
+            {
+                content << "1 w\n";
+            }
+            if (activeLine && *activeLine != GLN_SOLID)
+            {
+                content << "[] 0 d\n";
+            }
+        }
+        if (dot || type == GMK_CIRCLE)
+        {
+            writeCircle(content, radius);
+        }
+        else
+        {
+            writeMarkerStrokes(content, type, radius);
+        }
+        content << (dot ? "f\n" : "S\n") << "Q\n";
+        return true;
     }
 
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
