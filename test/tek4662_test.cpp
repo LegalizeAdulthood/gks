@@ -278,4 +278,44 @@ TEST_F(TestTek4662, measuresTheQuantizedAlphaAdvance)
     EXPECT_FLOAT_EQ(60, extent.concat.x);
 }
 
+
+TEST_F(TestTek4662, rotatesResidentAlphaText)
+{
+    open();
+    gks::Text label = labelAt({65, 20}, {2, GP_STRING});
+    label.base = {0, 12};
+    label.up = {-22, 0};
+
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b" "AJ90\r\x1b" "AT1\rAB"));
+}
+
+TEST_F(TestTek4662, reusesTheAcceptedAlphaSetup)
+{
+    open();
+    workstation->drawText(labelAt({10, 20}), coordinates);
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    workstation->drawText(labelAt({10, 50}), coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b"));
+}
+
+TEST_F(TestTek4662, strokesAnUnrepresentableLabel)
+{
+    open();
+    gks::Text label = labelAt({20, 20});
+    label.spacing = 0.3f;
+
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    ASSERT_FALSE(stream->output.empty());
+    EXPECT_EQ(std::string::npos, stream->output.find('\x1f'));
+}
+
 } // namespace
