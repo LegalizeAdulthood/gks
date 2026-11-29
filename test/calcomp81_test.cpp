@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -71,6 +72,15 @@ protected:
     Hp2393aStream *stream = nullptr;
     std::unique_ptr<gks::Workstation> workstation;
     const Gtran units{{0, 100, 0, 100}, {0, 100, 0, 100}};
+
+    void openFramed(std::deque<std::string> replies = {})
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        stream->duplex = true;
+        stream->replies = std::move(replies);
+        workstation = gks::openCalcomp81WithSink(std::move(sink), gks::Calcomp81Media::SheetA4, true);
+    }
 
     void open(gks::Calcomp81Media media = gks::Calcomp81Media::SheetA4)
     {
@@ -492,6 +502,45 @@ TEST_F(TestCalcomp81Gks, advancesUsingTheCompletedViewportBeforeReplay)
 
     EXPECT_EQ(0, stream->output.find("H F0 F0 0/0K U7 "));
     EXPECT_NE(std::string::npos, stream->output.find("90/90K I 180/180K"));
+}
+
+TEST_F(TestCalcomp81, framesTheNativeInitializationForDuplex)
+{
+    openFramed();
+
+    EXPECT_EQ("\x01P & 17 13 255 0 13 0 0 65 71 L0,5 H F0 0/0K \x11\r\x03",
+        stream->output);
+}
+
+TEST_F(TestCalcomp81, usesCompleteAddressesInsideBoundedFrames)
+{
+    openFramed();
+    stream->output.clear();
+    std::vector<Gpoint> points;
+    for (Gint x = 10; x <= 40; ++x)
+    {
+        points.push_back({static_cast<Gfloat>(x), 20});
+    }
+
+    workstation->polyline(points, units, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_GT(std::count(stream->output.begin(), stream->output.end(), '\x03'), 1);
+    EXPECT_NE(std::string::npos, stream->output.find("40/20K "));
+    EXPECT_EQ(std::string::npos, stream->output.find("/K "));
+}
+
+TEST_F(TestCalcomp81, keepsTheNativeLabelTerminatorInsideTheFrame)
+{
+    openFramed();
+    stream->output.clear();
+    const gks::Text label{{30, 40}, {24, 0}, {0, 24}, "A", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    workstation->drawText(label, units);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("BA\r\x11\r\x03"));
 }
 
 } // namespace

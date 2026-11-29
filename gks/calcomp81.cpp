@@ -89,11 +89,61 @@ std::optional<CalcompLabel> realizeLabel(const gks::Text &text, const Gtran &tra
     return CalcompLabel{origin, {columns * cosine, columns * sine}, {rows, degrees, columns}};
 }
 
+class Calcomp81FrameSink : public gks::TerminalByteSink
+{
+public:
+    explicit Calcomp81FrameSink(std::unique_ptr<gks::TerminalByteSink> sink)
+        : sink(std::move(sink)) {}
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        const std::size_t payload = blockSize(bytes);
+        if (!payload)
+        {
+            return {0, true};
+        }
+        std::string frame = "\x01P ";
+        if (first)
+        {
+            frame.append("& 17 13 255 0 13 0 0 65 71 ");
+        }
+        frame.append(bytes.substr(0, payload));
+        frame.append("\x11\r");
+        if (!gks::writeTerminalBytes(*sink, frame) || !gks::writeTerminalBytes(*sink, "\x03"))
+        {
+            return {0, true};
+        }
+        first = false;
+        return {payload, false};
+    }
+
+private:
+    static std::size_t blockSize(std::string_view bytes)
+    {
+        constexpr std::size_t limit = 64;
+        std::size_t count = 0;
+        while (count < bytes.size())
+        {
+            const char terminator = bytes[count] == 'B' ? '\r' : ' ';
+            const std::size_t end = bytes.find(terminator, count);
+            if (end == std::string_view::npos || end >= limit)
+            {
+                break;
+            }
+            count = end + 1;
+        }
+        return count;
+    }
+
+    std::unique_ptr<gks::TerminalByteSink> sink;
+    bool first = true;
+};
+
 class Calcomp81Protocol : public gks::TerminalProtocol
 {
 public:
-    Calcomp81Protocol(Gipoint grid, gks::Calcomp81Media media)
-        : grid(grid), media(media), viewportWidth(grid.x - 1.0f) {}
+    Calcomp81Protocol(Gipoint grid, gks::Calcomp81Media media, bool framed)
+        : grid(grid), media(media), framed(framed), viewportWidth(grid.x - 1.0f) {}
 
     void open(std::string &output) override
     {
@@ -313,6 +363,7 @@ private:
 
     const Gipoint grid;
     const gks::Calcomp81Media media;
+    const bool framed;
     Gfloat viewportWidth;
     mutable gks::PlotterSheet sheet;
     gks::TerminalAttribute<Gint> pattern;
@@ -339,16 +390,16 @@ private:
     void move(Gpoint point, std::string &output) const
     {
         const std::array<Gint, 2> address{static_cast<Gint>(point.x), static_cast<Gint>(point.y)};
-        if (position == address)
+        if (!framed && position == address)
         {
             return;
         }
-        if (!position || (*position)[0] != address[0])
+        if (framed || !position || (*position)[0] != address[0])
         {
             output.append(std::to_string(address[0]));
         }
         output.push_back('/');
-        if (!position || (*position)[1] != address[1])
+        if (framed || !position || (*position)[1] != address[1])
         {
             output.append(std::to_string(address[1]));
         }
@@ -389,12 +440,25 @@ std::unique_ptr<gks::Workstation> gks::openCalcomp81(const Gconn *connection)
         else if (paper != "A4") { return nullptr; }
         connection += separator + 1;
     }
+    if (std::string_view(connection).substr(0, 7) == "duplex:" )
+    {
+        return nullptr;
+    }
     return openCalcomp81WithSink(openTerminalByteStream(connection), media);
 }
 
 std::unique_ptr<gks::Workstation> gks::openCalcomp81WithSink(
-    std::unique_ptr<TerminalByteSink> sink, Calcomp81Media media)
+    std::unique_ptr<TerminalByteSink> sink, Calcomp81Media media, bool framed)
 {
+    if (framed)
+    {
+        if (!sink || !sink->supportsRead())
+        {
+            return nullptr;
+        }
+        sink = std::make_unique<Calcomp81FrameSink>(std::move(sink));
+    }
     const Gipoint grid = calcomp81Grid(media);
-    return openCharacterTerminal(std::move(sink), std::make_unique<Calcomp81Protocol>(grid, media), grid);
+    return openCharacterTerminal(std::move(sink),
+        std::make_unique<Calcomp81Protocol>(grid, media, framed), grid);
 }
