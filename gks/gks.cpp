@@ -722,6 +722,7 @@ WorkstationType postScriptWorkstationType()
     lines.types = {numOf(lineTypes), lineTypes};
     lines.widths = 64;
     lines.max_width = 64;
+    type.description.textFacilities = gks::terminalTextFacilities();
     type.description.displaySpaceSize = {GDC_METERS,
         {(page.x - 1) * gks::metersPerPostScriptPoint,
             (page.y - 1) * gks::metersPerPostScriptPoint}, page};

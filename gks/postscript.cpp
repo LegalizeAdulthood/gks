@@ -1,5 +1,6 @@
 #include <gks/postscript.h>
 #include <gks/polyline.h>
+#include <gks/stroke_text.h>
 
 #include <algorithm>
 #include <cmath>
@@ -26,6 +27,14 @@ constexpr const char *markerProcedures = R"PS(
 /gksPlus { newpath gksPlusPath stroke } bind def
 /gksCross { newpath gksCrossPath stroke } bind def
 /gksStar { newpath dup gksPlusPath gksCrossPath stroke } bind def
+)PS";
+
+constexpr const char *fontProcedure = R"PS(
+/GksCourier /Courier findfont dup length dict begin
+    {1 index /FID ne {def} {pop pop} ifelse} forall
+    /Encoding ISOLatin1Encoding def
+    currentdict
+end definefont pop
 )PS";
 
 const char *markerProcedure(Gint type)
@@ -64,6 +73,100 @@ bool nonempty(const Glimit &bounds)
         && finitePoint({bounds.xmin, bounds.ymin}) && finitePoint({bounds.xmax, bounds.ymax});
 }
 
+constexpr Gfloat courierCapHeight = 0.562f;
+constexpr Gfloat courierAdvance = 0.600f;
+constexpr Gfloat courierTop = 0.805f;
+constexpr Gfloat courierBottom = -0.250f;
+
+struct NativeText
+{
+    Gpoint origin;
+    Gpoint x;
+    Gpoint y;
+    Gfloat advance;
+    Gfloat concatenation;
+
+    Gpoint map(Gfloat u, Gfloat v) const
+    {
+        return {origin.x + x.x * u + y.x * v, origin.y + x.y * u + y.y * v};
+    }
+
+    Gextent extent() const
+    {
+        return {map(concatenation, 0), map(0, courierBottom), map(advance, courierBottom),
+            map(advance, courierTop), map(0, courierTop)};
+    }
+};
+
+std::optional<NativeText> courierLayout(const gks::Text &text)
+{
+    if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+        || text.spacing != 0 || !std::isfinite(text.expansion)
+        || std::any_of(text.string.begin(), text.string.end(), [](unsigned char byte)
+            { return byte < 32 || (byte >= 127 && byte < 160); }))
+    {
+        return std::nullopt;
+    }
+
+    const Gfloat advance = courierAdvance * static_cast<Gfloat>(text.string.size());
+    Gfloat xOffset = 0;
+    Gfloat concat = advance;
+    if (text.alignment.hor == GAH_CENTER)
+    {
+        xOffset = advance / 2;
+        concat = xOffset;
+    }
+    else if (text.alignment.hor == GAH_RIGHT)
+    {
+        xOffset = advance;
+        concat = 0;
+    }
+
+    Gfloat yOffset = 0;
+    switch (text.alignment.ver)
+    {
+    case GAV_TOP: yOffset = courierTop; break;
+    case GAV_CAP: yOffset = courierCapHeight; break;
+    case GAV_HALF: yOffset = 0.426f; break;
+    case GAV_BOTTOM: yOffset = courierBottom; break;
+    default: break;
+    }
+    const Gfloat widen = text.expansion / courierCapHeight;
+    const Gpoint x{text.base.x * widen, text.base.y * widen};
+    const Gpoint y{text.up.x / courierCapHeight, text.up.y / courierCapHeight};
+    const Gpoint origin{text.anchor.x - xOffset * x.x - yOffset * y.x,
+        text.anchor.y - xOffset * x.y - yOffset * y.y};
+    if (!finitePoint(origin) || !finitePoint(x) || !finitePoint(y)
+        || x.x * y.y == x.y * y.x)
+    {
+        return std::nullopt;
+    }
+    return NativeText{origin, x, y, advance, concat};
+}
+
+void writeLiteral(std::ostream &out, std::string_view text)
+{
+    out << '(';
+    for (unsigned char byte : text)
+    {
+        if (byte == '(' || byte == ')' || byte == '\\')
+        {
+            out << '\\' << static_cast<char>(byte);
+        }
+        else if (byte < 32 || byte > 126)
+        {
+            out << '\\' << static_cast<char>('0' + (byte >> 6))
+                << static_cast<char>('0' + ((byte >> 3) & 7))
+                << static_cast<char>('0' + (byte & 7));
+        }
+        else
+        {
+            out << static_cast<char>(byte);
+        }
+    }
+    out << ')';
+}
+
 void writePoint(std::ostream &out, Gpoint point)
 {
     out << point.x << ' ' << point.y;
@@ -94,7 +197,7 @@ public:
         body.imbue(std::locale::classic());
         body << std::setprecision(std::numeric_limits<Gfloat>::max_digits10);
         stream << "%!PS-Adobe-3.0\n%%LanguageLevel: 2\n%%Pages: (atend)\n"
-            "%%EndComments\n%%BeginProlog\n" << markerProcedures << "%%EndProlog\n";
+            "%%EndComments\n%%BeginProlog\n" << markerProcedures << fontProcedure << "%%EndProlog\n";
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
@@ -155,6 +258,51 @@ public:
         }
         const Gfloat radius = type == GMK_DOT ? 0.5f : std::min(64.0f, deviceRadius * factor);
         body << "1 setlinewidth\n[] 0 setdash\n" << radius << ' ' << procedure << "\ngrestore\n";
+        return true;
+    }
+
+    void drawText(const gks::Text &text, const Gtran &transform) override
+    {
+        const Glimit *clip = text.clip ? &*text.clip : nullptr;
+        const std::optional<NativeText> native = courierLayout(text);
+        if (!native)
+        {
+            gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &path)
+            {
+                polyline(path, transform, GLN_SOLID, text.colorIndex, 1, clip);
+            });
+            return;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint origin = gks::mapWorkstationPoint(native->origin, transform, scale);
+        const Gpoint x{native->x.x * scale, native->x.y * scale};
+        const Gpoint y{native->y.x * scale, native->y.y * scale};
+        if (!finitePoint(origin) || !finitePoint(x) || !finitePoint(y) || !selectClip(transform, clip))
+        {
+            return;
+        }
+        selectColor(text.colorIndex);
+        if (!courierSelected)
+        {
+            body << "/GksCourier findfont 1 scalefont setfont\n";
+            courierSelected = true;
+        }
+        body << "gsave\n[";
+        writePoint(body, x);
+        body << ' ';
+        writePoint(body, y);
+        body << ' ';
+        writePoint(body, origin);
+        body << "] concat\n0 0 moveto\n";
+        writeLiteral(body, text.string);
+        body << " show\ngrestore\n";
+    }
+
+    bool textExtent(const gks::Text &text, [[maybe_unused]] const Gtran &transform,
+        Gextent &extent) const override
+    {
+        const std::optional<NativeText> native = courierLayout(text);
+        extent = native ? native->extent() : gks::strokeTextExtent(text);
         return true;
     }
 
@@ -291,6 +439,7 @@ private:
         activeColor.reset();
         activeWidth.reset();
         activeLine.reset();
+        courierSelected = false;
         activeClip = bounds;
         body << "gsave\n" << bounds.xmin << ' ' << bounds.ymin << ' '
             << bounds.xmax - bounds.xmin << ' ' << bounds.ymax - bounds.ymin << " rectclip\n";
@@ -322,6 +471,7 @@ private:
         activeColor.reset();
         activeWidth.reset();
         activeLine.reset();
+        courierSelected = false;
         return static_cast<bool>(stream);
     }
 
@@ -335,6 +485,7 @@ private:
     unsigned pages = 0;
     bool landscape;
     bool grayscale;
+    bool courierSelected = false;
 };
 } // namespace
 

@@ -341,4 +341,47 @@ TEST_F(TestPostScript, rotatesTheMarkerWithItsSegment)
     const std::string document = capture();
     EXPECT_NE(std::string::npos, document.find("90 rotate\n")) << document;
 }
+TEST_F(TestPostScript, escapesNativeTextStrings)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    Gpoint position{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&position, "(\\)\240"));
+    close();
+
+    EXPECT_NE(std::string::npos, capture().find("(\\(\\\\\\)\\240) show\n"));
+}
+
+TEST_F(TestPostScript, reportsTheNativeCourierAdvance)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
+    Gpoint position{0.25f, 0.5f};
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &position, "AB", &extent));
+
+    EXPECT_NEAR(0.25f + 0.1f * 1.2f / 0.562f, extent.concat.x, 1e-6f);
+}
+
+TEST_F(TestPostScript, usesStrokesForVerticalText)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsettextpath(GTP_UP));
+    Gpoint position{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&position, "AB"));
+    close();
+
+    EXPECT_GT(count(capture(), "stroke\n"), 0);
+}
 } // namespace
