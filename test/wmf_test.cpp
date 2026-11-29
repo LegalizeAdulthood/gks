@@ -137,6 +137,11 @@ protected:
         ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     }
 
+    void viewport(Glimit bounds)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &bounds));
+    }
+
     std::string successor() const { return path.substr(0, path.size() - 4) + "-2.wmf"; }
 
     void activate()
@@ -385,6 +390,67 @@ TEST_F(TestWmf, doesNotWriteAnEmptySuccessorOnClose)
     close();
 
     EXPECT_FALSE(std::filesystem::exists(successor()));
+}
+TEST_F(TestWmf, mapsTheWindowIntoTheSelectedViewport)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Glimit window{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    ASSERT_NO_FATAL_FAILURE(viewport({10.25f, 110.25f, 20.5f, 120.5f}));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    const std::vector<DecodedRecord> lines = drawingRecords(capture(), META_POLYLINE);
+    ASSERT_EQ(1u, lines.size());
+    EXPECT_EQ(10u, word(lines.front().parameters, 2));
+    EXPECT_EQ(480u, word(lines.front().parameters, 4));
+    EXPECT_EQ(110u, word(lines.front().parameters, 6));
+    EXPECT_EQ(380u, word(lines.front().parameters, 8));
+}
+
+TEST_F(TestWmf, reportsItsPlaceableDisplayExtent)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(GWSTYPE_WMF, &size);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GDC_METERS, size.units);
+    EXPECT_EQ(501, size.raster.x);
+    EXPECT_EQ(501, size.raster.y);
+    EXPECT_NEAR(500.0 * 0.0254 / 75, size.device.x, 1e-6);
+}
+
+TEST_F(TestWmf, clipsBeforeNarrowingAnOversizedLine)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(line({-1000, 0.5f}, {1000, 0.5f}));
+    close();
+
+    const std::vector<DecodedRecord> lines = drawingRecords(capture(), META_POLYLINE);
+    ASSERT_EQ(1u, lines.size());
+    EXPECT_EQ(0u, word(lines.front().parameters, 2));
+    EXPECT_EQ(500u, word(lines.front().parameters, 6));
+}
+
+TEST_F(TestWmf, writesScalableLogicalMappingRecords)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+
+    close();
+
+    const std::string bytes = capture();
+    const std::vector<DecodedRecord> mode = drawingRecords(bytes, META_SETMAPMODE);
+    const std::vector<DecodedRecord> extent = drawingRecords(bytes, META_SETWINDOWEXT);
+    ASSERT_EQ(1u, mode.size());
+    ASSERT_EQ(1u, extent.size());
+    EXPECT_EQ(MM_ANISOTROPIC, word(mode.front().parameters, 0));
+    EXPECT_EQ(500u, word(extent.front().parameters, 0));
+    EXPECT_EQ(500u, word(extent.front().parameters, 2));
 }
 #endif
 } // namespace

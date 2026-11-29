@@ -755,6 +755,18 @@ WorkstationType svgWorkstationType()
     return type;
 }
 
+#ifdef GKS_HAVE_WIN32
+WorkstationType wmfWorkstationType()
+{
+    WorkstationType type = postScriptWorkstationType(GWSTYPE_WMF, gks::openWmf);
+    constexpr Gfloat extent = gks::wmfExtent;
+    type.defaultViewport = {0, extent, 0, extent};
+    type.description.displaySpaceSize = {GDC_METERS,
+        {extent * gks::wmfMetersPerUnit, extent * gks::wmfMetersPerUnit}, gks::wmfRaster};
+    return type;
+}
+#endif
+
 WorkstationType tek4663WorkstationType()
 {
     constexpr Gipoint size = gks::tek4663Raster;
@@ -976,7 +988,7 @@ static const WorkstationType g_workstationTypes[] =
 #endif
 #ifdef GKS_HAVE_WIN32
     win32WorkstationType(),
-    postScriptWorkstationType(GWSTYPE_WMF, gks::openWmf),
+    wmfWorkstationType(),
 #endif
 };
 
