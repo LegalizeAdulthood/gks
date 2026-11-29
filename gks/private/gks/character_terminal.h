@@ -129,6 +129,10 @@ public:
     }
     virtual bool supportsRequests() const { return false; }
     virtual bool supportsContinuousInput() const { return false; }
+    virtual bool supportsContinuousRequest([[maybe_unused]] GFunction request) const
+    {
+        return supportsContinuousInput();
+    }
     virtual bool supportsEventInput() const { return supportsContinuousInput(); }
     virtual void pollInput([[maybe_unused]] std::string &output) {}
     virtual bool pollsNativeEvents() const { return false; }

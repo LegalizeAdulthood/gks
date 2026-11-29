@@ -603,4 +603,55 @@ TEST_F(TestTek4663Serial, keepsThePanelArmedForAnotherEvent)
     stream->replies = {asciiBlock(120, 170, 2)};
     input->stopContinuousInput();
 }
+
+TEST_F(TestTek4663Serial, finishesAnOperatorStrokeOnTheFinalDraw)
+{
+    ASSERT_NO_FATAL_FAILURE(open("format=2:locator:duplex:"));
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    gks::InputPrompt prompt{GNOECHO, {}, {}, GFN_REQUEST_STROKE};
+    prompt.pointLimit = 2;
+    ASSERT_TRUE(input->begin(prompt));
+    stream->replies = {asciiBlock(30, 40, 0), asciiBlock(50, 60, 3)};
+
+    const gks::InputEvent first = input->read();
+    const gks::InputEvent last = input->read();
+    const gks::InputEvent completion = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, first.kind);
+    ASSERT_EQ(gks::InputEventKind::Position, last.kind);
+    EXPECT_FLOAT_EQ(30, first.position.x);
+    EXPECT_FLOAT_EQ(50, last.position.x);
+    EXPECT_EQ(gks::InputEventKind::Trigger, completion.kind);
+
+    input->end();
+}
+
+TEST_F(TestTek4663Serial, appliesTheStrokePointLimitToThePanel)
+{
+    ASSERT_NO_FATAL_FAILURE(open("format=2:locator:duplex:"));
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+    gks::InputPrompt prompt{GNOECHO, {}, {}, GFN_REQUEST_STROKE};
+    prompt.pointLimit = 5;
+    stream->output.clear();
+
+    ASSERT_TRUE(input->begin(prompt));
+
+    EXPECT_EQ("\x1b" "AAG5\x1a\x1b" "AK", stream->output);
+
+    stream->replies = {asciiBlock(0, 0, 2)};
+    input->end();
+}
+
+TEST_F(TestTek4663Serial, restrictsContinuousModesToLocator)
+{
+    ASSERT_NO_FATAL_FAILURE(open("format=2:locator-modes:duplex:"));
+    gks::RequestInput *input = workstation->requestInput();
+    ASSERT_TRUE(input);
+
+    const GError result = input->changeMode(GFN_SET_STROKE_MODE, 1, GEVENT, GNOECHO);
+
+    EXPECT_EQ(GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE, result);
+}
 } // namespace

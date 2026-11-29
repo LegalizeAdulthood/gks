@@ -26,6 +26,7 @@ struct InputPrompt
     bool continuous = false;
     Gimode mode = GREQUEST;
     std::optional<Gpoint> initialPosition;
+    Gint pointLimit = 0;
 };
 
 struct InputEvent

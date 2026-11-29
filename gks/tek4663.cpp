@@ -285,6 +285,10 @@ public:
 
     bool supportsRequests() const override { return serial.locator; }
     bool supportsContinuousInput() const override { return serial.locatorModes; }
+    bool supportsContinuousRequest(GFunction request) const override
+    {
+        return request == GFN_REQUEST_LOCATOR && supportsContinuousInput();
+    }
     bool staysArmedAfterTrigger() const override { return inputMode == GEVENT && panel; }
 
     void pollInput(std::string &output) override
@@ -300,10 +304,13 @@ public:
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
-        if (!serial.locator || prompt.function != GFN_REQUEST_LOCATOR)
+        const bool locator = prompt.function == GFN_REQUEST_LOCATOR;
+        stroke = prompt.function == GFN_REQUEST_STROKE && prompt.mode == GREQUEST;
+        if (!serial.locator || (!locator && !stroke))
         {
             return;
         }
+        remainingPoints = stroke && prompt.pointLimit > 0 ? std::min(prompt.pointLimit, 64) : 64;
         inputMode = prompt.mode;
         if (inputMode == GSAMPLE)
         {
@@ -320,7 +327,8 @@ public:
         }
         position = {};
         pen = {};
-        control(inputMode == GEVENT ? "AG65535\r" : "AG2\r", output);
+        const Gint limit = stroke ? remainingPoints : inputMode == GEVENT ? 65535 : 2;
+        control("AG" + std::to_string(limit) + "\r", output);
         control("K", output);
         panel = true;
         inputPhase = InputPhase::Waiting;
@@ -360,10 +368,10 @@ public:
         {
             panel = false;
         }
-        if (reply->tag == 2 && inputMode != GSAMPLE)
+        if (reply->tag == 2 && inputMode != GSAMPLE && (!stroke || remainingPoints > 1))
         {
             inputPhase = InputPhase::Idle;
-            return InputEvent{InputEventKind::Break, {}};
+            return InputEvent{stroke ? InputEventKind::Trigger : InputEventKind::Break, {}};
         }
         const Gpoint point{static_cast<Gfloat>(reply->first), static_cast<Gfloat>(reply->second)};
         if (!contains(bounds(), point))
@@ -377,6 +385,11 @@ public:
                 return InputEvent{InputEventKind::Idle, {}};
             }
             inputPhase = InputPhase::Idle;
+        }
+        else if (stroke && reply->tag < 2)
+        {
+            --remainingPoints;
+            inputPromptPending = serial.prompt != 0 && incoming.empty();
         }
         else
         {
@@ -779,7 +792,7 @@ private:
 
     bool finishPanel(gks::TerminalByteSink &sink)
     {
-        for (int count = 0; count < 3; ++count)
+        for (int count = 0; count < 65; ++count)
         {
             const std::optional<gks::Tek4663Reply> reply = readAscii(sink);
             if (!reply || reply->kind != gks::Tek4663ReplyKind::Data)
@@ -960,6 +973,8 @@ private:
     std::string replyBytes;
     InputPhase inputPhase = InputPhase::Idle;
     Gimode inputMode = GREQUEST;
+    bool stroke = false;
+    Gint remainingPoints = 0;
     bool panel = false;
     bool drainPanel = false;
     bool inputPromptPending = false;

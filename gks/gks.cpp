@@ -727,6 +727,7 @@ WorkstationType tek4663WorkstationType()
     type.classification = GVECTOR;
     type.inputDevices = {};
     type.inputDevices.locator = 1;
+    type.inputDevices.stroke = 1;
     return type;
 }
 
@@ -5681,6 +5682,10 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
         return interaction.status();
     }
     gks::InputPrompt prompt{setup.echo, setup.echoArea, initialText, function};
+    if constexpr (std::is_same_v<Setup, Gdefstroke>)
+    {
+        prompt.pointLimit = setup.maxPoints;
+    }
     if (initialPosition)
     {
         const Gtran &workstation = findWorkstation(wsId)->transform.current;

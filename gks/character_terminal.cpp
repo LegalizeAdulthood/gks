@@ -669,12 +669,13 @@ public:
     GError changeMode(GFunction function, [[maybe_unused]] Gint device,
         Gimode mode, Gesw echo) override
     {
-        if (!supportsInteractiveInput() || !protocol->supportsContinuousInput()
+        const std::size_t index = static_cast<std::size_t>(function - GFN_SET_LOCATOR_MODE);
+        if (index >= gks::inputRequests.size() || !supportsInteractiveInput()
+            || !protocol->supportsContinuousRequest(gks::inputRequests[index])
             || (mode == GEVENT && !protocol->supportsEventInput()))
         {
             return GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE;
         }
-        const std::size_t index = static_cast<std::size_t>(function - GFN_SET_LOCATOR_MODE);
         if (activeDevice == index && !finishContinuousSession())
         {
             return GERROR_IO_ERROR_WHILE_WRITING_WS;
