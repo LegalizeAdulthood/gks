@@ -1,11 +1,13 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
+#include <gks/pdf_writer.h>
 
 #include <TestGKSOpen.h>
 
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -108,5 +110,54 @@ TEST_F(TestPdf, rejectsAnUnopenableFile)
     opened = result == GERROR_NONE;
 
     EXPECT_EQ(GERROR_WS_CANT_OPEN, result);
+}
+TEST_F(TestPdf, writesTheBinaryPdfHeader)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+
+    close();
+
+    EXPECT_EQ(0u, capture().find("%PDF-1.4\n%\342\343\317\323\n"));
+}
+
+TEST(TestPdfWriter, recordsOffsetsAtTheStartOfEachObject)
+{
+    std::ostringstream bytes;
+    gks::PdfWriter writer(bytes);
+    const gks::PdfObject root = writer.reserveObject();
+    const gks::PdfObject resource = writer.reserveObject();
+    ASSERT_TRUE(writer.object(resource, "<< /Example (resource) >>"));
+    ASSERT_TRUE(writer.object(root, "<< /Type /Catalog >>"));
+
+    ASSERT_TRUE(writer.finish(root));
+
+    const std::string file = bytes.str();
+    const std::size_t xref = file.find("xref\n0 3\n");
+    ASSERT_NE(std::string::npos, xref);
+    EXPECT_NE(std::string::npos,
+        file.find("startxref\n" + std::to_string(xref) + "\n%%EOF\n"));
+    EXPECT_EQ("0000000000 65535 f \n", file.substr(xref + 9, 20));
+    for (gks::PdfObject number : {root, resource})
+    {
+        const std::size_t entry = xref + 9 + 20 * number;
+        const std::size_t offset = std::stoull(file.substr(entry, 10));
+        const std::string marker = std::to_string(number) + " 0 obj\n";
+        EXPECT_EQ(marker, file.substr(offset, marker.size()));
+        EXPECT_EQ(" 00000 n \n", file.substr(entry + 10, 10));
+    }
+}
+
+TEST(TestPdfWriter, countsOnlyTheRawStreamBytes)
+{
+    std::ostringstream bytes;
+    gks::PdfWriter writer(bytes);
+    const gks::PdfObject object = writer.reserveObject();
+    constexpr char data[] = "\0\342\nendstream\n\377";
+    const std::string payload(data, sizeof(data) - 1);
+
+    ASSERT_TRUE(writer.streamObject(object, "/Example 1 ", payload));
+
+    EXPECT_NE(std::string::npos, bytes.str().find("/Length "
+        + std::to_string(payload.size()) + " >>\nstream\n" + payload + "\nendstream\n"));
 }
 } // namespace

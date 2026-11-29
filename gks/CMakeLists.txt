@@ -25,6 +25,8 @@ add_library(gks
     file_output.cpp
     private/gks/file_output.h
     pdf.cpp
+    pdf_writer.cpp
+    private/gks/pdf_writer.h
     private/gks/pdf.h
     postscript_bounds.cpp
     private/gks/postscript_bounds.h
