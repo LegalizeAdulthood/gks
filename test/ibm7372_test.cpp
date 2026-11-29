@@ -157,4 +157,27 @@ TEST_F(TestIbm7372, leavesThePaperIndexUnmarked)
 
     EXPECT_TRUE(stream->output.empty());
 }
+TEST_F(TestIbm7372, clipsLargeSheetVectorsBeforeRounding)
+{
+    open(gks::HpglPaper::B);
+    stream->output.clear();
+    const Gtran nearEdge{{0, 100, 0, 100}, {16630, 16730, 0, 100}};
+
+    workstation->polyline({{0, 20.6f}, {80, 20.6f}}, nearEdge, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;PA16630,21;PD16640,21;PU;", stream->output);
+}
+
+TEST_F(TestIbm7372, travelsPenUpBetweenDisconnectedPaths)
+{
+    open();
+    stream->output.clear();
+
+    line({10, 10}, {20, 20});
+    line({40, 40}, {50, 50});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;PA10,10;PD20,20;PU;PA40,40;PD50,50;PU;", stream->output);
+}
 } // namespace
