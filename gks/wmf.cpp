@@ -1,5 +1,6 @@
 #include <gks/file_output.h>
 #include <gks/wmf.h>
+#include <gks/wmf_writer.h>
 
 #include <ostream>
 #include <utility>
@@ -12,10 +13,21 @@ public:
     explicit WmfWorkstation(std::unique_ptr<gks::FileOutput> output)
         : output(std::move(output)) {}
 
-    bool close() override { return output->close(); }
+    bool close() override
+    {
+        const std::optional<std::string> bytes = writer.finish();
+        std::ostream &stream = output->stream();
+        if (bytes)
+        {
+            stream.write(bytes->data(), bytes->size());
+        }
+        const bool written = bytes && stream.good();
+        return output->close() && written;
+    }
 
 private:
     std::unique_ptr<gks::FileOutput> output;
+    gks::WmfWriter writer;
 };
 }
 

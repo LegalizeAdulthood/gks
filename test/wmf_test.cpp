@@ -1,6 +1,19 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 
+#ifdef GKS_HAVE_WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <gks/wmf_writer.h>
+#endif
+
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <vector>
+
 #include <TestGKSOpen.h>
 #include <error.h>
 
@@ -22,6 +35,90 @@ TEST_F(TestGKSOpen, rejectsWmfWithoutTheWin32Feature)
     EXPECT_EQ(GERROR_INVALID_WSTYPE, status);
 }
 #else
+
+constexpr std::uint16_t wmfEnd = 0;
+
+std::uint16_t word(std::string_view bytes, std::size_t at)
+{
+    return static_cast<unsigned char>(bytes[at]) |
+        (static_cast<std::uint16_t>(static_cast<unsigned char>(bytes[at + 1])) << 8);
+}
+
+std::uint32_t dword(std::string_view bytes, std::size_t at)
+{
+    return word(bytes, at) | (static_cast<std::uint32_t>(word(bytes, at + 2)) << 16);
+}
+
+std::string_view standardPart(std::string_view bytes)
+{
+    if (bytes.size() >= 22 && dword(bytes, 0) == 0x9ac6cdd7)
+    {
+        bytes.remove_prefix(22);
+    }
+    return bytes;
+}
+
+struct DecodedRecord
+{
+    std::uint16_t function;
+    std::string parameters;
+};
+
+void PrintTo(const DecodedRecord &record, std::ostream *output)
+{
+    *output << "WMF function " << record.function << " (" << record.parameters.size()
+        << " parameter bytes)";
+}
+
+std::optional<std::vector<DecodedRecord>> decodeWmf(std::string_view bytes)
+{
+    bytes = standardPart(bytes);
+    if (bytes.size() < 24 || word(bytes, 2) != 9 || dword(bytes, 6) * std::uint64_t{2} != bytes.size())
+    {
+        return std::nullopt;
+    }
+
+    std::vector<DecodedRecord> result;
+    std::uint32_t largest = 0;
+    for (std::size_t at = 18; at + 6 <= bytes.size();)
+    {
+        const std::uint32_t words = dword(bytes, at);
+        const std::uint16_t function = word(bytes, at + 4);
+        if (words < 3 || words > (bytes.size() - at) / 2)
+        {
+            return std::nullopt;
+        }
+        largest = std::max(largest, words);
+        const std::size_t size = static_cast<std::size_t>(words) * 2;
+        result.push_back({function, std::string(bytes.substr(at + 6, size - 6))});
+        at += size;
+        if (function == wmfEnd)
+        {
+            return words == 3 && at == bytes.size() && largest == dword(bytes, 12)
+                ? std::optional<std::vector<DecodedRecord>>(std::move(result)) : std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<DecodedRecord> drawingRecords(std::string_view bytes, std::uint16_t function)
+{
+    std::optional<std::vector<DecodedRecord>> records = decodeWmf(bytes);
+    if (!records)
+    {
+        ADD_FAILURE() << "Invalid WMF record stream";
+        return {};
+    }
+    std::vector<DecodedRecord> selected;
+    for (DecodedRecord &record : *records)
+    {
+        if (record.function == function)
+        {
+            selected.push_back(std::move(record));
+        }
+    }
+    return selected;
+}
 
 class TestWmf : public TestGKSOpen
 {
@@ -139,6 +236,68 @@ TEST_F(TestWmf, rejectsAnUnopenableFilename)
     const Gint status = gopenws(wsId, missing.c_str(), GWSTYPE_WMF);
 
     EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
+}
+TEST_F(TestWmf, closesAnUnusedFileWithAValidRecordStream)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+
+    close();
+
+    const std::string file = capture();
+    const std::optional<std::vector<DecodedRecord>> records = decodeWmf(file);
+    ASSERT_TRUE(records);
+    ASSERT_FALSE(records->empty());
+    EXPECT_EQ(wmfEnd, records->back().function);
+}
+
+TEST(TestWmfWriter, countsWordAlignmentInTheLargestRecord)
+{
+    gks::WmfWriter writer;
+
+    ASSERT_TRUE(writer.append(META_TEXTOUT, std::string_view("abc", 3)));
+    const std::optional<std::string> bytes = writer.finish();
+
+    ASSERT_TRUE(bytes);
+    const std::optional<std::vector<DecodedRecord>> records = decodeWmf(*bytes);
+    ASSERT_TRUE(records);
+    ASSERT_EQ(2u, records->size());
+    EXPECT_EQ(std::string("abc\0", 4), records->front().parameters);
+    EXPECT_EQ(5u, dword(*bytes, 12));
+}
+
+TEST(TestWmfWriter, rejectsAWrappedWordCount)
+{
+    constexpr std::uint64_t maxBytes = std::uint64_t{std::numeric_limits<std::uint32_t>::max()} * 2;
+
+    const bool fits = gks::WmfWriter::fitsRecord(0, maxBytes);
+
+    EXPECT_FALSE(fits);
+}
+
+TEST(TestWmfWriter, matchesTheStandardHeaderLayoutProducedByGdi)
+{
+    HDC dc = CreateMetaFileW(nullptr);
+    ASSERT_NE(nullptr, dc);
+    const BOOL moved = MoveToEx(dc, 10, 11, nullptr);
+    const BOOL drawn = LineTo(dc, 20, 21);
+    HMETAFILE metafile = CloseMetaFile(dc);
+    ASSERT_NE(nullptr, metafile);
+    const UINT size = GetMetaFileBitsEx(metafile, 0, nullptr);
+    std::string native(size, '\0');
+    const UINT copied = GetMetaFileBitsEx(metafile, size, native.data());
+    EXPECT_TRUE(DeleteMetaFile(metafile));
+    ASSERT_TRUE(moved && drawn);
+    ASSERT_EQ(size, copied);
+    ASSERT_GE(size, 24u);
+    gks::WmfWriter writer;
+
+    const std::optional<std::string> generated = writer.finish();
+
+    ASSERT_TRUE(generated);
+    EXPECT_EQ(word(native, 0), word(*generated, 0));
+    EXPECT_EQ(word(native, 2), word(*generated, 2));
+    EXPECT_EQ(0x0300, word(*generated, 4));
+    EXPECT_EQ(size / 2, dword(native, 6));
 }
 #endif
 } // namespace
