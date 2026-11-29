@@ -724,7 +724,7 @@ private:
         }
         bool graph = graphOnWire;
         const std::optional<std::vector<std::string>> blocks =
-            gks::splitTekPlotterBlocks(bytes, graph, serial.blockSize, '\x1a');
+            gks::splitTekPlotterBlocks(bytes, graph, serial.blockSize, native ? '\r' : '\x01');
         if (!blocks || !std::all_of(blocks->begin(), blocks->end(),
                 [&](const std::string &payload) { return sendBlock(sink, payload); }))
         {
@@ -920,11 +920,7 @@ private:
         sheet.mark();
         if (type == GLN_SOLID)
         {
-            // The packed profile begins with normal solid output.
-            if (native || lineMode.current())
-            {
-                selectLineMode(0, output);
-            }
+            selectLineMode(0, output);
         }
         else
         {
@@ -977,7 +973,16 @@ private:
 
     void control(std::string_view command, std::string &output) const
     {
-        gks::appendTekPlotterCommand(address, command, output);
+        gks::appendTekPlotterAddress(address, output);
+        if (!native && !command.empty() && command.back() == '\r')
+        {
+            // In Formats 3 and 4, SOH terminates without a visible action.
+            output.append(command.substr(0, command.size() - 1)).push_back('\x01');
+        }
+        else
+        {
+            output.append(command);
+        }
     }
 
     const char address;

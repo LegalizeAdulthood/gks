@@ -58,6 +58,52 @@ also requires a new job. Physical verification is in slice 20.37.
 [HP 7470A Interfacing and Programming Manual](https://scruss.com/wordpress/wp-content/uploads/2014/03/HP-7470A_Graphics_Plotter-Interfacing_and_Programming_Manual.pdf)
 [NPS IBM 7371 and 7372 programming example](https://upload.wikimedia.org/wikipedia/commons/0/0b/Function_plotting_software_for_the_IBM-PC_and_IBM-7371-7372_plotters_%28IA_functionplotting00andr%29.pdf)
 
+## Tektronix 4663 interactive digital plotter workstation
+
+Open `GWSTYPE_TEK4663` with a filename to record an addressed serial
+stream. The default is Format 3 with a horizontal C sheet, Drafting
+margins and Full Page aspect ratio. Configure the plotter's Parameter
+Entry card to match the selected media, orientation and format, with
+ESC attention and DEL IGNORE off. The capture cannot verify the card
+settings. Use `duplex:<device>` for an externally configured RS-232
+endpoint. The 4663's optional GPIB interface is separate follow-up
+work.
+
+Connection options are parsed in this order. Use `address=A:` through
+`address=H:`, then optional `paper=C:`, `paper=B:`, `paper=A:`,
+`paper=A2:`, `paper=A3:`, or `paper=A4:`. Use `margins=graphing:` and
+`vertical:` when selected on the plotter. C and A2 portrait profiles
+need physical qualification of their clipped bounds. `format=2:`
+uses addressed ASCII vectors and ASCII replies. `format=3:` uses
+packed Graph vectors and the compatible reply format.
+
+Configure the two loaded inks with `pens=RRGGBB,RRGGBB:`. `option31:`
+enables the 4663's circular interpolator. An explicit `sheet-change:`
+requests manual media change at the end of a marked job. `roll=N:`
+selects Option 36 roll advance at job close, with form length in
+1/64-inch increments. Live roll sessions use Format 2 and check the
+plotter's reported media readiness at open.
+
+Duplex prefixes follow the drawing and media options. `flagging:`
+uses DC1/DC3. `verify:` uses Format 2 to check identity, status, and
+the full-page viewport. `locator:` enables request locator and
+stroke input. `locator-modes:` also enables locator sample and event
+modes. Input uses Format 2 and Continuous communication.
+Alternatively, `block=N:` uses acknowledged blocks with a payload
+limit from 16 to 512 bytes. Pick a block size suitable for the
+available RAM. Use `reply=cr-eot:` or `reply=none:` when selected on
+the plotter. The default output terminator is CR. Optional
+`signature=X:` and `prompt=X:` follow the terminator setting and
+must match the configured single characters. For example, use
+`address=A:format=2:verify:locator:duplex:COM3`.
+
+GKS updates write queued marks. Use a fresh sheet and reopen the
+workstation after an ambiguous I/O failure. Physical verification of
+both serial profiles and the installed options is tracked in slice
+20.41.
+
+[Tektronix 4663 Operator's Manual](https://w140.com/tekwiki/images/5/58/070-2670-00.pdf)
+
 ## Tektronix 4662 interactive digital plotter workstation
 
 Open `GWSTYPE_TEK4662` with a filename for a binary capture of the

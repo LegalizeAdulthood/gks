@@ -87,7 +87,7 @@ TEST_F(TestTek4663Capture, recordsAddressedFormat3Startup)
 
     closePlotter();
 
-    EXPECT_EQ("\x1b" "CE\x1b" "CCC3\x1a\x1b" "CF", capture());
+    EXPECT_EQ("\x1b" "CE\x1b" "CCC3\x01\x1b" "CF", capture());
 }
 
 TEST_F(TestTek4663Capture, rejectsAnInvalidPlotterAddress)
@@ -132,7 +132,7 @@ TEST_F(TestTek4663Capture, rejectsAnUnqualifiedHardClippedPage)
     EXPECT_EQ(GERROR_WS_CANT_OPEN, result);
 }
 
-constexpr std::string_view format3Startup = "\x1b" "AE\x1b" "ACC3\x1a";
+constexpr std::string_view format3Startup = "\x1b" "AE\x1b" "ACC3\x01";
 
 TEST_F(TestTek4663Capture, writesAConnectedFormat3Path)
 {
@@ -143,7 +143,7 @@ TEST_F(TestTek4663Capture, writesAConnectedFormat3Path)
     ASSERT_EQ(GERROR_NONE, gpolyline(3, line));
     closePlotter();
 
-    EXPECT_EQ(std::string(format3Startup) + "\x1b" "ABP1\x1a\x1d" " \x60\x60 @ \x60""a A \x60""b B\x1d" " \x60""b B\x1b" "AF", capture());
+    EXPECT_EQ(std::string(format3Startup) + "\x1b" "ABP1\x01\x1b" "ABL0\x01\x1d" " \x60\x60 @ \x60""a A \x60""b B\x1d" " \x60""b B\x1b" "AF", capture());
 }
 
 TEST_F(TestTek4663Capture, startsDisconnectedPathsWithPenUp)
@@ -170,7 +170,7 @@ TEST_F(TestTek4663Capture, writesAddressedNativeVectors)
     ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     closePlotter();
 
-    EXPECT_NE(std::string::npos, capture().find("\x1b" "AX4,8\x1a\x1b" "AY20,24\x1a"));
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "AX4,8\r\x1b" "AY20,24\r"));
 }
 
 TEST_F(TestTek4663Capture, selectsTheSecondPenOnlyOnce)
@@ -186,7 +186,7 @@ TEST_F(TestTek4663Capture, selectsTheSecondPenOnlyOnce)
     closePlotter();
 
     const std::string bytes = capture();
-    const std::string_view pen = "\x1b" "ABP2\x1a";
+    const std::string_view pen = "\x1b" "ABP2\x01";
     const std::size_t selection = bytes.find(pen);
     ASSERT_NE(std::string::npos, selection);
     EXPECT_EQ(std::string::npos, bytes.find(pen, selection + 1));
@@ -217,7 +217,7 @@ TEST_F(TestTek4663Capture, cachesTheNativeDashSettings)
     closePlotter();
 
     const std::string bytes = capture();
-    const std::string_view setting = "\x1b" "ABD8,5\x1a\x1b" "ABS39\x1a\x1b" "ABL1\x1a";
+    const std::string_view setting = "\x1b" "ABD8,5\r\x1b" "ABS39\r\x1b" "ABL1\r";
     const std::size_t firstSetting = bytes.find(setting);
     ASSERT_NE(std::string::npos, firstSetting);
     EXPECT_EQ(std::string::npos, bytes.find(setting, firstSetting + 1));
@@ -247,7 +247,7 @@ TEST_F(TestTek4663Capture, usesNativePointPlot)
     ASSERT_EQ(GERROR_NONE, gpolymarker(1, mark));
     closePlotter();
 
-    EXPECT_NE(std::string::npos, capture().find("\x1b" "ABL3\x1a\x1b" "AX39,40\x1a\x1b" "AY40,40\x1a"));
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "ABL3\r\x1b" "AX39,40\r\x1b" "AY40,40\r"));
 }
 
 TEST_F(TestTek4663Capture, usesOption31CircleInterpolation)
@@ -260,7 +260,7 @@ TEST_F(TestTek4663Capture, usesOption31CircleInterpolation)
     ASSERT_EQ(GERROR_NONE, gpolymarker(1, mark));
     closePlotter();
 
-    EXPECT_NE(std::string::npos, capture().find("\x1b" "AAC3\x1a"));
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "AAC3\r"));
 }
 
 TEST_F(TestTek4663Capture, writesNativeAlphaAttributes)
@@ -277,7 +277,7 @@ TEST_F(TestTek4663Capture, writesNativeAlphaAttributes)
     ASSERT_EQ(GERROR_NONE, gtext(&start, "AB"));
     closePlotter();
 
-    EXPECT_NE(std::string::npos, capture().find("\x1b" "AI20,36\x1a\x1b" "AJ0\x1a\x1b" "AT0\x1a" "AB"));
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "AI20,36\x01\x1b" "AJ0\x01\x1b" "AT0\x01" "AB"));
 }
 
 TEST_F(TestTek4663Capture, returnsTheQuantizedNativeTextAdvance)
@@ -378,7 +378,7 @@ TEST_F(TestTek4663Capture, raisesThePenBeforeDeviceOff)
     closePlotter();
 
     const std::string bytes = capture();
-    const std::string_view sequence = "\x1b" "AX8,8\x1a\x1b" "AF";
+    const std::string_view sequence = "\x1b" "AX8,8\r\x1b" "AF";
     ASSERT_GE(bytes.size(), sequence.size());
     EXPECT_EQ(sequence, std::string_view(bytes).substr(bytes.size() - sequence.size()));
 }
@@ -392,7 +392,7 @@ TEST_F(TestTek4663Capture, writesTheOptionalRollAdvanceAtClose)
 
     closePlotter();
 
-    EXPECT_NE(std::string::npos, capture().find("\x1b" "ABF960\x1a\x1b" "ABC\x1b" "AF"));
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "ABF960\r\x1b" "ABC\x1b" "AF"));
 }
 
 TEST_F(TestTek4663Capture, usesPageChangeForAnExplicitSheetJob)
@@ -534,7 +534,7 @@ TEST_F(TestTek4663Serial, buildsChecksummedBlocksForAddressH)
 
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b" "H(\x1b" "HBP1\x1a\x1b" "HBL0\x1a\x1b" "HX0,0\x1a\x1b" "HY8,8\x1a\x1b" "H)1538\r",
+    EXPECT_EQ("\x1b" "H(\x1b" "HBP1\r\x1b" "HBL0\r\x1b" "HX0,0\r\x1b" "HY8,8\r\x1b" "H)1486\r",
         stream->output);
 }
 
@@ -566,7 +566,7 @@ TEST_F(TestTek4663Serial, drainsTheCancellationRecord)
 
     input->end();
 
-    EXPECT_EQ("\x1b" "AAG0\x1a\x1b" "AL", stream->output);
+    EXPECT_EQ("\x1b" "AAG0\r\x1b" "AL", stream->output);
     EXPECT_TRUE(stream->replies.empty());
 }
 
@@ -638,7 +638,7 @@ TEST_F(TestTek4663Serial, appliesTheStrokePointLimitToThePanel)
 
     ASSERT_TRUE(input->begin(prompt));
 
-    EXPECT_EQ("\x1b" "AAG5\x1a\x1b" "AK", stream->output);
+    EXPECT_EQ("\x1b" "AAG5\r\x1b" "AK", stream->output);
 
     stream->replies = {asciiBlock(0, 0, 2)};
     input->end();
@@ -699,5 +699,43 @@ TEST_F(TestTek4663Serial, blocksOutputAfterAnIncompletePanelReply)
 
     EXPECT_FALSE(accepted);
     EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestTek4663Capture, usesCarriageReturnForNativeArguments)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint points[]{{0.1f, 0.2f}, {0.3f, 0.4f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    closePlotter();
+
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "AX10,20\r\x1b" "AY30,40\r"));
+}
+
+TEST_F(TestTek4663Capture, usesSohForPackedArguments)
+{
+    openPlotter();
+
+    closePlotter();
+
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "ACC3\x01"));
+}
+
+TEST_F(TestTek4663Capture, emitsMixedNativeLineAndPointCommands)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    Gpoint line[]{{0.1f, 0.2f}, {0.3f, 0.4f}};
+    Gpoint mark[]{{0.6f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, mark));
+    closePlotter();
+
+    const std::string_view expected = "\x1b" "AX10,20\r\x1b" "AY30,40\r\x1b"
+        "ABL3\r\x1b" "AX59,50\r\x1b" "AY60,50\r";
+    EXPECT_NE(std::string::npos, capture().find(expected));
 }
 } // namespace

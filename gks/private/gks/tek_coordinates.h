@@ -34,10 +34,15 @@ inline void appendTekPlotterMove(int x, int y, std::string &output)
     appendTekCoordinate(x, y, true, false, output);
 }
 
-inline void appendTekPlotterCommand(char address, std::string_view command, std::string &output)
+inline void appendTekPlotterAddress(char address, std::string &output)
 {
     output.push_back('\x1b');
     output.push_back(address);
+}
+
+inline void appendTekPlotterCommand(char address, std::string_view command, std::string &output)
+{
+    appendTekPlotterAddress(address, output);
     if (!command.empty() && command.back() == '\r')
     {
         // SUB terminates an argument without a reprocessed Alpha CR.
