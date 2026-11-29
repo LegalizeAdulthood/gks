@@ -201,4 +201,37 @@ TEST_F(TestTek4663Capture, realizesAnInkUsingBothLoadedPens)
 
     EXPECT_FLOAT_EQ(1, realized.blue);
 }
+
+TEST_F(TestTek4663Capture, cachesTheNativeDashSettings)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    Gpoint first[]{{0, 0}, {0.5f, 0}};
+    Gpoint second[]{{0, 0.2f}, {0.5f, 0.2f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, first));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, second));
+    closePlotter();
+
+    const std::string bytes = capture();
+    const std::string_view setting = "\x1b" "ABD8,5\x1a\x1b" "ABS39\x1a\x1b" "ABL1\x1a";
+    const std::size_t firstSetting = bytes.find(setting);
+    ASSERT_NE(std::string::npos, firstSetting);
+    EXPECT_EQ(std::string::npos, bytes.find(setting, firstSetting + 1));
+}
+
+TEST_F(TestTek4663Capture, usesSoftwareDashRunsInFormat3)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter());
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    Gpoint points[]{{0, 0}, {1, 0}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    closePlotter();
+
+    const std::string bytes = capture();
+    EXPECT_GT(std::count(bytes.begin(), bytes.end(), '\x1d'), 1);
+}
 } // namespace

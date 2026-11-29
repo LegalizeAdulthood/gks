@@ -3,6 +3,7 @@
 #include <gks/gks.h>
 
 #include <functional>
+#include <initializer_list>
 #include <vector>
 
 namespace gks
@@ -11,6 +12,8 @@ using PolylineVisitor = std::function<void(const std::vector<Gpoint> &points)>;
 
 void forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit &clip,
     const PolylineVisitor &visit);
+
+std::initializer_list<Gint> lineDashPattern(Gint lineType);
 
 // Split a device polyline into visible runs for the standard GKS line types.
 void forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType,

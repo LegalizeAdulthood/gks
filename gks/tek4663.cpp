@@ -1,6 +1,7 @@
 #include <gks/tek4663.h>
 #include <gks/plotter_capture.h>
 #include <gks/plotter_pen.h>
+#include <gks/plotter_raster.h>
 #include <gks/tek_coordinates.h>
 #include <gks/polyline.h>
 
@@ -101,6 +102,8 @@ public:
     {
         position.outputCompleted(written);
         pen.outputCompleted(written);
+        lineMode.outputCompleted(written);
+        dashType.outputCompleted(written);
     }
 
     void setColor(Gint index, const Gcobundl &color, [[maybe_unused]] std::string &output) override
@@ -129,18 +132,46 @@ public:
     {
         position = {};
         pen = {};
+        lineMode = {};
+        dashType = {};
         open(output);
     }
 
-    void polyline(const std::vector<Gpoint> &points, [[maybe_unused]] Gint lineType,
-        Gint color, std::string &output, [[maybe_unused]] Gfloat width) override
+    void polyline(const std::vector<Gpoint> &points, Gint lineType,
+        Gint color, std::string &output, Gfloat width) override
     {
-        if (drawableColor(color))
+        if (!drawableColor(color))
         {
-            gks::forEachClippedPolyline(points, bounds(), [&](const std::vector<Gpoint> &path) {
-                drawPath(path, color, output);
-            });
+            return;
         }
+        gks::forEachClippedPolyline(points, bounds(), [&](const std::vector<Gpoint> &path) {
+            if (native && width == 1 && gks::lineDashPattern(lineType).size() != 0)
+            {
+                drawPath(path, color, output, lineType);
+            }
+            else
+            {
+                gks::forEachDashedPolyline(path, lineType,
+                    [&](const std::vector<Gpoint> &run) { drawPath(run, color, output); }, nib);
+            }
+        });
+    }
+
+    bool usesSoftwareLineWidths() const override { return true; }
+
+    bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
+    {
+        if (!drawableColor(color))
+        {
+            return true;
+        }
+        return gks::strokePlotterPolyline(points, transform, lineType, width, clip,
+            raster, nib, maxWidth, [&](const std::vector<Gpoint> &span) {
+                gks::forEachClippedPolyline(span, bounds(), [&](const std::vector<Gpoint> &path) {
+                    drawPath(path, color, output);
+                });
+            });
     }
     void clear([[maybe_unused]] std::string &output) override {}
     void close([[maybe_unused]] std::string &output) override {}
@@ -155,6 +186,9 @@ private:
         return {static_cast<Gint>(std::lround(point.x)), static_cast<Gint>(std::lround(point.y))};
     }
 
+    static constexpr Gint nib = 3;
+    static constexpr Gint maxWidth = 8;
+
     static bool drawableColor(Gint color) { return color > 0 && color < 3; }
 
     void selectPen(Gint color, std::string &output) const
@@ -166,7 +200,36 @@ private:
         }
     }
 
-    void drawPath(const std::vector<Gpoint> &path, Gint color, std::string &output)
+    void selectLineMode(Gint mode, std::string &output) const
+    {
+        if (lineMode.select(mode))
+        {
+            control("BL" + std::to_string(mode) + "\r", output);
+        }
+    }
+
+    void selectDash(Gint type, std::string &output)
+    {
+        if (dashType.select(type))
+        {
+            std::string pattern = "BD";
+            Gint length = 0;
+            for (Gint element : gks::lineDashPattern(type))
+            {
+                if (length)
+                {
+                    pattern.push_back(',');
+                }
+                pattern.append(std::to_string(element));
+                length += element;
+            }
+            control(pattern + "\r", output);
+            control("BS" + std::to_string(length * nib) + "\r", output);
+        }
+    }
+
+    void drawPath(const std::vector<Gpoint> &path, Gint color, std::string &output,
+        Gint type = GLN_SOLID)
     {
         if (path.size() < 2)
         {
@@ -180,7 +243,20 @@ private:
             return;
         }
         selectPen(color, output);
-        if (position.select(start))
+        if (type == GLN_SOLID)
+        {
+            // The packed profile begins with normal solid output.
+            if (native || lineMode.current())
+            {
+                selectLineMode(0, output);
+            }
+        }
+        else
+        {
+            selectDash(type, output);
+            selectLineMode(1, output);
+        }
+        if (position.select(start) || type != GLN_SOLID)
         {
             emitMove(start, output);
         }
@@ -235,6 +311,8 @@ private:
     const std::array<Gcobundl, 3> inks;
     std::array<Gint, 3> slots{0, 1, 2};
     mutable gks::TerminalAttribute<Gint> pen;
+    mutable gks::TerminalAttribute<Gint> lineMode;
+    gks::TerminalAttribute<Gint> dashType;
     mutable gks::TerminalAttribute<Position> position;
 };
 } // namespace

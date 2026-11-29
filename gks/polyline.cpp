@@ -149,23 +149,31 @@ void gks::forEachClippedPolyline(const std::vector<Gpoint> &points, const Glimit
     }
 }
 
+std::initializer_list<Gint> gks::lineDashPattern(Gint lineType)
+{
+    // GR nominal widths and the Tektronix long-dash extension, in device coordinates.
+    static constexpr std::initializer_list<Gint> dashed{8, 5};
+    static constexpr std::initializer_list<Gint> longDash{16, 8};
+    static constexpr std::initializer_list<Gint> dotted{1, 2};
+    static constexpr std::initializer_list<Gint> dashDot{8, 4, 1, 4};
+    switch (lineType)
+    {
+    case GLN_DASHED: return dashed;
+    case GLN_LONG_DASHED: return longDash;
+    case GLN_DOTTED: return dotted;
+    case GLN_DASHDOT: return dashDot;
+    default: return {};
+    }
+}
+
 void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType,
     const PolylineVisitor &visit, Gfloat dashScale)
 {
-    // GR nominal widths and the Tektronix long-dash extension, in device coordinates.
-    static constexpr double dashed[]{8, 5};
-    static constexpr double longDash[]{16, 8};
-    static constexpr double dotted[]{1, 2};
-    static constexpr double dashDot[]{8, 4, 1, 4};
-    const double *pattern;
-    std::size_t count;
-    switch (lineType)
+    const std::initializer_list<Gint> pattern = lineDashPattern(lineType);
+    if (pattern.size() == 0)
     {
-    case GLN_DASHED: pattern = dashed; count = std::size(dashed); break;
-    case GLN_LONG_DASHED: pattern = longDash; count = std::size(longDash); break;
-    case GLN_DOTTED: pattern = dotted; count = std::size(dotted); break;
-    case GLN_DASHDOT: pattern = dashDot; count = std::size(dashDot); break;
-    default: visit(points); return;
+        visit(points);
+        return;
     }
 
     if (!(dashScale > 0) || !std::isfinite(dashScale))
@@ -174,7 +182,7 @@ void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType
     }
     std::vector<Gpoint> run;
     std::size_t phase = 0;
-    double remaining = pattern[phase] * dashScale;
+    double remaining = static_cast<double>(pattern.begin()[phase]) * dashScale;
     for (std::size_t i = 1; i < points.size(); ++i)
     {
         const Gpoint &start = points[i - 1];
@@ -210,8 +218,8 @@ void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType
                     visit(run);
                     run.clear();
                 }
-                phase = (phase + 1) % count;
-                remaining = pattern[phase] * dashScale;
+                phase = (phase + 1) % pattern.size();
+                remaining = static_cast<double>(pattern.begin()[phase]) * dashScale;
             }
         }
     }
