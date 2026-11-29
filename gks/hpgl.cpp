@@ -373,7 +373,7 @@ public:
     bool drawScaledMarker(const Gpoint &point, Gint marker, Gint color, Gfloat radius,
         std::string &output) override
     {
-        const bool symbol = model == HpglModel::Ibm7371 && marker == GMK_PLUS;
+        const bool symbol = model != HpglModel::Classic && marker == GMK_PLUS;
         const Glimit paper{0, size.x - 1.0f, 0, size.y - 1.0f};
         if (symbol && (!(radius >= 1 && radius <= gks::maxMarkerRadius)
                 || !inside({point.x - radius, point.y - radius}, paper)

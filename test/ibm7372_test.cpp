@@ -204,4 +204,39 @@ TEST_F(TestIbm7372, strokesWideLinesAtPenSpacing)
 
     EXPECT_NE(std::string::npos, stream->output.find("PA10,36;PD80,36;"));
 }
+
+TEST_F(TestIbm7372, restoresVectorModeAfterAPlusMarker)
+{
+    open(gks::HpglPaper::B);
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({20, 20}, coordinates, nullptr, GMK_PLUS, 2, 1, 6));
+    line({20, 20}, {30, 30});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;DI1,0;SI0.0300,0.0300;SM+;PA20,20;SM;PD30,30;PU;", stream->output);
+}
+
+TEST_F(TestIbm7372, leavesAPlusAtTheSheetEdgeToClippedVectors)
+{
+    open(gks::HpglPaper::B);
+    const Gtran edge{{0, 100, 0, 100}, {16590, 16690, 0, 100}};
+
+    const bool native = workstation->drawMarker({48, 20}, edge, nullptr, GMK_PLUS, 2, 1, 6);
+
+    EXPECT_FALSE(native);
+}
+
+TEST_F(TestIbm7372, plotsADotAtTheLastAddressableStep)
+{
+    open(gks::HpglPaper::B);
+    stream->output.clear();
+    const Gtran edge{{0, 100, 0, 100}, {16590, 16690, 0, 100}};
+
+    ASSERT_TRUE(workstation->drawMarker({50, 40}, edge, nullptr, GMK_DOT, 1, 1, 1));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;PA16640,40;PD;PU;", stream->output);
+}
+
 } // namespace
