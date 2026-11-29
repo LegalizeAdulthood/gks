@@ -203,4 +203,40 @@ TEST_F(TestEps, omitsUnusedFontResources)
 
     EXPECT_EQ(std::string::npos, capture().find("Courier"));
 }
+TEST_F(TestEps, reportsThePortraitDrawableExtent)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_EPS, &size));
+
+    EXPECT_EQ(GDC_METERS, size.units);
+    EXPECT_NEAR(0.19155f, size.device.x, 0.0002f);
+    EXPECT_NEAR(0.27864f, size.device.y, 0.0002f);
+}
+
+TEST_F(TestEps, rotatesTheLandscapeDrawingInEpsCoordinates)
+{
+    ASSERT_NO_FATAL_FAILURE(open("landscape:"));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(setViewport({0, 100, 0, 100}));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.5f}, {0.75f, 0.5f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_NE(std::string::npos, file.find("543 0 translate\n90 rotate\n"));
+    EXPECT_NE(std::string::npos, file.find("%%BoundingBox: 492 24 494 76\n"));
+}
+
+TEST_F(TestEps, usesTheSharedGrayscaleRealization)
+{
+    ASSERT_NO_FATAL_FAILURE(open("landscape:gray:"));
+    Gcobundl ink{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &ink));
+
+    EXPECT_FLOAT_EQ(0.3f, ink.red);
+    EXPECT_FLOAT_EQ(ink.red, ink.green);
+    EXPECT_FLOAT_EQ(ink.red, ink.blue);
+}
 } // namespace

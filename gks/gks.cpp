@@ -714,7 +714,7 @@ WorkstationType tek4662WorkstationType()
 WorkstationType postScriptWorkstationType(Gwstype id = GWSTYPE_POSTSCRIPT,
     gks::WorkstationFactory open = gks::openPostScript)
 {
-    constexpr Gipoint page = gks::postScriptRaster(false);
+    const Gipoint page = id == GWSTYPE_EPS ? gks::epsRaster(false) : gks::postScriptRaster(false);
     WorkstationType type = polylineWorkstation(id, page.x, page.y, std::move(open),
         {gks::postScriptColorCount, GCOLOR, static_cast<Gint>(gks::postScriptColors.size())},
         gks::postScriptColors.data());

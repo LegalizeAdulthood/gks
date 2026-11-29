@@ -626,7 +626,7 @@ public:
 
     std::optional<Gipoint> rasterSize() const override
     {
-        return gks::postScriptRaster(landscape);
+        return canvasSize();
     }
 
     bool clear([[maybe_unused]] Gclrflag flag) override
@@ -781,12 +781,17 @@ private:
         }
     }
 
+    Gipoint canvasSize() const
+    {
+        return encapsulated ? gks::epsRaster(landscape) : gks::postScriptRaster(landscape);
+    }
+
     void paintBackground()
     {
         const Gcobundl color = realizedColor(0);
         if (color.red != 1 || color.green != 1 || color.blue != 1)
         {
-            const Gipoint canvas = gks::postScriptRaster(landscape);
+            const Gipoint canvas = canvasSize();
             include(pageBounds, {0, static_cast<Gfloat>(canvas.x - 1),
                 0, static_cast<Gfloat>(canvas.y - 1)});
             selectColor(0);
@@ -804,7 +809,7 @@ private:
         const Gfloat scale = gks::workstationScale(transform);
         const Gpoint lower = gks::mapWorkstationPoint({window.xmin, window.ymin}, transform, scale);
         const Gpoint upper = gks::mapWorkstationPoint({window.xmax, window.ymax}, transform, scale);
-        const Gipoint canvas = gks::postScriptRaster(landscape);
+        const Gipoint canvas = canvasSize();
         const Glimit bounds = intersect({lower.x, upper.x, lower.y, upper.y},
             {0, static_cast<Gfloat>(canvas.x - 1), 0, static_cast<Gfloat>(canvas.y - 1)});
         if (!nonempty(bounds))
@@ -839,12 +844,23 @@ private:
         }
     }
 
+    Glimit illustrationBounds() const
+    {
+        const Glimit bounds = pageBounds.value_or(Glimit{});
+        if (!landscape || !pageBounds)
+        {
+            return bounds;
+        }
+        return {gks::epsShortExtent - bounds.ymax, gks::epsShortExtent - bounds.ymin,
+            bounds.xmin, bounds.xmax};
+    }
+
     bool completeIllustration()
     {
         if (!failed)
         {
             stream << "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: ";
-            writeBounds(stream, pageBounds.value_or(Glimit{}));
+            writeBounds(stream, illustrationBounds());
             stream << "\n%%LanguageLevel: 2\n";
             if (usesCourier)
             {
@@ -859,6 +875,10 @@ private:
             if (pageBounds)
             {
                 stream << "gsave\n0 setlinecap\n1 setlinejoin\n";
+                if (landscape)
+                {
+                    stream << gks::epsShortExtent << " 0 translate\n90 rotate\n";
+                }
                 writeDrawing();
                 stream << "grestore\n";
             }
@@ -946,40 +966,63 @@ void gks::postScriptPredefinedPattern([[maybe_unused]] Gint index, Gint count, G
     std::copy_n(defaultPattern.colors.begin(), std::min<Gint>(count, 4), pattern.colors);
 }
 
+namespace
+{
+struct FileConnection
+{
+    std::string path;
+    bool landscape;
+    bool grayscale;
+};
+
+bool consume(std::string_view &path, std::string_view prefix)
+{
+    if (path.substr(0, prefix.size()) != prefix)
+    {
+        return false;
+    }
+    path.remove_prefix(prefix.size());
+    return true;
+}
+
+std::optional<FileConnection> fileConnection(const Gconn *connection)
+{
+    if (!connection)
+    {
+        return std::nullopt;
+    }
+    std::string_view path = connection;
+    const bool landscape = consume(path, "landscape:");
+    const bool grayscale = consume(path, "gray:");
+    if (path.empty())
+    {
+        return std::nullopt;
+    }
+    return FileConnection{std::string(path), landscape, grayscale};
+}
+} // namespace
+
 std::unique_ptr<gks::Workstation> gks::openPostScript(const Gconn *connection)
 {
-    if (!connection || !*connection)
-    {
-        return {};
-    }
-    constexpr std::string_view landscapeOption = "landscape:";
-    std::string_view path = connection;
-    const bool landscape = path.substr(0, landscapeOption.size()) == landscapeOption;
-    if (landscape)
-    {
-        path.remove_prefix(landscapeOption.size());
-    }
-    constexpr std::string_view grayscaleOption = "gray:";
-    const bool grayscale = path.substr(0, grayscaleOption.size()) == grayscaleOption;
-    if (grayscale)
-    {
-        path.remove_prefix(grayscaleOption.size());
-    }
-    return openPostScriptOutput(std::make_unique<FileOutput>(std::string(path)), landscape, grayscale);
+    const std::optional<FileConnection> file = fileConnection(connection);
+    return file ? openPostScriptOutput(std::make_unique<FileOutput>(file->path),
+        file->landscape, file->grayscale) : nullptr;
 }
 
 std::unique_ptr<gks::Workstation> gks::openEps(const Gconn *connection)
 {
-    if (!connection || !*connection)
+    const std::optional<FileConnection> file = fileConnection(connection);
+    if (!file)
     {
         return {};
     }
-    std::unique_ptr<FileOutput> output = std::make_unique<FileOutput>(connection);
+    std::unique_ptr<FileOutput> output = std::make_unique<FileOutput>(file->path);
     if (!output->stream())
     {
         return {};
     }
-    return std::make_unique<PostScriptWorkstation>(std::move(output), false, false, true);
+    return std::make_unique<PostScriptWorkstation>(std::move(output), file->landscape,
+        file->grayscale, true);
 }
 
 std::unique_ptr<gks::Workstation> gks::openPostScriptOutput(std::unique_ptr<PostScriptOutput> output,

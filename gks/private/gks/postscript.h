@@ -24,6 +24,16 @@ inline constexpr Gipoint postScriptRaster(bool landscape)
         (landscape ? letterWidth : letterHeight) - 2 * postScriptMargin + 1 };
 }
 
+// Starlink WDT 2722/2723 drawable extents, rounded to PostScript points.
+inline constexpr Gint epsShortExtent = 543;
+inline constexpr Gint epsLongExtent = 790;
+
+inline constexpr Gipoint epsRaster(bool landscape)
+{
+    return { (landscape ? epsLongExtent : epsShortExtent) + 1,
+        (landscape ? epsShortExtent : epsLongExtent) + 1 };
+}
+
 class PostScriptOutput
 {
 public:
