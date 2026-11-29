@@ -810,4 +810,62 @@ TEST_F(TestSvg, reportsAnUnavailablePngProfile)
     EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
 }
 #endif
+TEST_F(TestSvg, dropsResourcesForAnInvisibleSegmentOnUpdate)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(selectTestPattern());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+
+    ASSERT_EQ(GERROR_NONE, gsetvis(1, GINVISIBLE));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_EQ(std::string::npos, capture().find("<pattern "));
+    EXPECT_FALSE(std::filesystem::exists(successor()));
+}
+
+TEST_F(TestSvg, keepsCommittedFramesStableWhenReplayingColors)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    const std::string committed = capture();
+    ASSERT_NE(std::string::npos, committed.find("stroke=\"#ff0000\""));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    Gcobundl blue{0, 0, 1};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &blue));
+    close();
+
+    EXPECT_EQ(committed, capture());
+    EXPECT_NE(std::string::npos, capture(successor()).find("stroke=\"#0000ff\""));
+}
+
+TEST_F(TestSvg, writesOnePatternForRepeatedRetainedUpdates)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(selectTestPattern());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+
+    for (Gfloat priority : {0.25f, 0.75f})
+    {
+        ASSERT_EQ(GERROR_NONE, gsetsegpri(1, priority));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+    close();
+
+    const std::string file = capture();
+    EXPECT_EQ(1, count(file, "<pattern "));
+    EXPECT_EQ(1, count(file, "url(#pattern1)"));
+}
 } // namespace

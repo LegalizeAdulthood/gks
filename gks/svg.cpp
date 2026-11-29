@@ -402,6 +402,12 @@ public:
         return body.str().empty() || commit();
     }
 
+    bool clearForRegeneration() override
+    {
+        resetPendingFrame();
+        return true;
+    }
+
     bool close() override
     {
         return (frame > 1 && body.str().empty()) || commit();
@@ -625,12 +631,21 @@ private:
             return false;
         }
         ++frame;
+        resetPendingFrame();
+        return true;
+    }
+
+    void resetPendingFrame()
+    {
         body.str({});
+        body.clear();
         defs.str({});
+        defs.clear();
         clips.clear();
         patterns.clear();
         background.reset();
-        return true;
+        activeClip = 0;
+        activeLine.reset();
     }
 
     std::unique_ptr<gks::FileOutput> output;
