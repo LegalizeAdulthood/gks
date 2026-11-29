@@ -2,6 +2,87 @@
 
 namespace
 {
+constexpr std::size_t maxPayload = 113;
+
+std::size_t commandSize(std::string_view bytes, bool &graph)
+{
+    switch (bytes.front())
+    {
+    case '\x1b':
+        if (bytes.size() < 3)
+        {
+            return 0;
+        }
+        if (std::string_view("EFLKMQ").find(bytes[2]) != std::string_view::npos)
+        {
+            return 3;
+        }
+        if (const std::size_t end = bytes.find('\r', 3); end != std::string_view::npos)
+        {
+            return end + 1;
+        }
+        return 0;
+    case '\x1d':
+        graph = true;
+        return bytes.size() > 1 && bytes[1] == '\x07' ? 7 : 6;
+    case '\x1f':
+        graph = false;
+        return 1;
+    default:
+        return graph ? 5 : 1;
+    }
+}
+} // namespace
+
+std::string gks::frameTek4662Block(char address, std::string_view payload, bool ignoreDel)
+{
+    if (payload.size() > maxPayload || address < 'A' || address > 'D')
+    {
+        return {};
+    }
+    std::string block{'\x1b', address, '('};
+    block.append(payload);
+    block.append({'\x1b', address, ')'});
+    unsigned checksum = 0;
+    for (unsigned char value : std::string_view(block).substr(2))
+    {
+        // Ignore NUL, SYN, and DEL with the plotter's DEL-ignore option.
+        if (value != 0 && value != 0x16 && (!ignoreDel || value != 0x7f))
+        {
+            checksum += value & 0x7f;
+            if (checksum > 4095)
+            {
+                checksum -= 4095;
+            }
+        }
+    }
+    return block + std::to_string(checksum) + '\r';
+}
+
+std::optional<std::vector<std::string>> gks::splitTek4662Blocks(std::string_view bytes, bool &graph)
+{
+    std::vector<std::string> payloads;
+    bool nextGraph = graph;
+    while (!bytes.empty())
+    {
+        const std::size_t count = commandSize(bytes, nextGraph);
+        if (!count || count > maxPayload || count > bytes.size())
+        {
+            return std::nullopt;
+        }
+        if (payloads.empty() || payloads.back().size() + count > maxPayload)
+        {
+            payloads.emplace_back();
+        }
+        payloads.back().append(bytes.substr(0, count));
+        bytes.remove_prefix(count);
+    }
+    graph = nextGraph;
+    return payloads;
+}
+
+namespace
+{
 std::string_view terminator(gks::Tek4662ReplyEnd selection)
 {
     switch (selection)

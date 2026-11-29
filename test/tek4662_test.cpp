@@ -605,4 +605,43 @@ TEST(TestTek4662Replies, refusesAMismatchedSizeProbe)
     EXPECT_FALSE(workstation);
 }
 
+
+TEST(TestTek4662Blocks, matchesTheManualChecksumExample)
+{
+    const std::string_view payload = "ABC";
+
+    const std::string block = gks::frameTek4662Block('A', payload);
+
+    EXPECT_EQ("\x1b" "A(ABC\x1b" "A)371\r", block);
+}
+
+TEST(TestTek4662Blocks, appliesEndAroundCarryToAFullPayload)
+{
+    const std::string payload(113, '~');
+
+    const std::string block = gks::frameTek4662Block('A', payload);
+
+    EXPECT_EQ(payload, block.substr(3, 113));
+    EXPECT_EQ("\x1b" "A)2126\r", block.substr(116));
+}
+
+TEST(TestTek4662Blocks, splitsOnlyCompleteCoordinatesAtTheBlockLimit)
+{
+    std::string commands(1, graphMode);
+    for (Gint index = 0; index < 46; ++index)
+    {
+        commands.append(" `` @");
+    }
+    bool graph = false;
+
+    const std::optional<std::vector<std::string>> payloads =
+        gks::splitTek4662Blocks(commands, graph);
+
+    ASSERT_TRUE(payloads);
+    ASSERT_EQ(3U, payloads->size());
+    EXPECT_EQ(111U, (*payloads)[0].size());
+    EXPECT_EQ(110U, (*payloads)[1].size());
+    EXPECT_EQ(10U, (*payloads)[2].size());
+}
+
 } // namespace

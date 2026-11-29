@@ -24,6 +24,9 @@ std::optional<Tek4662Reply> takeTek4662Reply(std::string &bytes, const Tek4662Se
 std::optional<Tek4662Reply> readTek4662Reply(TerminalByteSink &sink, std::string &bytes,
     const Tek4662Setup &setup);
 
+std::string frameTek4662Block(char address, std::string_view payload, bool ignoreDel = false);
+std::optional<std::vector<std::string>> splitTek4662Blocks(std::string_view bytes, bool &graph);
+
 class Tek4662FlaggedSink : public TerminalByteSink
 {
 public:
