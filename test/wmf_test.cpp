@@ -1046,5 +1046,43 @@ TEST_F(TestWmf, rejectsOversizedSourceDimensionsWithoutWrapping)
 
     EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
 }
+TEST_F(TestWmf, dropsInvisibleSegmentObjectsOnRegeneration)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(pattern({4}));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+
+    ASSERT_EQ(GERROR_NONE, gsetvis(1, GINVISIBLE));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_TRUE(drawingRecords(capture(), META_DIBCREATEPATTERNBRUSH).empty());
+    EXPECT_FALSE(std::filesystem::exists(successor()));
+}
+
+TEST_F(TestWmf, replaysAChangedColorOnlyInThePendingFrame)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    const std::string committed = capture();
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    Gcobundl blue{0, 0, 1};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &blue));
+    close();
+
+    EXPECT_EQ(committed, capture());
+    const std::vector<DecodedRecord> pens = drawingRecords(capture(successor()), META_CREATEPENINDIRECT);
+    ASSERT_EQ(1u, pens.size());
+    EXPECT_EQ(RGB(0, 0, 255), dword(pens[0].parameters, 6));
+}
 #endif
 } // namespace

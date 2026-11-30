@@ -538,6 +538,16 @@ public:
         return writer.good() && (!drawn || commit());
     }
 
+    bool clearForRegeneration() override
+    {
+        if (!writer.good())
+        {
+            return false;
+        }
+        startFrame();
+        return true;
+    }
+
     bool close() override
     {
         return (frame > 1 && !drawn && writer.good()) || commit();
