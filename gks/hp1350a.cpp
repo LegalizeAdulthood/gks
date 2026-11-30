@@ -293,7 +293,8 @@ public:
 
     bool clear(Gclrflag flag) override
     {
-        if (flag == GCONDITIONALLY && committed.words == 0 && queued.words == 0)
+        if (flag == GCONDITIONALLY && committed.words == 0 && queued.words == 0
+            && !deviceStateLost)
         {
             return true;
         }
@@ -319,20 +320,41 @@ public:
             replacing = false;
             return false;
         }
-        const std::string commands = replacing ? "BM:EM:" + pending + "UM:" : pending;
-        if (!gks::writeTerminalBytes(*sink, commands))
+        if (!gks::writeTerminalBytes(*sink, commandsForUpdate()))
         {
+            deviceStateLost = true;
             return false;
         }
+        if (replacing)
+        {
+            displayedCommands.clear();
+        }
+        displayedCommands += pending;
         committed = queued;
         pending.clear();
         replacing = false;
+        deviceStateLost = false;
         return true;
     }
 
     bool close() override { return update(); }
 
 private:
+    std::string commandsForUpdate() const
+    {
+        if (deviceStateLost)
+        {
+            std::string commands(startup);
+            commands += "BM:";
+            if (!replacing)
+            {
+                commands += displayedCommands;
+            }
+            return commands + pending + "UM:";
+        }
+        return replacing ? "BM:EM:" + pending + "UM:" : pending;
+    }
+
     void fillPattern(const gks::FillArea &area, const Gtran &transform)
     {
         const Gfloat scale = gks::workstationScale(transform);
@@ -461,11 +483,13 @@ private:
     std::unique_ptr<gks::TerminalByteSink> sink;
     static constexpr std::size_t memoryWords = 2048;
     std::string pending;
+    std::string displayedCommands;
     DisplayState committed;
     DisplayState queued;
     std::array<bool, 2> lit{false, true};
     bool overflow = false;
     bool replacing = false;
+    bool deviceStateLost = false;
 };
 }
 

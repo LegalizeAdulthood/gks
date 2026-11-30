@@ -133,14 +133,12 @@ public:
 
     gks::TerminalWriteResult writeSome(std::string_view bytes) override
     {
-        if (fail)
-        {
-            return {0, true};
-        }
-        output.append(bytes);
-        return {bytes.size(), false};
+        const std::size_t count = std::min(bytes.size(), limit);
+        output.append(bytes.substr(0, count));
+        return {count, fail};
     }
 
+    std::size_t limit = std::string_view::npos;
     bool fail = false;
 
 private:
@@ -152,6 +150,7 @@ TEST(TestHp1350aStream, rejectsAConnectionWhenStartupFails)
     std::string bytes;
     std::unique_ptr<Hp1350aSink> sink = std::make_unique<Hp1350aSink>(bytes);
     sink->fail = true;
+    sink->limit = 0;
 
     const std::unique_ptr<gks::Workstation> display = gks::openHp1350aWithSink(std::move(sink));
 
@@ -162,7 +161,9 @@ class TestHp1350aVectors : public testing::Test
 protected:
     void SetUp() override
     {
-        display = gks::openHp1350aWithSink(std::make_unique<Hp1350aSink>(bytes));
+        std::unique_ptr<Hp1350aSink> transport = std::make_unique<Hp1350aSink>(bytes);
+        sink = transport.get();
+        display = gks::openHp1350aWithSink(std::move(transport));
         ASSERT_TRUE(display);
         bytes.clear();
     }
@@ -176,6 +177,7 @@ protected:
         {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
     const Gtran coordinates{{0, 1022, 0, 1023}, {0, 1022, 0, 1023}};
     std::string bytes;
+    Hp1350aSink *sink = nullptr;
     std::unique_ptr<gks::Workstation> display;
 };
 
@@ -600,5 +602,67 @@ TEST_F(TestHp1350a, replaysAfterAViewportChange)
 
     EXPECT_EQ(std::string(startup) + "PE0,:PA10,10;:PE1,:PA20,20;:"
         "BM:EM:PE0,:PA20,20;:PE1,:PA40,40;:UM:", capture());
+}
+TEST_F(TestHp1350aVectors, retriesShortWritesWithoutDuplicatingBytes)
+{
+    sink->limit = 3;
+    path({{5, 5}, {6, 6}});
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA5,5;:PE1,:PA6,6;:", bytes);
+}
+
+class TestHp1350aInterrupted : public TestHp1350aVectors,
+    public testing::WithParamInterface<bool>
+{};
+
+TEST_P(TestHp1350aInterrupted, restartsAndRestoresTheDesiredDisplay)
+{
+    path({{1, 1}, {2, 2}});
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+    const bool interruptedText = GetParam();
+    if (interruptedText)
+    {
+        display->drawText(label, coordinates);
+    }
+    else
+    {
+        path({{5, 5}, {6, 6}});
+    }
+    sink->limit = interruptedText ? 31 : 8;
+    sink->fail = true;
+    ASSERT_FALSE(display->update());
+    bytes.clear();
+    sink->limit = std::string_view::npos;
+    sink->fail = false;
+
+    ASSERT_TRUE(display->update());
+
+    const std::string_view retried = interruptedText
+        ? "PE0,:PA390,440;:PE1,:CS2,:TX1350A\x03:"
+        : "PE0,:PA5,5;:PE1,:PA6,6;:";
+    EXPECT_EQ(std::string(startup) + "BM:PE0,:PA1,1;:PE1,:PA2,2;:"
+        + std::string(retried) + "UM:", bytes);
+}
+
+INSTANTIATE_TEST_SUITE_P(Commands, TestHp1350aInterrupted, testing::Bool());
+
+TEST_F(TestHp1350aVectors, recoveryIsLocalToTheInterruptedDisplay)
+{
+    std::string otherBytes;
+    const std::unique_ptr<gks::Workstation> other =
+        gks::openHp1350aWithSink(std::make_unique<Hp1350aSink>(otherBytes));
+    ASSERT_TRUE(other);
+    path({{5, 5}, {6, 6}});
+    sink->fail = true;
+    sink->limit = 8;
+    ASSERT_FALSE(display->update());
+    sink->fail = false;
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ(startup, otherBytes);
 }
 } // namespace
