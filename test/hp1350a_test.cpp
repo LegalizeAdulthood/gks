@@ -1293,4 +1293,50 @@ TEST_F(TestHp1351aBinaryZ, restoresAuxiliaryIntensityOnReplacement)
 
     EXPECT_EQ("BM:EM:EX:SX:WX3,:PE0,:PA5,6;:PE1,:PA7,8;:UM:", bytes);
 }
+class TestHp1351aAuxiliarySpeed : public TestHp1351aVectors
+{
+protected:
+    void SetUp() override
+    {
+        gks::Hp1351aOptions options;
+        options.intensity = gks::Hp1351aIntensity::AuxiliarySpeed;
+        open(options);
+    }
+};
+
+TEST_F(TestHp1351aAuxiliarySpeed, assignsTheThreeDocumentedWxGroups)
+{
+    display->setColor(1, {0.34f, 0.34f, 0.34f});
+    display->setColor(2, {0.67f, 0.67f, 0.67f});
+    display->setColor(3, {1, 1, 1});
+
+    path({{1, 2}, {3, 4}});
+    display->polyline({{3, 4}, {5, 6}}, coordinates, GLN_SOLID, 2, 1, nullptr);
+    display->polyline({{5, 6}, {7, 8}}, coordinates, GLN_SOLID, 3, 1, nullptr);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("WX0,:PE0,:PA1,2;:PE1,:PA3,4;:WX4,:PA5,6;:WX8,:PA7,8;:", bytes);
+}
+
+TEST_F(TestHp1351aAuxiliarySpeed, cachesTheSelectedSpeedAcrossPrimitives)
+{
+    display->setColor(1, {0.63f, 0.63f, 0.63f});
+    display->setColor(2, {0.67f, 0.67f, 0.67f});
+
+    path({{1, 2}, {3, 4}});
+    display->polyline({{3, 4}, {5, 6}}, coordinates, GLN_SOLID, 2, 1, nullptr);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("WX4,:PE0,:PA1,2;:PE1,:PA3,4;:PA5,6;:", bytes);
+}
+
+TEST_F(TestHp1351aAuxiliarySpeed, reportsTheMiddleSteadyLevel)
+{
+    Gcobundl color{};
+
+    display->setColor(2, {0.67f, 0.67f, 0.67f});
+    ASSERT_EQ(gks::ColorRead::Complete, display->readColors(2, 1, &color));
+
+    EXPECT_FLOAT_EQ(2.0f / 3.0f, color.red);
+}
 } // namespace

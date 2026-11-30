@@ -423,8 +423,8 @@ private:
         {
             return pending;
         }
-        const char *reset = options.intensity == gks::Hp1351aIntensity::BinaryZ
-            ? "BM:EM:EX:SX:" : "BM:EM:";
+        const char *reset = options.intensity == gks::Hp1351aIntensity::Monochrome
+            ? "BM:EM:" : "BM:EM:EX:SX:";
         return reset + pending + "UM:";
     }
 
@@ -478,7 +478,12 @@ private:
 
     Gint maxLevel() const
     {
-        return options.intensity == gks::Hp1351aIntensity::BinaryZ ? 7 : 1;
+        switch (options.intensity)
+        {
+        case gks::Hp1351aIntensity::BinaryZ: return 7;
+        case gks::Hp1351aIntensity::AuxiliarySpeed: return 3;
+        default: return 1;
+        }
     }
 
     Gint quantize(const Gcobundl &color) const
@@ -501,14 +506,16 @@ private:
 
     void selectIntensity(Gint level)
     {
-        if (options.intensity == gks::Hp1351aIntensity::BinaryZ)
+        if (options.intensity == gks::Hp1351aIntensity::Monochrome)
         {
-            const Gint code = 7 - level;
-            if (queued.auxiliary != code)
-            {
-                pending.append("WX").append(std::to_string(code)).append(",:");
-                queued.auxiliary = code;
-            }
+            return;
+        }
+        const Gint code = options.intensity == gks::Hp1351aIntensity::BinaryZ
+            ? 7 - level : 4 * (level - 1);
+        if (queued.auxiliary != code)
+        {
+            pending.append("WX").append(std::to_string(code)).append(",:");
+            queued.auxiliary = code;
         }
     }
 
@@ -665,6 +672,10 @@ std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
         else if (option == "intensity=binary-z")
         {
             options.intensity = Hp1351aIntensity::BinaryZ;
+        }
+        else if (option == "intensity=aux-speed")
+        {
+            options.intensity = Hp1351aIntensity::AuxiliarySpeed;
         }
         else
         {
