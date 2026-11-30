@@ -1,8 +1,10 @@
 #include <cgm/cgm.h>
+#include <gks/cgm.h>
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 
 #include <TestGKSOpen.h>
+#include <postscript_test_output.h>
 
 #include <gtest/gtest.h>
 
@@ -167,6 +169,7 @@ constexpr Element interiorStyle{5, 22, "IntStyle"};
 constexpr Element hatchIndex{5, 24, "HatchIndex"};
 constexpr Element patternTable{5, 32, "PatTable"};
 constexpr Element patternSize{5, 33, "PatSize"};
+constexpr Element cellArray{4, 9, "CellArray"};
 
 class TestCgm : public TestGKSOpen, public testing::WithParamInterface<Gwstype>
 {
@@ -216,8 +219,12 @@ protected:
 
     std::vector<std::string> operands(Element type) const
     {
+        return operands(type, capture());
+    }
+
+    std::vector<std::string> operands(Element type, std::string_view file) const
+    {
         std::vector<std::string> values;
-        const std::string file = capture();
         if (GetParam() == GWSTYPE_CGM_BINARY)
         {
             for (const BinaryElement &element : decodeBinary(file))
@@ -258,6 +265,11 @@ protected:
         }
         std::filesystem::remove(path);
         TestGKSOpen::TearDown();
+    }
+
+    cgm::Encoding encoding() const
+    {
+        return GetParam() == GWSTYPE_CGM_BINARY ? cgm::Encoding::Binary : cgm::Encoding::ClearText;
     }
 
     static constexpr Gint id = 1;
@@ -824,6 +836,107 @@ TEST_P(TestCgm, encodesAndReusesAnAlignedGksPatternTable)
     else
     {
         EXPECT_EQ((std::vector<int>{2, 2, 2, 0, 2, 4, 5, 6}), integers(tables.front()));
+    }
+}
+TEST_P(TestCgm, writesTheDirectedCellCornersAndPadsOnlyTheInteriorOddRow)
+{
+    open();
+    activate();
+    Grect area{{0.75f, 0.25f}, {0.25f, 0.75f}};
+    Gidim size{3, 2};
+    Gint cells[]{2, 3, 4, 5, 6, 7};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&area, &size, cells));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::vector<std::string> arrays = operands(cellArray);
+    ASSERT_EQ(1, arrays.size());
+    if (GetParam() == GWSTYPE_CGM_BINARY)
+    {
+        ASSERT_EQ(27, arrays.front().size());
+        const std::vector<unsigned> expected{24575, 8192, 8192, 24575, 8192, 8192, 3, 2, 8, 1};
+        for (std::size_t index = 0; index < expected.size(); ++index)
+        {
+            EXPECT_EQ(expected[index], word(arrays.front(), index * 2));
+        }
+        EXPECT_EQ(std::string("\2\3\4\0\5\6\7", 7), arrays.front().substr(20));
+    }
+    else
+    {
+        EXPECT_EQ((std::vector<int>{24575, 8192, 8192, 24575, 8192, 8192, 3, 2, 255,
+            2, 3, 4, 5, 6, 7}), integers(arrays.front()));
+    }
+}
+
+TEST_P(TestCgm, skipsStoragePaddingBetweenCellRows)
+{
+    postscript_test::OutputState captured;
+    const std::unique_ptr<gks::Workstation> display = gks::openCgmOutput(
+        std::make_unique<postscript_test::ScriptedOutput>(captured), encoding());
+    ASSERT_TRUE(display);
+    const Gtran transform{{0, 1, 0, 1}, {0, 32767, 0, 32767}};
+    const gks::CellArray array{{{0.25f, 0.75f}, {0.75f, 0.25f}}, {2, 2}, 3,
+        {1, 2, 99, 3, 4, 99}, std::nullopt};
+
+    display->cellArray(array, transform);
+    ASSERT_TRUE(display->close());
+
+    const std::vector<std::string> arrays = operands(cellArray, captured.bytes);
+    ASSERT_EQ(1, arrays.size());
+    if (GetParam() == GWSTYPE_CGM_BINARY)
+    {
+        EXPECT_EQ(std::string("\1\2\3\4", 4), arrays.front().substr(20));
+    }
+    else
+    {
+        const std::vector<int> values = integers(arrays.front());
+        ASSERT_EQ(13, values.size());
+        EXPECT_EQ((std::vector<int>{1, 2, 3, 4}),
+            std::vector<int>(values.begin() + 9, values.end()));
+    }
+}
+
+TEST_P(TestCgm, rendersPartiallyClippedCellsAsColorRuns)
+{
+    open();
+    activate();
+    Glimit window{0.2f, 0.8f, 0.2f, 0.8f};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(id, &window));
+    Grect area{{0.1f, 0.7f}, {0.5f, 0.3f}};
+    Gidim size{3, 1};
+    Gint cells[]{2, 2, 2};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&area, &size, cells));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_TRUE(operands(cellArray).empty());
+    EXPECT_EQ(1, operands(polygon).size());
+}
+
+TEST_P(TestCgm, writesOneElementForACellArrayWithMultipleBinaryPartitions)
+{
+    open();
+    activate();
+    Grect area{{0, 1}, {1, 0}};
+    Gidim size{32767, 2};
+    std::vector<Gint> cells(2 * size.x_dim, 47);
+    cells.back() = 80;
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&area, &size, cells.data()));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::vector<std::string> arrays = operands(cellArray);
+    ASSERT_EQ(1, arrays.size());
+    if (GetParam() == GWSTYPE_CGM_BINARY)
+    {
+        EXPECT_EQ(20 + 32768 + 32767, arrays.front().size());
+        EXPECT_EQ(80, static_cast<unsigned char>(arrays.front().back()));
+    }
+    else
+    {
+        const std::vector<int> values = integers(arrays.front());
+        ASSERT_EQ(9 + 2 * size.x_dim, values.size());
+        EXPECT_EQ(80, values.back());
     }
 }
 } // namespace

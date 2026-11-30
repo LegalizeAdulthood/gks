@@ -1,5 +1,6 @@
 #include <gks/cgm.h>
 #include <gks/courier_layout.h>
+#include <gks/file_samples.h>
 #include <gks/polyline.h>
 #include <gks/postscript.h>
 #include <gks/stroke_text.h>
@@ -223,6 +224,35 @@ public:
         }
     }
 
+
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        const Glimit *clip = array.clip ? &*array.clip : nullptr;
+        const std::optional<Glimit> bounds = drawingBounds(transform, clip);
+        const Gpoint first = array.rectangle.ul;
+        const Gpoint last = array.rectangle.lr;
+        if (!bounds || !finite(first) || !finite(last)
+            || first.x == last.x || first.y == last.y
+            || !array.dimensions.x_dim || !array.dimensions.y_dim)
+        {
+            return;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        const bool uncut = contains(*bounds, first) && contains(*bounds, last);
+        if (uncut && array.dimensions.x_dim <= gks::cgmExtent && array.dimensions.y_dim <= gks::cgmExtent)
+        {
+            const cgm::Point<int> p = devicePoint(first, transform, scale);
+            const cgm::Point<int> q = devicePoint(last, transform, scale);
+            if (p.x != q.x && p.y != q.y)
+            {
+                writeCellArray(array, *bounds, transform, scale, p, q);
+                return;
+            }
+        }
+        writeCellRuns(array, *bounds, transform, scale);
+    }
+
     void setColor(Gint index, const Gcobundl &color) override
     {
         if (index >= 0 && index < gks::cgmColorCount)
@@ -342,6 +372,74 @@ private:
         select(lineAttributes.type, type, &cgm::MetafileWriter::lineType);
         select(lineAttributes.width, width, &cgm::MetafileWriter::lineWidth);
         select(lineAttributes.color, colorIndexFor(index), &cgm::MetafileWriter::lineColor);
+    }
+
+    static bool contains(const Glimit &bounds, Gpoint point)
+    {
+        return point.x >= bounds.xmin && point.x <= bounds.xmax
+            && point.y >= bounds.ymin && point.y <= bounds.ymax;
+    }
+
+    void writeCellArray(const gks::CellArray &array, const Glimit &bounds, const Gtran &transform,
+        Gfloat scale, cgm::Point<int> p, cgm::Point<int> q)
+    {
+        const unsigned precision = encoding == cgm::Encoding::Binary ? 8 : 255;
+        cgm::ColorGrid grid{static_cast<int>(array.dimensions.x_dim),
+            static_cast<int>(array.dimensions.y_dim), precision, {}};
+        grid.cells.reserve(static_cast<std::size_t>(grid.columns) * grid.rows);
+        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+        {
+            gks::forEachCellColorInRow(array, row, colorIndexFor,
+                [&]([[maybe_unused]] Guint column, Gint color)
+                {
+                    grid.cells.emplace_back(cgm::ColorIndex{static_cast<std::uint32_t>(color)});
+                });
+        }
+        prepareDrawing(bounds, transform, scale);
+        writer->cellArray(p, q, {q.x, p.y}, grid);
+    }
+
+    void writeCellRuns(const gks::CellArray &array, const Glimit &bounds,
+        const Gtran &transform, Gfloat scale)
+    {
+        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+        {
+            Guint start = 0;
+            int paint = -1;
+            const auto drawRun = [&](Guint end)
+            {
+                const Gpoint first = array.cellRectangle(start, row).ul;
+                const Gpoint last = array.cellRectangle(end - 1, row).lr;
+                const Gpoint lo{std::max(bounds.xmin, std::min(first.x, last.x)),
+                    std::max(bounds.ymin, std::min(first.y, last.y))};
+                const Gpoint hi{std::min(bounds.xmax, std::max(first.x, last.x)),
+                    std::min(bounds.ymax, std::max(first.y, last.y))};
+                if (lo.x < hi.x && lo.y < hi.y)
+                {
+                    const cgm::Point<int> a = devicePoint(lo, transform, scale);
+                    const cgm::Point<int> b = devicePoint(hi, transform, scale);
+                    if (a.x != b.x && a.y != b.y)
+                    {
+                        prepareDrawing(bounds, transform, scale);
+                        selectFill(cgm::InteriorStyle::Solid, paint);
+                        writer->polygon({a, {b.x, a.y}, b, {a.x, b.y}});
+                    }
+                }
+            };
+            gks::forEachCellColorInRow(array, row, colorIndexFor, [&](Guint column, int color)
+            {
+                if (paint != color)
+                {
+                    if (column != 0)
+                    {
+                        drawRun(column);
+                    }
+                    start = column;
+                    paint = color;
+                }
+            });
+            drawRun(array.dimensions.x_dim);
+        }
     }
 
     static int hatchFor(Gint style)
