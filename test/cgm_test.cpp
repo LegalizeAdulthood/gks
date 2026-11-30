@@ -135,6 +135,8 @@ constexpr Element endPicture{0, 5, "EndPic"};
 constexpr Element version{1, 1, "MFVersion"};
 constexpr Element elementList{1, 11, "MFElemList"};
 constexpr Element polyline{4, 1, "Line"};
+constexpr Element vdcExtent{2, 6, "VDCExt"};
+constexpr Element vdcPrecision{3, 1, "VDCIntegerPrec"};
 
 class TestCgm : public TestGKSOpen, public testing::WithParamInterface<Gwstype>
 {
@@ -339,6 +341,75 @@ TEST_P(TestCgm, declaresTheVersionOneDrawingPlusControlSet)
         EXPECT_EQ((std::vector<std::string>{"1"}), operands(version));
         ASSERT_EQ(1, operands(elementList).size());
         EXPECT_NE(std::string::npos, operands(elementList).front().find("DRAWINGPLUS"));
+    }
+}
+TEST_P(TestCgm, transformsAndClipsALineToTheRequestedWindow)
+{
+    open();
+    activate();
+    Glimit window{0.25f, 0.75f, 0.25f, 0.75f};
+    Glimit viewport{100, 1100, 200, 1200};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(id, &window));
+    EXPECT_EQ(GERROR_NONE, gsetwsviewport(id, &viewport));
+    line({0.0f, 0.25f}, {1.0f, 0.75f});
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::vector<std::string> lines = operands(polyline);
+    ASSERT_EQ(1, lines.size());
+    if (GetParam() == GWSTYPE_CGM_BINARY)
+    {
+        ASSERT_EQ(8, lines.front().size());
+        EXPECT_EQ(100, word(lines.front(), 0));
+        EXPECT_EQ(450, word(lines.front(), 2));
+        EXPECT_EQ(1100, word(lines.front(), 4));
+        EXPECT_EQ(950, word(lines.front(), 6));
+    }
+    else
+    {
+        EXPECT_EQ("100,450 1100,950", lines.front());
+    }
+}
+
+TEST_P(TestCgm, declaresTheSignedIntegerDrawingExtent)
+{
+    open();
+    activate();
+    line();
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::vector<std::string> extent = operands(vdcExtent);
+    ASSERT_EQ(1, extent.size());
+    if (GetParam() == GWSTYPE_CGM_BINARY)
+    {
+        EXPECT_EQ(std::string("\0\0\0\0\x7f\xff\x7f\xff", 8), extent.front());
+        EXPECT_EQ((std::vector<std::string>{std::string("\0\x10", 2)}), operands(vdcPrecision));
+    }
+    else
+    {
+        EXPECT_EQ("0,0 32767,32767", extent.front());
+        EXPECT_EQ((std::vector<std::string>{"-32767 32767"}), operands(vdcPrecision));
+    }
+}
+
+TEST_P(TestCgm, retainsAVerticalLineOnTheRightVdcEdge)
+{
+    open();
+    activate();
+
+    line({1, 0}, {1, 1});
+    ASSERT_EQ(GERROR_NONE, close());
+
+    ASSERT_EQ(1, operands(polyline).size());
+    if (GetParam() == GWSTYPE_CGM_BINARY)
+    {
+        EXPECT_EQ(std::string("\x7f\xff\0\0\x7f\xff\x7f\xff", 8),
+            operands(polyline).front());
+    }
+    else
+    {
+        EXPECT_EQ("32767,0 32767,32767", operands(polyline).front());
     }
 }
 } // namespace

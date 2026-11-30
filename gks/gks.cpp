@@ -873,6 +873,18 @@ WorkstationType metafileWorkstationType(Gwstype wsType, Gwscat category, gks::Wo
     return type;
 }
 
+#ifdef GKS_HAVE_CGM
+WorkstationType cgmWorkstationType(Gwstype id, gks::WorkstationFactory open)
+{
+    WorkstationType type = metafileWorkstationType(id, GMO, std::move(open));
+    constexpr Gint extent = gks::cgmExtent;
+    type.defaultViewport = {0, extent, 0, extent};
+    type.description.displaySpaceSize = {GDC_OTHER, {extent, extent}, {extent + 1, extent + 1}};
+    type.classification = GVECTOR;
+    return type;
+}
+#endif
+
 WorkstationType wissWorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_WISS, 2, 2,
@@ -1021,8 +1033,8 @@ static const WorkstationType g_workstationTypes[] =
     wmfWorkstationType(),
 #endif
 #ifdef GKS_HAVE_CGM
-    metafileWorkstationType(GWSTYPE_CGM_BINARY, GMO, gks::openCgmBinary),
-    metafileWorkstationType(GWSTYPE_CGM_CLEAR_TEXT, GMO, gks::openCgmClearText),
+    cgmWorkstationType(GWSTYPE_CGM_BINARY, gks::openCgmBinary),
+    cgmWorkstationType(GWSTYPE_CGM_CLEAR_TEXT, gks::openCgmClearText),
 #endif
 };
 
