@@ -77,6 +77,12 @@ std::vector<Gpoint> mapPath(const std::vector<Gpoint> &points, const Gtran &tran
     return path;
 }
 
+void appendPoint(std::string &payload, Gpoint point)
+{
+    gks::appendWmfWord(payload, coord(point.x));
+    gks::appendWmfWord(payload, coord(point.y));
+}
+
 COLORREF colorRef(const Gcobundl &color)
 {
     const auto sample = [](Gfloat component)
@@ -193,6 +199,50 @@ public:
         return true;
     }
 
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        if (area.interior != GHOLLOW && area.interior != GSOLID)
+        {
+            return;
+        }
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        const std::optional<Glimit> bounds = clipBounds(transform, clip);
+        std::vector<Gpoint> path = mapPath(area.points, transform);
+        if (!bounds || path.size() < 3)
+        {
+            return;
+        }
+
+        const bool hollow = area.interior == GHOLLOW;
+        const bool visible = hollow ? gks::epsOutlineBounds(path, *bounds).has_value()
+            : gks::epsPolygonBounds(path, *bounds).has_value();
+        if (!visible || !selectClip(*bounds))
+        {
+            return;
+        }
+
+        const COLORREF color = colorRef(realizedColor(area.colorIndex));
+        objects.save(writer);
+        if (hollow && selectPen(PS_SOLID, 1, color))
+        {
+            path.push_back(path.front());
+            if (std::all_of(path.begin(), path.end(), fitsPoint))
+            {
+                writePolyline(path);
+            }
+            else
+            {
+                drawOversizedStroke(path, *bounds, GLN_SOLID, 1,
+                    [&](const std::vector<Gpoint> &run) { writePolyline(run); });
+            }
+        }
+        else if (!hollow && selectPen(PS_NULL, 0, 0) && selectBrush(BS_SOLID, color))
+        {
+            writePolygon(path, *bounds);
+        }
+        objects.restore(writer);
+    }
+
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
 
     gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
@@ -225,6 +275,7 @@ private:
         writer.words(META_SETMAPMODE, {MM_ANISOTROPIC});
         writer.words(META_SETWINDOWORG, {0, 0});
         writer.words(META_SETWINDOWEXT, {gks::wmfExtent, gks::wmfExtent});
+        writer.words(META_SETPOLYFILLMODE, {ALTERNATE});
     }
 
     void endClip()
@@ -364,6 +415,32 @@ private:
         }
     }
 
+    void writePolygon(std::vector<Gpoint> path, const Glimit &bounds)
+    {
+        if (!std::all_of(path.begin(), path.end(), fitsPoint))
+        {
+            path = gks::clipFillContour(path, bounds);
+        }
+        if (path.size() < 3)
+        {
+            return;
+        }
+        if (path.size() > std::numeric_limits<std::uint16_t>::max()
+            || !std::all_of(path.begin(), path.end(), fitsPoint))
+        {
+            writer.fail();
+            return;
+        }
+        std::string payload;
+        payload.reserve(2 + 4 * path.size());
+        gks::appendWmfWord(payload, static_cast<std::uint16_t>(path.size()));
+        for (Gpoint point : path)
+        {
+            appendPoint(payload, point);
+        }
+        drawn = writer.append(META_POLYGON, payload) || drawn;
+    }
+
     void writePolyline(const std::vector<Gpoint> &path)
     {
         if (path.size() < 2)
@@ -384,8 +461,7 @@ private:
             gks::appendWmfWord(payload, static_cast<std::uint16_t>(count));
             for (std::size_t i = first; i < first + count; ++i)
             {
-                gks::appendWmfWord(payload, coord(path[i].x));
-                gks::appendWmfWord(payload, coord(path[i].y));
+                appendPoint(payload, path[i]);
             }
             drawn = writer.append(META_POLYLINE, payload) || drawn;
             first += count - 1;

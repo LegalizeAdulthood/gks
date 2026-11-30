@@ -138,6 +138,14 @@ protected:
         ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     }
 
+    void fill(Gflinter interior)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(interior));
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.5f, 0.5f},
+            {0.75f, 0.75f}, {0.25f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gfillarea(5, points));
+    }
+
     void viewport(Glimit bounds)
     {
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &bounds));
@@ -703,6 +711,41 @@ TEST_F(TestWmf, restoresTheOriginalPenAfterAMarker)
     ASSERT_EQ(2u, pens.size());
     EXPECT_EQ(PS_SOLID, word(pens[0].parameters, 0));
     EXPECT_EQ(PS_NULL, word(pens[1].parameters, 0));
+}
+TEST_F(TestWmf, fillsAConcavePolygonWithTheAlternateRule)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(2));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GSOLID));
+    close();
+
+    const std::string file = capture();
+    const std::vector<DecodedRecord> mode = drawingRecords(file, META_SETPOLYFILLMODE);
+    const std::vector<DecodedRecord> polygon = drawingRecords(file, META_POLYGON);
+    ASSERT_EQ(1u, mode.size());
+    ASSERT_EQ(1u, polygon.size());
+    EXPECT_EQ(ALTERNATE, word(mode.front().parameters, 0));
+    EXPECT_EQ(5u, word(polygon.front().parameters, 0));
+}
+
+TEST_F(TestWmf, closesAHollowContour)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(4));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GHOLLOW));
+    close();
+
+    const std::string file = capture();
+    const std::vector<DecodedRecord> paths = drawingRecords(file, META_POLYLINE);
+    ASSERT_EQ(1u, paths.size());
+    const std::string &points = paths.front().parameters;
+    EXPECT_EQ(6u, word(points, 0));
+    EXPECT_EQ(dword(points, 2), dword(points, 22));
+    EXPECT_TRUE(drawingRecords(file, META_POLYGON).empty());
 }
 #endif
 } // namespace
