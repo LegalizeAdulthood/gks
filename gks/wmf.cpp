@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <ostream>
 #include <utility>
 
@@ -92,6 +93,36 @@ COLORREF colorRef(const Gcobundl &color)
     return RGB(sample(color.red), sample(color.green), sample(color.blue));
 }
 
+std::string dib24(Guint width, Guint height, const std::vector<COLORREF> &colors)
+{
+    const std::size_t rowBytes = static_cast<std::size_t>(width) * 3;
+    const std::size_t padding = (4 - rowBytes % 4) % 4;
+    const std::uint32_t imageBytes = static_cast<std::uint32_t>((rowBytes + padding) * height);
+    std::string bytes;
+    gks::appendWmfDword(bytes, 40);
+    gks::appendWmfDword(bytes, width);
+    gks::appendWmfDword(bytes, height);
+    gks::appendWmfWord(bytes, 1);
+    gks::appendWmfWord(bytes, 24);
+    gks::appendWmfDword(bytes, BI_RGB);
+    gks::appendWmfDword(bytes, imageBytes);
+    bytes.append(16, '\0');
+
+    for (Guint y = height; y > 0; --y)
+    {
+        const std::size_t row = static_cast<std::size_t>(y - 1) * width;
+        for (Guint x = 0; x < width; ++x)
+        {
+            const COLORREF color = colors[row + x];
+            bytes += static_cast<char>(GetBValue(color));
+            bytes += static_cast<char>(GetGValue(color));
+            bytes += static_cast<char>(GetRValue(color));
+        }
+        bytes.append(padding, '\0');
+    }
+    return bytes;
+}
+
 using RectWords = std::array<std::uint16_t, 4>;
 
 std::optional<Glimit> clipBounds(const Gtran &transform, const Glimit *clip)
@@ -119,6 +150,66 @@ std::optional<RectWords> rectClip(const Glimit &area)
         return std::nullopt;
     }
     return RectWords{coord(bottom), coord(right), coord(top), coord(left)};
+}
+
+struct PatternBasis
+{
+    Gpoint origin;
+    Gpoint x;
+    Gpoint y;
+
+    std::optional<std::size_t> sample(double deviceX, double deviceY, Gidim size) const
+    {
+        const double determinant = static_cast<double>(x.x) * y.y - static_cast<double>(x.y) * y.x;
+        if (determinant == 0 || !std::isfinite(determinant))
+        {
+            return std::nullopt;
+        }
+        const double dx = deviceX - origin.x;
+        const double dy = deviceY - origin.y;
+        const double u = (dx * y.y - dy * y.x) / determinant;
+        const double v = (dy * x.x - dx * x.y) / determinant;
+        if (!std::isfinite(u) || !std::isfinite(v))
+        {
+            return std::nullopt;
+        }
+        const Guint column = std::min(size.x_dim - 1, static_cast<Guint>((u - std::floor(u)) * size.x_dim));
+        const Guint fromBottom = std::min(size.y_dim - 1, static_cast<Guint>((v - std::floor(v)) * size.y_dim));
+        return static_cast<std::size_t>(size.y_dim - 1 - fromBottom) * size.x_dim + column;
+    }
+};
+
+using PatternRuns = std::map<COLORREF, std::vector<RectWords>>;
+
+void appendPatternRuns(PatternRuns &runs, const std::vector<Gpoint> &span, const Glimit &clip,
+    const PatternBasis &basis, Gidim size, const std::vector<COLORREF> &colors)
+{
+    const Gfloat left = std::max(span.front().x, clip.xmin);
+    const Gfloat right = std::min(span.back().x, clip.xmax);
+    if (!(left < right))
+    {
+        return;
+    }
+    const int first = static_cast<int>(std::ceil(left - 0.5f));
+    const int last = static_cast<int>(std::ceil(right - 0.5f));
+    const std::uint16_t top = coord(span.front().y);
+    int start = first;
+    std::optional<COLORREF> paint;
+    for (int x = first; x <= last; ++x)
+    {
+        const std::optional<std::size_t> sample = x < last ? basis.sample(x + 0.5, top + 0.5, size) : std::nullopt;
+        const std::optional<COLORREF> next = sample ? std::optional<COLORREF>{colors[*sample]} : std::nullopt;
+        if (next != paint)
+        {
+            if (paint)
+            {
+                runs[*paint].push_back({static_cast<std::uint16_t>(top + 1),
+                    static_cast<std::uint16_t>(x), top, static_cast<std::uint16_t>(start)});
+            }
+            paint = next;
+            start = x;
+        }
+    }
 }
 
 class WmfWorkstation : public gks::Workstation
@@ -201,7 +292,7 @@ public:
 
     void fillArea(const gks::FillArea &area, const Gtran &transform) override
     {
-        if (area.interior != GHOLLOW && area.interior != GSOLID)
+        if (area.interior != GHOLLOW && area.interior != GSOLID && area.interior != GPATTERN)
         {
             return;
         }
@@ -236,9 +327,16 @@ public:
                     [&](const std::vector<Gpoint> &run) { writePolyline(run); });
             }
         }
-        else if (!hollow && selectPen(PS_NULL, 0, 0) && selectBrush(BS_SOLID, color))
+        else if (!hollow && selectPen(PS_NULL, 0, 0))
         {
-            writePolygon(path, *bounds);
+            if (area.interior == GPATTERN)
+            {
+                drawPattern(area, transform, path, *bounds);
+            }
+            else if (selectBrush(BS_SOLID, color))
+            {
+                writePolygon(path, *bounds);
+            }
         }
         objects.restore(writer);
     }
@@ -412,6 +510,65 @@ private:
                 gks::forEachDashedPolyline(run, type, draw, width, offset);
             });
             phase = std::fmod(phase + std::fmod(distance(first, last), cycle), cycle);
+        }
+    }
+
+    void drawPattern(const gks::FillArea &area, const Gtran &transform,
+        const std::vector<Gpoint> &path, const Glimit &bounds)
+    {
+        const gks::IndexedPattern &tile = area.indexedPattern ? *area.indexedPattern : gks::fileDefaultPattern();
+        if (tile.colors.empty() || tile.dimensions.x_dim == 0 || tile.dimensions.y_dim == 0)
+        {
+            return;
+        }
+        std::vector<COLORREF> colors;
+        colors.reserve(tile.colors.size());
+        for (Gint index : tile.colors)
+        {
+            colors.push_back(colorRef(realizedColor(index)));
+        }
+
+        // A DIB brush tiles in playback device pixels. A uniform tile keeps
+        // its color at any playback scale or brush origin.
+        if (std::all_of(colors.begin(), colors.end(), [&](COLORREF color) { return color == colors.front(); }))
+        {
+            std::string brush;
+            gks::appendWmfWord(brush, BS_DIBPATTERNPT);
+            gks::appendWmfWord(brush, DIB_RGB_COLORS);
+            brush += dib24(1, 1, {colors.front()});
+            if (objects.select(writer, gks::WmfObjectKind::Brush, META_DIBCREATEPATTERNBRUSH, brush))
+            {
+                writePolygon(path, bounds);
+            }
+            return;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        const PatternBasis basis{mapPoint(area.patternReference, transform, scale),
+            {area.patternWidth.x * scale, -area.patternWidth.y * scale},
+            {area.patternHeight.x * scale, -area.patternHeight.y * scale}};
+        std::vector<Gpoint> shifted = path;
+        for (Gpoint &point : shifted)
+        {
+            point.y -= 0.5f;
+        }
+        const Glimit scan{bounds.xmin, bounds.xmax, bounds.ymin - 0.5f, bounds.ymax - 0.5f};
+        const Gtran identity{canvas, canvas};
+        PatternRuns runs;
+        gks::forEachFillSpan(shifted, identity, &scan, [&](const std::vector<Gpoint> &span)
+        {
+            appendPatternRuns(runs, span, bounds, basis, tile.dimensions, colors);
+        });
+
+        for (const std::pair<const COLORREF, std::vector<RectWords>> &color : runs)
+        {
+            if (selectBrush(BS_SOLID, color.first))
+            {
+                for (const RectWords &run : color.second)
+                {
+                    drawn = writer.words(META_RECTANGLE, {run[0], run[1], run[2], run[3]}) || drawn;
+                }
+            }
         }
     }
 

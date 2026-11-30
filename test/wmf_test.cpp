@@ -138,6 +138,18 @@ protected:
         ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     }
 
+    void pattern(std::initializer_list<Gint> colors)
+    {
+        std::vector<Gint> indices(colors);
+        Gptbundl tile{{static_cast<Guint>(indices.size()), 1}, indices.data()};
+        ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 2, indices.size(), &tile));
+        ASSERT_EQ(GERROR_NONE, gsetfillstyleind(2));
+        Gpoint dimensions{0.25f, 0.125f};
+        Gpoint reference{0.125f, 0.25f};
+        ASSERT_EQ(GERROR_NONE, gsetpatsize(&dimensions));
+        ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&reference));
+    }
+
     void fill(Gflinter interior)
     {
         ASSERT_EQ(GERROR_NONE, gsetfillstyle(interior));
@@ -746,6 +758,68 @@ TEST_F(TestWmf, closesAHollowContour)
     EXPECT_EQ(6u, word(points, 0));
     EXPECT_EQ(dword(points, 2), dword(points, 22));
     EXPECT_TRUE(drawingRecords(file, META_POLYGON).empty());
+}
+TEST_F(TestWmf, recordsAUniformIndexedTileAsANativeDibBrush)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(pattern({4}));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    close();
+
+    const std::string file = capture();
+    const std::vector<DecodedRecord> brushes = drawingRecords(file, META_DIBCREATEPATTERNBRUSH);
+    ASSERT_EQ(1u, brushes.size());
+    const std::string &dib = brushes.front().parameters;
+    ASSERT_GE(dib.size(), 48u);
+    EXPECT_EQ(DIB_RGB_COLORS, word(dib, 2));
+    EXPECT_EQ(40u, dword(dib, 4));
+    EXPECT_EQ(1u, dword(dib, 8));
+    EXPECT_EQ(255, static_cast<unsigned char>(dib[44]));
+    EXPECT_EQ(1u, drawingRecords(file, META_POLYGON).size());
+}
+
+TEST_F(TestWmf, placesPatternRunsUsingTheGksReferenceAndBasis)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    ASSERT_NO_FATAL_FAILURE(pattern({2, 4}));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    close();
+
+    const std::string file = capture();
+    EXPECT_TRUE(drawingRecords(file, META_DIBCREATEPATTERNBRUSH).empty());
+    const std::vector<DecodedRecord> runs = drawingRecords(file, META_RECTANGLE);
+    EXPECT_TRUE(std::any_of(runs.begin(), runs.end(), [](const DecodedRecord &run)
+    {
+        return word(run.parameters, 0) == 426 && word(run.parameters, 2) == 37
+            && word(run.parameters, 4) == 425 && word(run.parameters, 6) == 25;
+    }));
+}
+
+TEST_F(TestWmf, reflectsAnIndexedPatternWithItsSegment)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    ASSERT_NO_FATAL_FAILURE(pattern({2, 4}));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    const Gfloat reflect[2][3]{{-1, 0, 1}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(1, reflect));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    close();
+
+    const std::vector<DecodedRecord> runs = drawingRecords(capture(), META_RECTANGLE);
+    EXPECT_TRUE(std::any_of(runs.begin(), runs.end(), [](const DecodedRecord &run)
+    {
+        return word(run.parameters, 0) == 426 && word(run.parameters, 2) == 75
+            && word(run.parameters, 4) == 425 && word(run.parameters, 6) == 63;
+    }));
 }
 #endif
 } // namespace
