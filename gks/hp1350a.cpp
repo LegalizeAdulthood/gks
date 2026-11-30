@@ -132,7 +132,8 @@ public:
     HpVectorDisplay(std::unique_ptr<gks::TerminalByteSink> sink, Gwstype model)
         : sink(std::move(sink)), serial(dynamic_cast<gks::Hp1350aSerialSink *>(this->sink.get())),
           model(model), raster(model == GWSTYPE_HP1351A ? gks::hp1351aRaster : gks::hp1350aRaster),
-          bounds{0, raster.x - 1.0f, 0, raster.y - 1.0f} {}
+          bounds{0, raster.x - 1.0f, 0, raster.y - 1.0f},
+          memoryWords(model == GWSTYPE_HP1351A ? 8192 : 2048) {}
 
     bool open() { return write(startup); }
 
@@ -512,7 +513,7 @@ private:
     Gwstype model;
     Gipoint raster;
     Glimit bounds;
-    static constexpr std::size_t memoryWords = 2048;
+    const std::size_t memoryWords;
     std::string pending;
     std::string displayedCommands;
     DisplayState committed;

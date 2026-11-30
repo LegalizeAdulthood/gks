@@ -964,4 +964,46 @@ TEST_F(TestHp1351aVectors, clipsTheWideStrokeToThe1351aRaster)
     EXPECT_EQ(std::string::npos, bytes.find("1022"));
     EXPECT_EQ(std::string::npos, bytes.find("1023"));
 }
+std::vector<Gpoint> frameEndpoints(std::size_t count)
+{
+    std::vector<Gpoint> points;
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        points.push_back({static_cast<Gfloat>(index % 1000), static_cast<Gfloat>(index / 1000)});
+    }
+    return points;
+}
+
+class TestHp1351aMemory : public TestHp1351aVectors,
+    public testing::WithParamInterface<std::size_t>
+{};
+
+TEST_P(TestHp1351aMemory, acceptsOnlyAFrameThatFits)
+{
+    const std::size_t count = GetParam();
+
+    path(frameEndpoints(count));
+    const bool updated = display->update();
+
+    EXPECT_EQ(count <= 8192, updated);
+    EXPECT_EQ(count <= 8192 ? count : 0, std::count(bytes.begin(), bytes.end(), ';'));
+}
+
+INSTANTIATE_TEST_SUITE_P(DisplayWords, TestHp1351aMemory,
+    testing::Values(8191u, 8192u, 8193u));
+
+TEST_F(TestHp1351aVectors, retainsTheLastWordWhenAnAppendWouldOverflow)
+{
+    const std::vector<Gpoint> points = frameEndpoints(8191);
+    path(points);
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+    path({points.back(), {200, 20}, {201, 20}});
+    ASSERT_FALSE(display->update());
+
+    path({points.back(), {200, 20}});
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PA200,20;:", bytes);
+}
 } // namespace
