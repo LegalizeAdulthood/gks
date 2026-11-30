@@ -245,4 +245,48 @@ TEST_F(TestHp1350aVectors, movesBetweenUnconnectedRunsWithTheBeamOff)
 
     EXPECT_EQ("PE0,:PA0,0;:PE1,:PA10,10;:PE0,:PA20,20;:PE1,:PA30,30;:", bytes);
 }
+TEST_F(TestHp1350aVectors, rendersDashesWithBeamOffGaps)
+{
+    display->polyline({{0, 10}, {21, 10}}, coordinates, GLN_DASHED, 1, 1, nullptr);
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA0,10;:PE1,:PA8,10;:PE0,:PA13,10;:PE1,:PA21,10;:", bytes);
+}
+
+TEST_F(TestHp1350aVectors, budgetsTheExtraEndpointsOfAWideStroke)
+{
+    for (std::size_t i = 0; i < 1023; ++i)
+    {
+        path({{1, 1}, {2, 2}});
+    }
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+    display->polyline({{4, 10}, {20, 10}}, coordinates, GLN_SOLID, 1, 4, nullptr);
+
+    EXPECT_FALSE(display->update());
+
+    EXPECT_TRUE(bytes.empty());
+}
+
+TEST_F(TestHp1350aVectors, keepsTheBeamSettingForAnEquivalentForeground)
+{
+    path({{1, 2}, {3, 4}});
+    display->setColor(1, {1, 0.75f, 1});
+    path({{3, 4}, {5, 6}});
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA1,2;:PE1,:PA3,4;:PA5,6;:", bytes);
+}
+
+TEST_F(TestHp1350aVectors, suppressesAnUnlitLine)
+{
+    display->setColor(1, {0, 0, 0});
+    path({{1, 2}, {3, 4}});
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_TRUE(bytes.empty());
+}
 } // namespace

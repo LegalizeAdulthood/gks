@@ -777,6 +777,11 @@ WorkstationType hp1350aWorkstationType()
     type.classification = GVECTOR;
     type.inputDevices = {};
     type.description.markerFacilities = {};
+    Glnfac &lines = type.description.lineFacilities;
+    lines.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    lines.widths = gks::hp1350aMaxLineWidth;
+    lines.max_width = gks::hp1350aMaxLineWidth;
+    type.realizeColor = gks::realizeHp1350aColor;
     return type;
 }
 
