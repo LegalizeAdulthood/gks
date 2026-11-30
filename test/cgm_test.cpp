@@ -127,6 +127,13 @@ std::vector<std::string> decodeText(std::string_view bytes)
     return result;
 }
 
+std::vector<int> integers(std::string operands)
+{
+    std::replace(operands.begin(), operands.end(), ',', ' ');
+    std::istringstream stream(operands);
+    return {std::istream_iterator<int>(stream), std::istream_iterator<int>()};
+}
+
 constexpr Element beginMetafile{0, 1, "BegMF"};
 constexpr Element endMetafile{0, 2, "EndMF"};
 constexpr Element beginPicture{0, 3, "BegPic"};
@@ -155,6 +162,11 @@ constexpr Element markerColor{5, 8, "MarkerColr"};
 constexpr Element textPrimitive{4, 4, "Text"};
 constexpr Element textFont{5, 10, "TextFontIndex"};
 constexpr Element textOrientation{5, 16, "CharOri"};
+constexpr Element polygon{4, 7, "Polygon"};
+constexpr Element interiorStyle{5, 22, "IntStyle"};
+constexpr Element hatchIndex{5, 24, "HatchIndex"};
+constexpr Element patternTable{5, 32, "PatTable"};
+constexpr Element patternSize{5, 33, "PatSize"};
 
 class TestCgm : public TestGKSOpen, public testing::WithParamInterface<Gwstype>
 {
@@ -175,6 +187,14 @@ protected:
     {
         Gpoint points[]{first, last};
         ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
+
+    void fill(Gflinter style, Gint index = 1)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(style));
+        ASSERT_EQ(GERROR_NONE, gsetfillstyleind(index));
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.5f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gfillarea(3, points));
     }
 
     Gint close()
@@ -734,5 +754,76 @@ TEST_P(TestCgm, fallsBackToStrokesForAnUnsupportedTextPath)
 
     EXPECT_TRUE(operands(textPrimitive).empty());
     EXPECT_FALSE(operands(polyline).empty());
+}
+TEST_P(TestCgm, writesHollowAndSolidPolygons)
+{
+    open();
+    activate();
+    fill(GHOLLOW);
+    fill(GSOLID);
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const bool binary = GetParam() == GWSTYPE_CGM_BINARY;
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\0\0", 2) : "Hollow",
+        binary ? std::string("\0\1", 2) : "Solid"}), operands(interiorStyle));
+    EXPECT_EQ(2, operands(polygon).size());
+}
+
+TEST_P(TestCgm, mapsTheGksVerticalHatchToTheCgmVerticalHatch)
+{
+    open();
+    activate();
+    fill(GHATCH, -1);
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const bool binary = GetParam() == GWSTYPE_CGM_BINARY;
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\0\2", 2) : "2"}),
+        operands(hatchIndex));
+    EXPECT_EQ(1, operands(polygon).size());
+}
+
+TEST_P(TestCgm, usesGksGeometryForTheWideSpacedHatch)
+{
+    open();
+    activate();
+    fill(GHATCH, -10);
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_TRUE(operands(hatchIndex).empty());
+    EXPECT_GT(operands(polyline).size(), 1);
+}
+
+TEST_P(TestCgm, encodesAndReusesAnAlignedGksPatternTable)
+{
+    open();
+    activate();
+    Gint indices[]{2, 4, 5, 6};
+    Gptbundl pattern{{2, 2}, indices};
+    Gpoint size{0.125f, 0.25f};
+    Gpoint origin{0.25f, 0.25f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(id, 2, 4, &pattern));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+    fill(GPATTERN, 2);
+    fill(GPATTERN, 2);
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::vector<std::string> tables = operands(patternTable);
+    ASSERT_EQ(1, tables.size());
+    EXPECT_EQ(1, operands(patternSize).size());
+    if (GetParam() == GWSTYPE_CGM_BINARY)
+    {
+        ASSERT_GE(tables.front().size(), 12);
+        EXPECT_EQ(2, word(tables.front(), 0));
+        EXPECT_EQ(std::string("\2\4\5\6", 4), tables.front().substr(8));
+    }
+    else
+    {
+        EXPECT_EQ((std::vector<int>{2, 2, 2, 0, 2, 4, 5, 6}), integers(tables.front()));
+    }
 }
 } // namespace

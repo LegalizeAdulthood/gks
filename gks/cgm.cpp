@@ -9,6 +9,7 @@
 #include <cmath>
 #include <iterator>
 #include <ostream>
+#include <unordered_map>
 #include <utility>
 
 namespace
@@ -188,6 +189,40 @@ public:
         return true;
     }
 
+
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        const std::optional<Glimit> bounds = drawingBounds(transform, clip);
+        if (!bounds || area.points.size() < 3
+            || !std::all_of(area.points.begin(), area.points.end(), finite))
+        {
+            return;
+        }
+
+        const Gint hatch = hatchFor(area.styleIndex);
+        if (area.interior == GHATCH && hatch == 0)
+        {
+            gks::forEachGliHatchSpan(area.points, transform.w, clip, area.styleIndex,
+                [&](const std::vector<Gpoint> &span)
+                {
+                    polyline(span, transform, GLN_SOLID, area.colorIndex, 1, clip);
+                });
+            return;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        const std::vector<Gpoint> visible = gks::clipFillContour(area.points, *bounds);
+        if (area.interior == GHOLLOW)
+        {
+            drawHollow(area, transform, *bounds, scale);
+        }
+        else if (visible.size() >= 3)
+        {
+            drawInterior(area, transform, *bounds, scale, visible, hatch);
+        }
+    }
+
     void setColor(Gint index, const Gcobundl &color) override
     {
         if (index >= 0 && index < gks::cgmColorCount)
@@ -211,6 +246,8 @@ public:
             lineAttributes = {};
             markerAttributes = {};
             textAttributes = {};
+            fillAttributes = {};
+            activePatterns.clear();
         }
         return update();
     }
@@ -305,6 +342,178 @@ private:
         select(lineAttributes.type, type, &cgm::MetafileWriter::lineType);
         select(lineAttributes.width, width, &cgm::MetafileWriter::lineWidth);
         select(lineAttributes.color, colorIndexFor(index), &cgm::MetafileWriter::lineColor);
+    }
+
+    static int hatchFor(Gint style)
+    {
+        constexpr std::array<int, 6> indices{cgm::HT_VerticalLines, cgm::HT_HorizontalLines,
+            cgm::HT_PositiveSlopeLines, cgm::HT_NegativeSlopeLines,
+            cgm::HT_HorizontalVerticalCrossHatch, cgm::HT_PositiveNegativeSlopeCrossHatch};
+        return style >= -6 && style < 0 ? indices[-style - 1] : 0;
+    }
+
+    static bool fitsSignedVdc(Gpoint point)
+    {
+        return std::abs(point.x) <= gks::cgmExtent && std::abs(point.y) <= gks::cgmExtent;
+    }
+
+    static cgm::Point<int> signedPoint(Gpoint point)
+    {
+        return {static_cast<int>(std::lround(point.x)), static_cast<int>(std::lround(point.y))};
+    }
+
+    void drawHollow(const gks::FillArea &area, const Gtran &transform,
+        const Glimit &bounds, Gfloat scale)
+    {
+        const std::vector<Gpoint> mapped = mappedPath(area.points, transform, scale);
+        if (!std::all_of(mapped.begin(), mapped.end(), fitsSignedVdc))
+        {
+            std::vector<Gpoint> contour = area.points;
+            contour.push_back(contour.front());
+            polyline(contour, transform, GLN_SOLID, area.colorIndex, 1, &bounds);
+            return;
+        }
+        std::vector<cgm::Point<int>> points;
+        points.reserve(mapped.size());
+        std::transform(mapped.begin(), mapped.end(), std::back_inserter(points), signedPoint);
+        prepareDrawing(bounds, transform, scale);
+        selectFill(cgm::InteriorStyle::Hollow, area.colorIndex);
+        writer->polygon(points);
+    }
+
+    void selectFill(cgm::InteriorStyle style, Gint index)
+    {
+        select(fillAttributes.style, style, &cgm::MetafileWriter::interiorStyle);
+        select(fillAttributes.color, colorIndexFor(index), &cgm::MetafileWriter::fillColor);
+    }
+
+    void drawInterior(const gks::FillArea &area, const Gtran &transform, const Glimit &bounds,
+        Gfloat scale, const std::vector<Gpoint> &visible, Gint hatch)
+    {
+        prepareDrawing(bounds, transform, scale);
+        if (area.interior == GPATTERN)
+        {
+            const gks::IndexedPattern &pattern =
+                area.indexedPattern ? *area.indexedPattern : gks::fileDefaultPattern();
+            if (!selectPattern(area, pattern, transform, scale))
+            {
+                drawPatternSpans(area, pattern, transform, bounds, scale);
+                return;
+            }
+        }
+        else if (area.interior == GHATCH)
+        {
+            selectFill(cgm::InteriorStyle::Hatch, area.colorIndex);
+            select(fillAttributes.hatch, hatch, &cgm::MetafileWriter::hatchIndex);
+        }
+        else
+        {
+            selectFill(cgm::InteriorStyle::Solid, area.colorIndex);
+        }
+        writer->polygon(devicePath(visible, transform, scale));
+    }
+
+    bool selectPattern(const gks::FillArea &area, const gks::IndexedPattern &pattern,
+        const Gtran &transform, Gfloat scale)
+    {
+        const Gpoint width{area.patternWidth.x * scale, area.patternWidth.y * scale};
+        const Gpoint height{area.patternHeight.x * scale, area.patternHeight.y * scale};
+        const Gpoint origin = gks::mapWorkstationPoint(area.patternReference, transform, scale);
+        const Gidim dimensions = pattern.dimensions;
+        if (!fitsSignedVdc(width) || !fitsSignedVdc(height) || !fitsSignedVdc(origin)
+            || !dimensions.x_dim || !dimensions.y_dim
+            || dimensions.x_dim > gks::cgmExtent || dimensions.y_dim > gks::cgmExtent)
+        {
+            return false;
+        }
+        const cgm::Point<int> u = signedPoint(width);
+        const cgm::Point<int> v = signedPoint(height);
+        if (u.x * v.y == u.y * v.x)
+        {
+            return false;
+        }
+
+        const Gint id = std::clamp(area.styleIndex, 1, gks::cgmExtent);
+        const auto existing = activePatterns.find(id);
+        if (existing == activePatterns.end() || existing->second.dimensions.x_dim != dimensions.x_dim
+            || existing->second.dimensions.y_dim != dimensions.y_dim
+            || existing->second.colors != pattern.colors)
+        {
+            cgm::ColorGrid grid{static_cast<int>(dimensions.x_dim), static_cast<int>(dimensions.y_dim), 0, {}};
+            grid.cells.reserve(pattern.colors.size());
+            for (Gint index : pattern.colors)
+            {
+                grid.cells.emplace_back(cgm::ColorIndex{static_cast<std::uint32_t>(colorIndexFor(index))});
+            }
+            writer->patternTable(id, grid);
+            activePatterns.insert_or_assign(id, pattern);
+        }
+        selectFill(cgm::InteriorStyle::Pattern, area.colorIndex);
+        select(fillAttributes.pattern, id, &cgm::MetafileWriter::patternIndex);
+        const cgm::Point<int> at = signedPoint(origin);
+        const std::array<int, 2> reference{at.x, at.y};
+        const std::array<int, 4> size{v.x, v.y, u.x, u.y};
+        if (fillAttributes.reference != reference)
+        {
+            writer->fillReferencePoint(at);
+            fillAttributes.reference = reference;
+        }
+        if (fillAttributes.size != size)
+        {
+            writer->patternSize(v, u);
+            fillAttributes.size = size;
+        }
+        return true;
+    }
+
+    void drawPatternSpans(const gks::FillArea &area, const gks::IndexedPattern &pattern,
+        const Gtran &transform, const Glimit &bounds, Gfloat scale)
+    {
+        const Gpoint u = area.patternWidth;
+        const Gpoint v = area.patternHeight;
+        const double areaScale = static_cast<double>(u.x) * v.y - static_cast<double>(u.y) * v.x;
+        if (!finite(area.patternReference) || !std::isfinite(areaScale) || areaScale == 0
+            || !pattern.dimensions.x_dim || !pattern.dimensions.y_dim || pattern.colors.empty())
+        {
+            return;
+        }
+        const auto sample = [&](double x, double y)
+        {
+            const double dx = x - area.patternReference.x;
+            const double dy = y - area.patternReference.y;
+            const double col = (dx * v.y - dy * v.x) / areaScale;
+            const double row = (dy * u.x - dx * u.y) / areaScale;
+            const auto tileIndex = [](double value, Guint count)
+            {
+                return std::min(static_cast<std::size_t>((value - std::floor(value)) * count),
+                    static_cast<std::size_t>(count - 1));
+            };
+            const std::size_t ix = tileIndex(col, pattern.dimensions.x_dim);
+            const std::size_t iy = pattern.dimensions.y_dim - 1 - tileIndex(row, pattern.dimensions.y_dim);
+            return pattern.colors[iy * pattern.dimensions.x_dim + ix];
+        };
+        gks::forEachFillSpan(area.points, transform, &bounds, [&](const std::vector<Gpoint> &span)
+        {
+            const Gpoint first = gks::mapWorkstationPoint(span.front(), transform, scale);
+            const Gpoint last = gks::mapWorkstationPoint(span.back(), transform, scale);
+            const auto ndc = [&](int x)
+            {
+                return transform.w.xmin + (static_cast<double>(x) - transform.v.xmin) / scale;
+            };
+            const int end = quantize(last.x);
+            for (int x = quantize(first.x); x <= end;)
+            {
+                const Gint color = sample(ndc(x), span.front().y);
+                int next = x + 1;
+                while (next <= end && sample(ndc(next), span.front().y) == color)
+                {
+                    ++next;
+                }
+                selectLine(GLN_SOLID, color, 1);
+                writer->polyline({{x, quantize(first.y)}, {next - 1, quantize(first.y)}});
+                x = next;
+            }
+        });
     }
 
     static Gfloat length(Gpoint point)
@@ -445,6 +654,16 @@ private:
         std::optional<float> expansion;
         std::optional<std::array<int, 4>> orientation;
     } textAttributes;
+    struct FillAttributes
+    {
+        std::optional<cgm::InteriorStyle> style;
+        std::optional<int> color;
+        std::optional<int> hatch;
+        std::optional<int> pattern;
+        std::optional<std::array<int, 2>> reference;
+        std::optional<std::array<int, 4>> size;
+    } fillAttributes;
+    std::unordered_map<Gint, gks::IndexedPattern> activePatterns;
     std::vector<cgm::DirectColor> palette;
     std::array<bool, gks::cgmColorCount> dirtyColors{};
     unsigned pictureNumber = 0;

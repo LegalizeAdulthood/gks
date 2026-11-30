@@ -889,6 +889,11 @@ WorkstationType cgmWorkstationType(Gwstype id, gks::WorkstationFactory open)
     type.description.lineFacilities.types = {numOf(lineTypes), lineTypes};
     type.description.lineFacilities.max_width = 64;
     type.description.lineFacilities.widths = 64;
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
+    static Gint hatches[]{-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12};
+    describeFill(type, {numOf(interiors), interiors, {numOf(hatches), hatches}, 1});
+    type.predefinedPatterns = 1;
+    type.predefinedPattern = gks::postScriptPredefinedPattern;
     type.classification = GVECTOR;
     return type;
 }
