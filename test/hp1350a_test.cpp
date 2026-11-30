@@ -172,6 +172,8 @@ protected:
         display->polyline(points, coordinates, GLN_SOLID, 1, 1, clip);
     }
 
+    const gks::Text label{{390, 440}, {48, 0}, {0, 48}, "1350A", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
     const Gtran coordinates{{0, 1022, 0, 1023}, {0, 1022, 0, 1023}};
     std::string bytes;
     std::unique_ptr<gks::Workstation> display;
@@ -348,5 +350,74 @@ TEST_F(TestHp1350a, retainsStrokeMarkerOrderingWithPolylines)
     EXPECT_EQ(std::string(startup) + "PE0,:PA10,10;:PE1,:PA20,20;:"
         "PE0,:PA47,50;:PE1,:PA53,50;:PE0,:PA50,47;:PE1,:PA50,53;:"
         "PE0,:PA80,80;:PE1,:PA90,90;:", capture());
+}
+TEST_F(TestHp1350aVectors, writesTheManualNativeLabel)
+{
+    display->drawText(label, coordinates);
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA390,440;:PE1,:CS2,:TX1350A\x03:", bytes);
+}
+
+TEST_F(TestHp1350aVectors, reportsNativeLabelAdvance)
+{
+    Gextent extent{};
+
+    ASSERT_TRUE(display->textExtent(label, coordinates, extent));
+
+    EXPECT_FLOAT_EQ(630, extent.concat.x);
+}
+
+TEST_F(TestHp1350aVectors, rotatesTheNativeLabelCounterclockwise)
+{
+    gks::Text vertical = label;
+    vertical.base = {0, 48};
+    vertical.up = {-48, 0};
+
+    display->drawText(vertical, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA390,440;:PE1,:CS6,:TX1350A\x03:", bytes);
+}
+
+TEST_F(TestHp1350aVectors, reusesTheSelectedCharacterSize)
+{
+    gks::Text second = label;
+    second.anchor = {600, 800};
+
+    display->drawText(label, coordinates);
+    display->drawText(second, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA390,440;:PE1,:CS2,:TX1350A\x03:"
+        "PE0,:PA600,800;:PE1,:TX1350A\x03:", bytes);
+}
+
+TEST_F(TestHp1350aVectors, fallsBackForTextWithAnUnsupportedExpansion)
+{
+    gks::Text expanded = label;
+    expanded.expansion = 1.5f;
+
+    display->drawText(expanded, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_NE(std::string::npos, bytes.find("PA"));
+    EXPECT_EQ(std::string::npos, bytes.find("TX"));
+}
+
+TEST_F(TestHp1350aVectors, budgetsEveryNativeTextCharacter)
+{
+    for (std::size_t i = 0; i < 1022; ++i)
+    {
+        path({{1, 1}, {2, 2}});
+    }
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+    display->drawText(label, coordinates);
+
+    EXPECT_FALSE(display->update());
+
+    EXPECT_TRUE(bytes.empty());
 }
 } // namespace

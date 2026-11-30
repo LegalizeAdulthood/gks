@@ -6,6 +6,7 @@
 
 #include <array>
 #include <gks/polyline.h>
+#include <gks/stroke_text.h>
 
 #include <cmath>
 #include <utility>
@@ -19,11 +20,108 @@ struct DisplayState
     std::size_t words = 0;
     std::optional<bool> beam;
     std::optional<Gipoint> position;
+    std::optional<Gint> characterSize;
 };
 
 Gipoint nearestEndpoint(const Gpoint &point)
 {
     return {static_cast<Gint>(std::lround(point.x)), static_cast<Gint>(std::lround(point.y))};
+}
+
+constexpr Glimit displayBounds{0, gks::hp1350aRaster.x - 1.0f,
+    0, gks::hp1350aRaster.y - 1.0f};
+
+bool inside(const Gpoint &point, const Glimit &bounds)
+{
+    return point.x >= bounds.xmin && point.x <= bounds.xmax
+        && point.y >= bounds.ymin && point.y <= bounds.ymax;
+}
+
+struct NativeLabel
+{
+    Gipoint origin;
+    Gint characterSize;
+    Gextent extent;
+};
+
+std::optional<Gint> characterSizeFor(const gks::Text &text, Gfloat scale)
+{
+    const bool horizontal = text.base.x > 0 && text.base.y == 0
+        && text.up.x == 0 && text.up.y > 0;
+    const bool rotated = text.base.x == 0 && text.base.y > 0
+        && text.up.x < 0 && text.up.y == 0;
+    const Gfloat height = std::hypot(text.up.x, text.up.y) * scale;
+    const Gfloat width = std::hypot(text.base.x, text.base.y) * scale;
+    if ((!horizontal && !rotated) || std::abs(height - width) > 0.01f)
+    {
+        return std::nullopt;
+    }
+
+    // Chapter 3 gives the cell advances. The character generator is 8 by 12.
+    constexpr std::array<Gfloat, 4> heights{12, 24, 48, 96};
+    for (std::size_t index = 0; index < heights.size(); ++index)
+    {
+        if (std::abs(heights[index] - height) <= 0.01f)
+        {
+            return static_cast<Gint>(index) + (rotated ? 4 : 0);
+        }
+    }
+    return std::nullopt;
+}
+
+bool matchesNativeGlyph(char value)
+{
+    // Exclude positions reassigned by the modified ASCII ROM.
+    constexpr std::string_view punctuation = " !\"#$%&'()*+,-./:;<=>?@[]|";
+    return (value >= '0' && value <= '9') || (value >= 'A' && value <= 'Z')
+        || (value >= 'a' && value <= 'z') || punctuation.find(value) != std::string_view::npos;
+}
+
+std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &transform)
+{
+    if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+        || (text.alignment.ver != GAV_BOTTOM && text.alignment.ver != GAV_BASE
+            && text.alignment.ver != GAV_NORMAL)
+        || text.expansion != 1 || text.spacing != 0 || text.string.empty()
+        || !std::all_of(text.string.begin(), text.string.end(), matchesNativeGlyph))
+    {
+        return std::nullopt;
+    }
+
+    const Gfloat scale = gks::workstationScale(transform);
+    const std::optional<Gint> size = characterSizeFor(text, scale);
+    if (!size)
+    {
+        return std::nullopt;
+    }
+    const Gint factor = 1 << (*size % 4);
+    const Gfloat advance = 12.0f * factor * static_cast<Gfloat>(text.string.size());
+    const Gfloat height = 12.0f * factor;
+    const Gfloat aligned = text.alignment.hor == GAH_CENTER ? advance / 2
+        : (text.alignment.hor == GAH_RIGHT ? advance : 0);
+    const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
+    const Gfloat dx = *size < 4 ? 1.0f : 0.0f;
+    const Gfloat dy = *size < 4 ? 0.0f : 1.0f;
+    const Gpoint origin{std::round(anchor.x - aligned * dx), std::round(anchor.y - aligned * dy)};
+    const auto at = [&](Gfloat along, Gfloat above) -> Gpoint
+    {
+        return {origin.x + along * dx - above * dy, origin.y + along * dy + above * dx};
+    };
+    const std::array<Gpoint, 4> device{origin, at(advance, 0), at(advance, height), at(0, height)};
+    std::array<Gpoint, 4> corners{};
+    for (std::size_t index = 0; index < corners.size(); ++index)
+    {
+        const Gpoint &point = device[index];
+        corners[index] = {transform.w.xmin + (point.x - transform.v.xmin) / scale,
+            transform.w.ymin + (point.y - transform.v.ymin) / scale};
+        if (!inside(point, displayBounds) || !inside(corners[index], transform.w)
+            || (text.clip && !inside(corners[index], *text.clip)))
+        {
+            return std::nullopt;
+        }
+    }
+    return NativeLabel{nearestEndpoint(origin), *size,
+        {corners[1], corners[0], corners[1], corners[2], corners[3]}};
 }
 
 class Hp1350a : public gks::Workstation
@@ -64,6 +162,41 @@ public:
         {
             map(points);
         }
+    }
+
+    void drawText(const gks::Text &text, const Gtran &transform) override
+    {
+        if (!isLit(text.colorIndex) || overflow)
+        {
+            return;
+        }
+        if (const std::optional<NativeLabel> label = realizeLabel(text, transform))
+        {
+            encodeText(label->origin, label->characterSize, text.string);
+            return;
+        }
+
+        const Glimit *clip = text.clip ? &*text.clip : nullptr;
+        const gks::PolylineVisitor draw = [&](const std::vector<Gpoint> &points)
+        {
+            polyline(points, transform, GLN_SOLID, text.colorIndex, 1, clip);
+        };
+        const bool filled = gks::usesGliFilledFont(text);
+        gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &points)
+        {
+            if (filled)
+            {
+                gks::forEachFillSpan(points, transform, clip, draw);
+            }
+            draw(points);
+        }, filled);
+    }
+
+    bool textExtent(const gks::Text &text, const Gtran &transform, Gextent &extent) const override
+    {
+        const std::optional<NativeLabel> label = realizeLabel(text, transform);
+        extent = label ? label->extent : gks::strokeTextExtent(text, gks::usesGliFilledFont(text));
+        return true;
     }
 
     void setColor(Gint index, const Gcobundl &color) override
@@ -159,8 +292,23 @@ private:
         pending += ':';
     }
 
-    static constexpr Glimit displayBounds{0, gks::hp1350aRaster.x - 1.0f,
-        0, gks::hp1350aRaster.y - 1.0f};
+    void encodeText(const Gipoint &origin, Gint size, std::string_view text)
+    {
+        if (!reserveWords(text.size() + 1))
+        {
+            return;
+        }
+        moveBeam(origin);
+        selectBeam(true);
+        if (queued.characterSize != size)
+        {
+            pending.append("CS").append(std::to_string(size)).append(",:");
+            queued.characterSize = size;
+        }
+        pending.append("TX").append(text).append("\x03:");
+        queued.position.reset();
+    }
+
     std::unique_ptr<gks::TerminalByteSink> sink;
     static constexpr std::size_t memoryWords = 2048;
     std::string pending;
