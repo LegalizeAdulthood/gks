@@ -897,5 +897,51 @@ TEST_F(TestWmf, releasesItsMemoryDcAndSelectedFontOnClose)
 
     EXPECT_EQ(before, GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS));
 }
+TEST_F(TestWmf, encodesAccentBytesAndPadsOddLengthText)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(selectNativeText());
+    Gpoint point{0.125f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "A\351X"));
+    close();
+
+    const std::vector<DecodedRecord> strings = drawingRecords(capture(), META_EXTTEXTOUT);
+    ASSERT_EQ(1u, strings.size());
+    EXPECT_EQ(3u, word(strings[0].parameters, 4));
+    EXPECT_EQ(std::string("A\351X\0", 4), strings[0].parameters.substr(8));
+}
+
+TEST_F(TestWmf, usesStrokesForUnsupportedTextPaths)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(selectNativeText());
+    ASSERT_EQ(GERROR_NONE, gsettextpath(GTP_UP));
+    Gpoint point{0.125f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "WMF"));
+    close();
+
+    const std::string file = capture();
+    EXPECT_TRUE(drawingRecords(file, META_EXTTEXTOUT).empty());
+    EXPECT_FALSE(drawingRecords(file, META_POLYLINE).empty());
+}
+
+TEST_F(TestWmf, keepsUnsupportedControlBytesOutOfNativeText)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(selectNativeText());
+    Gpoint point{0.125f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&point, "A\001B"));
+    close();
+
+    const std::string file = capture();
+    EXPECT_TRUE(drawingRecords(file, META_EXTTEXTOUT).empty());
+    EXPECT_FALSE(drawingRecords(file, META_POLYLINE).empty());
+}
 #endif
 } // namespace

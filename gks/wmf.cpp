@@ -6,6 +6,7 @@
 #include <gks/polyline.h>
 #include <gks/postscript.h>
 #include <gks/postscript_bounds.h>
+#include <gks/stroke_text.h>
 #include <gks/win32_text.h>
 #include <gks/wmf.h>
 #include <gks/wmf_objects.h>
@@ -285,7 +286,8 @@ std::optional<std::wstring> wmfWideText(std::string_view text)
     wide.reserve(text.size());
     for (unsigned char byte : text)
     {
-        if (byte < 32 || byte >= 127)
+        // Latin-1 and Windows-1252 share the printable bytes in these ranges.
+        if (byte < 32 || (byte >= 127 && byte < 160))
         {
             return std::nullopt;
         }
@@ -435,13 +437,17 @@ public:
 
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
+        const Glimit *clip = text.clip ? &*text.clip : nullptr;
         const std::optional<NativeWmfText> layout = nativeText(text, transform);
         if (!layout)
         {
+            const gks::Text stroke = gks::win32StrokeText(text);
+            gks::forEachTextStroke(stroke, [&](const std::vector<Gpoint> &run)
+            {
+                polyline(run, transform, GLN_SOLID, text.colorIndex, 1, clip);
+            });
             return;
         }
-
-        const Glimit *clip = text.clip ? &*text.clip : nullptr;
         const std::optional<Glimit> bounds = clipBounds(transform, clip);
         const Gextent &extent = layout->extent;
         if (!bounds || !gks::epsPolygonBounds(mapPath(
@@ -473,11 +479,7 @@ public:
     bool textExtent(const gks::Text &text, const Gtran &transform, Gextent &extent) const override
     {
         const std::optional<NativeWmfText> layout = nativeText(text, transform);
-        if (!layout)
-        {
-            return false;
-        }
-        extent = layout->extent;
+        extent = layout ? layout->extent : gks::strokeTextExtent(gks::win32StrokeText(text));
         return true;
     }
 
