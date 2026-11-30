@@ -1092,4 +1092,36 @@ TEST_F(TestHp1351aVectors, cachesTheAlternateCharacterSize)
 
     EXPECT_EQ("PE0,:PA20,30;:PE1,:CS8,:TXHP\x03:PE0,:PA80,30;:PE1,:TXHP\x03:", bytes);
 }
+TEST_F(TestHp1351aVectors, declinesAnUnclippableSymbolAtItsDrawingBoundary)
+{
+    const Gpoint center{1014, 50};
+
+    const bool native = display->drawOrientedMarker(center, coordinates, nullptr,
+        GMK_PLUS, 1, 1, 3, {0, 1});
+
+    EXPECT_FALSE(native);
+}
+
+TEST_F(TestHp1351aVectors, combinesTickCodesForTheNativePlusSymbol)
+{
+    const Gpoint center{100, 50};
+
+    ASSERT_TRUE(display->drawOrientedMarker(center, coordinates, nullptr,
+        GMK_PLUS, 1, 1, 3, {0, 1}));
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA100,50;:PE1,:CS0,:TX\x0b\x0c\x03:", bytes);
+}
+
+TEST_F(TestHp1351aVectors, cachesNativeMarkerSizeAfterBeamTravel)
+{
+    ASSERT_TRUE(display->drawOrientedMarker({100, 50}, coordinates, nullptr,
+        GMK_DIAGONAL_CROSS, 1, 1, 3, {0, 1}));
+
+    ASSERT_TRUE(display->drawOrientedMarker({120, 50}, coordinates, nullptr,
+        GMK_DIAGONAL_CROSS, 1, 1, 3, {0, 1}));
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA100,50;:PE1,:CS0,:TX\x0e\x03:PE0,:PA120,50;:PE1,:TX\x0e\x03:", bytes);
+}
 } // namespace

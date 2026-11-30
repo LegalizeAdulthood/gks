@@ -30,9 +30,6 @@ Gipoint nearestEndpoint(const Gpoint &point)
     return {static_cast<Gint>(std::lround(point.x)), static_cast<Gint>(std::lround(point.y))};
 }
 
-constexpr Glimit displayBounds{0, gks::hp1350aRaster.x - 1.0f,
-    0, gks::hp1350aRaster.y - 1.0f};
-
 bool inside(const Gpoint &point, const Glimit &bounds)
 {
     return point.x >= bounds.xmin && point.x <= bounds.xmax
@@ -246,8 +243,8 @@ public:
         const Gpoint upper{center.x + margin, center.y + margin};
         if (!inside(lower, transform.w) || !inside(upper, transform.w)
             || (clip && (!inside(lower, *clip) || !inside(upper, *clip)))
-            || !inside({position.x - radius, position.y - radius}, displayBounds)
-            || !inside({position.x + radius, position.y + radius}, displayBounds))
+            || !inside({position.x - radius, position.y - radius}, bounds)
+            || !inside({position.x + radius, position.y + radius}, bounds))
         {
             return false;
         }
