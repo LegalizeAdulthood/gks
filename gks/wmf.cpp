@@ -128,26 +128,32 @@ public:
     std::optional<Gipoint> rasterSize() const override { return gks::wmfRaster; }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        [[maybe_unused]] Gint lineType, Gint colorIndex,
-        [[maybe_unused]] Gfloat widthScale, const Glimit *clip) override
+        Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
     {
         const std::vector<Gpoint> path = mapPath(points, transform);
         const std::optional<Glimit> bounds = clipBounds(transform, clip);
-        if (!bounds || path.size() < 2 || !gks::epsStrokeBounds(path, GLN_SOLID, 1, *bounds)
-            || !selectClip(*bounds) || !selectPen(PS_SOLID, 1, colorRef(realizedColor(colorIndex))))
+        if (!bounds || path.size() < 2)
         {
             return;
         }
+
+        const Gfloat width = std::isfinite(widthScale) ? std::clamp(widthScale, 1.0f, 64.0f) : 1;
+        const COLORREF color = colorRef(realizedColor(colorIndex));
+        const auto draw = [&](const std::vector<Gpoint> &run)
+        {
+            if (gks::epsStrokeBounds(run, GLN_SOLID, width, *bounds) && selectClip(*bounds)
+                && selectPen(PS_SOLID, coord(width), color))
+            {
+                writePolyline(run);
+            }
+        };
         if (std::all_of(path.begin(), path.end(), fitsPoint))
         {
-            writePolyline(path);
+            gks::forEachDashedPolyline(path, lineType, draw, width);
         }
         else
         {
-            gks::forEachClippedPolyline(path, canvas, [&](const std::vector<Gpoint> &run)
-            {
-                writePolyline(run);
-            });
+            drawOversizedStroke(path, *bounds, lineType, width, draw);
         }
     }
 
@@ -257,26 +263,65 @@ private:
         return objects.select(writer, gks::WmfObjectKind::Pen, META_CREATEPENINDIRECT, pen);
     }
 
+    static void drawOversizedStroke(const std::vector<Gpoint> &path, const Glimit &clip,
+        Gint type, Gfloat width, const gks::PolylineVisitor &draw)
+    {
+        const Glimit padded{clip.xmin - width, clip.xmax + width, clip.ymin - width, clip.ymax + width};
+        if (gks::lineDashPattern(type).size() == 0)
+        {
+            gks::forEachClippedPolyline(path, padded, draw);
+            return;
+        }
+
+        double cycle = 0;
+        for (Gint dash : gks::lineDashPattern(type))
+        {
+            cycle += static_cast<double>(dash) * width;
+        }
+        const auto distance = [](Gpoint first, Gpoint last)
+        {
+            return std::hypot(static_cast<double>(last.x) - first.x, static_cast<double>(last.y) - first.y);
+        };
+        double phase = 0;
+        for (std::size_t i = 1; i < path.size(); ++i)
+        {
+            const Gpoint first = path[i - 1];
+            const Gpoint last = path[i];
+            gks::forEachClippedPolyline({first, last}, padded, [&](const std::vector<Gpoint> &run)
+            {
+                const double offset = phase + std::fmod(distance(first, run.front()), cycle);
+                gks::forEachDashedPolyline(run, type, draw, width, offset);
+            });
+            phase = std::fmod(phase + std::fmod(distance(first, last), cycle), cycle);
+        }
+    }
+
     void writePolyline(const std::vector<Gpoint> &path)
     {
         if (path.size() < 2)
         {
             return;
         }
-        if (path.size() > std::numeric_limits<std::uint16_t>::max()
-            || !std::all_of(path.begin(), path.end(), fitsPoint))
+        if (!std::all_of(path.begin(), path.end(), fitsPoint))
         {
             writer.fail();
             return;
         }
-        std::string payload;
-        gks::appendWmfWord(payload, static_cast<std::uint16_t>(path.size()));
-        for (Gpoint point : path)
+        constexpr std::size_t maxPoints = std::numeric_limits<std::uint16_t>::max();
+        for (std::size_t first = 0; first < path.size() - 1;)
         {
-            gks::appendWmfWord(payload, coord(point.x));
-            gks::appendWmfWord(payload, coord(point.y));
+            const std::size_t count = std::min(maxPoints, path.size() - first);
+            std::string payload;
+            payload.reserve(2 + 4 * count);
+            gks::appendWmfWord(payload, static_cast<std::uint16_t>(count));
+            for (std::size_t i = first; i < first + count; ++i)
+            {
+                gks::appendWmfWord(payload, coord(path[i].x));
+                gks::appendWmfWord(payload, coord(path[i].y));
+            }
+            drawn = writer.append(META_POLYLINE, payload) || drawn;
+            first += count - 1;
         }
-        drawn = writer.append(META_POLYLINE, payload) || drawn;
     }
 
     bool commit()

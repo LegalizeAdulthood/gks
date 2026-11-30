@@ -434,8 +434,9 @@ TEST_F(TestWmf, clipsBeforeNarrowingAnOversizedLine)
 
     const std::vector<DecodedRecord> lines = drawingRecords(capture(), META_POLYLINE);
     ASSERT_EQ(1u, lines.size());
-    EXPECT_EQ(0u, word(lines.front().parameters, 2));
-    EXPECT_EQ(500u, word(lines.front().parameters, 6));
+    const std::string &path = lines.front().parameters;
+    EXPECT_LE(static_cast<std::int16_t>(word(path, 2)), 0);
+    EXPECT_GE(static_cast<std::int16_t>(word(path, 6)), 500);
 }
 
 TEST_F(TestWmf, writesScalableLogicalMappingRecords)
@@ -587,6 +588,63 @@ TEST_F(TestWmf, paintsColorZeroOverTheFrameExtent)
     EXPECT_EQ(RGB(28, 28, 28), dword(brush.front().parameters, 2));
     EXPECT_EQ(501u, word(background.front().parameters, 0));
     EXPECT_EQ(501u, word(background.front().parameters, 2));
+}
+TEST_F(TestWmf, recordsWidthScaledGksDashes)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(2));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.1f, 0.25f}, {0.8f, 0.25f}));
+    close();
+
+    const std::string file = capture();
+    const std::vector<DecodedRecord> lines = drawingRecords(file, META_POLYLINE);
+    const std::vector<DecodedRecord> pens = drawingRecords(file, META_CREATEPENINDIRECT);
+    ASSERT_GE(lines.size(), 2u);
+    ASSERT_EQ(1u, pens.size());
+    EXPECT_EQ(2u, word(pens.front().parameters, 2));
+    EXPECT_EQ(10u, word(lines[0].parameters, 2));
+    EXPECT_EQ(26u, word(lines[0].parameters, 6));
+    EXPECT_EQ(36u, word(lines[1].parameters, 2));
+}
+
+TEST_F(TestWmf, preservesDashPhaseWhenClippingTheStart)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+
+    ASSERT_NO_FATAL_FAILURE(line({-0.1f, 0.25f}, {0.8f, 0.25f}));
+    close();
+
+    const std::vector<DecodedRecord> lines = drawingRecords(capture(), META_POLYLINE);
+    ASSERT_FALSE(lines.empty());
+    EXPECT_EQ(3u, word(lines[0].parameters, 2));
+    EXPECT_EQ(11u, word(lines[0].parameters, 6));
+}
+
+TEST_F(TestWmf, splitsARecordAtASharedEndpoint)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    std::vector<Gpoint> points(65536);
+    for (std::size_t i = 0; i < points.size(); ++i)
+    {
+        points[i] = {i % 2 ? 0.75f : 0.25f, 0.5f};
+    }
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(static_cast<Gint>(points.size()), points.data()));
+    close();
+
+    const std::vector<DecodedRecord> lines = drawingRecords(capture(), META_POLYLINE);
+    ASSERT_EQ(2u, lines.size());
+    EXPECT_EQ(65535u, word(lines[0].parameters, 0));
+    EXPECT_EQ(2u, word(lines[1].parameters, 0));
+    EXPECT_EQ(word(lines[0].parameters, 2 + 65534 * 4), word(lines[1].parameters, 2));
 }
 #endif
 } // namespace

@@ -167,7 +167,7 @@ std::initializer_list<Gint> gks::lineDashPattern(Gint lineType)
 }
 
 void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType,
-    const PolylineVisitor &visit, Gfloat dashScale)
+    const PolylineVisitor &visit, Gfloat dashScale, double dashOffset)
 {
     const std::initializer_list<Gint> pattern = lineDashPattern(lineType);
     if (pattern.size() == 0)
@@ -183,6 +183,22 @@ void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType
     std::vector<Gpoint> run;
     std::size_t phase = 0;
     double remaining = static_cast<double>(pattern.begin()[phase]) * dashScale;
+    if (dashOffset > 0)
+    {
+        double cycle = 0;
+        for (Gint dash : pattern)
+        {
+            cycle += static_cast<double>(dash) * dashScale;
+        }
+        double skip = std::fmod(dashOffset, cycle);
+        while (skip >= remaining)
+        {
+            skip -= remaining;
+            phase = (phase + 1) % pattern.size();
+            remaining = static_cast<double>(pattern.begin()[phase]) * dashScale;
+        }
+        remaining -= skip;
+    }
     for (std::size_t i = 1; i < points.size(); ++i)
     {
         const Gpoint &start = points[i - 1];

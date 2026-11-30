@@ -5086,7 +5086,7 @@ void drawTransformed(GWSState &state, RetainedPolyline &line,
     const Gfloat matrix[2][3], const Gtran &transform)
 {
     transformSegmentPoints(line.points, matrix);
-    if (line.clip)
+    if (line.clip && state.type != GWSTYPE_WMF)
     {
         gks::forEachClippedPolyline(line.points, *line.clip, [&](const std::vector<Gpoint> &path) {
             state.backend->polyline(path, transform, line.lineType, line.colorIndex,
@@ -5406,12 +5406,17 @@ void drawSubmittedEntry(GWSState &state)
 }
 
 template <typename Primitive>
-void dispatchPrimitive(const Primitive &primitive, Gint bundleIndex)
+void dispatchPrimitive(const Primitive &primitive, Gint bundleIndex,
+    bool (*select)(const GWSState &state) = nullptr)
 {
     const PrimitiveBinding binding{g_gksState.asfs, bundleIndex};
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
+        if (select && !select(state))
+        {
+            continue;
+        }
         if (g_openSegment)
         {
             state.primitives.push_back({primitive, g_openSegment, binding, {}, g_gksState.pickIdentifier});
@@ -5430,11 +5435,12 @@ void dispatchPrimitive(const Primitive &primitive, Gint bundleIndex)
     }
 }
 
-void dispatchPolyline(const std::vector<Gpoint> &points, std::optional<Glimit> clip)
+void dispatchPolyline(const std::vector<Gpoint> &points, std::optional<Glimit> clip,
+    bool (*select)(const GWSState &state) = nullptr)
 {
     dispatchPrimitive(RetainedPolyline{points, g_gksState.currentLineType,
         g_gksState.currentLineColorIndex, g_gksState.currentLineWidthScale, clip},
-        g_gksState.currentLineIndex);
+        g_gksState.currentLineIndex, select);
 }
 
 } // namespace
@@ -7124,9 +7130,13 @@ Gint gpolyline(Gint numPoints, Gpoint *points)
         return presentImmediateOutput(GFN_POLYLINE);
     }
 
+    // WMF measures dash phase on the full path before applying its clip.
+    dispatchPolyline(normalized, transform.v,
+        [](const GWSState &state) { return state.type == GWSTYPE_WMF; });
     gks::forEachClippedPolyline(normalized, transform.v, [&](const std::vector<Gpoint> &path)
     {
-        dispatchPolyline(path, transform.v);
+        dispatchPolyline(path, transform.v,
+            [](const GWSState &state) { return state.type != GWSTYPE_WMF; });
     });
     return presentImmediateOutput(GFN_POLYLINE);
 }
