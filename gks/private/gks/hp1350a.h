@@ -14,5 +14,6 @@ Gcobundl realizeHp1350aColor(const Gcobundl &color);
 
 std::unique_ptr<Workstation> openHp1350a(const Gconn *connection);
 std::unique_ptr<Workstation> openHp1351a(const Gconn *connection);
+std::unique_ptr<Workstation> openHp1351aWithSink(std::unique_ptr<TerminalByteSink> sink);
 std::unique_ptr<Workstation> openHp1350aWithSink(std::unique_ptr<TerminalByteSink> sink);
 }

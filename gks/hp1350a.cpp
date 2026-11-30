@@ -133,7 +133,7 @@ public:
         : sink(std::move(sink)), serial(dynamic_cast<gks::Hp1350aSerialSink *>(this->sink.get())),
           model(model) {}
 
-    bool open() { return model == GWSTYPE_HP1351A || write(startup); }
+    bool open() { return write(startup); }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat width, const Glimit *clip) override
@@ -560,5 +560,11 @@ std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
 {
     const std::string_view address = connection ? connection : "";
     return isPlotterCapturePath(address)
-        ? openDisplay(openTerminalByteStream(connection), GWSTYPE_HP1351A) : nullptr;
+        ? openHp1351aWithSink(openTerminalByteStream(connection)) : nullptr;
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp1351aWithSink(
+    std::unique_ptr<TerminalByteSink> sink)
+{
+    return openDisplay(std::move(sink), GWSTYPE_HP1351A);
 }

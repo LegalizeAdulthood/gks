@@ -868,4 +868,60 @@ TEST_F(TestHp1351a, opensAndClosesABinaryCapture)
 
     EXPECT_TRUE(std::ifstream(path, std::ios::binary).is_open());
 }
+TEST_F(TestHp1351a, writesTheDocumentedStartup)
+{
+    ASSERT_NO_FATAL_FAILURE(openDisplay(GWSTYPE_HP1351A));
+
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_EQ(startup, capture());
+}
+
+TEST(TestHp1351aStream, rejectsFailedStartup)
+{
+    std::string bytes;
+    std::unique_ptr<Hp1350aSink> sink = std::make_unique<Hp1350aSink>(bytes);
+    sink->fail = true;
+    sink->limit = 2;
+
+    const std::unique_ptr<gks::Workstation> display = gks::openHp1351aWithSink(std::move(sink));
+
+    EXPECT_FALSE(display);
+}
+
+class TestHp1351aVectors : public testing::Test
+{
+protected:
+    void SetUp() override { open(); }
+
+    void open()
+    {
+        std::unique_ptr<Hp1350aSink> transport = std::make_unique<Hp1350aSink>(bytes);
+        sink = transport.get();
+        display = gks::openHp1351aWithSink(std::move(transport));
+        ASSERT_TRUE(display);
+        bytes.clear();
+    }
+
+    void path(const std::vector<Gpoint> &points, const Glimit *clip = nullptr)
+    {
+        display->polyline(points, coordinates, GLN_SOLID, 1, 1, clip);
+    }
+
+    const Gtran coordinates{{0, 1023, 0, 1023}, {0, 1023, 0, 1023}};
+    std::string bytes;
+    Hp1350aSink *sink = nullptr;
+    std::unique_ptr<gks::Workstation> display;
+};
+
+TEST_F(TestHp1351aVectors, terminatesTextAfterTheEtxByte)
+{
+    const gks::Text label{{10, 10}, {12, 0}, {0, 12}, "A:B", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    display->drawText(label, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA10,10;:PE1,:CS0,:TXA:B\x03:", bytes);
+}
 } // namespace
