@@ -116,6 +116,12 @@ if(GKS_ENABLE_SVG_PNG)
     target_link_libraries(gks PRIVATE PNG::PNG)
 endif()
 
+if(GKS_ENABLE_CGM)
+    target_sources(gks PRIVATE cgm.cpp private/gks/cgm.h)
+    set_source_files_properties(gks.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_CGM)
+    target_link_libraries(gks PRIVATE cgm::cgm)
+endif()
+
 add_library(gks-error gkserror.cpp)
 target_link_libraries(gks-error PUBLIC gks)
 target_folder(gks-error "Libraries")

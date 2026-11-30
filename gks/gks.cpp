@@ -34,6 +34,9 @@
 #include <gks/tek4207.h>
 #include <gks/polyline.h>
 
+#ifdef GKS_HAVE_CGM
+#include <gks/cgm.h>
+#endif
 #ifdef GKS_HAVE_X11
 #include <gks/x11_workstation.h>
 #endif
@@ -1017,6 +1020,10 @@ static const WorkstationType g_workstationTypes[] =
     win32WorkstationType(),
     wmfWorkstationType(),
 #endif
+#ifdef GKS_HAVE_CGM
+    metafileWorkstationType(GWSTYPE_CGM_BINARY, GMO, gks::openCgmBinary),
+    metafileWorkstationType(GWSTYPE_CGM_CLEAR_TEXT, GMO, gks::openCgmClearText),
+#endif
 };
 
 using gks::RetainedPolyline;
@@ -1315,7 +1322,7 @@ const T &selectBundle(const T (&bundles)[Count], Gint index)
 
 Glnbundl realizeLineBundle(const WorkstationType &type, Glnbundl bundle)
 {
-    if (type.category == GMO)
+    if (type.id == GWSTYPE_GKSM_OUTPUT)
     {
         return bundle;
     }
@@ -1430,15 +1437,15 @@ static bool isWiss(const GWSState &state)
     return state.type == GWSTYPE_WISS;
 }
 
-bool isMetafileOutput(const GWSState &state)
+bool recordsGksm(const GWSState &state)
 {
-    return findWorkstationType(state.type)->category == GMO;
+    return state.type == GWSTYPE_GKSM_OUTPUT;
 }
 
 template<typename... Values>
 bool recordMetafile(GWSState &state, gks::MetafileItem type, Values... values)
 {
-    return !isMetafileOutput(state) || gks::writeMetafileValues(*state.backend, type, values...);
+    return !recordsGksm(state) || gks::writeMetafileValues(*state.backend, type, values...);
 }
 
 template<typename... Values>
@@ -1638,7 +1645,7 @@ Gint gwritegksm(Gint wsId, Gint type, Gint length, const Gchar *data)
         return reportError(GERROR_WS_NOT_ACTIVE, function, g_errFile);
     }
     GWSState &state = *findWorkstation(wsId);
-    if (!isMetafileOutput(state))
+    if (!recordsGksm(state))
     {
         return reportError(GERROR_WS_NOT_MO, function, g_errFile);
     }
@@ -2990,7 +2997,7 @@ void drawSegmentHighlights(GWSState &state, const Gtran &transform);
 
 bool regenerateWorkstation(GWSState &state, bool segmentsOnly)
 {
-    if (isMetafileOutput(state) || isWiss(state))
+    if (recordsGksm(state) || isWiss(state))
     {
         return true;
     }
@@ -4381,7 +4388,7 @@ static bool recordBundle(GWSState &state, Gint index, const Gflbundl &bundle)
 
 static bool recordPattern(GWSState &state, Gint index, const gks::IndexedPattern &pattern)
 {
-    if (!isMetafileOutput(state))
+    if (!recordsGksm(state))
     {
         return true;
     }
@@ -5278,7 +5285,7 @@ PrimitiveTransform picturePlacement(const PictureEntry &entry)
 
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform)
 {
-    if (isMetafileOutput(state))
+    if (recordsGksm(state))
     {
         gks::writeMetafilePrimitive(*state.backend, entry.primitive, entry.binding, entry.placement,
             entry.pickIdentifier);
@@ -5416,7 +5423,7 @@ void drawSubmittedEntry(GWSState &state)
         return;
     }
     const PictureEntry &entry = state.primitives.back();
-    if (entry.segment && entry.segment->attributes.vis == GVISIBLE && !isMetafileOutput(state))
+    if (entry.segment && entry.segment->attributes.vis == GVISIBLE && !recordsGksm(state))
     {
         const Gsegattr &attributes = entry.segment->attributes;
         // Replaying is conservative because strokes and glyphs can extend
