@@ -174,7 +174,7 @@ public:
 
     void cellArray(const gks::CellArray &array, const Gtran &transform) override
     {
-        gks::plotIndexedCells(array, transform, gks::hp1350aRaster, 1,
+        gks::plotIndexedCells(array, transform, raster, 1,
             [&](const std::vector<Gpoint> &span, [[maybe_unused]] Gint color) { encodePath(span); },
             [&](Gpoint point, [[maybe_unused]] Gint color) { encodePath({point, point}); },
             [&](Gint index) { return isLit(index) ? 1 : 0; });
@@ -198,7 +198,11 @@ public:
         if (area.interior == GSOLID)
         {
             gks::forEachPlotterFillSpan(area, transform, 1,
-                [&](const std::vector<Gpoint> &span) { encodePath(span); });
+                [&](const std::vector<Gpoint> &span)
+                {
+                    gks::forEachClippedPolyline(span, bounds,
+                        [&](const std::vector<Gpoint> &visible) { encodePath(visible); });
+                });
             return;
         }
         const Glimit *clip = area.clip ? &*area.clip : nullptr;
@@ -400,9 +404,13 @@ private:
     void encodePatternSpan(const std::vector<Gpoint> &span, const gks::RasterPattern &grid,
         const gks::IndexedPattern &pattern)
     {
-        const Gint left = static_cast<Gint>(std::ceil(span.front().x));
-        const Gint right = static_cast<Gint>(std::floor(span.back().x));
+        const Gint left = static_cast<Gint>(std::ceil(std::max(bounds.xmin, span.front().x)));
+        const Gint right = static_cast<Gint>(std::floor(std::min(bounds.xmax, span.back().x)));
         const Gint y = std::lround(span.front().y);
+        if (y < bounds.ymin || y > bounds.ymax)
+        {
+            return;
+        }
         const auto wrap = [](Gint value, Gint period) { return (value % period + period) % period; };
         const Gint row = wrap(-y - grid.yOrigin, grid.height);
         const auto litAt = [&](Gint column)

@@ -1124,4 +1124,58 @@ TEST_F(TestHp1351aVectors, cachesNativeMarkerSizeAfterBeamTravel)
 
     EXPECT_EQ("PE0,:PA100,50;:PE1,:CS0,:TX\x0e\x03:PE0,:PA120,50;:PE1,:TX\x0e\x03:", bytes);
 }
+TEST_F(TestHp1351aVectors, clipsSolidFillSpansToThe1351aDrawingArea)
+{
+    const gks::FillArea area{{{1017, 1017}, {1023, 1017}, {1023, 1023}, {1017, 1023}},
+        {}, GSOLID, 1, 1, {}, {}, {}, {}};
+
+    display->fillArea(area, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_NE(std::string::npos, bytes.find("1020,1020;"));
+    EXPECT_EQ(std::string::npos, bytes.find("1021"));
+    EXPECT_EQ(std::string::npos, bytes.find("1022"));
+    EXPECT_EQ(std::string::npos, bytes.find("1023"));
+}
+
+TEST_F(TestHp1351aVectors, clipsCellRunsToItsOwnRaster)
+{
+    const gks::CellArray array{{{1017, 1023}, {1023, 1019}}, {1, 1}, 1, {1}, {}};
+
+    display->cellArray(array, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_NE(std::string::npos, bytes.find("1020,1020;"));
+    EXPECT_EQ(std::string::npos, bytes.find("1021"));
+    EXPECT_EQ(std::string::npos, bytes.find("1022"));
+    EXPECT_EQ(std::string::npos, bytes.find("1023"));
+}
+
+TEST_F(TestHp1351aVectors, clipsIndexedPatternRunsToItsOwnRaster)
+{
+    const std::shared_ptr<gks::IndexedPattern> pattern =
+        std::make_shared<gks::IndexedPattern>(gks::IndexedPattern{{1, 1}, {1}});
+    const gks::FillArea area{{{1017, 1017}, {1023, 1017}, {1023, 1023}, {1017, 1023}},
+        {}, GPATTERN, 1, 1, {4, 0}, {0, 1}, {1017, 1017}, pattern};
+
+    display->fillArea(area, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_NE(std::string::npos, bytes.find("1020,1020;"));
+    EXPECT_EQ(std::string::npos, bytes.find("1021"));
+    EXPECT_EQ(std::string::npos, bytes.find("1022"));
+    EXPECT_EQ(std::string::npos, bytes.find("1023"));
+}
+
+TEST_F(TestHp1351aVectors, rejectsAFrameWhoseFillSpansExceedMemory)
+{
+    path(frameEndpoints(8191));
+    const gks::FillArea area{{{10, 10}, {14, 10}, {14, 12}, {10, 12}},
+        {}, GHOLLOW, 1, 1, {}, {}, {}, {}};
+    display->fillArea(area, coordinates);
+
+    EXPECT_FALSE(display->update());
+
+    EXPECT_TRUE(bytes.empty());
+}
 } // namespace
