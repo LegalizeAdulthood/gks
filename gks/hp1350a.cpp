@@ -287,6 +287,21 @@ public:
         return true;
     }
 
+    gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
+    {
+        const std::size_t start = static_cast<std::size_t>(first);
+        if (start > lit.size() || count > lit.size() - start)
+        {
+            return gks::ColorRead::Unavailable;
+        }
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const Gfloat channel = lit[start + index] ? 1.0f : 0.0f;
+            colors[index] = {channel, channel, channel};
+        }
+        return gks::ColorRead::Complete;
+    }
+
     void setColor(Gint index, const Gcobundl &color) override
     {
         if (index > 0 && index < static_cast<Gint>(lit.size()))

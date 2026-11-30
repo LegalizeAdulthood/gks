@@ -174,6 +174,15 @@ protected:
         display->polyline(points, coordinates, GLN_SOLID, 1, 1, clip);
     }
 
+    void queueTwoWordPaths(std::size_t count)
+    {
+        const std::vector<Gpoint> line{{1, 1}, {2, 2}};
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            path(line);
+        }
+    }
+
     const gks::Text label{{390, 440}, {48, 0}, {0, 48}, "1350A", {},
         {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
     const Gtran coordinates{{0, 1022, 0, 1023}, {0, 1022, 0, 1023}};
@@ -204,10 +213,7 @@ INSTANTIATE_TEST_SUITE_P(PathWords, TestHp1350aCapacity, testing::Values(2047u, 
 
 TEST_F(TestHp1350aVectors, rejectsAnUpdateThatWouldWrapMemory)
 {
-    for (std::size_t i = 0; i < 1024; ++i)
-    {
-        path({{1, 1}, {2, 2}});
-    }
+    queueTwoWordPaths(1024);
     ASSERT_TRUE(display->update());
     bytes.clear();
     path({{3, 3}, {4, 4}});
@@ -219,10 +225,7 @@ TEST_F(TestHp1350aVectors, rejectsAnUpdateThatWouldWrapMemory)
 
 TEST_F(TestHp1350aVectors, reclaimsAllWordsOfARejectedUpdate)
 {
-    for (std::size_t i = 0; i < 1025; ++i)
-    {
-        path({{1, 1}, {2, 2}});
-    }
+    queueTwoWordPaths(1025);
     ASSERT_FALSE(display->update());
     path({{3, 3}, {4, 4}});
 
@@ -279,10 +282,7 @@ TEST_F(TestHp1350aVectors, rendersDashesWithBeamOffGaps)
 
 TEST_F(TestHp1350aVectors, budgetsTheExtraEndpointsOfAWideStroke)
 {
-    for (std::size_t i = 0; i < 1023; ++i)
-    {
-        path({{1, 1}, {2, 2}});
-    }
+    queueTwoWordPaths(1023);
     ASSERT_TRUE(display->update());
     bytes.clear();
     display->polyline({{4, 10}, {20, 10}}, coordinates, GLN_SOLID, 1, 4, nullptr);
@@ -412,10 +412,7 @@ TEST_F(TestHp1350aVectors, fallsBackForTextWithAnUnsupportedExpansion)
 
 TEST_F(TestHp1350aVectors, budgetsEveryNativeTextCharacter)
 {
-    for (std::size_t i = 0; i < 1022; ++i)
-    {
-        path({{1, 1}, {2, 2}});
-    }
+    queueTwoWordPaths(1022);
     ASSERT_TRUE(display->update());
     bytes.clear();
     display->drawText(label, coordinates);
@@ -495,10 +492,7 @@ TEST_F(TestHp1350aVectors, drawsOnlyTheLitPatternRuns)
 
 TEST_F(TestHp1350aVectors, rejectsAnOversizedFillBeforeSendingItsSpans)
 {
-    for (std::size_t i = 0; i < 1023; ++i)
-    {
-        path({{1, 1}, {2, 2}});
-    }
+    queueTwoWordPaths(1023);
     ASSERT_TRUE(display->update());
     bytes.clear();
     const gks::FillArea area{{{10, 10}, {14, 10}, {14, 12}, {10, 12}},
@@ -523,10 +517,7 @@ TEST_F(TestHp1350aVectors, rendersTheClippedForegroundCellRun)
 
 TEST_F(TestHp1350aVectors, rejectsAnOversizedCellArrayUpdate)
 {
-    for (std::size_t i = 0; i < 1023; ++i)
-    {
-        path({{1, 1}, {2, 2}});
-    }
+    queueTwoWordPaths(1023);
     ASSERT_TRUE(display->update());
     bytes.clear();
     const gks::CellArray array{{{10, 13}, {18, 10}}, {1, 1}, 1, {1}, {}};
@@ -549,10 +540,7 @@ TEST_F(TestHp1350a, pixelInquiryReportsUnavailableReadback)
 }
 TEST_F(TestHp1350aVectors, clearsTheDisplayAndReclaimsItsMemory)
 {
-    for (std::size_t i = 0; i < 1024; ++i)
-    {
-        path({{1, 1}, {2, 2}});
-    }
+    queueTwoWordPaths(1024);
     ASSERT_TRUE(display->update());
     bytes.clear();
 
@@ -730,5 +718,93 @@ TEST_F(TestHp1350a, rejectsSerialWithoutAPort)
     const Gint status = gopenws(wsId, address.c_str(), GWSTYPE_HP1350A);
 
     EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
+}
+TEST_F(TestHp1350a, realizesTheFixedUnlitBackground)
+{
+    ASSERT_NO_FATAL_FAILURE(openDisplay());
+    Gcobundl requested{1, 1, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &requested));
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 0, GREALIZED, &realized));
+
+    EXPECT_EQ(0, realized.red);
+    EXPECT_EQ(0, realized.green);
+    EXPECT_EQ(0, realized.blue);
+}
+
+TEST_F(TestHp1350a, encodesAMixedDisplayThroughPublicGks)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Glimit viewport{0, 1000, 0, 1000};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    Gtxfp nativeFont{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&nativeFont));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.048f));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    Gpoint triangle[]{{0, 0}, {0.5f, 0.5f}, {1, 0}, {0, 0}};
+    Gpoint title{0.390f, 0.440f};
+    Gpoint marker{0.700f, 0.300f};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(4, triangle));
+    ASSERT_EQ(GERROR_NONE, gtext(&title, "1350A"));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &marker));
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_EQ(std::string(startup) + "PE0,:PA0,0;:PE1,:PA500,500;1000,0;0,0;:"
+        "PE0,:PA390,440;:PE1,:CS2,:TX1350A\x03:"
+        "PE0,:PA700,300;:PE1,:CS0,:TX\x0b\x0c\x03:", capture());
+}
+
+TEST_F(TestHp1350a, defersOutputUntilTheWorkstationIsUpdated)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    Gpoint line[]{{0.1f, 0.2f}, {0.3f, 0.4f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+
+    EXPECT_EQ(startup, capture());
+}
+
+TEST_F(TestHp1350a, deliversDeferredOutputDuringAnExplicitUpdate)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    Gpoint line[]{{0.1f, 0.2f}, {0.3f, 0.4f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ(std::string(startup) + "PE0,:PA10,20;:PE1,:PA30,40;:", capture());
+}
+
+TEST_F(TestHp1350a, replaysVisibleSegmentsInPriorityOrder)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint first[]{{0.1f, 0.1f}, {0.2f, 0.2f}};
+    Gpoint second[]{{0.3f, 0.3f}, {0.4f, 0.4f}};
+    Gpoint hidden[]{{0.5f, 0.5f}, {0.6f, 0.6f}};
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, first));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(2));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, second));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(3));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, hidden));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetsegpri(1, 1));
+    ASSERT_EQ(GERROR_NONE, gsetsegpri(2, 0));
+    ASSERT_EQ(GERROR_NONE, gsetvis(3, GINVISIBLE));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    const std::string commands = capture();
+    const std::size_t reload = commands.rfind("BM:EM:");
+    ASSERT_NE(std::string::npos, reload);
+    EXPECT_EQ("BM:EM:PE0,:PA30,30;:PE1,:PA40,40;:"
+        "PE0,:PA10,10;:PE1,:PA20,20;:UM:", commands.substr(reload));
 }
 } // namespace
