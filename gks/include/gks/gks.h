@@ -58,6 +58,7 @@ typedef Gint Gwstype;
 #define GWSTYPE_PDF 285
 #define GWSTYPE_SVG 286
 #define GWSTYPE_WMF 287
+#define GWSTYPE_HP1350A 288
 #define GWSTYPE_GKSM_INPUT 9
 #define GWSTYPE_GKSM_OUTPUT 10
 #define GWSTYPE_WISS 11

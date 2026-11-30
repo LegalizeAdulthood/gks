@@ -4,6 +4,8 @@ add_library(gks
     aed512.cpp
     private/gks/aed512.h
     character_terminal.cpp
+    hp1350a.cpp
+    private/gks/hp1350a.h
     hp2393a.cpp
     hp2623a.cpp
     hp2648a.cpp

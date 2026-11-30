@@ -1,3 +1,4 @@
+#include <gks/hp1350a.h>
 #include <gks/hp2393a.h>
 #include <gks/hp2397a.h>
 #include <gks/hp2623a.h>
@@ -768,6 +769,17 @@ WorkstationType wmfWorkstationType()
 }
 #endif
 
+WorkstationType hp1350aWorkstationType()
+{
+    constexpr Gipoint size = gks::hp1350aRaster;
+    WorkstationType type = polylineWorkstation(GWSTYPE_HP1350A, size.x, size.y, gks::openHp1350a);
+    type.category = GOUTPUT;
+    type.classification = GVECTOR;
+    type.inputDevices = {};
+    type.description.markerFacilities = {};
+    return type;
+}
+
 WorkstationType tek4663WorkstationType()
 {
     constexpr Gipoint size = gks::tek4663Raster;
@@ -922,6 +934,7 @@ static const WorkstationType g_workstationTypes[] =
     postScriptWorkstationType(GWSTYPE_EPS, gks::openEps),
     postScriptWorkstationType(GWSTYPE_PDF, gks::openPdf),
     svgWorkstationType(),
+    hp1350aWorkstationType(),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
