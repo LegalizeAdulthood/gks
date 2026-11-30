@@ -1006,4 +1006,48 @@ TEST_F(TestHp1351aVectors, retainsTheLastWordWhenAnAppendWouldOverflow)
 
     EXPECT_EQ("PA200,20;:", bytes);
 }
+class TestHp1351aLabel : public TestHp1351aVectors,
+    public testing::WithParamInterface<Gint>
+{};
+
+TEST_P(TestHp1351aLabel, selectsTheDocumentedSizeAndRotation)
+{
+    const Gint size = GetParam();
+    const Gfloat height = 12.0f * (1 << (size % 4));
+    const Gpoint base = size < 4 ? Gpoint{height, 0} : Gpoint{0, height};
+    const Gpoint up = size < 4 ? Gpoint{0, height} : Gpoint{-height, 0};
+    const gks::Text label{{390, 175}, base, up, "1351A", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    display->drawText(label, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA390,175;:PE1,:CS" + std::to_string(size) + ",:TX1351A\x03:", bytes);
+}
+
+INSTANTIATE_TEST_SUITE_P(StandardSizes, TestHp1351aLabel, testing::Range(0, 8));
+
+TEST_F(TestHp1351aVectors, usesStrokeTextWhenTheNativeAdvanceExceedsTheDrawingArea)
+{
+    const gks::Text label{{1010, 30}, {12, 0}, {0, 12}, "A", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    display->drawText(label, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_NE(std::string::npos, bytes.find("PA"));
+    EXPECT_EQ(std::string::npos, bytes.find("TX"));
+}
+
+TEST_F(TestHp1351aVectors, reportsTheExtentOfTheSelectedNativeLabel)
+{
+    const gks::Text label{{390, 175}, {48, 0}, {0, 48}, "1351A", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+    Gextent extent{};
+
+    ASSERT_TRUE(display->textExtent(label, coordinates, extent));
+
+    EXPECT_FLOAT_EQ(630, extent.concat.x);
+    EXPECT_FLOAT_EQ(175, extent.concat.y);
+}
 } // namespace

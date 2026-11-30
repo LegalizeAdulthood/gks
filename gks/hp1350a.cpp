@@ -79,7 +79,8 @@ bool matchesNativeGlyph(char value)
         || (value >= 'a' && value <= 'z') || punctuation.find(value) != std::string_view::npos;
 }
 
-std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &transform)
+std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &transform,
+    const Glimit &bounds)
 {
     if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
         || (text.alignment.ver != GAV_BOTTOM && text.alignment.ver != GAV_BASE
@@ -116,7 +117,7 @@ std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &tran
         const Gpoint &point = device[index];
         corners[index] = {transform.w.xmin + (point.x - transform.v.xmin) / scale,
             transform.w.ymin + (point.y - transform.v.ymin) / scale};
-        if (!inside(point, displayBounds) || !inside(corners[index], transform.w)
+        if (!inside(point, bounds) || !inside(corners[index], transform.w)
             || (text.clip && !inside(corners[index], *text.clip)))
         {
             return std::nullopt;
@@ -261,7 +262,7 @@ public:
         {
             return;
         }
-        if (const std::optional<NativeLabel> label = realizeLabel(text, transform))
+        if (const std::optional<NativeLabel> label = realizeLabel(text, transform, bounds))
         {
             encodeText(label->origin, label->characterSize, text.string);
             return;
@@ -285,7 +286,7 @@ public:
 
     bool textExtent(const gks::Text &text, const Gtran &transform, Gextent &extent) const override
     {
-        const std::optional<NativeLabel> label = realizeLabel(text, transform);
+        const std::optional<NativeLabel> label = realizeLabel(text, transform, bounds);
         extent = label ? label->extent : gks::strokeTextExtent(text, gks::usesGliFilledFont(text));
         return true;
     }
