@@ -126,13 +126,14 @@ std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &tran
         {corners[1], corners[0], corners[1], corners[2], corners[3]}};
 }
 
-class Hp1350a : public gks::Workstation
+class HpVectorDisplay : public gks::Workstation
 {
 public:
-    explicit Hp1350a(std::unique_ptr<gks::TerminalByteSink> sink)
-        : sink(std::move(sink)), serial(dynamic_cast<gks::Hp1350aSerialSink *>(this->sink.get())) {}
+    HpVectorDisplay(std::unique_ptr<gks::TerminalByteSink> sink, Gwstype model)
+        : sink(std::move(sink)), serial(dynamic_cast<gks::Hp1350aSerialSink *>(this->sink.get())),
+          model(model) {}
 
-    bool open() { return write(startup); }
+    bool open() { return model == GWSTYPE_HP1351A || write(startup); }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat width, const Glimit *clip) override
@@ -507,6 +508,7 @@ private:
 
     std::unique_ptr<gks::TerminalByteSink> sink;
     gks::Hp1350aSerialSink *serial;
+    Gwstype model;
     static constexpr std::size_t memoryWords = 2048;
     std::string pending;
     std::string displayedCommands;
@@ -517,6 +519,16 @@ private:
     bool replacing = false;
     bool deviceStateLost = false;
 };
+
+std::unique_ptr<gks::Workstation> openDisplay(std::unique_ptr<gks::TerminalByteSink> sink, Gwstype model)
+{
+    if (!sink)
+    {
+        return nullptr;
+    }
+    std::unique_ptr<HpVectorDisplay> display = std::make_unique<HpVectorDisplay>(std::move(sink), model);
+    return display->open() ? std::move(display) : nullptr;
+}
 }
 
 Gcobundl gks::realizeHp1350aColor(const Gcobundl &color)
@@ -541,10 +553,12 @@ std::unique_ptr<gks::Workstation> gks::openHp1350a(const Gconn *connection)
 std::unique_ptr<gks::Workstation> gks::openHp1350aWithSink(
     std::unique_ptr<TerminalByteSink> sink)
 {
-    if (!sink)
-    {
-        return nullptr;
-    }
-    std::unique_ptr<Hp1350a> display = std::make_unique<Hp1350a>(std::move(sink));
-    return display->open() ? std::move(display) : nullptr;
+    return openDisplay(std::move(sink), GWSTYPE_HP1350A);
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
+{
+    const std::string_view address = connection ? connection : "";
+    return isPlotterCapturePath(address)
+        ? openDisplay(openTerminalByteStream(connection), GWSTYPE_HP1351A) : nullptr;
 }

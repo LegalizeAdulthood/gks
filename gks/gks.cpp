@@ -769,10 +769,9 @@ WorkstationType wmfWorkstationType()
 }
 #endif
 
-WorkstationType hp1350aWorkstationType()
+WorkstationType hpVectorWorkstationType(Gwstype id, Gipoint size, gks::WorkstationFactory open)
 {
-    constexpr Gipoint size = gks::hp1350aRaster;
-    WorkstationType type = polylineWorkstation(GWSTYPE_HP1350A, size.x, size.y, gks::openHp1350a);
+    WorkstationType type = polylineWorkstation(id, size.x, size.y, std::move(open));
     type.category = GOUTPUT;
     type.classification = GVECTOR;
     type.inputDevices = {};
@@ -941,7 +940,8 @@ static const WorkstationType g_workstationTypes[] =
     postScriptWorkstationType(GWSTYPE_EPS, gks::openEps),
     postScriptWorkstationType(GWSTYPE_PDF, gks::openPdf),
     svgWorkstationType(),
-    hp1350aWorkstationType(),
+    hpVectorWorkstationType(GWSTYPE_HP1350A, gks::hp1350aRaster, gks::openHp1350a),
+    hpVectorWorkstationType(GWSTYPE_HP1351A, gks::hp1351aRaster, gks::openHp1351a),
     tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,

@@ -17,9 +17,9 @@ namespace
 class TestHp1350a : public TestGKSOpen
 {
 protected:
-    void openDisplay()
+    void openDisplay(Gwstype type = GWSTYPE_HP1350A)
     {
-        const Gint result = gopenws(wsId, path.c_str(), GWSTYPE_HP1350A);
+        const Gint result = gopenws(wsId, path.c_str(), type);
         opened = result == GERROR_NONE;
         ASSERT_EQ(GERROR_NONE, result);
     }
@@ -806,5 +806,66 @@ TEST_F(TestHp1350a, replaysVisibleSegmentsInPriorityOrder)
     ASSERT_NE(std::string::npos, reload);
     EXPECT_EQ("BM:EM:PE0,:PA30,30;:PE1,:PA40,40;:"
         "PE0,:PA10,10;:PE1,:PA20,20;:UM:", commands.substr(reload));
+}
+class TestHp1351a : public TestHp1350a {};
+
+TEST_F(TestHp1351a, isOutputOnly)
+{
+    Gwscat category{};
+
+    ASSERT_EQ(GERROR_NONE, ginqwscategory(GWSTYPE_HP1351A, &category));
+
+    EXPECT_EQ(GOUTPUT, category);
+}
+
+TEST_F(TestHp1351a, isVector)
+{
+    Gwsclass classification{};
+
+    ASSERT_EQ(GERROR_NONE, ginqwsclass(GWSTYPE_HP1351A, &classification));
+
+    EXPECT_EQ(GVECTOR, classification);
+}
+
+TEST_F(TestHp1351a, hasNoInputDevices)
+{
+    Gnumdev input{};
+
+    const Gint status = ginqnumavailinput(GWSTYPE_HP1351A, &input);
+
+    EXPECT_EQ(GERROR_WS_NOT_INPUT_OUTIN, status);
+}
+
+TEST_F(TestHp1351a, hasNoPixelReadback)
+{
+    ASSERT_NO_FATAL_FAILURE(openDisplay(GWSTYPE_HP1351A));
+    const Gpoint point{0.5f, 0.5f};
+    Gint color = 0;
+
+    const Gint status = ginqpixel(wsId, &point, &color);
+
+    EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, status);
+}
+
+TEST_F(TestHp1351a, usesTheProgrammingManualDrawingArea)
+{
+    ASSERT_NO_FATAL_FAILURE(openDisplay(GWSTYPE_HP1351A));
+    Gwsti transform{};
+
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wsId, &transform));
+
+    EXPECT_EQ(0, transform.current.v.xmin);
+    EXPECT_EQ(1020, transform.current.v.xmax);
+    EXPECT_EQ(0, transform.current.v.ymin);
+    EXPECT_EQ(1020, transform.current.v.ymax);
+}
+
+TEST_F(TestHp1351a, opensAndClosesABinaryCapture)
+{
+    ASSERT_NO_FATAL_FAILURE(openDisplay(GWSTYPE_HP1351A));
+
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_TRUE(std::ifstream(path, std::ios::binary).is_open());
 }
 } // namespace
