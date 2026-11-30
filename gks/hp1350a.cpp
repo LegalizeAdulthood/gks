@@ -4,12 +4,11 @@
 #include <gks/hp1350a_serial.h>
 #include <gks/plotter_capture.h>
 #include <gks/plotter_raster.h>
-
-#include <array>
 #include <gks/polyline.h>
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -516,9 +515,13 @@ private:
 
     Gint quantize(const Gcobundl &color) const
     {
-        const Gfloat luminance = std::clamp((color.red + color.green + color.blue) / 3.0f,
+        if (options.intensity == gks::Hp1351aIntensity::Monochrome)
+        {
+            return gks::realizeHp1350aColor(color).red != 0 ? 1 : 0;
+        }
+        const Gfloat average = std::clamp((color.red + color.green + color.blue) / 3.0f,
             0.0f, 1.0f);
-        return static_cast<Gint>(std::lround(luminance * maxLevel()));
+        return static_cast<Gint>(std::lround(average * maxLevel()));
     }
 
     Gcobundl gray(Gint level) const
@@ -718,7 +721,14 @@ std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
         const std::string_view option = address.substr(0, delimiter);
         if (option.substr(0, 4) == "rom=")
         {
-            options.rom = option == "rom=ascii" ? Hp1351aRom::AlternateAscii : Hp1351aRom::Unknown;
+            if (option == "rom=standard")
+            {
+                options.rom = Hp1351aRom::Standard;
+            }
+            else
+            {
+                options.rom = option == "rom=ascii" ? Hp1351aRom::AlternateAscii : Hp1351aRom::Unknown;
+            }
         }
         else if (option == "intensity=binary-z")
         {

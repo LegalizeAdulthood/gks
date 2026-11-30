@@ -17,16 +17,17 @@ namespace
 class TestHp1350a : public TestGKSOpen
 {
 protected:
-    void openDisplay(Gwstype type = GWSTYPE_HP1350A)
+    void openDisplay(Gwstype type = GWSTYPE_HP1350A, std::string_view options = {})
     {
-        const Gint result = gopenws(wsId, path.c_str(), type);
+        const std::string connection = std::string(options) + path;
+        const Gint result = gopenws(wsId, connection.c_str(), type);
         opened = result == GERROR_NONE;
         ASSERT_EQ(GERROR_NONE, result);
     }
 
-    void beginDrawing()
+    void beginDrawing(Gwstype type = GWSTYPE_HP1350A, std::string_view options = {})
     {
-        ASSERT_NO_FATAL_FAILURE(openDisplay());
+        ASSERT_NO_FATAL_FAILURE(openDisplay(type, options));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
         active = true;
         Glimit viewport{0, 100, 0, 100};
@@ -62,8 +63,8 @@ protected:
     }
 
     static constexpr Gint wsId = 42;
-    const std::string path = std::string("hp1350a-")
-        + testing::UnitTest::GetInstance()->current_test_info()->name() + ".dat";
+    const std::string path = std::string(testing::UnitTest::GetInstance()->current_test_info()->test_suite_name())
+        + "-" + testing::UnitTest::GetInstance()->current_test_info()->name() + ".dat";
     bool opened = false;
     bool active = false;
 };
@@ -1477,5 +1478,85 @@ TEST(TestHp1351aSerial, preservesEmbeddedTextDelimitersAndEtx)
 
     EXPECT_EQ("TXA:BM:Z\x03:UM:", sink.output);
     EXPECT_EQ(1, std::count(sink.events.begin(), sink.events.end(), "drain"));
+}
+TEST_F(TestHp1351a, drawsTheServiceExampleWithTheExplicitStandardRom)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing(GWSTYPE_HP1351A, "rom=standard:"));
+    Glimit viewport{0, 1000, 0, 1000};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.048f));
+    Gpoint points[]{{0.3f, 0.3f}, {0.5f, 0.7f}, {0.7f, 0.3f}, {0.3f, 0.3f}};
+    Gpoint origin{0.390f, 0.175f};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(4, points));
+    ASSERT_EQ(GERROR_NONE, gtext(&origin, "1351A"));
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_EQ(std::string(startup) + "PE0,:PA300,300;:PE1,:PA500,700;700,300;300,300;:"
+        "PE0,:PA390,175;:PE1,:CS2,:TX1351A\x03:", capture());
+}
+
+TEST_F(TestHp1351a, deliversDeferredVectorsOnExplicitUpdate)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing(GWSTYPE_HP1351A));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    Gpoint line[]{{0.1f, 0.2f}, {0.3f, 0.4f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(startup, capture());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ(std::string(startup) + "PE0,:PA10,20;:PE1,:PA30,40;:", capture());
+}
+
+TEST_F(TestHp1351a, regeneratesWhenTheRealizedGrayLevelChanges)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing(GWSTYPE_HP1351A, "intensity=binary-z:"));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    Gpoint line[]{{0.1f, 0.2f}, {0.3f, 0.4f}};
+    Gcobundl initial{0.55f, 0.55f, 0.55f};
+    Gcobundl brighter{0.80f, 0.80f, 0.80f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &initial));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &brighter));
+
+    EXPECT_EQ(std::string(startup) + "WX3,:PE0,:PA10,20;:PE1,:PA30,40;:"
+        "BM:EM:EX:SX:WX1,:PE0,:PA10,20;:PE1,:PA30,40;:UM:", capture());
+}
+
+TEST_F(TestHp1351a, keepsOpenedHpModelsOnIndependentColorScales)
+{
+    ASSERT_NO_FATAL_FAILURE(openDisplay(GWSTYPE_HP1351A, "intensity=binary-z:"));
+    struct OtherDisplay
+    {
+        Gint id;
+        std::string path;
+        bool opened = false;
+        ~OtherDisplay()
+        {
+            if (opened)
+            {
+                gclosews(id);
+            }
+            std::error_code error;
+            std::filesystem::remove(path, error);
+        }
+    } other{43, path + ".other"};
+    ASSERT_EQ(GERROR_NONE, gopenws(other.id, other.path.c_str(), GWSTYPE_HP1350A));
+    other.opened = true;
+    Gcobundl gray{0.6f, 0.6f, 0.6f};
+    Gcobundl realized1351{};
+    Gcobundl realized1350{};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &gray));
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(other.id, 1, &gray));
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 1, GREALIZED, &realized1351));
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(other.id, 1, GREALIZED, &realized1350));
+
+    EXPECT_FLOAT_EQ(4.0f / 7.0f, realized1351.red);
+    EXPECT_FLOAT_EQ(1, realized1350.red);
 }
 } // namespace
