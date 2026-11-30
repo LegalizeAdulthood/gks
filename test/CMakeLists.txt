@@ -52,6 +52,12 @@ if(GKS_ENABLE_SVG_PNG)
     target_link_libraries(test-gks PRIVATE PNG::PNG)
 endif()
 
+if("cgm" IN_LIST VCPKG_MANIFEST_FEATURES)
+    find_package(cgm CONFIG REQUIRED)
+    target_sources(test-gks PRIVATE cgm_test.cpp)
+    target_link_libraries(test-gks PRIVATE cgm::cgm)
+endif()
+
 gtest_discover_tests(test-gks)
 
 if(GKS_ENABLE_X11)

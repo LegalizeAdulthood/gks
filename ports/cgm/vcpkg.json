@@ -1,0 +1,11 @@
+{
+  "name": "cgm",
+  "version": "1.0.0",
+  "description": "Binary and clear-text Computer Graphics Metafile library",
+  "homepage": "https://github.com/LegalizeAdulthood/cgm",
+  "license": null,
+  "dependencies": [
+    { "name": "vcpkg-cmake", "host": true },
+    { "name": "vcpkg-cmake-config", "host": true }
+  ]
+}

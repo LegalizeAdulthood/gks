@@ -55,6 +55,15 @@
       "cacheVariables": {
         "VCPKG_MANIFEST_FEATURES": "x11"
       }
+    },
+
+    {
+      "name": "cgm",
+      "displayName": "Configure with CGM output",
+      "inherits": "default",
+      "cacheVariables": {
+        "VCPKG_MANIFEST_FEATURES": "cgm"
+      }
     }
 
   ],
@@ -78,6 +87,13 @@
       "displayName": "Build with X11 Xlib",
       "inherits": "default",
       "configurePreset": "x11"
+    },
+
+    {
+      "name": "cgm",
+      "displayName": "Build with CGM output",
+      "inherits": "default",
+      "configurePreset": "cgm"
     }
 
   ],
@@ -112,6 +128,13 @@
       "displayName": "Test with X11 Xlib",
       "inherits": "default",
       "configurePreset": "x11"
+    },
+
+    {
+      "name": "cgm",
+      "displayName": "Test with CGM output",
+      "inherits": "default",
+      "configurePreset": "cgm"
     }
 
   ],
@@ -170,6 +193,25 @@
         {
           "type": "test",
           "name": "x11"
+        }
+      ]
+    },
+
+    {
+      "name": "cgm",
+      "displayName": "Configure, build and test with CGM output",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "cgm"
+        },
+        {
+          "type": "build",
+          "name": "cgm"
+        },
+        {
+          "type": "test",
+          "name": "cgm"
         }
       ]
     }

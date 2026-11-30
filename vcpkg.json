@@ -5,6 +5,10 @@
     "gtest"
   ],
   "features": {
+    "cgm": {
+      "description": "Build the binary and clear-text CGM workstations",
+      "dependencies": ["cgm"]
+    },
     "x11": {
       "description": "Build the X11 Xlib workstation",
       "dependencies": ["libx11"]
