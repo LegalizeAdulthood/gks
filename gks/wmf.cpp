@@ -6,6 +6,7 @@
 #include <gks/polyline.h>
 #include <gks/postscript.h>
 #include <gks/postscript_bounds.h>
+#include <gks/win32_text.h>
 #include <gks/wmf.h>
 #include <gks/wmf_objects.h>
 #include <gks/wmf_writer.h>
@@ -212,6 +213,94 @@ void appendPatternRuns(PatternRuns &runs, const std::vector<Gpoint> &span, const
     }
 }
 
+class MeasurementDc
+{
+public:
+    MeasurementDc() = default;
+    MeasurementDc(const MeasurementDc &) = delete;
+    MeasurementDc &operator=(const MeasurementDc &) = delete;
+
+    ~MeasurementDc()
+    {
+        if (dc)
+        {
+            DeleteDC(dc);
+        }
+    }
+
+    HDC get()
+    {
+        if (!dc)
+        {
+            dc = CreateCompatibleDC(nullptr);
+        }
+        return dc;
+    }
+
+private:
+    HDC dc = nullptr;
+};
+
+std::optional<std::string> fontRecord(const LOGFONTW &font)
+{
+    const LONG numbers[]{font.lfHeight, font.lfWidth, font.lfEscapement, font.lfOrientation, font.lfWeight};
+    std::string record;
+    for (LONG value : numbers)
+    {
+        if (value < std::numeric_limits<std::int16_t>::min() || value > std::numeric_limits<std::int16_t>::max())
+        {
+            return std::nullopt;
+        }
+        gks::appendWmfWord(record, static_cast<std::uint16_t>(value));
+    }
+    const BYTE settings[]{font.lfItalic, font.lfUnderline, font.lfStrikeOut, font.lfCharSet,
+        font.lfOutPrecision, font.lfClipPrecision, font.lfQuality, font.lfPitchAndFamily};
+    for (BYTE value : settings)
+    {
+        record += static_cast<char>(value);
+    }
+    for (wchar_t value : font.lfFaceName)
+    {
+        if (value > 127)
+        {
+            return std::nullopt;
+        }
+        record += static_cast<char>(value);
+        if (value == 0)
+        {
+            record.resize(18 + LF_FACESIZE, '\0');
+            return record;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::wstring> wmfWideText(std::string_view text)
+{
+    if (text.empty() || text.size() > 8192)
+    {
+        return std::nullopt;
+    }
+    std::wstring wide;
+    wide.reserve(text.size());
+    for (unsigned char byte : text)
+    {
+        if (byte < 32 || byte >= 127)
+        {
+            return std::nullopt;
+        }
+        wide += static_cast<wchar_t>(byte);
+    }
+    return wide;
+}
+
+struct NativeWmfText
+{
+    Gpoint position;
+    Gextent extent;
+    std::string font;
+};
+
 class WmfWorkstation : public gks::Workstation
 {
 public:
@@ -344,6 +433,54 @@ public:
         objects.restore(writer);
     }
 
+    void drawText(const gks::Text &text, const Gtran &transform) override
+    {
+        const std::optional<NativeWmfText> layout = nativeText(text, transform);
+        if (!layout)
+        {
+            return;
+        }
+
+        const Glimit *clip = text.clip ? &*text.clip : nullptr;
+        const std::optional<Glimit> bounds = clipBounds(transform, clip);
+        const Gextent &extent = layout->extent;
+        if (!bounds || !gks::epsPolygonBounds(mapPath(
+            {extent.corner_1, extent.corner_2, extent.corner_3, extent.corner_4}, transform), *bounds)
+            || !selectClip(*bounds)
+            || !objects.select(writer, gks::WmfObjectKind::Font, META_CREATEFONTINDIRECT, layout->font))
+        {
+            return;
+        }
+
+        const COLORREF color = colorRef(realizedColor(text.colorIndex));
+        if (activeTextColor != color)
+        {
+            std::string field;
+            gks::appendWmfDword(field, color);
+            writer.append(META_SETTEXTCOLOR, field);
+            activeTextColor = color;
+        }
+
+        std::string record;
+        gks::appendWmfWord(record, coord(layout->position.y));
+        gks::appendWmfWord(record, coord(layout->position.x));
+        gks::appendWmfWord(record, static_cast<std::uint16_t>(text.string.size()));
+        gks::appendWmfWord(record, 0);
+        record += text.string;
+        drawn = writer.append(META_EXTTEXTOUT, record) || drawn;
+    }
+
+    bool textExtent(const gks::Text &text, const Gtran &transform, Gextent &extent) const override
+    {
+        const std::optional<NativeWmfText> layout = nativeText(text, transform);
+        if (!layout)
+        {
+            return false;
+        }
+        extent = layout->extent;
+        return true;
+    }
+
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
 
     gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
@@ -377,6 +514,32 @@ private:
         writer.words(META_SETWINDOWORG, {0, 0});
         writer.words(META_SETWINDOWEXT, {gks::wmfExtent, gks::wmfExtent});
         writer.words(META_SETPOLYFILLMODE, {ALTERNATE});
+        writer.words(META_SETBKMODE, {TRANSPARENT});
+        writer.words(META_SETTEXTALIGN, {TA_LEFT | TA_BASELINE | TA_NOUPDATECP});
+        activeTextColor.reset();
+    }
+
+    std::optional<NativeWmfText> nativeText(const gks::Text &text, const Gtran &transform) const
+    {
+        const std::optional<std::wstring> wide = wmfWideText(text.string);
+        if (!wide || text.font.prec != GP_STRING)
+        {
+            return std::nullopt;
+        }
+        HDC dc = measurement.get();
+        const std::optional<gks::Win32MetafileLayout> layout = dc
+            ? gks::measureWin32MetafileText(dc, text, transform, *wide) : std::nullopt;
+        if (!layout)
+        {
+            return std::nullopt;
+        }
+        const Gpoint position = mapPoint(layout->baseline, transform, gks::workstationScale(transform));
+        std::optional<std::string> font = fontRecord(layout->font);
+        if (!font || !fitsPoint(position))
+        {
+            return std::nullopt;
+        }
+        return NativeWmfText{position, layout->extent, std::move(*font)};
     }
 
     void endClip()
@@ -385,6 +548,7 @@ private:
         {
             objects.restore(writer);
             activeClip.reset();
+            activeTextColor.reset();
         }
     }
 
@@ -670,6 +834,8 @@ private:
     std::vector<Gcobundl> palette = gks::makeWorkstationColorTable(gks::postScriptColorCount,
         gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()));
     bool grayscale;
+    mutable MeasurementDc measurement;
+    std::optional<COLORREF> activeTextColor;
 };
 }
 

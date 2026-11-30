@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <optional>
+#include <string_view>
 
 namespace gks
 {
@@ -61,5 +62,14 @@ struct Win32DcAttributes
 bool drawWin32Text(HDC target, const Text &text, const Gtran &transform, int height,
     Win32FontCache &font, Win32DcAttributes &attributes);
 bool win32TextExtent(HDC target, const Text &text, const Gtran &transform, Gextent &extent);
+struct Win32MetafileLayout
+{
+    LOGFONTW font;
+    Gpoint baseline;
+    Gextent extent;
+};
+
+std::optional<Win32MetafileLayout> measureWin32MetafileText(HDC target, const Text &text,
+    const Gtran &transform, std::wstring_view decoded);
 Text win32StrokeText(const Text &text);
 }

@@ -142,7 +142,7 @@ Gfloat verticalAlignment(Gtxver alignment, LONG ascent, LONG descent, Gfloat cap
 }
 
 bool measureNativeText(HDC target, const gks::Text &text, const Gtran &transform,
-    NativeLayout &layout, gks::Win32FontCache *cache = nullptr)
+    NativeLayout &layout, gks::Win32FontCache *cache = nullptr, std::wstring_view decoded = {})
 {
     // GLI uses GDI for string precision and portable strokes for other
     // precisions. Keep strokes for text attributes GDI cannot realize here.
@@ -170,6 +170,14 @@ bool measureNativeText(HDC target, const gks::Text &text, const Gtran &transform
     const LONG angle = std::lround(std::atan2(text.base.y, text.base.x)
         * tenthsOfDegreesPerRadian);
     layout.font = fontDescription(text.font.font, capHeight, angle);
+    if (!decoded.empty())
+    {
+        if (layout.font.lfCharSet == SYMBOL_CHARSET)
+        {
+            return false;
+        }
+        layout.font.lfCharSet = ANSI_CHARSET;
+    }
     std::optional<SelectedFont> temporary;
     if (cache ? !cache->select(target, layout.font)
               : !static_cast<bool>(temporary.emplace(target, layout.font)))
@@ -179,8 +187,14 @@ bool measureNativeText(HDC target, const gks::Text &text, const Gtran &transform
     SIZE size{};
     TEXTMETRICW metrics{};
     const int count = static_cast<int>(text.string.size());
-    if (!GetTextMetricsW(target, &metrics)
-        || !GetTextExtentPoint32A(target, text.string.data(), count, &size))
+    const BOOL measured = decoded.empty() ? GetTextExtentPoint32A(target, text.string.data(), count, &size)
+        : GetTextExtentPoint32W(target, decoded.data(), static_cast<int>(decoded.size()), &size);
+    if (!GetTextMetricsW(target, &metrics) || !measured)
+    {
+        return false;
+    }
+    if (!decoded.empty() && (metrics.tmCharSet != ANSI_CHARSET
+        || GetTextFaceW(target, LF_FACESIZE, layout.font.lfFaceName) == 0))
     {
         return false;
     }
@@ -191,8 +205,16 @@ bool measureNativeText(HDC target, const gks::Text &text, const Gtran &transform
     ABC last{};
     const UINT firstCharacter = static_cast<unsigned char>(text.string.front());
     const UINT lastCharacter = static_cast<unsigned char>(text.string.back());
-    GetCharABCWidthsA(target, firstCharacter, firstCharacter, &first);
-    GetCharABCWidthsA(target, lastCharacter, lastCharacter, &last);
+    if (decoded.empty())
+    {
+        GetCharABCWidthsA(target, firstCharacter, firstCharacter, &first);
+        GetCharABCWidthsA(target, lastCharacter, lastCharacter, &last);
+    }
+    else
+    {
+        GetCharABCWidthsW(target, decoded.front(), decoded.front(), &first);
+        GetCharABCWidthsW(target, decoded.back(), decoded.back(), &last);
+    }
     layout.advance = size.cx;
     layout.left = std::min(0L, static_cast<LONG>(first.abcA));
     layout.right = size.cx - std::min(0L, static_cast<LONG>(last.abcC));
@@ -209,6 +231,18 @@ bool measureNativeText(HDC target, const gks::Text &text, const Gtran &transform
     layout.baselineY = -verticalAlignment(text.alignment.ver, layout.ascent, layout.descent,
         static_cast<Gfloat>(std::round(capHeight)));
     return true;
+}
+
+Gextent extentFor(const NativeLayout &layout, const gks::Text &text)
+{
+    const Gfloat l = layout.baselineX + layout.left;
+    const Gfloat r = layout.baselineX + layout.right;
+    const Gfloat b = layout.baselineY - layout.descent;
+    const Gfloat t = layout.baselineY + layout.ascent;
+    const Gfloat advance = text.alignment.hor == GAH_CENTER || text.alignment.hor == GAH_RIGHT
+        ? 0.0f : static_cast<Gfloat>(layout.advance);
+    return {layout.map(advance, 0), layout.map(l, b), layout.map(r, b),
+        layout.map(r, t), layout.map(l, t)};
 }
 } // namespace
 
@@ -316,15 +350,20 @@ bool gks::win32TextExtent(HDC target, const Text &text, const Gtran &transform, 
         return false;
     }
 
-    const Gfloat l = layout.baselineX + layout.left;
-    const Gfloat r = layout.baselineX + layout.right;
-    const Gfloat b = layout.baselineY - layout.descent;
-    const Gfloat t = layout.baselineY + layout.ascent;
-    const Gfloat advance = text.alignment.hor == GAH_CENTER || text.alignment.hor == GAH_RIGHT
-        ? 0.0f : static_cast<Gfloat>(layout.advance);
-    extent = {layout.map(advance, 0), layout.map(l, b), layout.map(r, b),
-        layout.map(r, t), layout.map(l, t)};
+    extent = extentFor(layout, text);
     return true;
+}
+
+std::optional<gks::Win32MetafileLayout> gks::measureWin32MetafileText(HDC target, const Text &text,
+    const Gtran &transform, std::wstring_view decoded)
+{
+    NativeLayout layout;
+    if (decoded.empty() || !measureNativeText(target, text, transform, layout, nullptr, decoded))
+    {
+        return std::nullopt;
+    }
+    return Win32MetafileLayout{layout.font, layout.map(layout.baselineX, layout.baselineY),
+        extentFor(layout, text)};
 }
 
 gks::Text gks::win32StrokeText(const Text &text)

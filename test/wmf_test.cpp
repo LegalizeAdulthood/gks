@@ -138,6 +138,13 @@ protected:
         ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     }
 
+    void selectNativeText()
+    {
+        Gtxfp font{109, GP_STRING};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.075f));
+    }
+
     void pattern(std::initializer_list<Gint> colors)
     {
         std::vector<Gint> indices(colors);
@@ -837,6 +844,58 @@ TEST_F(TestWmf, recordsGksHatchesAsClippedStrokes)
     const std::vector<DecodedRecord> pens = drawingRecords(file, META_CREATEPENINDIRECT);
     ASSERT_EQ(1u, pens.size());
     EXPECT_EQ(RGB(0, 0, 255), dword(pens.front().parameters, 6));
+}
+TEST_F(TestWmf, recordsStringPrecisionTextWithItsFont)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(selectNativeText());
+    Gpoint first{0.125f, 0.5f};
+    Gpoint second{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&first, "GKS"));
+    ASSERT_EQ(GERROR_NONE, gtext(&second, "WMF"));
+    close();
+
+    const std::string file = capture();
+    const std::vector<DecodedRecord> texts = drawingRecords(file, META_EXTTEXTOUT);
+    ASSERT_EQ(2u, texts.size());
+    EXPECT_EQ(1u, drawingRecords(file, META_CREATEFONTINDIRECT).size());
+    EXPECT_EQ(250u, word(texts[0].parameters, 0));
+    EXPECT_EQ(63u, word(texts[0].parameters, 2));
+    EXPECT_EQ(3u, word(texts[0].parameters, 4));
+    EXPECT_EQ("GKS", texts[0].parameters.substr(8, 3));
+}
+
+TEST_F(TestWmf, measuresTheSameNativeFontForExtentInquiries)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(selectNativeText());
+    Gpoint anchor{0.5f, 0.5f};
+    Gextent narrow{};
+    Gextent wide{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "I", &narrow));
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "IIII", &wide));
+
+    const Gfloat advance = narrow.concat.x - anchor.x;
+    EXPECT_GT(advance, 0);
+    EXPECT_NEAR(advance * 4, wide.concat.x - anchor.x, 0.005f);
+}
+
+TEST_F(TestWmf, releasesItsMemoryDcAndSelectedFontOnClose)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(selectNativeText());
+    Gpoint anchor{0.125f, 0.5f};
+    const DWORD before = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "GDI"));
+    close();
+
+    EXPECT_EQ(before, GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS));
 }
 #endif
 } // namespace

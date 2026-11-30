@@ -759,6 +759,7 @@ WorkstationType svgWorkstationType()
 WorkstationType wmfWorkstationType()
 {
     WorkstationType type = postScriptWorkstationType(GWSTYPE_WMF, gks::openWmf);
+    type.description.textFacilities = gks::win32TextFacilities();
     constexpr Gfloat extent = gks::wmfExtent;
     type.defaultViewport = {0, extent, 0, extent};
     type.description.displaySpaceSize = {GDC_METERS,
