@@ -11,6 +11,10 @@
 #include <fstream>
 #include <iterator>
 #include <sstream>
+#include <stdexcept>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 TEST(TestCgmPackage, linksThePublicWriterFactory)
 {
@@ -23,6 +27,115 @@ TEST(TestCgmPackage, linksThePublicWriterFactory)
 
 namespace
 {
+struct Element
+{
+    int group;
+    int id;
+    std::string_view keyword;
+};
+
+struct BinaryElement
+{
+    int group;
+    int id;
+    std::string data;
+};
+
+unsigned word(std::string_view bytes, std::size_t offset)
+{
+    if (offset + 2 > bytes.size())
+    {
+        throw std::runtime_error("Truncated CGM word");
+    }
+    return (static_cast<unsigned char>(bytes[offset]) << 8)
+        | static_cast<unsigned char>(bytes[offset + 1]);
+}
+
+std::vector<BinaryElement> decodeBinary(std::string_view bytes)
+{
+    std::vector<BinaryElement> result;
+    std::size_t at = 0;
+    while (at < bytes.size())
+    {
+        const unsigned header = word(bytes, at);
+        at += 2;
+        BinaryElement element{static_cast<int>(header >> 12),
+            static_cast<int>((header >> 5) & 127), {}};
+        const unsigned shortLength = header & 31;
+        unsigned partition = shortLength;
+        do
+        {
+            if (shortLength == 31)
+            {
+                partition = word(bytes, at);
+                at += 2;
+            }
+            const unsigned count = partition & 0x7FFF;
+            if (count + (count & 1) > bytes.size() - at)
+            {
+                throw std::runtime_error("Truncated CGM partition");
+            }
+            element.data.append(bytes.substr(at, count));
+            at += count + (count & 1);
+        } while (partition & 0x8000);
+        result.push_back(std::move(element));
+    }
+    return result;
+}
+
+std::vector<std::string> decodeText(std::string_view bytes)
+{
+    std::vector<std::string> result;
+    std::size_t start = bytes.find_first_not_of(" \r\n\t");
+    char delimiter = '\0';
+    for (std::size_t i = start; i < bytes.size(); ++i)
+    {
+        const char c = bytes[i];
+        if (delimiter)
+        {
+            if (c == delimiter)
+            {
+                if (i + 1 < bytes.size() && bytes[i + 1] == delimiter)
+                {
+                    ++i;
+                }
+                else
+                {
+                    delimiter = '\0';
+                }
+            }
+        }
+        else if (c == '\'' || c == '"')
+        {
+            delimiter = c;
+        }
+        else if (c == ';')
+        {
+            result.emplace_back(bytes.substr(start, i - start));
+            start = bytes.find_first_not_of(" \r\n\t", i + 1);
+            if (start == std::string_view::npos)
+            {
+                return result;
+            }
+            i = start - 1;
+        }
+    }
+    if (start != std::string_view::npos)
+    {
+        throw std::runtime_error("Truncated CGM clear-text element");
+    }
+    return result;
+}
+
+constexpr Element beginMetafile{0, 1, "BegMF"};
+constexpr Element endMetafile{0, 2, "EndMF"};
+constexpr Element beginPicture{0, 3, "BegPic"};
+constexpr Element beginBody{0, 4, "BegPicBody"};
+constexpr Element endPicture{0, 5, "EndPic"};
+constexpr Element version{1, 1, "MFVersion"};
+constexpr Element elementList{1, 11, "MFElemList"};
+constexpr Element polyline{4, 1, "Line"};
+
 class TestCgm : public TestGKSOpen, public testing::WithParamInterface<Gwstype>
 {
 protected:
@@ -59,6 +172,34 @@ protected:
     {
         std::ifstream file(path, std::ios::binary);
         return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    }
+
+    std::vector<std::string> operands(Element type) const
+    {
+        std::vector<std::string> values;
+        const std::string file = capture();
+        if (GetParam() == GWSTYPE_CGM_BINARY)
+        {
+            for (const BinaryElement &element : decodeBinary(file))
+            {
+                if (element.group == type.group && element.id == type.id)
+                {
+                    values.push_back(element.data);
+                }
+            }
+        }
+        else
+        {
+            for (const std::string &element : decodeText(file))
+            {
+                const std::size_t end = element.find_first_of(" \t\r\n");
+                if (std::string_view(element).substr(0, end) == type.keyword)
+                {
+                    values.push_back(end == std::string::npos ? "" : element.substr(end + 1));
+                }
+            }
+        }
+        return values;
     }
 
     void SetUp() override
@@ -143,5 +284,61 @@ TEST_P(TestCgm, routesUserItemsOnlyToGksmInAMixedWorkstationSession)
     EXPECT_EQ(GERROR_NONE, gdeactivatews(gksm));
     EXPECT_EQ(GERROR_NONE, gclosews(gksm));
     std::filesystem::remove(gksmPath);
+}
+TEST_P(TestCgm, closesAnEmptyMetafileWithoutCreatingAPicture)
+{
+    open();
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_EQ(1, operands(beginMetafile).size());
+    EXPECT_EQ(1, operands(endMetafile).size());
+    EXPECT_TRUE(operands(beginPicture).empty());
+}
+
+TEST_P(TestCgm, clearsAnEmptyWorkstationWithoutCreatingAPicture)
+{
+    open();
+
+    ASSERT_EQ(GERROR_NONE, gclearws(id, GALWAYS));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_TRUE(operands(beginPicture).empty());
+}
+
+TEST_P(TestCgm, framesASeparatePictureAfterEachNonemptyClear)
+{
+    open();
+    activate();
+    line();
+    ASSERT_EQ(GERROR_NONE, gclearws(id, GALWAYS));
+    line();
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_EQ(2, operands(beginPicture).size());
+    EXPECT_EQ(2, operands(beginBody).size());
+    EXPECT_EQ(2, operands(endPicture).size());
+    EXPECT_EQ(2, operands(polyline).size());
+}
+
+TEST_P(TestCgm, declaresTheVersionOneDrawingPlusControlSet)
+{
+    open();
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    if (GetParam() == GWSTYPE_CGM_BINARY)
+    {
+        EXPECT_EQ((std::vector<std::string>{std::string("\x00\x01", 2)}), operands(version));
+        EXPECT_EQ((std::vector<std::string>{std::string("\x00\x01\xff\xff\x00\x01", 6)}),
+            operands(elementList));
+    }
+    else
+    {
+        EXPECT_EQ((std::vector<std::string>{"1"}), operands(version));
+        ASSERT_EQ(1, operands(elementList).size());
+        EXPECT_NE(std::string::npos, operands(elementList).front().find("DRAWINGPLUS"));
+    }
 }
 } // namespace
