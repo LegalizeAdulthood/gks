@@ -1,25 +1,62 @@
 #include <gks/cgm.h>
 #include <gks/polyline.h>
+#include <gks/postscript.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <ostream>
 #include <utility>
 
 namespace
 {
+cgm::DirectColor directColor(const Gcobundl &value)
+{
+    const auto component = [](Gfloat value)
+    {
+        return static_cast<std::uint32_t>(std::lround(value * 255.0f));
+    };
+    return {component(value.red), component(value.green), component(value.blue)};
+}
+
+bool sameColor(const cgm::DirectColor &first, const cgm::DirectColor &second)
+{
+    return first.red == second.red && first.green == second.green && first.blue == second.blue;
+}
+
+std::vector<cgm::DirectColor> initialPalette()
+{
+    const std::vector<Gcobundl> colors = gks::makeWorkstationColorTable(gks::cgmColorCount,
+        gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()));
+    std::vector<cgm::DirectColor> palette;
+    palette.reserve(colors.size());
+    std::transform(colors.begin(), colors.end(), std::back_inserter(palette), directColor);
+    return palette;
+}
+
 class CgmWorkstation : public gks::Workstation
 {
 public:
     CgmWorkstation(std::unique_ptr<gks::FileOutput> output, cgm::Encoding encoding)
         : output(std::move(output)), writer(cgm::create(this->output->stream(), encoding)),
-          encoding(encoding)
+          encoding(encoding), palette(initialPalette())
     {
         writer->beginMetafile("GKS");
         writer->metafileVersion(1);
         writer->metafileDescription("GKS workstation output");
         writer->vdcType(cgm::VdcType::Integer);
+        if (encoding == cgm::Encoding::Binary)
+        {
+            writer->colorPrecisionBinary(8);
+            writer->colorIndexPrecisionBinary(8);
+        }
+        else
+        {
+            writer->colorPrecisionClearText(255);
+            writer->colorIndexPrecisionClearText(255);
+        }
+        writer->maximumColorIndex(gks::cgmColorCount - 1);
         writer->metafileElementListEntries({cgm::MetafileElementSet::DrawingPlusControl});
     }
 
@@ -35,10 +72,22 @@ public:
         const Gfloat scale = gks::workstationScale(transform);
         gks::forEachClippedPolyline(points, *bounds, [&](const std::vector<Gpoint> &path)
         {
-            beginPicture();
-            selectClip(*bounds, transform, scale);
+            prepareDrawing(*bounds, transform, scale);
             writer->polyline(devicePath(path, transform, scale));
         });
+    }
+
+    void setColor(Gint index, const Gcobundl &color) override
+    {
+        if (index >= 0 && index < gks::cgmColorCount)
+        {
+            const cgm::DirectColor desired = directColor(color);
+            if (!sameColor(palette[index], desired))
+            {
+                palette[index] = desired;
+                dirtyColors[index] = true;
+            }
+        }
     }
 
     bool clear([[maybe_unused]] Gclrflag flag) override
@@ -124,12 +173,28 @@ private:
             : 0;
     }
 
+    void prepareDrawing(const Glimit &bounds, const Gtran &transform, Gfloat scale)
+    {
+        beginPicture();
+        for (std::size_t index = 0; index < dirtyColors.size(); ++index)
+        {
+            if (dirtyColors[index])
+            {
+                writer->colorTable(cgm::ColorIndex{static_cast<std::uint32_t>(index)}, {palette[index]});
+                dirtyColors[index] = false;
+            }
+        }
+        selectClip(bounds, transform, scale);
+    }
+
     void beginPicture()
     {
         if (!pictureOpen)
         {
             writer->beginPicture("Picture " + std::to_string(++pictureNumber));
+            writer->colorSelectionMode(cgm::ColorMode::Indexed);
             writer->vdcExtent(0, 0, gks::cgmExtent, gks::cgmExtent);
+            writer->backgroundColor(palette.front());
             writer->beginPictureBody();
             if (encoding == cgm::Encoding::Binary)
             {
@@ -140,6 +205,8 @@ private:
                 writer->vdcIntegerPrecisionClearText(-gks::cgmExtent, gks::cgmExtent);
             }
             writer->clipIndicator(true);
+            writer->colorTable(cgm::ColorIndex{0}, palette);
+            dirtyColors.fill(false);
             pictureOpen = true;
         }
     }
@@ -148,6 +215,8 @@ private:
     std::unique_ptr<cgm::MetafileWriter> writer;
     const cgm::Encoding encoding;
     std::optional<std::array<int, 4>> activeClip;
+    std::vector<cgm::DirectColor> palette;
+    std::array<bool, gks::cgmColorCount> dirtyColors{};
     unsigned pictureNumber = 0;
     bool pictureOpen = false;
 };
@@ -158,6 +227,13 @@ std::unique_ptr<gks::Workstation> openCgm(const Gconn *connection, cgm::Encoding
         ? gks::openCgmOutput(gks::openBinaryFile(connection), encoding) : nullptr;
 }
 } // namespace
+
+
+Gcobundl gks::realizeCgmColor(const Gcobundl &color)
+{
+    const cgm::DirectColor realized = directColor(color);
+    return {realized.red / 255.0f, realized.green / 255.0f, realized.blue / 255.0f};
+}
 
 std::unique_ptr<gks::Workstation> gks::openCgmOutput(std::unique_ptr<FileOutput> output,
     cgm::Encoding encoding)

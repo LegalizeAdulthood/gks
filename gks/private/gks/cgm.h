@@ -8,6 +8,8 @@
 namespace gks
 {
 constexpr Gint cgmExtent = 32767;
+constexpr Gint cgmColorCount = 256;
+Gcobundl realizeCgmColor(const Gcobundl &color);
 std::unique_ptr<Workstation> openCgmBinary(const Gconn *connection);
 std::unique_ptr<Workstation> openCgmClearText(const Gconn *connection);
 std::unique_ptr<Workstation> openCgmOutput(std::unique_ptr<FileOutput> output,

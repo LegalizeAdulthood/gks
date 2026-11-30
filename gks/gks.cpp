@@ -880,6 +880,11 @@ WorkstationType cgmWorkstationType(Gwstype id, gks::WorkstationFactory open)
     constexpr Gint extent = gks::cgmExtent;
     type.defaultViewport = {0, extent, 0, extent};
     type.description.displaySpaceSize = {GDC_OTHER, {extent, extent}, {extent + 1, extent + 1}};
+    type.description.colorFacilities = {gks::cgmColorCount, GCOLOR,
+        static_cast<Gint>(gks::postScriptColors.size())};
+    type.description.tableSizes.color = gks::cgmColorCount;
+    type.defaultColors = gks::postScriptColors.data();
+    type.realizeColor = gks::realizeCgmColor;
     type.classification = GVECTOR;
     return type;
 }

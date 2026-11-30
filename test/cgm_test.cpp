@@ -137,6 +137,12 @@ constexpr Element elementList{1, 11, "MFElemList"};
 constexpr Element polyline{4, 1, "Line"};
 constexpr Element vdcExtent{2, 6, "VDCExt"};
 constexpr Element vdcPrecision{3, 1, "VDCIntegerPrec"};
+constexpr Element colorMode{2, 2, "ColrMode"};
+constexpr Element backgroundColor{2, 7, "BackColr"};
+constexpr Element colorPrecision{1, 7, "ColrPrec"};
+constexpr Element colorIndexPrecision{1, 8, "ColrIndexPrec"};
+constexpr Element maxColorIndex{1, 9, "MaxColrIndex"};
+constexpr Element colorTable{5, 34, "ColrTable"};
 
 class TestCgm : public TestGKSOpen, public testing::WithParamInterface<Gwstype>
 {
@@ -411,5 +417,79 @@ TEST_P(TestCgm, retainsAVerticalLineOnTheRightVdcEdge)
     {
         EXPECT_EQ("32767,0 32767,32767", operands(polyline).front());
     }
+}
+TEST_P(TestCgm, declaresAnEightBitIndexedPalette)
+{
+    open();
+    activate();
+    line();
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const bool binary = GetParam() == GWSTYPE_CGM_BINARY;
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\0\x08", 2) : "255"}),
+        operands(colorPrecision));
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\0\x08", 2) : "255"}),
+        operands(colorIndexPrecision));
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\xff", 1) : "255"}),
+        operands(maxColorIndex));
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\0\0", 2) : "Indexed"}),
+        operands(colorMode));
+}
+
+TEST_P(TestCgm, usesIndexZeroAsThePictureBackground)
+{
+    open();
+    activate();
+    Gcobundl rgb{0.25f, 0.5f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(id, 0, &rgb));
+    line();
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const bool binary = GetParam() == GWSTYPE_CGM_BINARY;
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\x40\x80\xbf", 3) : "64 128 191"}),
+        operands(backgroundColor));
+}
+
+TEST_P(TestCgm, emitsOnlyChangedPaletteEntriesAfterTheInitialTable)
+{
+    open();
+    activate();
+    line();
+    Gcobundl rgb{0.25f, 0.5f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(id, 255, &rgb));
+    line();
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(id, 255, &rgb));
+    line();
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::vector<std::string> tables = operands(colorTable);
+    ASSERT_EQ(2, tables.size());
+    if (GetParam() == GWSTYPE_CGM_BINARY)
+    {
+        EXPECT_EQ(1 + 256 * 3, tables.front().size());
+        EXPECT_EQ(std::string("\xff\x40\x80\xbf", 4), tables.back());
+    }
+    else
+    {
+        EXPECT_EQ("255 64 128 191", tables.back());
+    }
+}
+
+TEST_P(TestCgm, establishesThePaletteAgainForTheNextPicture)
+{
+    open();
+    activate();
+    line();
+    ASSERT_EQ(GERROR_NONE, gclearws(id, GALWAYS));
+    line();
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::vector<std::string> tables = operands(colorTable);
+    ASSERT_EQ(2, tables.size());
+    EXPECT_EQ(tables.front(), tables.back());
 }
 } // namespace
