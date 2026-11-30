@@ -782,6 +782,7 @@ WorkstationType hp1350aWorkstationType()
     lines.max_width = gks::hp1350aMaxLineWidth;
     type.realizeColor = gks::realizeHp1350aColor;
     type.description.textFacilities = gks::terminalTextFacilities();
+    describeFill(type, tekColorFillFacilities());
     return type;
 }
 

@@ -453,4 +453,57 @@ TEST_F(TestHp1350aVectors, fallsBackWhenTheNativeMarkerWouldCrossTheClip)
 
     EXPECT_FALSE(native);
 }
+TEST_F(TestHp1350aVectors, outlinesAHollowFill)
+{
+    const gks::FillArea area{{{10, 10}, {14, 10}, {14, 12}, {10, 12}},
+        {}, GHOLLOW, 1, 1, {}, {}, {}, {}};
+
+    display->fillArea(area, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA10,10;:PE1,:PA14,10;14,12;10,12;10,10;:", bytes);
+}
+
+TEST_F(TestHp1350aVectors, clipsSolidFillSpans)
+{
+    const gks::FillArea area{{{10, 10}, {14, 10}, {14, 12}, {10, 12}},
+        Glimit{11, 13, 9, 13}, GSOLID, 1, 1, {}, {}, {}, {}};
+
+    display->fillArea(area, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_NE(std::string::npos, bytes.find("PA11,11;:PE1,:PA13,11;:"));
+}
+
+TEST_F(TestHp1350aVectors, drawsOnlyTheLitPatternRuns)
+{
+    const std::shared_ptr<gks::IndexedPattern> pattern =
+        std::make_shared<gks::IndexedPattern>(gks::IndexedPattern{{2, 1}, {1, 0}});
+    const gks::FillArea area{{{10, 10}, {17, 10}, {17, 12}, {10, 12}},
+        {}, GPATTERN, 1, 1, {4, 0}, {0, 1}, {10, 10}, pattern};
+
+    display->fillArea(area, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_NE(std::string::npos, bytes.find("PA10,11;:PE1,:PA11,11;:"));
+    EXPECT_NE(std::string::npos, bytes.find("PA14,11;:PE1,:PA15,11;:"));
+    EXPECT_EQ(std::string::npos, bytes.find("12,11"));
+}
+
+TEST_F(TestHp1350aVectors, rejectsAnOversizedFillBeforeSendingItsSpans)
+{
+    for (std::size_t i = 0; i < 1023; ++i)
+    {
+        path({{1, 1}, {2, 2}});
+    }
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+    const gks::FillArea area{{{10, 10}, {14, 10}, {14, 12}, {10, 12}},
+        {}, GHOLLOW, 1, 1, {}, {}, {}, {}};
+    display->fillArea(area, coordinates);
+
+    EXPECT_FALSE(display->update());
+
+    EXPECT_TRUE(bytes.empty());
+}
 } // namespace

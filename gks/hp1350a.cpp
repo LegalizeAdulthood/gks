@@ -6,6 +6,7 @@
 
 #include <array>
 #include <gks/polyline.h>
+#include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 
 #include <cmath>
@@ -164,6 +165,42 @@ public:
         }
     }
 
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        if (area.points.empty() || overflow)
+        {
+            return;
+        }
+        if (area.interior == GPATTERN && area.indexedPattern)
+        {
+            fillPattern(area, transform);
+            return;
+        }
+        if (!isLit(area.colorIndex))
+        {
+            return;
+        }
+        if (area.interior == GSOLID)
+        {
+            gks::forEachPlotterFillSpan(area, transform, 1,
+                [&](const std::vector<Gpoint> &span) { encodePath(span); });
+            return;
+        }
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        const gks::PolylineVisitor draw = [&](const std::vector<Gpoint> &points)
+        {
+            polyline(points, transform, GLN_SOLID, area.colorIndex, 1, clip);
+        };
+        if (area.interior == GHATCH)
+        {
+            gks::forEachGliHatchSpan(area.points, transform.w, clip, area.styleIndex, draw);
+            return;
+        }
+        std::vector<Gpoint> outline = area.points;
+        outline.push_back(outline.front());
+        draw(outline);
+    }
+
     bool drawOrientedMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
         Gint type, Gfloat size, Gint colorIndex, Gfloat deviceRadius, const Gpoint &markerUp) override
     {
@@ -267,6 +304,50 @@ public:
     bool close() override { return update(); }
 
 private:
+    void fillPattern(const gks::FillArea &area, const Gtran &transform)
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return;
+        }
+        const gks::RasterPattern grid = gks::realizeIndexedPattern(area, transform, scale, 0);
+        gks::forEachPlotterFillSpan(area, transform, 1, [&](const std::vector<Gpoint> &span)
+        {
+            encodePatternSpan(span, grid, *area.indexedPattern);
+        });
+    }
+
+    void encodePatternSpan(const std::vector<Gpoint> &span, const gks::RasterPattern &grid,
+        const gks::IndexedPattern &pattern)
+    {
+        const Gint left = static_cast<Gint>(std::ceil(span.front().x));
+        const Gint right = static_cast<Gint>(std::floor(span.back().x));
+        const Gint y = std::lround(span.front().y);
+        const auto wrap = [](Gint value, Gint period) { return (value % period + period) % period; };
+        const Gint row = wrap(-y - grid.yOrigin, grid.height);
+        const auto litAt = [&](Gint column)
+        {
+            return isLit(gks::indexedPatternColor(pattern, grid,
+                wrap(column - grid.xOrigin, grid.width), row));
+        };
+        for (Gint start = left; start <= right && !overflow;)
+        {
+            const bool visible = litAt(start);
+            Gint stop = start + 1;
+            while (stop <= right && litAt(stop) == visible)
+            {
+                ++stop;
+            }
+            if (visible)
+            {
+                encodePath({{static_cast<Gfloat>(start), static_cast<Gfloat>(y)},
+                    {static_cast<Gfloat>(stop - 1), static_cast<Gfloat>(y)}});
+            }
+            start = stop;
+        }
+    }
+
     bool isLit(Gint index) const
     {
         return lit[index >= 0 && index < static_cast<Gint>(lit.size()) ? index : 1];
