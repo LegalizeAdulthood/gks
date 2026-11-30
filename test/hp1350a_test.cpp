@@ -338,6 +338,7 @@ TEST_F(TestHp1350a, retainsStrokeMarkerOrderingWithPolylines)
 {
     ASSERT_NO_FATAL_FAILURE(beginDrawing());
     ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(1.25f));
     Gpoint point{0.5f, 0.5f};
     Gpoint first[]{{0.1f, 0.1f}, {0.2f, 0.2f}};
     Gpoint last[]{{0.8f, 0.8f}, {0.9f, 0.9f}};
@@ -348,7 +349,7 @@ TEST_F(TestHp1350a, retainsStrokeMarkerOrderingWithPolylines)
     ASSERT_NO_FATAL_FAILURE(closeDisplay());
 
     EXPECT_EQ(std::string(startup) + "PE0,:PA10,10;:PE1,:PA20,20;:"
-        "PE0,:PA47,50;:PE1,:PA53,50;:PE0,:PA50,47;:PE1,:PA50,53;:"
+        "PE0,:PA46,50;:PE1,:PA54,50;:PE0,:PA50,46;:PE1,:PA50,54;:"
         "PE0,:PA80,80;:PE1,:PA90,90;:", capture());
 }
 TEST_F(TestHp1350aVectors, writesTheManualNativeLabel)
@@ -419,5 +420,37 @@ TEST_F(TestHp1350aVectors, budgetsEveryNativeTextCharacter)
     EXPECT_FALSE(display->update());
 
     EXPECT_TRUE(bytes.empty());
+}
+TEST_F(TestHp1350aVectors, combinesNativeTicksForAPlusMarker)
+{
+    const Gpoint center{80, 70};
+
+    ASSERT_TRUE(display->drawOrientedMarker(center, coordinates, nullptr,
+        GMK_PLUS, 1, 1, 3, {0, 1}));
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA80,70;:PE1,:CS0,:TX\x0b\x0c\x03:", bytes);
+}
+
+TEST_F(TestHp1350aVectors, movesBetweenNativeTextAndMarkersWithTheBeamOff)
+{
+    display->drawText(label, coordinates);
+
+    ASSERT_TRUE(display->drawOrientedMarker({80, 70}, coordinates, nullptr,
+        GMK_DIAGONAL_CROSS, 1, 1, 3, {0, 1}));
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA390,440;:PE1,:CS2,:TX1350A\x03:"
+        "PE0,:PA80,70;:PE1,:CS0,:TX\x0e\x03:", bytes);
+}
+
+TEST_F(TestHp1350aVectors, fallsBackWhenTheNativeMarkerWouldCrossTheClip)
+{
+    const Glimit clip{75, 100, 65, 80};
+
+    const bool native = display->drawOrientedMarker({80, 70}, coordinates, &clip,
+        GMK_DIAGONAL_CROSS, 2, 1, 6, {0, 1});
+
+    EXPECT_FALSE(native);
 }
 } // namespace

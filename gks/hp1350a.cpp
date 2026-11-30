@@ -164,6 +164,45 @@ public:
         }
     }
 
+    bool drawOrientedMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
+        Gint type, Gfloat size, Gint colorIndex, Gfloat deviceRadius, const Gpoint &markerUp) override
+    {
+        const std::string_view symbol = type == GMK_PLUS ? "\x0b\x0c"
+            : (type == GMK_DIAGONAL_CROSS ? "\x0e" : "");
+        constexpr std::array<Gfloat, 4> scales{1, 2, 4, 8};
+        const auto nativeSize = std::find(scales.begin(), scales.end(), size);
+        if (symbol.empty() || nativeSize == scales.end()
+            || markerUp.x != 0 || markerUp.y <= 0
+            || deviceRadius != gks::nominalMarkerRadius * size)
+        {
+            return false;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return false;
+        }
+        const Gpoint position = gks::mapWorkstationPoint(center, transform, scale);
+        // Bound the whole centered glyph, including a quantized beam origin.
+        const Gfloat radius = 6 * size + 0.5f;
+        const Gfloat margin = radius / scale;
+        const Gpoint lower{center.x - margin, center.y - margin};
+        const Gpoint upper{center.x + margin, center.y + margin};
+        if (!inside(lower, transform.w) || !inside(upper, transform.w)
+            || (clip && (!inside(lower, *clip) || !inside(upper, *clip)))
+            || !inside({position.x - radius, position.y - radius}, displayBounds)
+            || !inside({position.x + radius, position.y + radius}, displayBounds))
+        {
+            return false;
+        }
+        if (isLit(colorIndex))
+        {
+            encodeText(nearestEndpoint(position), static_cast<Gint>(nativeSize - scales.begin()), symbol);
+        }
+        return true;
+    }
+
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
         if (!isLit(text.colorIndex) || overflow)
