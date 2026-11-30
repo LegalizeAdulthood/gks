@@ -80,9 +80,9 @@ bool matchesNativeGlyph(char value)
 }
 
 std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &transform,
-    const Glimit &bounds)
+    const Glimit &bounds, gks::Hp1351aRom rom)
 {
-    if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+    if (rom == gks::Hp1351aRom::Unknown || text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
         || (text.alignment.ver != GAV_BOTTOM && text.alignment.ver != GAV_BASE
             && text.alignment.ver != GAV_NORMAL)
         || text.expansion != 1 || text.spacing != 0 || text.string.empty()
@@ -123,16 +123,18 @@ std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &tran
             return std::nullopt;
         }
     }
-    return NativeLabel{nearestEndpoint(origin), *size,
+    const Gint code = *size + (rom == gks::Hp1351aRom::AlternateAscii ? 8 : 0);
+    return NativeLabel{nearestEndpoint(origin), code,
         {corners[1], corners[0], corners[1], corners[2], corners[3]}};
 }
 
 class HpVectorDisplay : public gks::Workstation
 {
 public:
-    HpVectorDisplay(std::unique_ptr<gks::TerminalByteSink> sink, Gwstype model)
+    HpVectorDisplay(std::unique_ptr<gks::TerminalByteSink> sink, Gwstype model,
+        gks::Hp1351aOptions options)
         : sink(std::move(sink)), serial(dynamic_cast<gks::Hp1350aSerialSink *>(this->sink.get())),
-          model(model), raster(model == GWSTYPE_HP1351A ? gks::hp1351aRaster : gks::hp1350aRaster),
+          model(model), options(options), raster(model == GWSTYPE_HP1351A ? gks::hp1351aRaster : gks::hp1350aRaster),
           bounds{0, raster.x - 1.0f, 0, raster.y - 1.0f},
           memoryWords(model == GWSTYPE_HP1351A ? 8192 : 2048) {}
 
@@ -262,7 +264,7 @@ public:
         {
             return;
         }
-        if (const std::optional<NativeLabel> label = realizeLabel(text, transform, bounds))
+        if (const std::optional<NativeLabel> label = realizeLabel(text, transform, bounds, options.rom))
         {
             encodeText(label->origin, label->characterSize, text.string);
             return;
@@ -286,7 +288,7 @@ public:
 
     bool textExtent(const gks::Text &text, const Gtran &transform, Gextent &extent) const override
     {
-        const std::optional<NativeLabel> label = realizeLabel(text, transform, bounds);
+        const std::optional<NativeLabel> label = realizeLabel(text, transform, bounds, options.rom);
         extent = label ? label->extent : gks::strokeTextExtent(text, gks::usesGliFilledFont(text));
         return true;
     }
@@ -512,6 +514,7 @@ private:
     std::unique_ptr<gks::TerminalByteSink> sink;
     gks::Hp1350aSerialSink *serial;
     Gwstype model;
+    gks::Hp1351aOptions options;
     Gipoint raster;
     Glimit bounds;
     const std::size_t memoryWords;
@@ -525,13 +528,14 @@ private:
     bool deviceStateLost = false;
 };
 
-std::unique_ptr<gks::Workstation> openDisplay(std::unique_ptr<gks::TerminalByteSink> sink, Gwstype model)
+std::unique_ptr<gks::Workstation> openDisplay(std::unique_ptr<gks::TerminalByteSink> sink,
+    Gwstype model, gks::Hp1351aOptions options = {})
 {
     if (!sink)
     {
         return nullptr;
     }
-    std::unique_ptr<HpVectorDisplay> display = std::make_unique<HpVectorDisplay>(std::move(sink), model);
+    std::unique_ptr<HpVectorDisplay> display = std::make_unique<HpVectorDisplay>(std::move(sink), model, options);
     return display->open() ? std::move(display) : nullptr;
 }
 }
@@ -563,13 +567,21 @@ std::unique_ptr<gks::Workstation> gks::openHp1350aWithSink(
 
 std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
 {
-    const std::string_view address = connection ? connection : "";
+    std::string_view address = connection ? connection : "";
+    Hp1351aOptions options;
+    const std::size_t delimiter = address.find(':');
+    if (address.substr(0, 4) == "rom=" && delimiter != std::string_view::npos)
+    {
+        const std::string_view rom = address.substr(4, delimiter - 4);
+        options.rom = rom == "ascii" ? Hp1351aRom::AlternateAscii : Hp1351aRom::Unknown;
+        address.remove_prefix(delimiter + 1);
+    }
     return isPlotterCapturePath(address)
-        ? openHp1351aWithSink(openTerminalByteStream(connection)) : nullptr;
+        ? openHp1351aWithSink(openTerminalByteStream(address.data()), options) : nullptr;
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp1351aWithSink(
-    std::unique_ptr<TerminalByteSink> sink)
+    std::unique_ptr<TerminalByteSink> sink, Hp1351aOptions options)
 {
-    return openDisplay(std::move(sink), GWSTYPE_HP1351A);
+    return openDisplay(std::move(sink), GWSTYPE_HP1351A, options);
 }

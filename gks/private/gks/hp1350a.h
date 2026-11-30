@@ -14,6 +14,14 @@ Gcobundl realizeHp1350aColor(const Gcobundl &color);
 
 std::unique_ptr<Workstation> openHp1350a(const Gconn *connection);
 std::unique_ptr<Workstation> openHp1351a(const Gconn *connection);
-std::unique_ptr<Workstation> openHp1351aWithSink(std::unique_ptr<TerminalByteSink> sink);
+enum class Hp1351aRom { Standard, AlternateAscii, Unknown };
+
+struct Hp1351aOptions
+{
+    Hp1351aRom rom = Hp1351aRom::Standard;
+};
+
+std::unique_ptr<Workstation> openHp1351aWithSink(std::unique_ptr<TerminalByteSink> sink,
+    Hp1351aOptions options = {});
 std::unique_ptr<Workstation> openHp1350aWithSink(std::unique_ptr<TerminalByteSink> sink);
 }

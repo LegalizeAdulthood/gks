@@ -894,11 +894,11 @@ class TestHp1351aVectors : public testing::Test
 protected:
     void SetUp() override { open(); }
 
-    void open()
+    void open(gks::Hp1351aOptions options = {})
     {
         std::unique_ptr<Hp1350aSink> transport = std::make_unique<Hp1350aSink>(bytes);
         sink = transport.get();
-        display = gks::openHp1351aWithSink(std::move(transport));
+        display = gks::openHp1351aWithSink(std::move(transport), options);
         ASSERT_TRUE(display);
         bytes.clear();
     }
@@ -1049,5 +1049,47 @@ TEST_F(TestHp1351aVectors, reportsTheExtentOfTheSelectedNativeLabel)
 
     EXPECT_FLOAT_EQ(630, extent.concat.x);
     EXPECT_FLOAT_EQ(175, extent.concat.y);
+}
+TEST_P(TestHp1351aLabel, selectsTheConfiguredAlternateRom)
+{
+    ASSERT_NO_FATAL_FAILURE(open({gks::Hp1351aRom::AlternateAscii}));
+    const Gint size = GetParam();
+    const Gfloat height = 12.0f * (1 << (size % 4));
+    const Gpoint base = size < 4 ? Gpoint{height, 0} : Gpoint{0, height};
+    const Gpoint up = size < 4 ? Gpoint{0, height} : Gpoint{-height, 0};
+    const gks::Text label{{390, 175}, base, up, "HP", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    display->drawText(label, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA390,175;:PE1,:CS" + std::to_string(size + 8) + ",:TXHP\x03:", bytes);
+}
+
+TEST_F(TestHp1351aVectors, fallsBackToStrokesForAnUnknownRom)
+{
+    ASSERT_NO_FATAL_FAILURE(open({gks::Hp1351aRom::Unknown}));
+    const gks::Text label{{20, 30}, {12, 0}, {0, 12}, "HP", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    display->drawText(label, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_NE(std::string::npos, bytes.find("PA"));
+    EXPECT_EQ(std::string::npos, bytes.find("TX"));
+}
+
+TEST_F(TestHp1351aVectors, cachesTheAlternateCharacterSize)
+{
+    ASSERT_NO_FATAL_FAILURE(open({gks::Hp1351aRom::AlternateAscii}));
+    gks::Text label{{20, 30}, {12, 0}, {0, 12}, "HP", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+
+    display->drawText(label, coordinates);
+    label.anchor.x = 80;
+    display->drawText(label, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA20,30;:PE1,:CS8,:TXHP\x03:PE0,:PA80,30;:PE1,:TXHP\x03:", bytes);
 }
 } // namespace
