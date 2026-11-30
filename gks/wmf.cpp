@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <gks/file_output.h>
+#include <gks/file_samples.h>
 #include <gks/polyline.h>
 #include <gks/postscript.h>
 #include <gks/postscript_bounds.h>
@@ -483,6 +484,44 @@ public:
         return true;
     }
 
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        const Glimit *clip = array.clip ? &*array.clip : nullptr;
+        const std::optional<Glimit> bounds = clipBounds(transform, clip);
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint first = mapPoint(array.rectangle.ul, transform, scale);
+        const Gpoint last = mapPoint(array.rectangle.lr, transform, scale);
+        const Glimit destination{std::min(first.x, last.x), std::max(first.x, last.x),
+            std::min(first.y, last.y), std::max(first.y, last.y)};
+        if (!bounds || !finite(first) || !finite(last) || !nonempty(intersect(destination, *bounds)))
+        {
+            return;
+        }
+
+        const Gidim size = array.dimensions;
+        constexpr unsigned maxDimension = std::numeric_limits<std::int16_t>::max();
+        if (size.x_dim == 0 || size.y_dim == 0 || size.x_dim > maxDimension || size.y_dim > maxDimension
+            || !fitsPoint(first) || !fitsPoint(last))
+        {
+            writer.fail();
+            return;
+        }
+        const long width = std::lround(destination.xmax) - std::lround(destination.xmin);
+        const long height = std::lround(destination.ymax) - std::lround(destination.ymin);
+        if (width > maxDimension || height > maxDimension)
+        {
+            writer.fail();
+            return;
+        }
+        if (width == 0 || height == 0 || !selectClip(*bounds))
+        {
+            return;
+        }
+
+        writeCellDib(array, destination, static_cast<std::uint16_t>(width),
+            static_cast<std::uint16_t>(height), first.x > last.x, first.y > last.y);
+    }
+
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
 
     gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
@@ -517,6 +556,7 @@ private:
         writer.words(META_SETWINDOWEXT, {gks::wmfExtent, gks::wmfExtent});
         writer.words(META_SETPOLYFILLMODE, {ALTERNATE});
         writer.words(META_SETBKMODE, {TRANSPARENT});
+        writer.words(META_SETSTRETCHBLTMODE, {COLORONCOLOR});
         writer.words(META_SETTEXTALIGN, {TA_LEFT | TA_BASELINE | TA_NOUPDATECP});
         activeTextColor.reset();
     }
@@ -680,6 +720,33 @@ private:
             });
             phase = std::fmod(phase + std::fmod(distance(first, last), cycle), cycle);
         }
+    }
+
+    void writeCellDib(const gks::CellArray &array, const Glimit &destination,
+        std::uint16_t width, std::uint16_t height, bool reverseX, bool reverseY)
+    {
+        const Gidim size = array.dimensions;
+        std::vector<COLORREF> colors(static_cast<std::size_t>(size.x_dim) * size.y_dim);
+        for (Guint row = 0; row < size.y_dim; ++row)
+        {
+            const Guint directedRow = reverseY ? size.y_dim - 1 - row : row;
+            gks::forEachCellColorInRow(array, row, [&](Gint index) { return realizedColor(index); },
+                [&](Guint column, const Gcobundl &color)
+                {
+                    const Guint directedColumn = reverseX ? size.x_dim - 1 - column : column;
+                    colors[static_cast<std::size_t>(directedRow) * size.x_dim + directedColumn] = colorRef(color);
+                });
+        }
+        std::string record;
+        gks::appendWmfDword(record, SRCCOPY);
+        for (std::uint16_t field : {std::uint16_t{DIB_RGB_COLORS}, static_cast<std::uint16_t>(size.y_dim),
+            static_cast<std::uint16_t>(size.x_dim), std::uint16_t{0}, std::uint16_t{0}, height, width,
+            coord(destination.ymin), coord(destination.xmin)})
+        {
+            gks::appendWmfWord(record, field);
+        }
+        record += dib24(size.x_dim, size.y_dim, colors);
+        drawn = writer.append(META_STRETCHDIB, record) || drawn;
     }
 
     void drawPattern(const gks::FillArea &area, const Gtran &transform,

@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <gks/wmf_writer.h>
 #include <gks/wmf_objects.h>
+#include <gks/wmf.h>
 #endif
 
 #include <algorithm>
@@ -942,6 +943,108 @@ TEST_F(TestWmf, keepsUnsupportedControlBytesOutOfNativeText)
     const std::string file = capture();
     EXPECT_TRUE(drawingRecords(file, META_EXTTEXTOUT).empty());
     EXPECT_FALSE(drawingRecords(file, META_POLYLINE).empty());
+}
+TEST_F(TestWmf, writesAnAlignedBottomUpDibForTheSourceGrid)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    Grect corners{{0.25f, 0.75f}, {0.75f, 0.25f}};
+    Gidim size{3, 2};
+    Gint colors[]{2, 3, 4, 0, 1, 7};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&corners, &size, colors));
+    close();
+
+    const std::vector<DecodedRecord> images = drawingRecords(capture(), META_STRETCHDIB);
+    ASSERT_EQ(1u, images.size());
+    const std::string &data = images[0].parameters;
+    ASSERT_EQ(86u, data.size());
+    EXPECT_EQ(SRCCOPY, dword(data, 0));
+    EXPECT_EQ(2u, word(data, 6));
+    EXPECT_EQ(3u, word(data, 8));
+    EXPECT_EQ(50u, word(data, 14));
+    EXPECT_EQ(50u, word(data, 16));
+    EXPECT_EQ(24u, dword(data, 42));
+    const char bottom[] = "\377\377\377\0\0\0\0\377\377\0\0\0";
+    const char top[] = "\0\0\377\0\377\0\377\0\0\0\0\0";
+    EXPECT_EQ(std::string(bottom, 12) + std::string(top, 12), data.substr(62));
+}
+
+struct CellDirection
+{
+    const char *name;
+    Grect corners;
+    unsigned firstColorOffset;
+};
+
+void PrintTo(const CellDirection &direction, std::ostream *output)
+{
+    *output << direction.name << " (red BGR starts at " << direction.firstColorOffset << ')';
+}
+
+class TestWmfCellDirection : public TestWmf, public testing::WithParamInterface<CellDirection> {};
+
+TEST_P(TestWmfCellDirection, placesTheFirstSampleAlongBothDirectedAxes)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    Grect corners = GetParam().corners;
+    Gidim size{2, 2};
+    Gint colors[]{2, 3, 4, 1};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&corners, &size, colors));
+    close();
+
+    const std::vector<DecodedRecord> images = drawingRecords(capture(), META_STRETCHDIB);
+    ASSERT_EQ(1u, images.size());
+    const std::string &data = images.front().parameters;
+    EXPECT_EQ(425u, word(data, 18));
+    EXPECT_EQ(25u, word(data, 20));
+    EXPECT_EQ(std::string("\0\0\377", 3), data.substr(62 + GetParam().firstColorOffset, 3));
+}
+
+INSTANTIATE_TEST_SUITE_P(DirectedCells, TestWmfCellDirection, testing::Values(
+    CellDirection{"Forward", {{0.25f, 0.75f}, {0.75f, 0.25f}}, 8},
+    CellDirection{"ReflectedX", {{0.75f, 0.75f}, {0.25f, 0.25f}}, 11},
+    CellDirection{"ReflectedY", {{0.25f, 0.25f}, {0.75f, 0.75f}}, 0},
+    CellDirection{"ReflectedBoth", {{0.75f, 0.25f}, {0.25f, 0.75f}}, 3}),
+    [](const testing::TestParamInfo<CellDirection> &info) { return info.param.name; });
+
+TEST_F(TestWmf, clipsTheDibWithoutResamplingItsSourceGrid)
+{
+    const std::string connection = "gray:" + path;
+    std::unique_ptr<gks::Workstation> device = gks::openWmf(connection.c_str());
+    ASSERT_TRUE(device);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::CellArray array{{{0, 1}, {1, 0}}, {2, 1}, 3, {2, 4, 7}, Glimit{0.25f, 0.75f, 0, 1}};
+
+    device->cellArray(array, transform);
+    ASSERT_TRUE(device->close());
+
+    const std::string file = capture();
+    const std::vector<DecodedRecord> clips = drawingRecords(file, META_INTERSECTCLIPRECT);
+    const std::vector<DecodedRecord> images = drawingRecords(file, META_STRETCHDIB);
+    ASSERT_EQ(1u, clips.size());
+    ASSERT_EQ(1u, images.size());
+    EXPECT_EQ(25u, word(clips[0].parameters, 6));
+    EXPECT_EQ(2u, word(images[0].parameters, 8));
+    EXPECT_EQ(std::string("\115\115\115\034\034\034\0\0", 8), images[0].parameters.substr(62));
+}
+
+TEST_F(TestWmf, rejectsOversizedSourceDimensionsWithoutWrapping)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Grect corners{{0.25f, 0.75f}, {0.75f, 0.25f}};
+    Gidim size{32768, 1};
+    std::vector<Gint> colors(32768, 2);
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&corners, &size, colors.data()));
+    const Gint status = closeResult();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
 }
 #endif
 } // namespace
