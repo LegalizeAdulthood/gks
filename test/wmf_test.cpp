@@ -646,5 +646,63 @@ TEST_F(TestWmf, splitsARecordAtASharedEndpoint)
     EXPECT_EQ(2u, word(lines[1].parameters, 0));
     EXPECT_EQ(word(lines[0].parameters, 2 + 65534 * 4), word(lines[1].parameters, 2));
 }
+TEST_F(TestWmf, recordsCircleMarkersAsEllipses)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_CIRCLE));
+    Gpoint center[]{{0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, center));
+    close();
+
+    const std::vector<DecodedRecord> marks = drawingRecords(capture(), META_ELLIPSE);
+    ASSERT_EQ(1u, marks.size());
+    const std::string &box = marks.front().parameters;
+    EXPECT_EQ(100u, word(box, 2) + word(box, 6));
+    EXPECT_EQ(900u, word(box, 0) + word(box, 4));
+}
+
+TEST_F(TestWmf, rotatesCrossMarkerAxesWithTheirSegment)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    const Gfloat rotation[2][3]{{0, 1, 1}, {-1, 0, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(1, rotation));
+    Gpoint center[]{{0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, center));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    close();
+
+    const std::vector<DecodedRecord> axes = drawingRecords(capture(), META_POLYLINE);
+    ASSERT_EQ(2u, axes.size());
+    EXPECT_EQ(word(axes[0].parameters, 2), word(axes[0].parameters, 6));
+    EXPECT_NE(word(axes[0].parameters, 4), word(axes[0].parameters, 8));
+}
+
+TEST_F(TestWmf, restoresTheOriginalPenAfterAMarker)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(4));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    Gpoint center[]{{0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, center));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    const std::vector<DecodedRecord> pens = drawingRecords(capture(), META_CREATEPENINDIRECT);
+    ASSERT_EQ(2u, pens.size());
+    EXPECT_EQ(PS_SOLID, word(pens[0].parameters, 0));
+    EXPECT_EQ(PS_NULL, word(pens[1].parameters, 0));
+}
 #endif
 } // namespace

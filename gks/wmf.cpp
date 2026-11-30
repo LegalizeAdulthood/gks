@@ -157,6 +157,42 @@ public:
         }
     }
 
+    bool drawOrientedMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
+        Gint type, [[maybe_unused]] Gfloat size, Gint colorIndex, Gfloat deviceRadius,
+        const Gpoint &markerUp) override
+    {
+        if (type < GMK_DOT || type > GMK_DIAGONAL_CROSS)
+        {
+            return false;
+        }
+        const Gpoint position = mapPoint(center, transform, gks::workstationScale(transform));
+        const Gfloat stretch = std::hypot(markerUp.x, markerUp.y);
+        if (!finite(position) || !std::isfinite(stretch) || !(stretch > 0))
+        {
+            return false;
+        }
+        const Gfloat radius = type == GMK_DOT ? 0.5f : std::min(64.0f, deviceRadius * stretch);
+        const double angle = std::atan2(static_cast<double>(markerUp.x), markerUp.y);
+        const std::optional<Glimit> bounds = clipBounds(transform, clip);
+        if (!bounds || !gks::epsMarkerBounds(position, type, radius, angle, *bounds) || !selectClip(*bounds))
+        {
+            return true;
+        }
+
+        objects.save(writer);
+        const COLORREF color = colorRef(realizedColor(colorIndex));
+        if (type == GMK_DOT || type == GMK_CIRCLE)
+        {
+            drawEllipseMarker(position, radius, color, type == GMK_DOT);
+        }
+        else if (selectPen(PS_SOLID, 1, color))
+        {
+            drawMarkerAxes(position, radius, type, angle);
+        }
+        objects.restore(writer);
+        return true;
+    }
+
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
 
     gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
@@ -261,6 +297,38 @@ private:
         gks::appendWmfWord(pen, 0);
         gks::appendWmfDword(pen, color);
         return objects.select(writer, gks::WmfObjectKind::Pen, META_CREATEPENINDIRECT, pen);
+    }
+
+    void drawEllipseMarker(Gpoint center, Gfloat radius, COLORREF color, bool dot)
+    {
+        if (selectPen(dot ? PS_NULL : PS_SOLID, dot ? 0 : 1, dot ? 0 : color)
+            && selectBrush(dot ? BS_SOLID : BS_NULL, dot ? color : 0))
+        {
+            drawn = writer.words(META_ELLIPSE, {coord(center.y + radius), coord(center.x + radius),
+                coord(center.y - radius), coord(center.x - radius)}) || drawn;
+        }
+    }
+
+    void drawMarkerAxes(Gpoint center, Gfloat radius, Gint type, double angle)
+    {
+        const double sine = std::sin(angle);
+        const double cosine = std::cos(angle);
+        const auto axis = [&](Gpoint unit)
+        {
+            const Gfloat x = static_cast<Gfloat>(radius * (unit.x * cosine - unit.y * sine));
+            const Gfloat y = static_cast<Gfloat>(radius * (unit.x * sine + unit.y * cosine));
+            writePolyline({{center.x - x, center.y - y}, {center.x + x, center.y + y}});
+        };
+        if (type == GMK_PLUS || type == GMK_STAR)
+        {
+            axis({1, 0});
+            axis({0, 1});
+        }
+        if (type == GMK_DIAGONAL_CROSS || type == GMK_STAR)
+        {
+            axis({1, 1});
+            axis({1, -1});
+        }
     }
 
     static void drawOversizedStroke(const std::vector<Gpoint> &path, const Glimit &clip,
