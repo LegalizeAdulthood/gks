@@ -4,6 +4,7 @@
 
 #include <TestGKSOpen.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -157,6 +158,55 @@ protected:
     std::string bytes;
     std::unique_ptr<gks::Workstation> display;
 };
+
+class TestHp1350aCapacity : public TestHp1350aVectors,
+    public testing::WithParamInterface<std::size_t>
+{};
+
+TEST_P(TestHp1350aCapacity, acceptsAPathWithinMemory)
+{
+    std::vector<Gpoint> points;
+    for (std::size_t i = 0; i < GetParam(); ++i)
+    {
+        points.push_back({static_cast<Gfloat>(i % 1023), static_cast<Gfloat>(i / 1023)});
+    }
+    path(points);
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ(GetParam(), std::count(bytes.begin(), bytes.end(), ';'));
+}
+
+INSTANTIATE_TEST_SUITE_P(PathWords, TestHp1350aCapacity, testing::Values(2047u, 2048u));
+
+TEST_F(TestHp1350aVectors, rejectsAnUpdateThatWouldWrapMemory)
+{
+    for (std::size_t i = 0; i < 1024; ++i)
+    {
+        path({{1, 1}, {2, 2}});
+    }
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+    path({{3, 3}, {4, 4}});
+
+    EXPECT_FALSE(display->update());
+
+    EXPECT_TRUE(bytes.empty());
+}
+
+TEST_F(TestHp1350aVectors, reclaimsAllWordsOfARejectedUpdate)
+{
+    for (std::size_t i = 0; i < 1025; ++i)
+    {
+        path({{1, 1}, {2, 2}});
+    }
+    ASSERT_FALSE(display->update());
+    path({{3, 3}, {4, 4}});
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA3,3;:PE1,:PA4,4;:", bytes);
+}
 
 TEST_F(TestHp1350aVectors, batchesConnectedEndpoints)
 {
