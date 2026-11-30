@@ -94,7 +94,8 @@ endif()
 
 if(GKS_ENABLE_WIN32)
     target_sources(gks PRIVATE win32_workstation.cpp win32_text.cpp wmf.cpp
-        wmf_writer.cpp private/gks/wmf.h private/gks/wmf_writer.h
+        wmf_writer.cpp wmf_objects.cpp private/gks/wmf.h private/gks/wmf_writer.h
+        private/gks/wmf_objects.h
         private/gks/win32_workstation.h private/gks/win32_text.h
         private/gks/win32_fill_patterns.inc)
     target_compile_definitions(gks PRIVATE GKS_HAVE_WIN32)

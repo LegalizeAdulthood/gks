@@ -5,6 +5,7 @@
 #include <gks/file_output.h>
 #include <gks/polyline.h>
 #include <gks/wmf.h>
+#include <gks/wmf_objects.h>
 #include <gks/wmf_writer.h>
 
 #include <algorithm>
@@ -105,10 +106,21 @@ private:
     void startFrame()
     {
         writer = {};
+        objects = {};
         drawn = false;
         writer.words(META_SETMAPMODE, {MM_ANISOTROPIC});
         writer.words(META_SETWINDOWORG, {0, 0});
         writer.words(META_SETWINDOWEXT, {gks::wmfExtent, gks::wmfExtent});
+    }
+
+    bool selectPen(std::uint16_t style, std::uint16_t width, COLORREF color)
+    {
+        std::string pen;
+        gks::appendWmfWord(pen, style);
+        gks::appendWmfWord(pen, width);
+        gks::appendWmfWord(pen, 0);
+        gks::appendWmfDword(pen, color);
+        return objects.select(writer, gks::WmfObjectKind::Pen, META_CREATEPENINDIRECT, pen);
     }
 
     void writePolyline(const std::vector<Gpoint> &path)
@@ -121,6 +133,10 @@ private:
             || !std::all_of(path.begin(), path.end(), fitsPoint))
         {
             writer.fail();
+            return;
+        }
+        if (!selectPen(PS_SOLID, 1, RGB(0, 0, 0)))
+        {
             return;
         }
         std::string payload;
@@ -143,7 +159,7 @@ private:
         {
             return false;
         }
-        const std::optional<std::string> bytes = writer.finish();
+        const std::optional<std::string> bytes = writer.finish(objects.capacity());
         std::ostream &stream = output->stream();
         if (bytes)
         {
@@ -166,6 +182,7 @@ private:
     std::unique_ptr<gks::FileOutput> output;
     gks::FileFrameFactory nextFrame;
     gks::WmfWriter writer;
+    gks::WmfObjects objects;
     unsigned frame = 1;
     bool drawn = false;
 };

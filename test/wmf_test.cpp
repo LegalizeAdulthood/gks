@@ -6,6 +6,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <gks/wmf_writer.h>
+#include <gks/wmf_objects.h>
 #endif
 
 #include <algorithm>
@@ -451,6 +452,44 @@ TEST_F(TestWmf, writesScalableLogicalMappingRecords)
     EXPECT_EQ(MM_ANISOTROPIC, word(mode.front().parameters, 0));
     EXPECT_EQ(500u, word(extent.front().parameters, 0));
     EXPECT_EQ(500u, word(extent.front().parameters, 2));
+}
+TEST_F(TestWmf, reusesAnUnchangedPen)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    EXPECT_EQ(1u, drawingRecords(file, META_CREATEPENINDIRECT).size());
+    EXPECT_EQ(1u, drawingRecords(file, META_SELECTOBJECT).size());
+    EXPECT_EQ(1u, word(standardPart(file), 10));
+}
+
+TEST(TestWmfObjects, retainsSavedPensUntilRestoringTheirScope)
+{
+    gks::WmfWriter writer;
+    gks::WmfObjects objects;
+    using Kind = gks::WmfObjectKind;
+    ASSERT_TRUE(objects.select(writer, Kind::Pen, META_CREATEPENINDIRECT, "black1"));
+    objects.save(writer);
+
+    ASSERT_TRUE(objects.select(writer, Kind::Pen, META_CREATEPENINDIRECT, "blue22"));
+    objects.restore(writer);
+    ASSERT_TRUE(objects.select(writer, Kind::Pen, META_CREATEPENINDIRECT, "green3"));
+    const std::optional<std::string> bytes = writer.finish(objects.capacity());
+
+    ASSERT_TRUE(bytes);
+    EXPECT_EQ(2u, objects.capacity());
+    const std::vector<DecodedRecord> selections = drawingRecords(*bytes, META_SELECTOBJECT);
+    const std::vector<DecodedRecord> deletions = drawingRecords(*bytes, META_DELETEOBJECT);
+    ASSERT_EQ(3u, selections.size());
+    ASSERT_EQ(2u, deletions.size());
+    EXPECT_EQ(1u, word(deletions[0].parameters, 0));
+    EXPECT_EQ(0u, word(deletions[1].parameters, 0));
+    EXPECT_EQ(1u, word(selections[2].parameters, 0));
 }
 #endif
 } // namespace
