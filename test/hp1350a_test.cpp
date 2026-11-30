@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/hp1350a.h>
+#include <gks/hp1350a_serial.h>
 #include <gks/gkserror.h>
 
 #include <TestGKSOpen.h>
@@ -664,5 +665,70 @@ TEST_F(TestHp1350aVectors, recoveryIsLocalToTheInterruptedDisplay)
     ASSERT_TRUE(display->update());
 
     EXPECT_EQ(startup, otherBytes);
+}
+class Hp1350aSerialCapture : public gks::Hp1350aSerialSink
+{
+public:
+    explicit Hp1350aSerialCapture(std::vector<std::string> &transfers) : transfers(transfers) {}
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        transfers.emplace_back(bytes);
+        return {bytes.size(), false};
+    }
+
+    bool waitForMemoryCommand() override
+    {
+        transfers.emplace_back("drain");
+        return ready;
+    }
+
+    bool ready = true;
+
+private:
+    std::vector<std::string> &transfers;
+};
+
+TEST(TestHp1350aSerial, pacesStartupAtTheMemoryCommands)
+{
+    std::vector<std::string> transfers;
+    std::unique_ptr<Hp1350aSerialCapture> sink = std::make_unique<Hp1350aSerialCapture>(transfers);
+
+    const std::unique_ptr<gks::Workstation> display =
+        gks::openHp1350aWithSink(std::move(sink));
+
+    ASSERT_TRUE(display);
+    EXPECT_EQ((std::vector<std::string>{"\x03\x14:EM:", "drain", "EN:", "drain",
+        "EX:", "drain", "SN:SX:UM:", "drain"}), transfers);
+}
+
+TEST(TestHp1350aSerial, stopsSendingAtAMemoryCommandTimeout)
+{
+    std::vector<std::string> transfers;
+    Hp1350aSerialCapture sink(transfers);
+    sink.ready = false;
+
+    EXPECT_FALSE(gks::writeHp1350aSerialCommands(sink, "BM:EM:UM:"));
+
+    EXPECT_EQ((std::vector<std::string>{"BM:", "drain"}), transfers);
+}
+
+TEST(TestHp1350aSerial, leavesTextAndControlBytesIntact)
+{
+    std::vector<std::string> transfers;
+    Hp1350aSerialCapture sink(transfers);
+
+    ASSERT_TRUE(gks::writeHp1350aSerialCommands(sink, "TXabc:EM:\x03:UM:"));
+
+    EXPECT_EQ((std::vector<std::string>{"TXabc:EM:\x03:UM:", "drain"}), transfers);
+}
+
+TEST_F(TestHp1350a, rejectsSerialWithoutAPort)
+{
+    const std::string address = "serial:";
+
+    const Gint status = gopenws(wsId, address.c_str(), GWSTYPE_HP1350A);
+
+    EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
 }
 } // namespace

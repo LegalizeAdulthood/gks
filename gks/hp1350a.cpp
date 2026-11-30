@@ -1,6 +1,7 @@
 #include <gks/hp1350a.h>
 
 #include <gks/character_terminal.h>
+#include <gks/hp1350a_serial.h>
 #include <gks/plotter_capture.h>
 #include <gks/plotter_raster.h>
 
@@ -128,7 +129,10 @@ std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &tran
 class Hp1350a : public gks::Workstation
 {
 public:
-    explicit Hp1350a(std::unique_ptr<gks::TerminalByteSink> sink) : sink(std::move(sink)) {}
+    explicit Hp1350a(std::unique_ptr<gks::TerminalByteSink> sink)
+        : sink(std::move(sink)), serial(dynamic_cast<gks::Hp1350aSerialSink *>(this->sink.get())) {}
+
+    bool open() { return write(startup); }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat width, const Glimit *clip) override
@@ -320,7 +324,7 @@ public:
             replacing = false;
             return false;
         }
-        if (!gks::writeTerminalBytes(*sink, commandsForUpdate()))
+        if (!write(commandsForUpdate()))
         {
             deviceStateLost = true;
             return false;
@@ -340,6 +344,12 @@ public:
     bool close() override { return update(); }
 
 private:
+    bool write(std::string_view bytes)
+    {
+        return serial ? gks::writeHp1350aSerialCommands(*serial, bytes)
+            : gks::writeTerminalBytes(*sink, bytes);
+    }
+
     std::string commandsForUpdate() const
     {
         if (deviceStateLost)
@@ -481,6 +491,7 @@ private:
     }
 
     std::unique_ptr<gks::TerminalByteSink> sink;
+    gks::Hp1350aSerialSink *serial;
     static constexpr std::size_t memoryWords = 2048;
     std::string pending;
     std::string displayedCommands;
@@ -501,19 +512,24 @@ Gcobundl gks::realizeHp1350aColor(const Gcobundl &color)
 
 std::unique_ptr<gks::Workstation> gks::openHp1350a(const Gconn *connection)
 {
-    if (!connection || !isPlotterCapturePath(connection))
+    const std::string_view address = connection ? connection : "";
+    constexpr std::string_view serialPrefix = "serial:";
+    if (address.substr(0, serialPrefix.size()) == serialPrefix)
     {
-        return nullptr;
+        const std::string_view port = address.substr(serialPrefix.size());
+        return port.empty() ? nullptr : openHp1350aWithSink(openHp1350aSerialPort(port));
     }
-    return openHp1350aWithSink(openTerminalByteStream(connection));
+    return isPlotterCapturePath(address)
+        ? openHp1350aWithSink(openTerminalByteStream(connection)) : nullptr;
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp1350aWithSink(
     std::unique_ptr<TerminalByteSink> sink)
 {
-    if (!sink || !writeTerminalBytes(*sink, startup))
+    if (!sink)
     {
         return nullptr;
     }
-    return std::make_unique<Hp1350a>(std::move(sink));
+    std::unique_ptr<Hp1350a> display = std::make_unique<Hp1350a>(std::move(sink));
+    return display->open() ? std::move(display) : nullptr;
 }
