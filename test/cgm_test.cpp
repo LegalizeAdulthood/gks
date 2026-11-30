@@ -152,6 +152,9 @@ constexpr Element polymarker{4, 3, "Marker"};
 constexpr Element markerType{5, 6, "MarkerType"};
 constexpr Element markerSize{5, 7, "MarkerSize"};
 constexpr Element markerColor{5, 8, "MarkerColr"};
+constexpr Element textPrimitive{4, 4, "Text"};
+constexpr Element textFont{5, 10, "TextFontIndex"};
+constexpr Element textOrientation{5, 16, "CharOri"};
 
 class TestCgm : public TestGKSOpen, public testing::WithParamInterface<Gwstype>
 {
@@ -621,5 +624,115 @@ TEST_P(TestCgm, batchesNativeDots)
     ASSERT_EQ(GERROR_NONE, close());
 
     EXPECT_EQ(1, operands(polymarker).size());
+}
+TEST_P(TestCgm, quotesNativeTextWithoutChangingItsCharacters)
+{
+    open();
+    activate();
+    Gtxfp courier{1, GP_STRING};
+    Gpoint position{0.2f, 0.2f};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&courier));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.025f));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&position, "A\"B;C"));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::vector<std::string> labels = operands(textPrimitive);
+    ASSERT_EQ(1, labels.size());
+    ASSERT_EQ(1, operands(textFont).size());
+    if (GetParam() == GWSTYPE_CGM_BINARY)
+    {
+        EXPECT_EQ(std::string("\x05" "A\"B;C", 6), labels.front().substr(6));
+    }
+    else
+    {
+        EXPECT_NE(std::string::npos, labels.front().find("\"A\"\"B;C\""));
+    }
+}
+
+TEST_P(TestCgm, writesTheCompleteLongNativeTextString)
+{
+    open();
+    activate();
+    Gtxfp courier{1, GP_STRING};
+    Gpoint position{0.02f, 0.5f};
+    const std::string label(300, 'a');
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&courier));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.002f));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&position, label.c_str()));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::vector<std::string> labels = operands(textPrimitive);
+    ASSERT_EQ(1, labels.size());
+    if (GetParam() == GWSTYPE_CGM_BINARY)
+    {
+        ASSERT_EQ(309, labels.front().size());
+        EXPECT_EQ(255, static_cast<unsigned char>(labels.front().at(6)));
+        EXPECT_EQ(300, word(labels.front(), 7));
+        EXPECT_EQ(label, labels.front().substr(9));
+    }
+    else
+    {
+        EXPECT_NE(std::string::npos, labels.front().find(label));
+    }
+}
+
+TEST_P(TestCgm, usesTheRotatedNativeRendererForExtentInquiry)
+{
+    open();
+    Gtxfp courier{1, GP_STRING};
+    Gpoint position{0.5f, 0.5f};
+    Gpoint up{-1, 0};
+    Gtxalign centered{GAH_CENTER, GAV_BASE};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&courier));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
+    ASSERT_EQ(GERROR_NONE, gsetcharexpan(1.5f));
+    ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&centered));
+
+    Gextent extent{};
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(id, &position, "AB", &extent));
+
+    const float halfAdvance = 0.1f * 1.5f * 0.600f / 0.562f;
+    EXPECT_NEAR(0.5f, extent.concat.y, 0.00001f);
+    EXPECT_NEAR(0.5f - halfAdvance, extent.corner_1.y, 0.00001f);
+    EXPECT_NEAR(0.5f + halfAdvance, extent.corner_2.y, 0.00001f);
+}
+
+TEST_P(TestCgm, writesSignedNativeTextOrientation)
+{
+    open();
+    activate();
+    Gtxfp courier{1, GP_STRING};
+    Gpoint position{0.5f, 0.5f};
+    Gpoint up{-1, 0};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&courier));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
+    ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&position, "A"));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const bool binary = GetParam() == GWSTYPE_CGM_BINARY;
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\x80\x01\0\0\0\0\x7f\xff", 8)
+        : "-32767 0 0 32767"}), operands(textOrientation));
+}
+
+TEST_P(TestCgm, fallsBackToStrokesForAnUnsupportedTextPath)
+{
+    open();
+    activate();
+    Gtxfp courier{1, GP_STRING};
+    Gpoint position{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&courier));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.1f));
+    ASSERT_EQ(GERROR_NONE, gsettextpath(GTP_UP));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&position, "AB"));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_TRUE(operands(textPrimitive).empty());
+    EXPECT_FALSE(operands(polyline).empty());
 }
 } // namespace

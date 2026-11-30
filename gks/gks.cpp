@@ -7372,7 +7372,7 @@ Gint ginqtextextent(Gint wsId, Gpoint *pos, const Gchar *text, Gextent *value)
         error = GERROR_WS_NOT_OPEN;
     }
     else if (const Gwscat category = findWorkstationType(state->type)->category;
-        category != GOUTPUT && category != GOUTIN)
+        category != GOUTPUT && category != GOUTIN && (category != GMO || recordsGksm(*state)))
     {
         error = GERROR_WS_NOT_OUTPUT_OUTIN;
     }

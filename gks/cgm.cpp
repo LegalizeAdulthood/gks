@@ -1,6 +1,8 @@
 #include <gks/cgm.h>
+#include <gks/courier_layout.h>
 #include <gks/polyline.h>
 #include <gks/postscript.h>
+#include <gks/stroke_text.h>
 
 #include <algorithm>
 #include <array>
@@ -58,6 +60,8 @@ public:
         }
         writer->maximumColorIndex(gks::cgmColorCount - 1);
         writer->metafileElementListEntries({cgm::MetafileElementSet::DrawingPlusControl});
+        writer->fontList({"Courier"});
+        writer->characterCodingAnnouncer(cgm::CharCodeAnnouncer::Basic7Bit);
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
@@ -133,6 +137,57 @@ public:
         return positions.size();
     }
 
+
+    void drawText(const gks::Text &text, const Gtran &transform) override
+    {
+        const Glimit *clip = text.clip ? &*text.clip : nullptr;
+        const std::optional<Glimit> bounds = drawingBounds(transform, clip);
+        if (!bounds)
+        {
+            return;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        const std::optional<gks::NativeText> layout = nativeText(text, transform, scale);
+        if (!layout)
+        {
+            gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &path)
+            {
+                polyline(path, transform, GLN_SOLID, text.colorIndex, 1, clip);
+            });
+            return;
+        }
+
+        prepareDrawing(*bounds, transform, scale);
+        if (!textAttributes.initialized)
+        {
+            writer->textFontIndex(1);
+            writer->textPrecision(cgm::TextPrecision::String);
+            writer->charSpacing(0.0f);
+            writer->textPath(cgm::TextPath::Right);
+            writer->textAlignment(cgm::HorizAlign::Left, cgm::VertAlign::Base, 0.0f, 0.0f);
+            textAttributes.initialized = true;
+        }
+        select(textAttributes.height, quantize(length(text.up) * scale), &cgm::MetafileWriter::charHeight);
+        select(textAttributes.color, colorIndexFor(text.colorIndex), &cgm::MetafileWriter::textColor);
+        select(textAttributes.expansion, expansion(text), &cgm::MetafileWriter::charExpansion);
+        const std::array<int, 4> directions = orientation(text);
+        if (textAttributes.orientation != directions)
+        {
+            writer->charOrientation(directions[0], directions[1], directions[2], directions[3]);
+            textAttributes.orientation = directions;
+        }
+        writer->text(devicePoint(layout->origin, transform, scale), cgm::TextFlag::Final, text.string);
+    }
+
+    bool textExtent(const gks::Text &text, const Gtran &transform, Gextent &extent) const override
+    {
+        const std::optional<gks::NativeText> layout =
+            nativeText(text, transform, gks::workstationScale(transform));
+        extent = layout ? layout->extent() : gks::strokeTextExtent(text);
+        return true;
+    }
+
     void setColor(Gint index, const Gcobundl &color) override
     {
         if (index >= 0 && index < gks::cgmColorCount)
@@ -155,6 +210,7 @@ public:
             activeClip.reset();
             lineAttributes = {};
             markerAttributes = {};
+            textAttributes = {};
         }
         return update();
     }
@@ -251,6 +307,51 @@ private:
         select(lineAttributes.color, colorIndexFor(index), &cgm::MetafileWriter::lineColor);
     }
 
+    static Gfloat length(Gpoint point)
+    {
+        return std::hypot(point.x, point.y);
+    }
+
+    static Gfloat expansion(const gks::Text &text)
+    {
+        return text.expansion * length(text.base) / length(text.up);
+    }
+
+    static std::array<int, 4> orientation(const gks::Text &text)
+    {
+        const auto direction = [](Gfloat component, Gfloat magnitude)
+        {
+            return static_cast<int>(std::lround(component / magnitude * gks::cgmExtent));
+        };
+        const Gfloat up = length(text.up);
+        const Gfloat base = length(text.base);
+        return {direction(text.up.x, up), direction(text.up.y, up),
+            direction(text.base.x, base), direction(text.base.y, base)};
+    }
+
+    static std::optional<gks::NativeText> nativeText(const gks::Text &text,
+        const Gtran &transform, Gfloat scale)
+    {
+        const std::optional<gks::NativeText> layout = gks::courierLayout(text);
+        if (!layout || !std::isfinite(scale) || scale <= 0
+            || std::any_of(text.string.begin(), text.string.end(),
+                [](unsigned char value) { return value > 126; }))
+        {
+            return std::nullopt;
+        }
+        const Gpoint origin = gks::mapWorkstationPoint(layout->origin, transform, scale);
+        const Gfloat height = length(text.up) * scale;
+        const Gfloat widen = expansion(text);
+        const Gfloat dot = text.up.x * text.base.x + text.up.y * text.base.y;
+        if (!(origin.x >= 0 && origin.x <= gks::cgmExtent && origin.y >= 0 && origin.y <= gks::cgmExtent
+            && height >= 0.5f && height <= gks::cgmExtent && widen >= 1.0f / 65536 && widen <= 32767
+            && std::abs(dot) <= 0.0001f * length(text.up) * length(text.base)))
+        {
+            return std::nullopt;
+        }
+        return layout;
+    }
+
     static bool fitsMarker(const Gpoint &center, const Glimit &bounds, Gfloat radius)
     {
         return center.x - radius >= bounds.xmin && center.x + radius <= bounds.xmax
@@ -336,6 +437,14 @@ private:
         std::optional<float> width;
         std::optional<int> color;
     } lineAttributes, markerAttributes;
+    struct TextAttributes
+    {
+        bool initialized = false;
+        std::optional<int> height;
+        std::optional<int> color;
+        std::optional<float> expansion;
+        std::optional<std::array<int, 4>> orientation;
+    } textAttributes;
     std::vector<cgm::DirectColor> palette;
     std::array<bool, gks::cgmColorCount> dirtyColors{};
     unsigned pictureNumber = 0;
