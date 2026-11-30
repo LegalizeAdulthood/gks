@@ -89,6 +89,50 @@ public:
         });
     }
 
+
+    bool drawOrientedMarker(const Gpoint &center, const Gtran &transform,
+        const Glimit *clip, Gint type, [[maybe_unused]] Gfloat size, Gint colorIndex,
+        Gfloat deviceRadius, const Gpoint &markerUp) override
+    {
+        const std::optional<Glimit> bounds = drawingBounds(transform, clip);
+        if (!bounds)
+        {
+            return true;
+        }
+        const bool symmetric = type == GMK_DOT || type == GMK_CIRCLE;
+        const Gfloat scale = gks::workstationScale(transform);
+        if (type < GMK_DOT || type > GMK_DIAGONAL_CROSS
+            || (!symmetric && (markerUp.x != 0 || markerUp.y <= 0))
+            || !fitsMarker(center, *bounds, deviceRadius / scale))
+        {
+            return false;
+        }
+        writeMarkers({devicePoint(center, transform, scale)}, *bounds, transform, scale,
+            type, colorIndex, static_cast<float>(quantize(deviceRadius * 2)));
+        return true;
+    }
+
+    std::size_t drawDotBatch(const Gpoint *centers, std::size_t count,
+        const Gtran &transform, const Glimit *clip, Gint colorIndex) override
+    {
+        const std::optional<Glimit> bounds = drawingBounds(transform, clip);
+        if (!bounds)
+        {
+            return count;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        std::vector<cgm::Point<int>> positions;
+        while (positions.size() < count && fitsMarker(centers[positions.size()], *bounds, 1 / scale))
+        {
+            positions.push_back(devicePoint(centers[positions.size()], transform, scale));
+        }
+        if (!positions.empty())
+        {
+            writeMarkers(positions, *bounds, transform, scale, GMK_DOT, colorIndex, 1);
+        }
+        return positions.size();
+    }
+
     void setColor(Gint index, const Gcobundl &color) override
     {
         if (index >= 0 && index < gks::cgmColorCount)
@@ -110,6 +154,7 @@ public:
             pictureOpen = false;
             activeClip.reset();
             lineAttributes = {};
+            markerAttributes = {};
         }
         return update();
     }
@@ -206,6 +251,22 @@ private:
         select(lineAttributes.color, colorIndexFor(index), &cgm::MetafileWriter::lineColor);
     }
 
+    static bool fitsMarker(const Gpoint &center, const Glimit &bounds, Gfloat radius)
+    {
+        return center.x - radius >= bounds.xmin && center.x + radius <= bounds.xmax
+            && center.y - radius >= bounds.ymin && center.y + radius <= bounds.ymax;
+    }
+
+    void writeMarkers(const std::vector<cgm::Point<int>> &positions, const Glimit &bounds,
+        const Gtran &transform, Gfloat scale, Gint type, Gint index, Gfloat size)
+    {
+        prepareDrawing(bounds, transform, scale);
+        select(markerAttributes.type, type, &cgm::MetafileWriter::markerType);
+        select(markerAttributes.width, size, &cgm::MetafileWriter::markerSize);
+        select(markerAttributes.color, colorIndexFor(index), &cgm::MetafileWriter::markerColor);
+        writer->polymarker(positions);
+    }
+
     void selectClip(const Glimit &bounds, const Gtran &transform, Gfloat scale)
     {
         const cgm::Point<int> lo = devicePoint({bounds.xmin, bounds.ymin}, transform, scale);
@@ -246,6 +307,7 @@ private:
             writer->beginPicture("Picture " + std::to_string(++pictureNumber));
             writer->colorSelectionMode(cgm::ColorMode::Indexed);
             writer->lineWidthSpecificationMode(cgm::SpecificationMode::Absolute);
+            writer->markerSizeSpecificationMode(cgm::SpecificationMode::Absolute);
             writer->vdcExtent(0, 0, gks::cgmExtent, gks::cgmExtent);
             writer->backgroundColor(palette.front());
             writer->beginPictureBody();
@@ -268,12 +330,12 @@ private:
     std::unique_ptr<cgm::MetafileWriter> writer;
     const cgm::Encoding encoding;
     std::optional<std::array<int, 4>> activeClip;
-    struct LineAttributes
+    struct StrokeAttributes
     {
         std::optional<int> type;
         std::optional<float> width;
         std::optional<int> color;
-    } lineAttributes;
+    } lineAttributes, markerAttributes;
     std::vector<cgm::DirectColor> palette;
     std::array<bool, gks::cgmColorCount> dirtyColors{};
     unsigned pictureNumber = 0;

@@ -147,6 +147,11 @@ constexpr Element lineType{5, 2, "LineType"};
 constexpr Element lineWidthMode{2, 3, "LineWidthMode"};
 constexpr Element lineWidth{5, 3, "LineWidth"};
 constexpr Element lineColor{5, 4, "LineColr"};
+constexpr Element markerSizeMode{2, 4, "MarkerSizeMode"};
+constexpr Element polymarker{4, 3, "Marker"};
+constexpr Element markerType{5, 6, "MarkerType"};
+constexpr Element markerSize{5, 7, "MarkerSize"};
+constexpr Element markerColor{5, 8, "MarkerColr"};
 
 class TestCgm : public TestGKSOpen, public testing::WithParamInterface<Gwstype>
 {
@@ -566,5 +571,55 @@ TEST_P(TestCgm, breaksTheGksLongDashExtensionIntoSolidRuns)
     const bool binary = GetParam() == GWSTYPE_CGM_BINARY;
     EXPECT_EQ((std::vector<std::string>{binary ? std::string("\0\x01", 2) : "1"}),
         operands(lineType));
+}
+TEST_P(TestCgm, writesNativeMarkersWithAbsoluteSize)
+{
+    open();
+    activate();
+    Gpoint centers[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2));
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(3));
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(2, centers));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_EQ(2, operands(polymarker).size());
+    const bool binary = GetParam() == GWSTYPE_CGM_BINARY;
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\0\0", 2) : "Abs"}),
+        operands(markerSizeMode));
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\0\x02", 2) : "2"}),
+        operands(markerType));
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\0\x0c", 2) : "12"}),
+        operands(markerSize));
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\x03", 1) : "3"}),
+        operands(markerColor));
+}
+
+TEST_P(TestCgm, resumesNativeMarkersAfterClippingOneAtTheEdge)
+{
+    open();
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    Gpoint centers[]{{0, 0.25f}, {0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(2, centers));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_FALSE(operands(polyline).empty());
+    EXPECT_EQ(1, operands(polymarker).size());
+}
+
+TEST_P(TestCgm, batchesNativeDots)
+{
+    open();
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    Gpoint centers[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(2, centers));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_EQ(1, operands(polymarker).size());
 }
 } // namespace
