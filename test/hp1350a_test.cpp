@@ -544,4 +544,61 @@ TEST_F(TestHp1350a, pixelInquiryReportsUnavailableReadback)
 
     EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, status);
 }
+TEST_F(TestHp1350aVectors, clearsTheDisplayAndReclaimsItsMemory)
+{
+    for (std::size_t i = 0; i < 1024; ++i)
+    {
+        path({{1, 1}, {2, 2}});
+    }
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+
+    ASSERT_TRUE(display->clear(GALWAYS));
+
+    EXPECT_EQ("BM:EM:UM:", bytes);
+}
+
+TEST_F(TestHp1350aVectors, reloadsASmallerFrameWithRefreshBlanked)
+{
+    path({{1, 1}, {2, 2}, {3, 3}});
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+
+    ASSERT_TRUE(display->clearForRegeneration());
+    path({{5, 5}, {6, 6}});
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("BM:EM:PE0,:PA5,5;:PE1,:PA6,6;:UM:", bytes);
+}
+
+TEST_F(TestHp1350aVectors, preflightsAReplacementBeforeBlankingTheDisplay)
+{
+    path({{1, 1}, {2, 2}});
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+    ASSERT_TRUE(display->clearForRegeneration());
+    for (std::size_t i = 0; i < 1025; ++i)
+    {
+        path({{3, 3}, {4, 4}});
+    }
+
+    EXPECT_FALSE(display->update());
+
+    EXPECT_TRUE(bytes.empty());
+}
+
+TEST_F(TestHp1350a, replaysAfterAViewportChange)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint line[]{{0.1f, 0.1f}, {0.2f, 0.2f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    Glimit viewport{0, 200, 0, 200};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_EQ(std::string(startup) + "PE0,:PA10,10;:PE1,:PA20,20;:"
+        "BM:EM:PE0,:PA20,20;:PE1,:PA40,40;:UM:", capture());
+}
 } // namespace

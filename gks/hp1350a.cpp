@@ -291,6 +291,24 @@ public:
         }
     }
 
+    bool clear(Gclrflag flag) override
+    {
+        if (flag == GCONDITIONALLY && committed.words == 0 && queued.words == 0)
+        {
+            return true;
+        }
+        return clearForRegeneration() && update();
+    }
+
+    bool clearForRegeneration() override
+    {
+        pending.clear();
+        queued = {};
+        overflow = false;
+        replacing = true;
+        return true;
+    }
+
     bool update() override
     {
         if (overflow)
@@ -298,14 +316,17 @@ public:
             pending.clear();
             queued = committed;
             overflow = false;
+            replacing = false;
             return false;
         }
-        if (!gks::writeTerminalBytes(*sink, pending))
+        const std::string commands = replacing ? "BM:EM:" + pending + "UM:" : pending;
+        if (!gks::writeTerminalBytes(*sink, commands))
         {
             return false;
         }
         committed = queued;
         pending.clear();
+        replacing = false;
         return true;
     }
 
@@ -444,6 +465,7 @@ private:
     DisplayState queued;
     std::array<bool, 2> lit{false, true};
     bool overflow = false;
+    bool replacing = false;
 };
 }
 
