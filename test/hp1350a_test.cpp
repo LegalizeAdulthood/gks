@@ -924,4 +924,44 @@ TEST_F(TestHp1351aVectors, terminatesTextAfterTheEtxByte)
 
     EXPECT_EQ("PE0,:PA10,10;:PE1,:CS0,:TXA:B\x03:", bytes);
 }
+TEST_F(TestHp1351aVectors, clipsVectorsAtThe1351aHardwareLimits)
+{
+    path({{1000, 1000}, {1030, 1030}});
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA1000,1000;:PE1,:PA1020,1020;:", bytes);
+}
+
+TEST_F(TestHp1351aVectors, clipsConnectedEndpointsToThePrimitiveRectangle)
+{
+    const Glimit clip{10, 20, 10, 20};
+
+    path({{0, 15}, {15, 15}, {25, 15}}, &clip);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA10,15;:PE1,:PA15,15;20,15;:", bytes);
+}
+
+TEST_F(TestHp1351aVectors, retainsTheBeamSettingAtAConnectedEndpoint)
+{
+    path({{1, 2}, {3, 4}});
+    path({{3, 4}, {5, 6}});
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA1,2;:PE1,:PA3,4;:PA5,6;:", bytes);
+}
+
+TEST_F(TestHp1351aVectors, clipsTheWideStrokeToThe1351aRaster)
+{
+    display->polyline({{1018, 1019}, {1023, 1019}}, coordinates, GLN_SOLID, 1, 4, nullptr);
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_NE(std::string::npos, bytes.find("1020,1020"));
+    EXPECT_EQ(std::string::npos, bytes.find("1021"));
+    EXPECT_EQ(std::string::npos, bytes.find("1022"));
+    EXPECT_EQ(std::string::npos, bytes.find("1023"));
+}
 } // namespace

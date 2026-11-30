@@ -131,7 +131,8 @@ class HpVectorDisplay : public gks::Workstation
 public:
     HpVectorDisplay(std::unique_ptr<gks::TerminalByteSink> sink, Gwstype model)
         : sink(std::move(sink)), serial(dynamic_cast<gks::Hp1350aSerialSink *>(this->sink.get())),
-          model(model) {}
+          model(model), raster(model == GWSTYPE_HP1351A ? gks::hp1351aRaster : gks::hp1350aRaster),
+          bounds{0, raster.x - 1.0f, 0, raster.y - 1.0f} {}
 
     bool open() { return write(startup); }
 
@@ -143,7 +144,7 @@ public:
             return;
         }
         if (width >= 1.5f && gks::strokePlotterPolyline(points, transform, lineType, width,
-                clip, gks::hp1350aRaster, 1, gks::hp1350aMaxLineWidth,
+                clip, raster, 1, gks::hp1350aMaxLineWidth,
                 [&](const std::vector<Gpoint> &span) { encodePath(span); }))
         {
             return;
@@ -152,7 +153,7 @@ public:
         {
             gks::forEachDevicePolyline(path, transform, [&](const std::vector<Gpoint> &device)
             {
-                gks::forEachClippedPolyline(device, displayBounds,
+                gks::forEachClippedPolyline(device, bounds,
                     [&](const std::vector<Gpoint> &visible)
                     {
                         gks::forEachDashedPolyline(visible, lineType,
@@ -509,6 +510,8 @@ private:
     std::unique_ptr<gks::TerminalByteSink> sink;
     gks::Hp1350aSerialSink *serial;
     Gwstype model;
+    Gipoint raster;
+    Glimit bounds;
     static constexpr std::size_t memoryWords = 2048;
     std::string pending;
     std::string displayedCommands;
