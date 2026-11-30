@@ -180,6 +180,18 @@ protected:
         opened = true;
     }
 
+    void openWithOutput(postscript_test::OutputState &captured)
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection)
+        {
+            return gks::openCgmOutput(std::make_unique<postscript_test::ScriptedOutput>(captured), encoding());
+        });
+        const Gint result = gopenws(id, path.c_str(), GetParam());
+        gks::setWorkstationFactoryForTest({});
+        opened = result == GERROR_NONE;
+        ASSERT_EQ(GERROR_NONE, result);
+    }
+
     void activate()
     {
         ASSERT_EQ(GERROR_NONE, gactivatews(id));
@@ -938,5 +950,145 @@ TEST_P(TestCgm, writesOneElementForACellArrayWithMultipleBinaryPartitions)
         ASSERT_EQ(9 + 2 * size.x_dim, values.size());
         EXPECT_EQ(80, values.back());
     }
+}
+TEST_P(TestCgm, keepsADeferredPictureUncommittedAcrossUpdates)
+{
+    postscript_test::OutputState captured;
+    openWithOutput(captured);
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(id, GASTI, GSUPPRESSED));
+    const std::string descriptors = captured.bytes;
+    line();
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(id, GPOSTPONE));
+    ASSERT_EQ(GERROR_NONE, gupdatews(id, GPOSTPONE));
+
+    EXPECT_EQ(descriptors, captured.bytes);
+
+    ASSERT_EQ(GERROR_NONE, close());
+}
+
+TEST_P(TestCgm, replacesThePendingPictureWhenTheViewportChanges)
+{
+    open();
+    activate();
+    line({0, 0}, {1, 1});
+    Glimit viewport{100, 1100, 200, 1200};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(id, &viewport));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(id, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gupdatews(id, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const bool binary = GetParam() == GWSTYPE_CGM_BINARY;
+    const std::vector<std::string> lines = operands(polyline);
+    ASSERT_EQ(1, lines.size());
+    EXPECT_EQ(binary ? std::string("\0\x64\0\xc8\x04\x4c\x04\xb0", 8)
+        : "100,200 1100,1200", lines.front());
+}
+
+TEST_P(TestCgm, preservesACompletedPictureDuringLaterRegeneration)
+{
+    open();
+    activate();
+    line({0, 0}, {1, 1});
+    ASSERT_EQ(GERROR_NONE, gclearws(id, GALWAYS));
+    line({1, 0}, {0, 1});
+    Glimit viewport{100, 1100, 200, 1200};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(id, &viewport));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(id, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::vector<std::string> lines = operands(polyline);
+    ASSERT_EQ(2, lines.size());
+    if (GetParam() == GWSTYPE_CGM_BINARY)
+    {
+        EXPECT_EQ(std::string("\0\0\0\0\x7f\xff\x7f\xff", 8), lines.front());
+        EXPECT_EQ(std::string("\x04\x4c\0\xc8\0\x64\x04\xb0", 8), lines.back());
+    }
+    else
+    {
+        EXPECT_EQ("0,0 32767,32767", lines.front());
+        EXPECT_EQ("1100,200 100,1200", lines.back());
+    }
+}
+
+TEST_P(TestCgm, realizesAPaletteChangeByRegeneratingThePendingPicture)
+{
+    open();
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(id, GASAP, GALLOWED));
+    line();
+    Gcobundl color{0.25f, 0.50f, 0.75f};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(id, 1, &color));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::vector<std::string> tables = operands(colorTable);
+    ASSERT_EQ(1, tables.size());
+    if (GetParam() == GWSTYPE_CGM_BINARY)
+    {
+        EXPECT_EQ(std::string("\x40\x80\xbf", 3), tables.front().substr(4, 3));
+    }
+    else
+    {
+        EXPECT_EQ(0, tables.front().find("0 255 255 255 64 128 191"));
+    }
+}
+
+TEST_P(TestCgm, removesAnInvisibleSegmentFromThePendingPicture)
+{
+    open();
+    activate();
+    ASSERT_EQ(GERROR_NONE, gcreateseg(10));
+    line();
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+
+    ASSERT_EQ(GERROR_NONE, gsetvis(10, GINVISIBLE));
+    ASSERT_EQ(GERROR_NONE, gupdatews(id, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_TRUE(operands(polyline).empty());
+}
+
+TEST_P(TestCgm, rerendersSegmentsInPriorityOrder)
+{
+    open();
+    activate();
+    ASSERT_EQ(GERROR_NONE, gcreateseg(10));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    line();
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gcreateseg(11));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(3));
+    line();
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+
+    ASSERT_EQ(GERROR_NONE, gsetsegpri(10, 1));
+    ASSERT_EQ(GERROR_NONE, gupdatews(id, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const bool binary = GetParam() == GWSTYPE_CGM_BINARY;
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\3", 1) : "3",
+        binary ? std::string("\2", 1) : "2"}), operands(lineColor));
+}
+
+TEST_P(TestCgm, replaysASegmentAtItsNewTransformation)
+{
+    open();
+    activate();
+    ASSERT_EQ(GERROR_NONE, gcreateseg(10));
+    line({0, 0.25f}, {0.5f, 0.25f});
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const Gfloat matrix[2][3]{{1, 0, 0.25f}, {0, 1, 0.25f}};
+
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(10, matrix));
+    ASSERT_EQ(GERROR_NONE, gupdatews(id, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const bool binary = GetParam() == GWSTYPE_CGM_BINARY;
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\x20\0\x40\0\x5f\xff\x40\0", 8)
+        : "8192,16384 24575,16384"}), operands(polyline));
 }
 } // namespace

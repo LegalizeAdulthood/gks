@@ -885,6 +885,7 @@ WorkstationType cgmWorkstationType(Gwstype id, gks::WorkstationFactory open)
     type.description.tableSizes.color = gks::cgmColorCount;
     type.defaultColors = gks::postScriptColors.data();
     type.realizeColor = gks::realizeCgmColor;
+    type.redrawOnColorChange = true;
     static Gint lineTypes[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
     type.description.lineFacilities.types = {numOf(lineTypes), lineTypes};
     type.description.lineFacilities.max_width = 64;

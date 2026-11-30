@@ -10,6 +10,7 @@
 #include <cmath>
 #include <iterator>
 #include <ostream>
+#include <sstream>
 #include <unordered_map>
 #include <utility>
 
@@ -43,9 +44,18 @@ class CgmWorkstation : public gks::Workstation
 {
 public:
     CgmWorkstation(std::unique_ptr<gks::FileOutput> output, cgm::Encoding encoding)
-        : output(std::move(output)), writer(cgm::create(this->output->stream(), encoding)),
-          encoding(encoding), palette(initialPalette())
+        : output(std::move(output)), encoding(encoding), palette(initialPalette())
     {
+        startMetafile();
+        writePending();
+    }
+
+    bool ready() const { return static_cast<bool>(output->stream()); }
+
+private:
+    void startMetafile()
+    {
+        writer = cgm::create(pending, encoding);
         writer->beginMetafile("GKS");
         writer->metafileVersion(1);
         writer->metafileDescription("GKS workstation output");
@@ -66,6 +76,7 @@ public:
         writer->characterCodingAnnouncer(cgm::CharCodeAnnouncer::Basic7Bit);
     }
 
+public:
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
     {
@@ -271,29 +282,54 @@ public:
         if (pictureOpen)
         {
             writer->endPicture();
-            pictureOpen = false;
-            activeClip.reset();
-            lineAttributes = {};
-            markerAttributes = {};
-            textAttributes = {};
-            fillAttributes = {};
-            activePatterns.clear();
+            ++pictureNumber;
+            resetPictureState();
+            return writePending();
         }
         return update();
     }
 
-    bool update() override { return static_cast<bool>(output->stream()); }
+    bool clearForRegeneration() override
+    {
+        pending.str({});
+        pending.clear();
+        startMetafile();
+        pending.str({});
+        resetPictureState();
+        return ready();
+    }
+
+    bool update() override { return ready(); }
 
     bool close() override
     {
         const bool pictureClosed = clear(GALWAYS);
         writer->endMetafile();
         writer.reset();
-        const bool written = static_cast<bool>(output->stream());
+        const bool written = writePending();
         return output->close() && pictureClosed && written;
     }
 
 private:
+    void resetPictureState()
+    {
+        pictureOpen = false;
+        activeClip.reset();
+        lineAttributes = {};
+        markerAttributes = {};
+        textAttributes = {};
+        fillAttributes = {};
+        activePatterns.clear();
+    }
+
+    bool writePending()
+    {
+        const std::string bytes = pending.str();
+        output->stream().write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        pending.str({});
+        return ready();
+    }
+
     static bool finite(const Gpoint &point)
     {
         return std::isfinite(point.x) && std::isfinite(point.y);
@@ -712,7 +748,7 @@ private:
     {
         if (!pictureOpen)
         {
-            writer->beginPicture("Picture " + std::to_string(++pictureNumber));
+            writer->beginPicture("Picture " + std::to_string(pictureNumber + 1));
             writer->colorSelectionMode(cgm::ColorMode::Indexed);
             writer->lineWidthSpecificationMode(cgm::SpecificationMode::Absolute);
             writer->markerSizeSpecificationMode(cgm::SpecificationMode::Absolute);
@@ -735,6 +771,7 @@ private:
     }
 
     std::unique_ptr<gks::FileOutput> output;
+    std::ostringstream pending;
     std::unique_ptr<cgm::MetafileWriter> writer;
     const cgm::Encoding encoding;
     std::optional<std::array<int, 4>> activeClip;
@@ -785,8 +822,13 @@ Gcobundl gks::realizeCgmColor(const Gcobundl &color)
 std::unique_ptr<gks::Workstation> gks::openCgmOutput(std::unique_ptr<FileOutput> output,
     cgm::Encoding encoding)
 {
-    return output && output->stream()
-        ? std::make_unique<CgmWorkstation>(std::move(output), encoding) : nullptr;
+    if (!output || !output->stream())
+    {
+        return nullptr;
+    }
+    std::unique_ptr<CgmWorkstation> display = std::make_unique<CgmWorkstation>(
+        std::move(output), encoding);
+    return display->ready() ? std::move(display) : nullptr;
 }
 
 std::unique_ptr<gks::Workstation> gks::openCgmBinary(const Gconn *connection)
