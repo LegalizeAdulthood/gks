@@ -138,4 +138,61 @@ TEST(TestHp1350aStream, rejectsAConnectionWhenStartupFails)
 
     EXPECT_FALSE(display);
 }
+class TestHp1350aVectors : public testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        display = gks::openHp1350aWithSink(std::make_unique<Hp1350aSink>(bytes));
+        ASSERT_TRUE(display);
+        bytes.clear();
+    }
+
+    void path(const std::vector<Gpoint> &points, const Glimit *clip = nullptr)
+    {
+        display->polyline(points, coordinates, GLN_SOLID, 1, 1, clip);
+    }
+
+    const Gtran coordinates{{0, 1022, 0, 1023}, {0, 1022, 0, 1023}};
+    std::string bytes;
+    std::unique_ptr<gks::Workstation> display;
+};
+
+TEST_F(TestHp1350aVectors, batchesConnectedEndpoints)
+{
+    path({{0, 0}, {500, 500}, {1000, 0}, {0, 0}});
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA0,0;:PE1,:PA500,500;1000,0;0,0;:", bytes);
+}
+
+TEST_F(TestHp1350aVectors, clipsToInclusiveHardwareLimits)
+{
+    path({{-1, 1023}, {1024, 1023}});
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA0,1023;:PE1,:PA1022,1023;:", bytes);
+}
+
+TEST_F(TestHp1350aVectors, clipsToThePrimitiveRectangle)
+{
+    const Glimit clip{4, 11, 6, 14};
+    path({{0, 10}, {20, 10}}, &clip);
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA4,10;:PE1,:PA11,10;:", bytes);
+}
+
+TEST_F(TestHp1350aVectors, movesBetweenUnconnectedRunsWithTheBeamOff)
+{
+    path({{0, 0}, {10, 10}});
+    path({{20, 20}, {30, 30}});
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA0,0;:PE1,:PA10,10;:PE0,:PA20,20;:PE1,:PA30,30;:", bytes);
+}
 } // namespace
