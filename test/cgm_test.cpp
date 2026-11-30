@@ -286,6 +286,7 @@ protected:
 
     static constexpr Gint id = 1;
     std::string path;
+    postscript_test::OutputState scripted;
     bool opened = false;
     bool active = false;
 };
@@ -953,17 +954,16 @@ TEST_P(TestCgm, writesOneElementForACellArrayWithMultipleBinaryPartitions)
 }
 TEST_P(TestCgm, keepsADeferredPictureUncommittedAcrossUpdates)
 {
-    postscript_test::OutputState captured;
-    openWithOutput(captured);
+    openWithOutput(scripted);
     activate();
     ASSERT_EQ(GERROR_NONE, gsetdeferst(id, GASTI, GSUPPRESSED));
-    const std::string descriptors = captured.bytes;
+    const std::string descriptors = scripted.bytes;
     line();
 
     ASSERT_EQ(GERROR_NONE, gupdatews(id, GPOSTPONE));
     ASSERT_EQ(GERROR_NONE, gupdatews(id, GPOSTPONE));
 
-    EXPECT_EQ(descriptors, captured.bytes);
+    EXPECT_EQ(descriptors, scripted.bytes);
 
     ASSERT_EQ(GERROR_NONE, close());
 }
@@ -1090,5 +1090,56 @@ TEST_P(TestCgm, replaysASegmentAtItsNewTransformation)
     const bool binary = GetParam() == GWSTYPE_CGM_BINARY;
     EXPECT_EQ((std::vector<std::string>{binary ? std::string("\x20\0\x40\0\x5f\xff\x40\0", 8)
         : "8192,16384 24575,16384"}), operands(polyline));
+}
+TEST_P(TestCgm, reportsAFlushFailureFromTheNormalUpdateEntryPoint)
+{
+    openWithOutput(scripted);
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(id, GASTI, GSUPPRESSED));
+    line();
+    scripted.failFlush = true;
+
+    const Gint status = gupdatews(id, GPOSTPONE);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+
+    close();
+}
+
+TEST_P(TestCgm, refusesToAppendAfterAPartialPictureWrite)
+{
+    openWithOutput(scripted);
+    activate();
+    line();
+    scripted.remaining = 6;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gclearws(id, GALWAYS));
+    const std::string prefix = scripted.bytes;
+    scripted.remaining = 65536;
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gclearws(id, GALWAYS));
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, close());
+
+    EXPECT_EQ(prefix, scripted.bytes);
+}
+
+TEST_P(TestCgm, reportsAndReleasesTheStreamAfterAFailedEndMetafile)
+{
+    openWithOutput(scripted);
+    scripted.remaining = 0;
+
+    const Gint status = close();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+    EXPECT_TRUE(scripted.closed);
+}
+
+TEST_P(TestCgm, reportsUnderlyingFileCloseFailure)
+{
+    openWithOutput(scripted);
+    scripted.failClose = true;
+
+    const Gint status = close();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
 }
 } // namespace

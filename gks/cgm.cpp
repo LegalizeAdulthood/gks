@@ -47,10 +47,13 @@ public:
         : output(std::move(output)), encoding(encoding), palette(initialPalette())
     {
         startMetafile();
-        writePending();
+        if (writePending())
+        {
+            update();
+        }
     }
 
-    bool ready() const { return static_cast<bool>(output->stream()); }
+    bool ready() const { return !failed; }
 
 private:
     void startMetafile()
@@ -279,18 +282,26 @@ public:
 
     bool clear([[maybe_unused]] Gclrflag flag) override
     {
+        if (!ready())
+        {
+            return false;
+        }
         if (pictureOpen)
         {
             writer->endPicture();
             ++pictureNumber;
             resetPictureState();
-            return writePending();
+            return writePending() && update();
         }
         return update();
     }
 
     bool clearForRegeneration() override
     {
+        if (!ready())
+        {
+            return false;
+        }
         pending.str({});
         pending.clear();
         startMetafile();
@@ -299,15 +310,28 @@ public:
         return ready();
     }
 
-    bool update() override { return ready(); }
+    bool update() override
+    {
+        return writeToFile([](std::ostream &file) { file.flush(); });
+    }
 
     bool close() override
     {
-        const bool pictureClosed = clear(GALWAYS);
-        writer->endMetafile();
+        bool finished = clear(GALWAYS);
+        if (finished)
+        {
+            writer->endMetafile();
+            finished = writePending() && update();
+        }
         writer.reset();
-        const bool written = writePending();
-        return output->close() && pictureClosed && written;
+        try
+        {
+            return output->close() && finished;
+        }
+        catch (const std::ios_base::failure &)
+        {
+            return false;
+        }
     }
 
 private:
@@ -322,12 +346,34 @@ private:
         activePatterns.clear();
     }
 
+    template<typename Write>
+    bool writeToFile(const Write &write)
+    {
+        if (!ready())
+        {
+            return false;
+        }
+        try
+        {
+            std::ostream &file = output->stream();
+            write(file);
+            failed = !file;
+        }
+        catch (const std::ios_base::failure &)
+        {
+            failed = true;
+        }
+        return ready();
+    }
+
     bool writePending()
     {
         const std::string bytes = pending.str();
-        output->stream().write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
         pending.str({});
-        return ready();
+        return writeToFile([&](std::ostream &file)
+        {
+            file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        });
     }
 
     static bool finite(const Gpoint &point)
@@ -335,8 +381,12 @@ private:
         return std::isfinite(point.x) && std::isfinite(point.y);
     }
 
-    static std::optional<Glimit> drawingBounds(const Gtran &transform, const Glimit *clip)
+    std::optional<Glimit> drawingBounds(const Gtran &transform, const Glimit *clip) const
     {
+        if (!ready())
+        {
+            return std::nullopt;
+        }
         const Gfloat scale = gks::workstationScale(transform);
         if (!(scale > 0) || !std::isfinite(scale))
         {
@@ -803,6 +853,7 @@ private:
     std::array<bool, gks::cgmColorCount> dirtyColors{};
     unsigned pictureNumber = 0;
     bool pictureOpen = false;
+    bool failed = false;
 };
 
 std::unique_ptr<gks::Workstation> openCgm(const Gconn *connection, cgm::Encoding encoding)
