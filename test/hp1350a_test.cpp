@@ -506,4 +506,42 @@ TEST_F(TestHp1350aVectors, rejectsAnOversizedFillBeforeSendingItsSpans)
 
     EXPECT_TRUE(bytes.empty());
 }
+TEST_F(TestHp1350aVectors, rendersTheClippedForegroundCellRun)
+{
+    const gks::CellArray array{{{10, 12}, {18, 10}}, {2, 1}, 2, {1, 0},
+        Glimit{11, 16, 10, 12}};
+
+    display->cellArray(array, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_NE(std::string::npos, bytes.find("PA11,11;:PE1,:PA13,11;:"));
+    EXPECT_EQ(std::string::npos, bytes.find("15,11"));
+}
+
+TEST_F(TestHp1350aVectors, rejectsAnOversizedCellArrayUpdate)
+{
+    for (std::size_t i = 0; i < 1023; ++i)
+    {
+        path({{1, 1}, {2, 2}});
+    }
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+    const gks::CellArray array{{{10, 13}, {18, 10}}, {1, 1}, 1, {1}, {}};
+    display->cellArray(array, coordinates);
+
+    EXPECT_FALSE(display->update());
+
+    EXPECT_TRUE(bytes.empty());
+}
+
+TEST_F(TestHp1350a, pixelInquiryReportsUnavailableReadback)
+{
+    ASSERT_NO_FATAL_FAILURE(openDisplay());
+    const Gpoint point{0.5f, 0.5f};
+    Gint color = 0;
+
+    const Gint status = ginqpixel(wsId, &point, &color);
+
+    EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, status);
+}
 } // namespace

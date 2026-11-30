@@ -165,6 +165,14 @@ public:
         }
     }
 
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        gks::plotIndexedCells(array, transform, gks::hp1350aRaster, 1,
+            [&](const std::vector<Gpoint> &span, [[maybe_unused]] Gint color) { encodePath(span); },
+            [&](Gpoint point, [[maybe_unused]] Gint color) { encodePath({point, point}); },
+            [&](Gint index) { return isLit(index) ? 1 : 0; });
+    }
+
     void fillArea(const gks::FillArea &area, const Gtran &transform) override
     {
         if (area.points.empty() || overflow)
