@@ -23,8 +23,28 @@ protected:
         ASSERT_EQ(GERROR_NONE, result);
     }
 
+    void beginDrawing()
+    {
+        ASSERT_NO_FATAL_FAILURE(openDisplay());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        active = true;
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    std::string capture() const
+    {
+        std::ifstream file(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    }
+
     void closeDisplay()
     {
+        if (active)
+        {
+            ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+            active = false;
+        }
         ASSERT_EQ(GERROR_NONE, gclosews(wsId));
         opened = false;
     }
@@ -44,6 +64,7 @@ protected:
     const std::string path = std::string("hp1350a-")
         + testing::UnitTest::GetInstance()->current_test_info()->name() + ".dat";
     bool opened = false;
+    bool active = false;
 };
 
 TEST_F(TestHp1350a, isOutputOnly)
@@ -102,10 +123,7 @@ TEST_F(TestHp1350a, writesTheDocumentedStartup)
 
     ASSERT_NO_FATAL_FAILURE(closeDisplay());
 
-    std::ifstream file(path, std::ios::binary);
-    const std::string bytes{std::istreambuf_iterator<char>(file),
-        std::istreambuf_iterator<char>()};
-    EXPECT_EQ(startup, bytes);
+    EXPECT_EQ(startup, capture());
 }
 
 class Hp1350aSink : public gks::TerminalByteSink
@@ -288,5 +306,47 @@ TEST_F(TestHp1350aVectors, suppressesAnUnlitLine)
     ASSERT_TRUE(display->update());
 
     EXPECT_TRUE(bytes.empty());
+}
+TEST_F(TestHp1350a, advertisesTheSharedMarkerTypes)
+{
+    Gint types[5]{};
+    Gmkfac facilities{};
+    facilities.types = {0, types};
+    Gint total = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqmarkerfacil(GWSTYPE_HP1350A, 5, &total, &facilities));
+
+    EXPECT_EQ(5, total);
+}
+
+TEST_F(TestHp1350a, clipsAMarkerAtTheRightBoundary)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    Gpoint point{1, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_EQ(std::string(startup) + "PE0,:PA97,50;:PE1,:PA100,50;:"
+        "PE0,:PA100,47;:PE1,:PA100,53;:", capture());
+}
+
+TEST_F(TestHp1350a, retainsStrokeMarkerOrderingWithPolylines)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    Gpoint point{0.5f, 0.5f};
+    Gpoint first[]{{0.1f, 0.1f}, {0.2f, 0.2f}};
+    Gpoint last[]{{0.8f, 0.8f}, {0.9f, 0.9f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, first));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, last));
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_EQ(std::string(startup) + "PE0,:PA10,10;:PE1,:PA20,20;:"
+        "PE0,:PA47,50;:PE1,:PA53,50;:PE0,:PA50,47;:PE1,:PA50,53;:"
+        "PE0,:PA80,80;:PE1,:PA90,90;:", capture());
 }
 } // namespace

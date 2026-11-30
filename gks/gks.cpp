@@ -776,7 +776,6 @@ WorkstationType hp1350aWorkstationType()
     type.category = GOUTPUT;
     type.classification = GVECTOR;
     type.inputDevices = {};
-    type.description.markerFacilities = {};
     Glnfac &lines = type.description.lineFacilities;
     lines.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     lines.widths = gks::hp1350aMaxLineWidth;
