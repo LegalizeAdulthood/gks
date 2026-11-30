@@ -5,6 +5,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <objidl.h>
+#include <gdiplus.h>
 #include <gks/wmf_writer.h>
 #include <gks/wmf_objects.h>
 #include <gks/wmf.h>
@@ -122,6 +124,117 @@ std::vector<DecodedRecord> drawingRecords(std::string_view bytes, std::uint16_t 
     }
     return selected;
 }
+
+class PlaybackSurface
+{
+public:
+    explicit PlaybackSurface(int scale) : width(500 * scale), height(500 * scale)
+    {
+        dc = CreateCompatibleDC(nullptr);
+        if (!dc)
+        {
+            return;
+        }
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biHeight = -height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        void *memory = nullptr;
+        bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &memory, nullptr, 0);
+        if (bitmap)
+        {
+            original = SelectObject(dc, bitmap);
+        }
+        if (original)
+        {
+            pixels = static_cast<const std::uint32_t *>(memory);
+            PatBlt(dc, 0, 0, width, height, WHITENESS);
+        }
+    }
+
+    PlaybackSurface(const PlaybackSurface &) = delete;
+    PlaybackSurface &operator=(const PlaybackSurface &) = delete;
+
+    ~PlaybackSurface()
+    {
+        if (original)
+        {
+            SelectObject(dc, original);
+        }
+        if (bitmap)
+        {
+            DeleteObject(bitmap);
+        }
+        if (dc)
+        {
+            DeleteDC(dc);
+        }
+    }
+
+    bool play(std::string_view file)
+    {
+        if (!pixels)
+        {
+            return false;
+        }
+        const std::string_view bytes = standardPart(file);
+        HMETAFILE picture = SetMetaFileBitsEx(static_cast<UINT>(bytes.size()),
+            reinterpret_cast<const BYTE *>(bytes.data()));
+        if (!picture)
+        {
+            return false;
+        }
+
+        const bool played = SetMapMode(dc, MM_ANISOTROPIC) != 0
+            && SetWindowExtEx(dc, 500, 500, nullptr)
+            && SetViewportExtEx(dc, width, height, nullptr)
+            && PlayMetaFile(dc, picture) && GdiFlush();
+        DeleteMetaFile(picture);
+        return played;
+    }
+
+    COLORREF pixel(int x, int y) const
+    {
+        const std::uint32_t value = pixels[static_cast<std::size_t>(y) * width + x];
+        return RGB((value >> 16) & 255, (value >> 8) & 255, value & 255);
+    }
+
+private:
+    int width;
+    int height;
+    HDC dc = nullptr;
+    HBITMAP bitmap = nullptr;
+    HGDIOBJ original = nullptr;
+    const std::uint32_t *pixels = nullptr;
+};
+
+class GdiPlusSession
+{
+public:
+    GdiPlusSession()
+    {
+        const Gdiplus::GdiplusStartupInput input;
+        status = Gdiplus::GdiplusStartup(&token, &input, nullptr);
+    }
+
+    GdiPlusSession(const GdiPlusSession &) = delete;
+    GdiPlusSession &operator=(const GdiPlusSession &) = delete;
+
+    ~GdiPlusSession()
+    {
+        if (status == Gdiplus::Ok)
+        {
+            Gdiplus::GdiplusShutdown(token);
+        }
+    }
+
+    Gdiplus::Status status;
+
+private:
+    ULONG_PTR token = 0;
+};
 
 class TestWmf : public TestGKSOpen
 {
@@ -816,11 +929,12 @@ TEST_F(TestWmf, placesPatternRunsUsingTheGksReferenceAndBasis)
 
     const std::string file = capture();
     EXPECT_TRUE(drawingRecords(file, META_DIBCREATEPATTERNBRUSH).empty());
-    const std::vector<DecodedRecord> runs = drawingRecords(file, META_RECTANGLE);
+    const std::vector<DecodedRecord> runs = drawingRecords(file, META_PATBLT);
     EXPECT_TRUE(std::any_of(runs.begin(), runs.end(), [](const DecodedRecord &run)
     {
-        return word(run.parameters, 0) == 426 && word(run.parameters, 2) == 37
-            && word(run.parameters, 4) == 425 && word(run.parameters, 6) == 25;
+        return dword(run.parameters, 0) == PATCOPY && word(run.parameters, 4) == 1
+            && word(run.parameters, 6) == 12 && word(run.parameters, 8) == 425
+            && word(run.parameters, 10) == 25;
     }));
 }
 
@@ -838,11 +952,12 @@ TEST_F(TestWmf, reflectsAnIndexedPatternWithItsSegment)
     ASSERT_EQ(GERROR_NONE, gcloseseg());
     close();
 
-    const std::vector<DecodedRecord> runs = drawingRecords(capture(), META_RECTANGLE);
+    const std::vector<DecodedRecord> runs = drawingRecords(capture(), META_PATBLT);
     EXPECT_TRUE(std::any_of(runs.begin(), runs.end(), [](const DecodedRecord &run)
     {
-        return word(run.parameters, 0) == 426 && word(run.parameters, 2) == 75
-            && word(run.parameters, 4) == 425 && word(run.parameters, 6) == 63;
+        return dword(run.parameters, 0) == PATCOPY && word(run.parameters, 4) == 1
+            && word(run.parameters, 6) == 12 && word(run.parameters, 8) == 425
+            && word(run.parameters, 10) == 63;
     }));
 }
 TEST_F(TestWmf, recordsGksHatchesAsClippedStrokes)
@@ -1175,6 +1290,191 @@ TEST_F(TestWmf, preservesAnExistingSuccessorFile)
 
     EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
     EXPECT_EQ("other frame", capture(successor()));
+}
+TEST_F(TestWmf, paintsAnExplicitBackgroundOnAnUnusedConnection)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    Gcobundl magenta{1, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &magenta));
+
+    close();
+
+    PlaybackSurface target(1);
+    ASSERT_TRUE(target.play(capture()));
+    EXPECT_EQ(RGB(255, 0, 255), target.pixel(250, 250));
+}
+
+class TestWmfPlayback : public TestWmf, public testing::WithParamInterface<int> {};
+
+TEST_P(TestWmfPlayback, playsDirectedCellSamplesAtTheDestinationScale)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Grect corners{{0.75f, 0.25f}, {0.25f, 0.75f}};
+    Gidim size{2, 2};
+    Gint colors[]{2, 3, 4, 1};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&corners, &size, colors));
+    close();
+
+    const int scale = GetParam();
+    PlaybackSurface target(scale);
+    ASSERT_TRUE(target.play(capture()));
+    EXPECT_EQ(RGB(255, 0, 0), target.pixel(scale * 325, scale * 325));
+    EXPECT_EQ(RGB(0, 255, 0), target.pixel(scale * 175, scale * 325));
+    EXPECT_EQ(RGB(0, 0, 255), target.pixel(scale * 325, scale * 175));
+    EXPECT_EQ(RGB(0, 0, 0), target.pixel(scale * 175, scale * 175));
+}
+
+TEST_P(TestWmfPlayback, preservesMulticolorPatternPhaseWhenScaled)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(pattern({2, 4}));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    close();
+
+    const int scale = GetParam();
+    PlaybackSurface target(scale);
+    ASSERT_TRUE(target.play(capture()));
+    EXPECT_EQ(RGB(0, 0, 255), target.pixel(scale * 140, scale * 350));
+    EXPECT_EQ(RGB(255, 0, 0), target.pixel(scale * 205, scale * 350));
+}
+
+TEST_P(TestWmfPlayback, playsAUniformNativePatternBrushAtEitherScale)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(pattern({4}));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    close();
+
+    const int scale = GetParam();
+    PlaybackSurface target(scale);
+    ASSERT_TRUE(target.play(capture()));
+    EXPECT_EQ(RGB(0, 0, 255), target.pixel(scale * 140, scale * 350));
+}
+
+INSTANTIATE_TEST_SUITE_P(Scales, TestWmfPlayback, testing::Values(1, 2));
+
+TEST_F(TestWmf, playsTheInclusiveGksClipEdges)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Glimit clip{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(2));
+    Gpoint points[]{{-1, -1}, {2, -1}, {2, 2}, {-1, 2}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, points));
+    close();
+
+    PlaybackSurface target(1);
+    ASSERT_TRUE(target.play(capture()));
+    EXPECT_EQ(RGB(255, 255, 255), target.pixel(124, 250));
+    EXPECT_EQ(RGB(255, 0, 0), target.pixel(125, 250));
+    EXPECT_EQ(RGB(255, 0, 0), target.pixel(375, 250));
+    EXPECT_EQ(RGB(255, 255, 255), target.pixel(376, 250));
+}
+
+TEST_F(TestWmf, playsNativeTextNearItsRecordedBaseline)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(selectNativeText());
+    Gpoint anchor{0.125f, 0.85f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "WMF"));
+    close();
+
+    PlaybackSurface target(1);
+    ASSERT_TRUE(target.play(capture()));
+    unsigned dark = 0;
+    for (int y = 37; y < 75; ++y)
+    {
+        for (int x = 62; x < 175; ++x)
+        {
+            dark += target.pixel(x, y) == RGB(0, 0, 0);
+        }
+    }
+    EXPECT_GT(dark, 10u);
+}
+
+TEST_F(TestWmf, usesOnlyDefinedObjectSlotsInAMixedFrame)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(line({0.1f, 0.1f}, {0.9f, 0.1f}));
+    ASSERT_NO_FATAL_FAILURE(pattern({4}));
+    ASSERT_NO_FATAL_FAILURE(fill(GPATTERN));
+    ASSERT_NO_FATAL_FAILURE(selectNativeText());
+    Gpoint anchor{0.1f, 0.9f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "WMF"));
+    close();
+
+    const std::string bytes = capture();
+    const std::optional<std::vector<DecodedRecord>> records = decodeWmf(bytes);
+    ASSERT_TRUE(records);
+    std::vector<bool> defined(word(standardPart(bytes), 10));
+    for (const DecodedRecord &record : *records)
+    {
+        switch (record.function)
+        {
+        case META_CREATEPENINDIRECT:
+        case META_CREATEBRUSHINDIRECT:
+        case META_DIBCREATEPATTERNBRUSH:
+        case META_CREATEFONTINDIRECT:
+        {
+            const std::vector<bool>::iterator free = std::find(defined.begin(), defined.end(), false);
+            ASSERT_NE(defined.end(), free);
+            *free = true;
+            break;
+        }
+        case META_SELECTOBJECT:
+        case META_DELETEOBJECT:
+        {
+            ASSERT_GE(record.parameters.size(), 2u);
+            const std::size_t index = word(record.parameters, 0);
+            ASSERT_LT(index, defined.size());
+            ASSERT_TRUE(defined[index]);
+            if (record.function == META_DELETEOBJECT)
+            {
+                defined[index] = false;
+            }
+            break;
+        }
+        }
+    }
+}
+
+TEST_F(TestWmf, opensBothCompletePlaceableFramesThroughGdiPlus)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+    GdiPlusSession session;
+    ASSERT_EQ(Gdiplus::Ok, session.status);
+
+    for (const std::string &filename : {path, successor()})
+    {
+        const std::filesystem::path file = std::filesystem::absolute(filename);
+        Gdiplus::Metafile image(file.c_str());
+        Gdiplus::MetafileHeader header{};
+
+        ASSERT_EQ(Gdiplus::Ok, image.GetLastStatus());
+        ASSERT_EQ(Gdiplus::Ok, image.GetMetafileHeader(&header));
+        EXPECT_TRUE(header.IsWmfPlaceable());
+    }
 }
 #endif
 } // namespace

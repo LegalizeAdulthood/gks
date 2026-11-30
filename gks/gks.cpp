@@ -7131,9 +7131,15 @@ Gint gpolyline(Gint numPoints, Gpoint *points)
         return presentImmediateOutput(GFN_POLYLINE);
     }
 
-    // WMF measures dash phase on the full path before applying its clip.
-    dispatchPolyline(normalized, transform.v,
-        [](const GWSState &state) { return state.type == GWSTYPE_WMF; });
+    const Gint *active = g_gksState.activeWs;
+    const bool hasWmf = std::any_of(active, active + g_gksState.numActiveWs,
+        [](Gint id) { return findWorkstation(id)->type == GWSTYPE_WMF; });
+    if (hasWmf)
+    {
+        // WMF measures dash phase on the full path before applying its clip.
+        dispatchPolyline(normalized, transform.v,
+            [](const GWSState &state) { return state.type == GWSTYPE_WMF; });
+    }
     gks::forEachClippedPolyline(normalized, transform.v, [&](const std::vector<Gpoint> &path)
     {
         dispatchPolyline(path, transform.v,

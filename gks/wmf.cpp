@@ -830,7 +830,13 @@ private:
             {
                 for (const RectWords &run : color.second)
                 {
-                    drawn = writer.words(META_RECTANGLE, {run[0], run[1], run[2], run[3]}) || drawn;
+                    std::string record;
+                    gks::appendWmfDword(record, PATCOPY);
+                    gks::appendWmfWord(record, static_cast<std::uint16_t>(run[0] - run[2]));
+                    gks::appendWmfWord(record, static_cast<std::uint16_t>(run[1] - run[3]));
+                    gks::appendWmfWord(record, run[2]);
+                    gks::appendWmfWord(record, run[3]);
+                    drawn = writer.append(META_PATBLT, record) || drawn;
                 }
             }
         }
@@ -901,6 +907,7 @@ private:
             return false;
         }
         endClip();
+        startBackground();
         const std::optional<std::string> bytes = writer.finish(objects.capacity());
         std::ostream &stream = output->stream();
         if (bytes)

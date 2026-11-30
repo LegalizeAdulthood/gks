@@ -66,6 +66,7 @@ endif()
 
 if(GKS_ENABLE_WIN32)
     target_compile_definitions(test-gks PRIVATE GKS_HAVE_WIN32)
+    target_link_libraries(test-gks PRIVATE gdiplus)
 
     add_executable(test-gks-win32 win32_test.cpp TestGKSOpen.cpp error.cpp)
     target_include_directories(test-gks-win32 PRIVATE . ../gks/private)

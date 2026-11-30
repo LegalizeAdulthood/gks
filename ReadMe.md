@@ -135,6 +135,22 @@ Cell arrays use grouped vector runs by default. Add `svg-png` to
 build, use `png:drawing.svg` or `gray:png:drawing.svg` to request them.
 The renderer uses vector runs if PNG encoding fails.
 
+## Windows Metafile workstation
+
+Enable the `win32` feature and open `GWSTYPE_WMF` with a filename
+such as `drawing.wmf`. The workstation writes classic placeable WMF.
+It uses a 500-by-500 logical extent at 75 logical units per inch.
+
+A nonempty clear finishes the current frame. Subsequent frames use
+names such as `drawing-2.wmf`. Close writes the pending frame or one
+blank file for an unused connection.
+
+Use `gray:` for grayscale. The workstation records vector paths,
+markers and fills, and embeds device-independent bitmaps for cell
+arrays. Qualified string-precision text uses Windows-1252 font
+records and other text uses GKS strokes. Dash and hatch geometry
+keeps its spacing when the drawing is scaled.
+
 ## Tektronix 4663 interactive digital plotter workstation
 
 Open `GWSTYPE_TEK4663` with a filename to record an addressed serial
