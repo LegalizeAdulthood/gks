@@ -149,6 +149,7 @@ public:
     HpVectorDisplay(std::unique_ptr<gks::TerminalByteSink> sink, Gwstype model,
         gks::Hp1351aOptions options)
         : sink(std::move(sink)), serial(dynamic_cast<gks::Hp1350aSerialSink *>(this->sink.get())),
+          serial52105(model == GWSTYPE_HP1351A ? dynamic_cast<gks::Hp1351aSerialSink *>(serial) : nullptr),
           model(model), options(options), raster(model == GWSTYPE_HP1351A ? gks::hp1351aRaster : gks::hp1350aRaster),
           bounds{0, raster.x - 1.0f, 0, raster.y - 1.0f},
           memoryWords(model == GWSTYPE_HP1351A ? 8192 : 2048)
@@ -156,7 +157,14 @@ public:
         levels[1] = maxLevel();
     }
 
-    bool open() { return write(startupCommands(false)); }
+    bool open()
+    {
+        if (model == GWSTYPE_HP1351A && serial && (!serial52105 || !serial52105->resetInterface()))
+        {
+            return false;
+        }
+        return write(startupCommands(false));
+    }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat width, const Glimit *clip) override
@@ -378,7 +386,8 @@ public:
             replacing = false;
             return false;
         }
-        if (!write(commandsForUpdate()))
+        if ((deviceStateLost && serial52105 && !serial52105->resetInterface())
+            || !write(commandsForUpdate()))
         {
             deviceStateLost = true;
             return false;
@@ -408,6 +417,10 @@ public:
 private:
     bool write(std::string_view bytes)
     {
+        if (serial52105)
+        {
+            return gks::writeHp1351aSerialCommands(*serial52105, bytes);
+        }
         return serial ? gks::writeHp1350aSerialCommands(*serial, bytes)
             : gks::writeTerminalBytes(*sink, bytes);
     }
@@ -636,6 +649,7 @@ private:
 
     std::unique_ptr<gks::TerminalByteSink> sink;
     gks::Hp1350aSerialSink *serial;
+    gks::Hp1351aSerialSink *serial52105;
     Gwstype model;
     gks::Hp1351aOptions options;
     Gipoint raster;
@@ -723,6 +737,12 @@ std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
             break;
         }
         address.remove_prefix(delimiter + 1);
+    }
+    constexpr std::string_view serialPrefix = "serial:";
+    if (address.substr(0, serialPrefix.size()) == serialPrefix)
+    {
+        const std::string_view port = address.substr(serialPrefix.size());
+        return port.empty() ? nullptr : openHp1351aWithSink(openHp1351aSerialPort(port), options);
     }
     return isPlotterCapturePath(address)
         ? openHp1351aWithSink(openTerminalByteStream(address.data()), options) : nullptr;

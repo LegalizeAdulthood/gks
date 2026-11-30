@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <iterator>
 #include <thread>
 
 #ifdef _WIN32
@@ -23,6 +24,8 @@ using Milliseconds = std::chrono::milliseconds;
 using Clock = std::chrono::steady_clock;
 
 constexpr Milliseconds writeTimeout{1000};
+constexpr Milliseconds ctsTimeout{5000};
+constexpr Milliseconds resetPulse{20};
 // 01350-90904, table 3-7: memory commands can take two refresh cycles.
 // Allow two cycles of 2,048 long vectors at 48 microseconds each.
 constexpr Milliseconds memoryCommandTime{200};
@@ -33,13 +36,29 @@ Milliseconds wireTime(std::size_t bytes, Gint baud)
     return Milliseconds((static_cast<long long>(bytes) * millisecondsPerCharacterAtOneBaud + baud - 1) / baud);
 }
 
-class SerialPort : public gks::Hp1350aSerialSink
+class SerialPort : public gks::Hp1351aSerialSink
 {
 public:
-    explicit SerialPort(std::string_view path);
+    SerialPort(std::string_view path, bool useCts);
     ~SerialPort() override;
     bool isOpen() const { return baud > 0; }
     gks::TerminalWriteResult writeSome(std::string_view bytes) override;
+    bool resetInterface() override;
+
+    bool waitForCts() override
+    {
+        const Clock::time_point end = Clock::now() + ctsTimeout;
+        do
+        {
+            const std::optional<bool> ready = ctsActive();
+            if (!ready || *ready)
+            {
+                return ready.value_or(false);
+            }
+            std::this_thread::sleep_for(Milliseconds(2));
+        } while (Clock::now() < end);
+        return false;
+    }
 
     bool waitForMemoryCommand() override
     {
@@ -49,7 +68,7 @@ public:
             return false;
         }
 
-        const Clock::time_point deadline = Clock::now() + wireTime(*queued, baud) + writeTimeout;
+        const Clock::time_point deadline = Clock::now() + wireTime(*queued, baud) + (useCts ? ctsTimeout : writeTimeout);
         while (*queued != 0)
         {
             if (Clock::now() >= deadline)
@@ -63,12 +82,15 @@ public:
                 return false;
             }
         }
-        std::this_thread::sleep_for(wireTime(1, baud) + memoryCommandTime);
-        return true;
+        std::this_thread::sleep_for(wireTime(1, baud) + (useCts ? Milliseconds{} : memoryCommandTime));
+        return !useCts || waitForCts();
     }
 
 private:
     std::optional<std::size_t> bytesInOutputQueue() const;
+    std::optional<bool> ctsActive() const;
+
+    const bool useCts;
 
     Gint baud = 0;
 #ifdef _WIN32
@@ -83,7 +105,15 @@ private:
 };
 
 #ifdef _WIN32
-SerialPort::SerialPort(std::string_view path)
+bool is52105aBaud(DWORD baud)
+{
+    constexpr DWORD rates[]{50, 75, 110, 134, 150, 300, 600, 900, 1200, 1800,
+        2400, 3600, 4800, 7200, 9600, 57600};
+    return std::binary_search(std::begin(rates), std::end(rates), baud);
+}
+
+SerialPort::SerialPort(std::string_view path, bool useCts)
+    : useCts(useCts)
 {
     const std::string name = path.substr(0, 4) == R"(\\.\)"
         ? std::string(path) : std::string(R"(\\.\)") + std::string(path);
@@ -92,7 +122,8 @@ SerialPort::SerialPort(std::string_view path)
     savedSettings.DCBlength = sizeof(savedSettings);
     if (handle == INVALID_HANDLE_VALUE || !GetCommState(handle, &savedSettings)
         || !GetCommTimeouts(handle, &savedTimeouts)
-        || savedSettings.BaudRate < 110 || savedSettings.BaudRate > 9600)
+        || (useCts ? !is52105aBaud(savedSettings.BaudRate)
+                   : savedSettings.BaudRate < 110 || savedSettings.BaudRate > 9600))
     {
         return;
     }
@@ -100,6 +131,11 @@ SerialPort::SerialPort(std::string_view path)
     settings.fBinary = TRUE;
     settings.fOutX = FALSE;
     settings.fInX = FALSE;
+    if (useCts)
+    {
+        settings.fOutxCtsFlow = TRUE;
+        settings.fRtsControl = RTS_CONTROL_ENABLE;
+    }
     if (!SetCommState(handle, &settings))
     {
         return;
@@ -107,7 +143,7 @@ SerialPort::SerialPort(std::string_view path)
     settingsChanged = true;
     const Gint rate = static_cast<Gint>(settings.BaudRate);
     COMMTIMEOUTS timeouts = savedTimeouts;
-    timeouts.WriteTotalTimeoutConstant = static_cast<DWORD>(writeTimeout.count());
+    timeouts.WriteTotalTimeoutConstant = static_cast<DWORD>((useCts ? ctsTimeout : writeTimeout).count());
     timeouts.WriteTotalTimeoutMultiplier = static_cast<DWORD>(wireTime(1, rate).count());
     if (SetCommTimeouts(handle, &timeouts))
     {
@@ -146,8 +182,25 @@ std::optional<std::size_t> SerialPort::bytesInOutputQueue() const
     }
     return status.cbOutQue;
 }
+std::optional<bool> SerialPort::ctsActive() const
+{
+    DWORD status = 0;
+    return GetCommModemStatus(handle, &status)
+        ? std::optional<bool>((status & MS_CTS_ON) != 0) : std::nullopt;
+}
+
+bool SerialPort::resetInterface()
+{
+    if (!PurgeComm(handle, PURGE_TXABORT | PURGE_TXCLEAR) || !EscapeCommFunction(handle, CLRRTS))
+    {
+        return false;
+    }
+    std::this_thread::sleep_for(resetPulse);
+    return EscapeCommFunction(handle, SETRTS) != FALSE;
+}
 #else
-SerialPort::SerialPort(std::string_view path)
+SerialPort::SerialPort(std::string_view path, bool useCts)
+    : useCts(useCts)
 {
     const std::string name(path);
     descriptor = open(name.c_str(), O_WRONLY | O_NONBLOCK | O_NOCTTY);
@@ -160,15 +213,41 @@ SerialPort::SerialPort(std::string_view path)
         speed_t selector;
         Gint baud;
     };
-    constexpr std::array<SerialRate, 9> rates{{{B110, 110}, {B150, 150}, {B300, 300},
-        {B600, 600}, {B1200, 1200}, {B1800, 1800}, {B2400, 2400}, {B4800, 4800}, {B9600, 9600}}};
+    constexpr SerialRate rates[]{{B50, 50}, {B75, 75}, {B110, 110}, {B134, 134}, {B150, 150},
+        {B300, 300}, {B600, 600},
+#ifdef B900
+        {B900, 900},
+#endif
+        {B1200, 1200}, {B1800, 1800}, {B2400, 2400},
+#ifdef B3600
+        {B3600, 3600},
+#endif
+        {B4800, 4800},
+#ifdef B7200
+        {B7200, 7200},
+#endif
+        {B9600, 9600}, {B57600, 57600}};
     const speed_t speed = cfgetospeed(&savedSettings);
-    const auto rate = std::find_if(rates.begin(), rates.end(),
+    const SerialRate *const rate = std::find_if(std::begin(rates), std::end(rates),
         [speed](const SerialRate &entry) { return entry.selector == speed; });
+    if (rate == std::end(rates)
+        || (!useCts && (rate->baud < 110 || rate->baud > 9600 || rate->baud == 134
+            || rate->baud == 900 || rate->baud == 3600 || rate->baud == 7200)))
+    {
+        return;
+    }
     termios settings = savedSettings;
     settings.c_iflag &= ~(IXON | IXOFF | IXANY);
     settings.c_oflag &= ~OPOST;
-    if (rate != rates.end() && tcsetattr(descriptor, TCSANOW, &settings) == 0)
+    if (useCts)
+    {
+#ifdef CRTSCTS
+        settings.c_cflag |= CRTSCTS | CLOCAL;
+#else
+        return;
+#endif
+    }
+    if (tcsetattr(descriptor, TCSANOW, &settings) == 0)
     {
         baud = rate->baud;
     }
@@ -189,7 +268,7 @@ SerialPort::~SerialPort()
 gks::TerminalWriteResult SerialPort::writeSome(std::string_view bytes)
 {
     pollfd ready{descriptor, POLLOUT, 0};
-    if (poll(&ready, 1, static_cast<int>(writeTimeout.count())) <= 0
+    if (poll(&ready, 1, static_cast<int>((useCts ? ctsTimeout : writeTimeout).count())) <= 0
         || (ready.revents & POLLOUT) == 0)
     {
         return {0, true};
@@ -211,6 +290,41 @@ std::optional<std::size_t> SerialPort::bytesInOutputQueue() const
     }
     return static_cast<std::size_t>(bytes);
 }
+
+std::optional<bool> SerialPort::ctsActive() const
+{
+    int status = 0;
+    return ioctl(descriptor, TIOCMGET, &status) == 0
+        ? std::optional<bool>((status & TIOCM_CTS) != 0) : std::nullopt;
+}
+
+bool SerialPort::resetInterface()
+{
+#ifdef CRTSCTS
+    termios settings{};
+    if (tcflush(descriptor, TCOFLUSH) != 0 || tcgetattr(descriptor, &settings) != 0)
+    {
+        return false;
+    }
+    termios manual = settings;
+    manual.c_cflag &= ~CRTSCTS;
+    if (tcsetattr(descriptor, TCSANOW, &manual) != 0)
+    {
+        return false;
+    }
+    int rts = TIOCM_RTS;
+    const bool cleared = ioctl(descriptor, TIOCMBIC, &rts) == 0;
+    if (cleared)
+    {
+        std::this_thread::sleep_for(resetPulse);
+    }
+    const bool asserted = ioctl(descriptor, TIOCMBIS, &rts) == 0;
+    const bool restored = tcsetattr(descriptor, TCSANOW, &settings) == 0;
+    return cleared && asserted && restored;
+#else
+    return false;
+#endif
+}
 #endif
 
 bool changesDisplayMemory(std::string_view command)
@@ -222,11 +336,34 @@ bool changesDisplayMemory(std::string_view command)
 
 std::unique_ptr<gks::Hp1350aSerialSink> gks::openHp1350aSerialPort(std::string_view path)
 {
-    std::unique_ptr<SerialPort> port = std::make_unique<SerialPort>(path);
+    std::unique_ptr<SerialPort> port = std::make_unique<SerialPort>(path, false);
     return port->isOpen() ? std::move(port) : nullptr;
 }
 
-bool gks::writeHp1350aSerialCommands(Hp1350aSerialSink &port, std::string_view bytes)
+std::unique_ptr<gks::Hp1351aSerialSink> gks::openHp1351aSerialPort(std::string_view path)
+{
+    std::unique_ptr<SerialPort> port = std::make_unique<SerialPort>(path, true);
+    return port->isOpen() ? std::move(port) : nullptr;
+}
+
+namespace
+{
+class CtsSink : public gks::TerminalByteSink
+{
+public:
+    explicit CtsSink(gks::Hp1351aSerialSink &port) : port(port) {}
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        return port.waitForCts() ? port.writeSome(bytes) : gks::TerminalWriteResult{0, true};
+    }
+
+private:
+    gks::Hp1351aSerialSink &port;
+};
+
+bool writeSerialCommands(gks::TerminalByteSink &sink, gks::Hp1350aSerialSink &port,
+    std::string_view bytes)
 {
     std::size_t first = 0;
     for (std::size_t start = 0; start < bytes.size();)
@@ -241,7 +378,7 @@ bool gks::writeHp1350aSerialCommands(Hp1350aSerialSink &port, std::string_view b
         const std::size_t next = delimiter + 1;
         if (changesDisplayMemory(bytes.substr(start, next - start)))
         {
-            if (!writeTerminalBytes(port, bytes.substr(first, next - first))
+            if (!gks::writeTerminalBytes(sink, bytes.substr(first, next - first))
                 || !port.waitForMemoryCommand())
             {
                 return false;
@@ -250,5 +387,17 @@ bool gks::writeHp1350aSerialCommands(Hp1350aSerialSink &port, std::string_view b
         }
         start = next;
     }
-    return writeTerminalBytes(port, bytes.substr(first));
+    return gks::writeTerminalBytes(sink, bytes.substr(first));
+}
+}
+
+bool gks::writeHp1350aSerialCommands(Hp1350aSerialSink &port, std::string_view bytes)
+{
+    return writeSerialCommands(port, port, bytes);
+}
+
+bool gks::writeHp1351aSerialCommands(Hp1351aSerialSink &port, std::string_view bytes)
+{
+    CtsSink sink(port);
+    return writeSerialCommands(sink, port, bytes);
 }

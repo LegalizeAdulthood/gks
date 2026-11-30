@@ -1388,4 +1388,94 @@ TEST_F(TestHp1351aFileSpeed, clearsFileTagsBeforeReplacingTheDisplay)
 
     EXPECT_EQ("BM:EM:EN:SN:NF63,:PE0,:PA5,6;:PE1,:PA7,8;:UM:", bytes);
 }
+class Hp1351aSerialCapture : public gks::Hp1351aSerialSink
+{
+public:
+    bool resetInterface() override
+    {
+        events.emplace_back("reset");
+        return true;
+    }
+
+    bool waitForCts() override
+    {
+        events.emplace_back("CTS");
+        return writes != stopAfter;
+    }
+
+    bool waitForMemoryCommand() override
+    {
+        events.emplace_back("drain");
+        return true;
+    }
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        ++writes;
+        const std::size_t count = std::min(bytes.size(), limit);
+        events.emplace_back(bytes.substr(0, count));
+        output.append(bytes.substr(0, count));
+        return {count, false};
+    }
+
+    std::vector<std::string> events;
+    std::string output;
+    std::size_t writes = 0;
+    std::size_t limit = std::string_view::npos;
+    std::size_t stopAfter = std::string_view::npos;
+};
+
+TEST(TestHp1351aSerial, resetsBeforeSendingTheNativeStartup)
+{
+    std::unique_ptr<Hp1351aSerialCapture> owner = std::make_unique<Hp1351aSerialCapture>();
+    Hp1351aSerialCapture &sink = *owner;
+
+    const std::unique_ptr<gks::Workstation> display = gks::openHp1351aWithSink(std::move(owner));
+
+    ASSERT_TRUE(display);
+    EXPECT_EQ((std::vector<std::string>{"reset", "CTS", "\x03\x14:EM:", "drain",
+        "CTS", "EN:", "drain", "CTS", "EX:", "drain", "CTS", "SN:SX:UM:", "drain"}),
+        sink.events);
+}
+
+TEST(TestHp1351aSerial, checksCtsAgainAfterAShortWrite)
+{
+    Hp1351aSerialCapture sink;
+    sink.limit = 3;
+    sink.stopAfter = 1;
+
+    EXPECT_FALSE(gks::writeHp1351aSerialCommands(sink, "PA1,2;:"));
+
+    EXPECT_EQ((std::vector<std::string>{"CTS", "PA1", "CTS"}), sink.events);
+}
+
+TEST(TestHp1351aSerial, resetsBeforeReplayingAfterACtsTimeout)
+{
+    std::unique_ptr<Hp1351aSerialCapture> owner = std::make_unique<Hp1351aSerialCapture>();
+    Hp1351aSerialCapture &sink = *owner;
+    const std::unique_ptr<gks::Workstation> display = gks::openHp1351aWithSink(std::move(owner));
+    ASSERT_TRUE(display);
+    const Gtran coordinates{{0, 1023, 0, 1023}, {0, 1023, 0, 1023}};
+    display->polyline({{1, 2}, {3, 4}}, coordinates, GLN_SOLID, 1, 1, nullptr);
+    sink.stopAfter = sink.writes;
+    ASSERT_FALSE(display->update());
+    sink.stopAfter = std::string_view::npos;
+    sink.events.clear();
+
+    ASSERT_TRUE(display->update());
+
+    ASSERT_FALSE(sink.events.empty());
+    EXPECT_EQ("reset", sink.events.front());
+}
+
+TEST(TestHp1351aSerial, preservesEmbeddedTextDelimitersAndEtx)
+{
+    Hp1351aSerialCapture sink;
+    sink.limit = 4;
+
+    ASSERT_TRUE(gks::writeHp1351aSerialCommands(sink, "TXA:BM:Z\x03:UM:"));
+
+    EXPECT_EQ("TXA:BM:Z\x03:UM:", sink.output);
+    EXPECT_EQ(1, std::count(sink.events.begin(), sink.events.end(), "drain"));
+}
 } // namespace
