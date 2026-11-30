@@ -821,5 +821,22 @@ TEST_F(TestWmf, reflectsAnIndexedPatternWithItsSegment)
             && word(run.parameters, 4) == 425 && word(run.parameters, 6) == 63;
     }));
 }
+TEST_F(TestWmf, recordsGksHatchesAsClippedStrokes)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(-6));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(4));
+
+    ASSERT_NO_FATAL_FAILURE(fill(GHATCH));
+    close();
+
+    const std::string file = capture();
+    EXPECT_GT(drawingRecords(file, META_POLYLINE).size(), 1u);
+    EXPECT_EQ(1u, drawingRecords(file, META_INTERSECTCLIPRECT).size());
+    const std::vector<DecodedRecord> pens = drawingRecords(file, META_CREATEPENINDIRECT);
+    ASSERT_EQ(1u, pens.size());
+    EXPECT_EQ(RGB(0, 0, 255), dword(pens.front().parameters, 6));
+}
 #endif
 } // namespace

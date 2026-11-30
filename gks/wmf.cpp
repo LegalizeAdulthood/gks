@@ -292,11 +292,14 @@ public:
 
     void fillArea(const gks::FillArea &area, const Gtran &transform) override
     {
-        if (area.interior != GHOLLOW && area.interior != GSOLID && area.interior != GPATTERN)
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        if (area.interior == GHATCH)
         {
+            // Native hatch brushes are spaced in playback device pixels.
+            gks::forEachGliHatchSpan(area.points, transform.w, clip, area.styleIndex,
+                [&](const std::vector<Gpoint> &run) { polyline(run, transform, GLN_SOLID, area.colorIndex, 1, clip); });
             return;
         }
-        const Glimit *clip = area.clip ? &*area.clip : nullptr;
         const std::optional<Glimit> bounds = clipBounds(transform, clip);
         std::vector<Gpoint> path = mapPath(area.points, transform);
         if (!bounds || path.size() < 3)
