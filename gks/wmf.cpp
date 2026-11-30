@@ -548,9 +548,27 @@ public:
         return true;
     }
 
+    bool update() override
+    {
+        if (writer.good() && output && !output->stream().flush())
+        {
+            writer.fail();
+        }
+        return writer.good();
+    }
+
     bool close() override
     {
-        return (frame > 1 && !drawn && writer.good()) || commit();
+        if (!writer.good())
+        {
+            if (output)
+            {
+                output->close();
+                output.reset();
+            }
+            return false;
+        }
+        return (frame > 1 && !drawn) || commit();
     }
 
 private:
@@ -873,12 +891,13 @@ private:
 
     bool commit()
     {
-        if (!output)
+        if (!output && nextFrame)
         {
             output = nextFrame(frame);
         }
         if (!output)
         {
+            writer.fail();
             return false;
         }
         endClip();
@@ -890,11 +909,12 @@ private:
             stream.write(placeable.data(), placeable.size());
             stream.write(bytes->data(), bytes->size());
         }
-        const bool written = bytes && stream.good();
+        const bool written = bytes && static_cast<bool>(stream.flush());
         const bool closed = output->close();
         output.reset();
         if (!written || !closed)
         {
+            writer.fail();
             return false;
         }
         ++frame;
@@ -925,10 +945,15 @@ std::unique_ptr<gks::Workstation> gks::openWmf(const Gconn *connection)
     {
         return {};
     }
-    std::unique_ptr<FileOutput> output = openBinaryFile(file->path);
-    if (!output->stream())
+    return openWmfOutput(openBinaryFile(file->path), numberedFileFrames(file->path), file->grayscale);
+}
+
+std::unique_ptr<gks::Workstation> gks::openWmfOutput(std::unique_ptr<FileOutput> output,
+    FileFrameFactory nextFrame, bool grayscale)
+{
+    if (!output || !output->stream())
     {
         return {};
     }
-    return std::make_unique<WmfWorkstation>(std::move(output), numberedFileFrames(file->path), file->grayscale);
+    return std::make_unique<WmfWorkstation>(std::move(output), std::move(nextFrame), grayscale);
 }

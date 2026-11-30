@@ -18,6 +18,7 @@
 
 #include <TestGKSOpen.h>
 #include <error.h>
+#include <postscript_test_output.h>
 
 #include <filesystem>
 #include <fstream>
@@ -133,6 +134,19 @@ protected:
         ASSERT_EQ(GERROR_NONE, status);
     }
 
+    void openWithOutput(gks::FileFrameFactory nextFrame = {})
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection)
+        {
+            return gks::openWmfOutput(std::make_unique<postscript_test::ScriptedOutput>(outputState),
+                std::move(nextFrame));
+        });
+        const Gint status = gopenws(wsId, path.c_str(), GWSTYPE_WMF);
+        gks::setWorkstationFactoryForTest({});
+        opened = status == GERROR_NONE;
+        ASSERT_EQ(GERROR_NONE, status);
+    }
+
     void line(Gpoint first, Gpoint last)
     {
         Gpoint points[]{first, last};
@@ -234,6 +248,8 @@ protected:
     static constexpr Gint wsId = 42;
     const std::string path = fixtureName();
     bool opened = false;
+    postscript_test::OutputState outputState;
+    unsigned successorAttempts = 0;
 };
 
 TEST_F(TestWmf, registersAsVectorOutput)
@@ -1037,6 +1053,7 @@ TEST_F(TestWmf, rejectsOversizedSourceDimensionsWithoutWrapping)
 {
     ASSERT_NO_FATAL_FAILURE(open());
     ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
     Grect corners{{0.25f, 0.75f}, {0.75f, 0.25f}};
     Gidim size{32768, 1};
     std::vector<Gint> colors(32768, 2);
@@ -1083,6 +1100,81 @@ TEST_F(TestWmf, replaysAChangedColorOnlyInThePendingFrame)
     const std::vector<DecodedRecord> pens = drawingRecords(capture(successor()), META_CREATEPENINDIRECT);
     ASSERT_EQ(1u, pens.size());
     EXPECT_EQ(RGB(0, 0, 255), dword(pens[0].parameters, 6));
+}
+TEST_F(TestWmf, reportsAFailedFlushFromAnUpdate)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    outputState.failFlush = true;
+
+    const Gint status = gupdatews(wsId, GPOSTPONE);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closeResult());
+}
+
+TEST_F(TestWmf, latchesAPartialFrameWrite)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    outputState.remaining = 35;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gclearws(wsId, GCONDITIONALLY));
+    const std::string partial = outputState.bytes;
+    outputState.remaining = 10000;
+
+    const Gint status = closeResult();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+    EXPECT_EQ(partial, outputState.bytes);
+    EXPECT_TRUE(outputState.closed);
+}
+
+TEST_F(TestWmf, reportsTheSinkCloseFailure)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput());
+    outputState.failClose = true;
+
+    const Gint status = closeResult();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+}
+
+TEST_F(TestWmf, attemptsAFailedSuccessorOnlyOnce)
+{
+    ASSERT_NO_FATAL_FAILURE(openWithOutput([this]([[maybe_unused]] unsigned number)
+    {
+        ++successorAttempts;
+        return std::unique_ptr<gks::FileOutput>{};
+    }));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gclearws(wsId, GCONDITIONALLY));
+
+    const Gint status = closeResult();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+    EXPECT_EQ(1u, successorAttempts);
+}
+
+TEST_F(TestWmf, preservesAnExistingSuccessorFile)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    {
+        std::ofstream existing(successor(), std::ios::binary);
+        ASSERT_TRUE(existing << "other frame");
+    }
+
+    const Gint status = closeResult();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+    EXPECT_EQ("other frame", capture(successor()));
 }
 #endif
 } // namespace
