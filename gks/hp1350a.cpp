@@ -40,6 +40,7 @@ struct DisplayState
     std::optional<Gipoint> position;
     std::optional<Gint> characterSize;
     std::optional<Gint> auxiliary;
+    std::optional<Gint> file;
 };
 
 Gipoint nearestEndpoint(const Gpoint &point)
@@ -394,7 +395,15 @@ public:
         return true;
     }
 
-    bool close() override { return update(); }
+    bool close() override
+    {
+        if (!overflow && queued.file)
+        {
+            pending += "SN:";
+            queued.file.reset();
+        }
+        return update();
+    }
 
 private:
     bool write(std::string_view bytes)
@@ -423,8 +432,13 @@ private:
         {
             return pending;
         }
-        const char *reset = options.intensity == gks::Hp1351aIntensity::Monochrome
-            ? "BM:EM:" : "BM:EM:EX:SX:";
+        std::string reset = "BM:EM:";
+        switch (options.intensity)
+        {
+        case gks::Hp1351aIntensity::FileSpeed: reset += "EN:SN:"; break;
+        case gks::Hp1351aIntensity::Monochrome: break;
+        default: reset += "EX:SX:"; break;
+        }
         return reset + pending + "UM:";
     }
 
@@ -481,7 +495,8 @@ private:
         switch (options.intensity)
         {
         case gks::Hp1351aIntensity::BinaryZ: return 7;
-        case gks::Hp1351aIntensity::AuxiliarySpeed: return 3;
+        case gks::Hp1351aIntensity::AuxiliarySpeed:
+        case gks::Hp1351aIntensity::FileSpeed: return 3;
         default: return 1;
         }
     }
@@ -504,8 +519,30 @@ private:
         return levels[index >= 0 && index <= maxLevel() ? index : 1];
     }
 
+    void selectFileSpeed(Gint level)
+    {
+        // The file name is stored per word. The same file can have several runs.
+        constexpr std::array<Gint, 3> files{0, 63, 32};
+        const Gint file = files[level - 1];
+        if (queued.file == file)
+        {
+            return;
+        }
+        if (queued.file)
+        {
+            pending += "SN:";
+        }
+        pending.append("NF").append(std::to_string(file)).append(",:");
+        queued.file = file;
+    }
+
     void selectIntensity(Gint level)
     {
+        if (options.intensity == gks::Hp1351aIntensity::FileSpeed)
+        {
+            selectFileSpeed(level);
+            return;
+        }
         if (options.intensity == gks::Hp1351aIntensity::Monochrome)
         {
             return;
@@ -676,6 +713,10 @@ std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
         else if (option == "intensity=aux-speed")
         {
             options.intensity = Hp1351aIntensity::AuxiliarySpeed;
+        }
+        else if (option == "intensity=file-speed")
+        {
+            options.intensity = Hp1351aIntensity::FileSpeed;
         }
         else
         {

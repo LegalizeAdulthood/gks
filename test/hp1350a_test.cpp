@@ -1339,4 +1339,53 @@ TEST_F(TestHp1351aAuxiliarySpeed, reportsTheMiddleSteadyLevel)
 
     EXPECT_FLOAT_EQ(2.0f / 3.0f, color.red);
 }
+class TestHp1351aFileSpeed : public TestHp1351aVectors
+{
+protected:
+    void SetUp() override
+    {
+        gks::Hp1351aOptions options;
+        options.intensity = gks::Hp1351aIntensity::FileSpeed;
+        open(options);
+        display->setColor(1, {0.34f, 0.34f, 0.34f});
+        display->setColor(2, {0.67f, 0.67f, 0.67f});
+        display->setColor(3, {1, 1, 1});
+    }
+};
+
+TEST_F(TestHp1351aFileSpeed, assignsTheDocumentedFileSpeedGroups)
+{
+    path({{1, 2}, {3, 4}});
+    display->polyline({{3, 4}, {5, 6}}, coordinates, GLN_SOLID, 2, 1, nullptr);
+    display->polyline({{5, 6}, {7, 8}}, coordinates, GLN_SOLID, 3, 1, nullptr);
+
+    ASSERT_TRUE(display->close());
+
+    EXPECT_EQ("NF0,:PE0,:PA1,2;:PE1,:PA3,4;:SN:NF63,:PA5,6;:SN:NF32,:PA7,8;:SN:", bytes);
+}
+
+TEST_F(TestHp1351aFileSpeed, retainsActiveNamingAcrossSuccessfulUpdates)
+{
+    path({{1, 2}, {3, 4}});
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+
+    path({{3, 4}, {5, 6}});
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PA5,6;:", bytes);
+}
+
+TEST_F(TestHp1351aFileSpeed, clearsFileTagsBeforeReplacingTheDisplay)
+{
+    path({{1, 2}, {3, 4}});
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+
+    ASSERT_TRUE(display->clearForRegeneration());
+    display->polyline({{5, 6}, {7, 8}}, coordinates, GLN_SOLID, 2, 1, nullptr);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("BM:EM:EN:SN:NF63,:PE0,:PA5,6;:PE1,:PA7,8;:UM:", bytes);
+}
 } // namespace

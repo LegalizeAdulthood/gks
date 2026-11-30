@@ -16,7 +16,7 @@ Gcobundl realizeHp1351aColor(const Workstation &display, Gint index, const Gcobu
 std::unique_ptr<Workstation> openHp1350a(const Gconn *connection);
 std::unique_ptr<Workstation> openHp1351a(const Gconn *connection);
 enum class Hp1351aRom { Standard, AlternateAscii, Unknown };
-enum class Hp1351aIntensity { Monochrome, BinaryZ, AuxiliarySpeed };
+enum class Hp1351aIntensity { Monochrome, BinaryZ, AuxiliarySpeed, FileSpeed };
 
 struct Hp1351aOptions
 {
