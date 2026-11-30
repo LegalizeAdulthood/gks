@@ -4,6 +4,7 @@
 
 #include <gks/file_output.h>
 #include <gks/polyline.h>
+#include <gks/postscript.h>
 #include <gks/postscript_bounds.h>
 #include <gks/wmf.h>
 #include <gks/wmf_objects.h>
@@ -76,6 +77,15 @@ std::vector<Gpoint> mapPath(const std::vector<Gpoint> &points, const Gtran &tran
     return path;
 }
 
+COLORREF colorRef(const Gcobundl &color)
+{
+    const auto sample = [](Gfloat component)
+    {
+        return static_cast<BYTE>(std::lround(std::clamp(component, 0.0f, 1.0f) * 255));
+    };
+    return RGB(sample(color.red), sample(color.green), sample(color.blue));
+}
+
 using RectWords = std::array<std::uint16_t, 4>;
 
 std::optional<Glimit> clipBounds(const Gtran &transform, const Glimit *clip)
@@ -108,8 +118,9 @@ std::optional<RectWords> rectClip(const Glimit &area)
 class WmfWorkstation : public gks::Workstation
 {
 public:
-    WmfWorkstation(std::unique_ptr<gks::FileOutput> output, gks::FileFrameFactory nextFrame)
-        : output(std::move(output)), nextFrame(std::move(nextFrame))
+    WmfWorkstation(std::unique_ptr<gks::FileOutput> output, gks::FileFrameFactory nextFrame,
+        bool grayscale)
+        : output(std::move(output)), nextFrame(std::move(nextFrame)), grayscale(grayscale)
     {
         startFrame();
     }
@@ -117,13 +128,13 @@ public:
     std::optional<Gipoint> rasterSize() const override { return gks::wmfRaster; }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
+        [[maybe_unused]] Gint lineType, Gint colorIndex,
         [[maybe_unused]] Gfloat widthScale, const Glimit *clip) override
     {
         const std::vector<Gpoint> path = mapPath(points, transform);
         const std::optional<Glimit> bounds = clipBounds(transform, clip);
         if (!bounds || path.size() < 2 || !gks::epsStrokeBounds(path, GLN_SOLID, 1, *bounds)
-            || !selectClip(*bounds))
+            || !selectClip(*bounds) || !selectPen(PS_SOLID, 1, colorRef(realizedColor(colorIndex))))
         {
             return;
         }
@@ -138,6 +149,17 @@ public:
                 writePolyline(run);
             });
         }
+    }
+
+    void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
+
+    gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
+    {
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            colors[i] = realizedColor(first + static_cast<Gint>(i));
+        }
+        return gks::ColorRead::Complete;
     }
 
     bool clear(Gclrflag flag) override
@@ -156,6 +178,7 @@ private:
         writer = {};
         objects = {};
         activeClip.reset();
+        backgroundStarted = false;
         drawn = false;
         writer.words(META_SETMAPMODE, {MM_ANISOTROPIC});
         writer.words(META_SETWINDOWORG, {0, 0});
@@ -184,10 +207,44 @@ private:
         }
 
         endClip();
+        startBackground();
         objects.save(writer);
         writer.words(META_INTERSECTCLIPRECT, {(*clip)[0], (*clip)[1], (*clip)[2], (*clip)[3]});
         activeClip = clip;
         return writer.good();
+    }
+
+    Gcobundl realizedColor(Gint index) const
+    {
+        return gks::fileColor(palette[index], grayscale);
+    }
+
+    void startBackground()
+    {
+        if (backgroundStarted)
+        {
+            return;
+        }
+        backgroundStarted = true;
+        const COLORREF color = colorRef(realizedColor(0));
+        if (color != RGB(255, 255, 255))
+        {
+            objects.save(writer);
+            if (selectPen(PS_NULL, 0, 0) && selectBrush(BS_SOLID, color))
+            {
+                writer.words(META_RECTANGLE, {gks::wmfExtent + 1, gks::wmfExtent + 1, 0, 0});
+            }
+            objects.restore(writer);
+        }
+    }
+
+    bool selectBrush(std::uint16_t style, COLORREF color, std::uint16_t hatch = 0)
+    {
+        std::string brush;
+        gks::appendWmfWord(brush, style);
+        gks::appendWmfDword(brush, color);
+        gks::appendWmfWord(brush, hatch);
+        return objects.select(writer, gks::WmfObjectKind::Brush, META_CREATEBRUSHINDIRECT, brush);
     }
 
     bool selectPen(std::uint16_t style, std::uint16_t width, COLORREF color)
@@ -210,10 +267,6 @@ private:
             || !std::all_of(path.begin(), path.end(), fitsPoint))
         {
             writer.fail();
-            return;
-        }
-        if (!selectPen(PS_SOLID, 1, RGB(0, 0, 0)))
-        {
             return;
         }
         std::string payload;
@@ -264,6 +317,10 @@ private:
     std::optional<RectWords> activeClip;
     unsigned frame = 1;
     bool drawn = false;
+    bool backgroundStarted = false;
+    std::vector<Gcobundl> palette = gks::makeWorkstationColorTable(gks::postScriptColorCount,
+        gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()));
+    bool grayscale;
 };
 }
 
@@ -279,5 +336,5 @@ std::unique_ptr<gks::Workstation> gks::openWmf(const Gconn *connection)
     {
         return {};
     }
-    return std::make_unique<WmfWorkstation>(std::move(output), numberedFileFrames(file->path));
+    return std::make_unique<WmfWorkstation>(std::move(output), numberedFileFrames(file->path), file->grayscale);
 }

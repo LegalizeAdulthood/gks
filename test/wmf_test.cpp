@@ -539,5 +539,54 @@ TEST_F(TestWmf, skipsAStrokeOutsideItsClip)
 
     EXPECT_TRUE(drawingRecords(capture(), META_POLYLINE).empty());
 }
+TEST_F(TestWmf, realizesChangedRepresentationsForTheSameIndex)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    Gcobundl blue{0, 0, 1};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &blue));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    const std::vector<DecodedRecord> pens = drawingRecords(capture(), META_CREATEPENINDIRECT);
+    ASSERT_EQ(2u, pens.size());
+    EXPECT_EQ(RGB(255, 0, 0), dword(pens[0].parameters, 6));
+    EXPECT_EQ(RGB(0, 0, 255), dword(pens[1].parameters, 6));
+}
+
+TEST_F(TestWmf, reportsRealizedGrayscale)
+{
+    ASSERT_NO_FATAL_FAILURE(open("gray:"));
+    Gcobundl color{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &color));
+
+    EXPECT_FLOAT_EQ(0.30f, color.red);
+    EXPECT_FLOAT_EQ(color.red, color.green);
+    EXPECT_FLOAT_EQ(color.red, color.blue);
+}
+
+TEST_F(TestWmf, paintsColorZeroOverTheFrameExtent)
+{
+    ASSERT_NO_FATAL_FAILURE(open("gray:"));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Gcobundl blue{0, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &blue));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    const std::vector<DecodedRecord> brush = drawingRecords(file, META_CREATEBRUSHINDIRECT);
+    const std::vector<DecodedRecord> background = drawingRecords(file, META_RECTANGLE);
+    ASSERT_EQ(1u, brush.size());
+    ASSERT_EQ(1u, background.size());
+    EXPECT_EQ(RGB(28, 28, 28), dword(brush.front().parameters, 2));
+    EXPECT_EQ(501u, word(background.front().parameters, 0));
+    EXPECT_EQ(501u, word(background.front().parameters, 2));
+}
 #endif
 } // namespace
