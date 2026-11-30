@@ -61,8 +61,7 @@ public:
     }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
-        [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
-        [[maybe_unused]] Gfloat widthScale, const Glimit *clip) override
+        Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
     {
         const std::optional<Glimit> bounds = drawingBounds(transform, clip);
         if (!bounds || points.size() < 2 || !std::all_of(points.begin(), points.end(), finite))
@@ -73,7 +72,20 @@ public:
         gks::forEachClippedPolyline(points, *bounds, [&](const std::vector<Gpoint> &path)
         {
             prepareDrawing(*bounds, transform, scale);
-            writer->polyline(devicePath(path, transform, scale));
+            const Gfloat width = std::isfinite(widthScale)
+                ? std::clamp(std::round(widthScale), 1.0f, 64.0f) : 1.0f;
+            if (lineType == GLN_LONG_DASHED)
+            {
+                selectLine(GLN_SOLID, colorIndex, width);
+                const std::vector<Gpoint> mapped = mappedPath(path, transform, scale);
+                gks::forEachDashedPolyline(mapped, lineType,
+                    [&](const std::vector<Gpoint> &run) { writer->polyline(integerPath(run)); }, width);
+            }
+            else
+            {
+                selectLine(lineType, colorIndex, width);
+                writer->polyline(devicePath(path, transform, scale));
+            }
         });
     }
 
@@ -97,6 +109,7 @@ public:
             writer->endPicture();
             pictureOpen = false;
             activeClip.reset();
+            lineAttributes = {};
         }
         return update();
     }
@@ -142,16 +155,55 @@ private:
         return {quantize(mapped.x), quantize(mapped.y)};
     }
 
+    static std::vector<Gpoint> mappedPath(const std::vector<Gpoint> &path,
+        const Gtran &transform, Gfloat scale)
+    {
+        std::vector<Gpoint> mapped;
+        mapped.reserve(path.size());
+        for (const Gpoint &point : path)
+        {
+            mapped.push_back(gks::mapWorkstationPoint(point, transform, scale));
+        }
+        return mapped;
+    }
+
+    static std::vector<cgm::Point<int>> integerPath(const std::vector<Gpoint> &mapped)
+    {
+        std::vector<cgm::Point<int>> converted;
+        converted.reserve(mapped.size());
+        for (const Gpoint &point : mapped)
+        {
+            converted.push_back({quantize(point.x), quantize(point.y)});
+        }
+        return converted;
+    }
+
     static std::vector<cgm::Point<int>> devicePath(const std::vector<Gpoint> &path,
         const Gtran &transform, Gfloat scale)
     {
-        std::vector<cgm::Point<int>> converted;
-        converted.reserve(path.size());
-        for (const Gpoint &point : path)
+        return integerPath(mappedPath(path, transform, scale));
+    }
+
+    template<typename T>
+    void select(std::optional<T> &current, T value, void (cgm::MetafileWriter::*emit)(T))
+    {
+        if (current != value)
         {
-            converted.push_back(devicePoint(point, transform, scale));
+            (writer.get()->*emit)(value);
+            current = value;
         }
-        return converted;
+    }
+
+    static int colorIndexFor(int index)
+    {
+        return index >= 0 && index < gks::cgmColorCount ? index : 1;
+    }
+
+    void selectLine(int type, int index, float width)
+    {
+        select(lineAttributes.type, type, &cgm::MetafileWriter::lineType);
+        select(lineAttributes.width, width, &cgm::MetafileWriter::lineWidth);
+        select(lineAttributes.color, colorIndexFor(index), &cgm::MetafileWriter::lineColor);
     }
 
     void selectClip(const Glimit &bounds, const Gtran &transform, Gfloat scale)
@@ -193,6 +245,7 @@ private:
         {
             writer->beginPicture("Picture " + std::to_string(++pictureNumber));
             writer->colorSelectionMode(cgm::ColorMode::Indexed);
+            writer->lineWidthSpecificationMode(cgm::SpecificationMode::Absolute);
             writer->vdcExtent(0, 0, gks::cgmExtent, gks::cgmExtent);
             writer->backgroundColor(palette.front());
             writer->beginPictureBody();
@@ -215,6 +268,12 @@ private:
     std::unique_ptr<cgm::MetafileWriter> writer;
     const cgm::Encoding encoding;
     std::optional<std::array<int, 4>> activeClip;
+    struct LineAttributes
+    {
+        std::optional<int> type;
+        std::optional<float> width;
+        std::optional<int> color;
+    } lineAttributes;
     std::vector<cgm::DirectColor> palette;
     std::array<bool, gks::cgmColorCount> dirtyColors{};
     unsigned pictureNumber = 0;

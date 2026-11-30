@@ -143,6 +143,10 @@ constexpr Element colorPrecision{1, 7, "ColrPrec"};
 constexpr Element colorIndexPrecision{1, 8, "ColrIndexPrec"};
 constexpr Element maxColorIndex{1, 9, "MaxColrIndex"};
 constexpr Element colorTable{5, 34, "ColrTable"};
+constexpr Element lineType{5, 2, "LineType"};
+constexpr Element lineWidthMode{2, 3, "LineWidthMode"};
+constexpr Element lineWidth{5, 3, "LineWidth"};
+constexpr Element lineColor{5, 4, "LineColr"};
 
 class TestCgm : public TestGKSOpen, public testing::WithParamInterface<Gwstype>
 {
@@ -491,5 +495,76 @@ TEST_P(TestCgm, establishesThePaletteAgainForTheNextPicture)
     const std::vector<std::string> tables = operands(colorTable);
     ASSERT_EQ(2, tables.size());
     EXPECT_EQ(tables.front(), tables.back());
+}
+TEST_P(TestCgm, realizesTheSelectedPolylineBundle)
+{
+    open();
+    activate();
+    const Glnbundl bundle{GLN_DASHED, 3, 2};
+    ASSERT_EQ(GERROR_NONE, gsetlinerep(id, 2, &bundle));
+    Gasfs aspects{};
+    ASSERT_EQ(GERROR_NONE, ginqasf(&aspects));
+    aspects.ln_type = GBUNDLED;
+    aspects.ln_width = GBUNDLED;
+    aspects.ln_color = GBUNDLED;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+    ASSERT_EQ(GERROR_NONE, gsetlineind(2));
+    line();
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const bool binary = GetParam() == GWSTYPE_CGM_BINARY;
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\0\x02", 2) : "2"}),
+        operands(lineType));
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\0\0", 2) : "Abs"}),
+        operands(lineWidthMode));
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\0\x03", 2) : "3"}),
+        operands(lineWidth));
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\x02", 1) : "2"}),
+        operands(lineColor));
+}
+
+TEST_P(TestCgm, emitsLineAttributesOnlyWhenTheValuesChange)
+{
+    open();
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    line();
+    line();
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DOTTED));
+    line();
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_EQ(2, operands(lineType).size());
+    EXPECT_EQ(1, operands(lineWidth).size());
+    EXPECT_EQ(1, operands(lineColor).size());
+}
+
+TEST_P(TestCgm, writesDisjointClippedSubpathsAsSeparatePolylines)
+{
+    open();
+    activate();
+    Gpoint points[]{{0.25f, 0.25f}, {1.25f, 0.25f}, {1.25f, 0.75f}, {0.75f, 0.75f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(4, points));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_EQ(2, operands(polyline).size());
+}
+
+TEST_P(TestCgm, breaksTheGksLongDashExtensionIntoSolidRuns)
+{
+    open();
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_LONG_DASHED));
+
+    line({0, 0.5f}, {0.01f, 0.5f});
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_GT(operands(polyline).size(), 1);
+    const bool binary = GetParam() == GWSTYPE_CGM_BINARY;
+    EXPECT_EQ((std::vector<std::string>{binary ? std::string("\0\x01", 2) : "1"}),
+        operands(lineType));
 }
 } // namespace
