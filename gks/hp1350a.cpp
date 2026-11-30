@@ -39,6 +39,7 @@ struct DisplayState
     std::optional<bool> beam;
     std::optional<Gipoint> position;
     std::optional<Gint> characterSize;
+    std::optional<Gint> auxiliary;
 };
 
 Gipoint nearestEndpoint(const Gpoint &point)
@@ -149,20 +150,24 @@ public:
         : sink(std::move(sink)), serial(dynamic_cast<gks::Hp1350aSerialSink *>(this->sink.get())),
           model(model), options(options), raster(model == GWSTYPE_HP1351A ? gks::hp1351aRaster : gks::hp1350aRaster),
           bounds{0, raster.x - 1.0f, 0, raster.y - 1.0f},
-          memoryWords(model == GWSTYPE_HP1351A ? 8192 : 2048) {}
+          memoryWords(model == GWSTYPE_HP1351A ? 8192 : 2048)
+    {
+        levels[1] = maxLevel();
+    }
 
     bool open() { return write(startupCommands(false)); }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat width, const Glimit *clip) override
     {
-        if (!isLit(colorIndex) || overflow)
+        const Gint level = colorLevel(colorIndex);
+        if (level == 0 || overflow)
         {
             return;
         }
         if (width >= 1.5f && gks::strokePlotterPolyline(points, transform, lineType, width,
                 clip, raster, 1, gks::hp1350aMaxLineWidth,
-                [&](const std::vector<Gpoint> &span) { encodePath(span); }))
+                [&](const std::vector<Gpoint> &span) { encodePath(span, level); }))
         {
             return;
         }
@@ -174,7 +179,7 @@ public:
                     [&](const std::vector<Gpoint> &visible)
                     {
                         gks::forEachDashedPolyline(visible, lineType,
-                            [&](const std::vector<Gpoint> &run) { encodePath(run); });
+                            [&](const std::vector<Gpoint> &run) { encodePath(run, level); });
                     });
             });
         };
@@ -191,9 +196,9 @@ public:
     void cellArray(const gks::CellArray &array, const Gtran &transform) override
     {
         gks::plotIndexedCells(array, transform, raster, 1,
-            [&](const std::vector<Gpoint> &span, [[maybe_unused]] Gint color) { encodePath(span); },
-            [&](Gpoint point, [[maybe_unused]] Gint color) { encodePath({point, point}); },
-            [&](Gint index) { return isLit(index) ? 1 : 0; });
+            [&](const std::vector<Gpoint> &span, Gint level) { encodePath(span, level); },
+            [&](Gpoint point, Gint level) { encodePath({point, point}, level); },
+            [&](Gint index) { return colorLevel(index); });
     }
 
     void fillArea(const gks::FillArea &area, const Gtran &transform) override
@@ -207,7 +212,8 @@ public:
             fillPattern(area, transform);
             return;
         }
-        if (!isLit(area.colorIndex))
+        const Gint level = colorLevel(area.colorIndex);
+        if (level == 0)
         {
             return;
         }
@@ -217,7 +223,7 @@ public:
                 [&](const std::vector<Gpoint> &span)
                 {
                     gks::forEachClippedPolyline(span, bounds,
-                        [&](const std::vector<Gpoint> &visible) { encodePath(visible); });
+                        [&](const std::vector<Gpoint> &visible) { encodePath(visible, level); });
                 });
             return;
         }
@@ -268,22 +274,24 @@ public:
         {
             return false;
         }
-        if (isLit(colorIndex))
+        if (const Gint level = colorLevel(colorIndex))
         {
-            encodeText(nearestEndpoint(position), static_cast<Gint>(nativeSize - scales.begin()), symbol);
+            encodeText(nearestEndpoint(position), static_cast<Gint>(nativeSize - scales.begin()),
+                symbol, level);
         }
         return true;
     }
 
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
-        if (!isLit(text.colorIndex) || overflow)
+        const Gint level = colorLevel(text.colorIndex);
+        if (level == 0 || overflow)
         {
             return;
         }
         if (const std::optional<NativeLabel> label = realizeLabel(text, transform, bounds, options.rom))
         {
-            encodeText(label->origin, label->characterSize, text.string);
+            encodeText(label->origin, label->characterSize, text.string, level);
             return;
         }
 
@@ -310,26 +318,33 @@ public:
         return true;
     }
 
+    std::optional<Gint> realizableColorCount() const override { return maxLevel() + 1; }
+
+    Gcobundl realizedColor(Gint index, const Gcobundl &color) const
+    {
+        return gray(index == 0 ? 0 : quantize(color));
+    }
+
     gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
     {
         const std::size_t start = static_cast<std::size_t>(first);
-        if (start > lit.size() || count > lit.size() - start)
+        const std::size_t capacity = maxLevel() + 1;
+        if (start > capacity || count > capacity - start)
         {
             return gks::ColorRead::Unavailable;
         }
         for (std::size_t index = 0; index < count; ++index)
         {
-            const Gfloat channel = lit[start + index] ? 1.0f : 0.0f;
-            colors[index] = {channel, channel, channel};
+            colors[index] = gray(levels[start + index]);
         }
         return gks::ColorRead::Complete;
     }
 
     void setColor(Gint index, const Gcobundl &color) override
     {
-        if (index > 0 && index < static_cast<Gint>(lit.size()))
+        if (index > 0 && index <= maxLevel())
         {
-            lit[index] = gks::realizeHp1350aColor(color).red != 0;
+            levels[index] = quantize(color);
         }
     }
 
@@ -404,7 +419,13 @@ private:
             }
             return commands + pending + "UM:";
         }
-        return replacing ? "BM:EM:" + pending + "UM:" : pending;
+        if (!replacing)
+        {
+            return pending;
+        }
+        const char *reset = options.intensity == gks::Hp1351aIntensity::BinaryZ
+            ? "BM:EM:EX:SX:" : "BM:EM:";
+        return reset + pending + "UM:";
     }
 
     void fillPattern(const gks::FillArea &area, const Gtran &transform)
@@ -433,31 +454,62 @@ private:
         }
         const auto wrap = [](Gint value, Gint period) { return (value % period + period) % period; };
         const Gint row = wrap(-y - grid.yOrigin, grid.height);
-        const auto litAt = [&](Gint column)
+        const auto levelAt = [&](Gint column)
         {
-            return isLit(gks::indexedPatternColor(pattern, grid,
+            return colorLevel(gks::indexedPatternColor(pattern, grid,
                 wrap(column - grid.xOrigin, grid.width), row));
         };
         for (Gint start = left; start <= right && !overflow;)
         {
-            const bool visible = litAt(start);
+            const Gint level = levelAt(start);
             Gint stop = start + 1;
-            while (stop <= right && litAt(stop) == visible)
+            while (stop <= right && levelAt(stop) == level)
             {
                 ++stop;
             }
-            if (visible)
+            if (level != 0)
             {
                 encodePath({{static_cast<Gfloat>(start), static_cast<Gfloat>(y)},
-                    {static_cast<Gfloat>(stop - 1), static_cast<Gfloat>(y)}});
+                    {static_cast<Gfloat>(stop - 1), static_cast<Gfloat>(y)}}, level);
             }
             start = stop;
         }
     }
 
-    bool isLit(Gint index) const
+    Gint maxLevel() const
     {
-        return lit[index >= 0 && index < static_cast<Gint>(lit.size()) ? index : 1];
+        return options.intensity == gks::Hp1351aIntensity::BinaryZ ? 7 : 1;
+    }
+
+    Gint quantize(const Gcobundl &color) const
+    {
+        const Gfloat luminance = std::clamp((color.red + color.green + color.blue) / 3.0f,
+            0.0f, 1.0f);
+        return static_cast<Gint>(std::lround(luminance * maxLevel()));
+    }
+
+    Gcobundl gray(Gint level) const
+    {
+        const Gfloat channel = static_cast<Gfloat>(level) / maxLevel();
+        return {channel, channel, channel};
+    }
+
+    Gint colorLevel(Gint index) const
+    {
+        return levels[index >= 0 && index <= maxLevel() ? index : 1];
+    }
+
+    void selectIntensity(Gint level)
+    {
+        if (options.intensity == gks::Hp1351aIntensity::BinaryZ)
+        {
+            const Gint code = 7 - level;
+            if (queued.auxiliary != code)
+            {
+                pending.append("WX").append(std::to_string(code)).append(",:");
+                queued.auxiliary = code;
+            }
+        }
     }
 
     void selectBeam(bool enabled)
@@ -497,7 +549,7 @@ private:
         return true;
     }
 
-    void encodePath(const std::vector<Gpoint> &points)
+    void encodePath(const std::vector<Gpoint> &points, Gint level)
     {
         const Gipoint start = nearestEndpoint(points.front());
         const bool move = !queued.position || queued.position->x != start.x
@@ -506,6 +558,7 @@ private:
         {
             return;
         }
+        selectIntensity(level);
         if (move)
         {
             moveBeam(start);
@@ -519,12 +572,13 @@ private:
         pending += ':';
     }
 
-    void encodeText(const Gipoint &origin, Gint size, std::string_view text)
+    void encodeText(const Gipoint &origin, Gint size, std::string_view text, Gint level)
     {
         if (!reserveWords(text.size() + 1))
         {
             return;
         }
+        selectIntensity(level);
         moveBeam(origin);
         selectBeam(true);
         if (queued.characterSize != size)
@@ -547,7 +601,7 @@ private:
     std::string displayedCommands;
     DisplayState committed;
     DisplayState queued;
-    std::array<bool, 2> lit{false, true};
+    std::array<Gint, 8> levels{};
     bool overflow = false;
     bool replacing = false;
     bool deviceStateLost = false;
@@ -569,6 +623,12 @@ Gcobundl gks::realizeHp1350aColor(const Gcobundl &color)
 {
     const Gfloat level = color.red + color.green + color.blue >= 1.5f ? 1.0f : 0.0f;
     return {level, level, level};
+}
+
+Gcobundl gks::realizeHp1351aColor(const Workstation &display, Gint index, const Gcobundl &color)
+{
+    const HpVectorDisplay *const hp = dynamic_cast<const HpVectorDisplay *>(&display);
+    return hp ? hp->realizedColor(index, color) : realizeHp1350aColor(color);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp1350a(const Gconn *connection)
@@ -594,11 +654,22 @@ std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
 {
     std::string_view address = connection ? connection : "";
     Hp1351aOptions options;
-    const std::size_t delimiter = address.find(':');
-    if (address.substr(0, 4) == "rom=" && delimiter != std::string_view::npos)
+    for (std::size_t delimiter = address.find(':'); delimiter != std::string_view::npos;
+         delimiter = address.find(':'))
     {
-        const std::string_view rom = address.substr(4, delimiter - 4);
-        options.rom = rom == "ascii" ? Hp1351aRom::AlternateAscii : Hp1351aRom::Unknown;
+        const std::string_view option = address.substr(0, delimiter);
+        if (option.substr(0, 4) == "rom=")
+        {
+            options.rom = option == "rom=ascii" ? Hp1351aRom::AlternateAscii : Hp1351aRom::Unknown;
+        }
+        else if (option == "intensity=binary-z")
+        {
+            options.intensity = Hp1351aIntensity::BinaryZ;
+        }
+        else
+        {
+            break;
+        }
         address.remove_prefix(delimiter + 1);
     }
     return isPlotterCapturePath(address)

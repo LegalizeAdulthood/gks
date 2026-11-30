@@ -1221,4 +1221,76 @@ TEST_F(TestHp1351aVectors, reclaimsFullMemoryForAReplacementFrame)
 
     EXPECT_EQ("BM:EM:PE0,:PA10,12;:PE1,:PA13,14;:UM:", bytes);
 }
+class TestHp1351aBinaryZ : public TestHp1351aVectors
+{
+protected:
+    void SetUp() override
+    {
+        gks::Hp1351aOptions options;
+        options.intensity = gks::Hp1351aIntensity::BinaryZ;
+        open(options);
+    }
+};
+
+TEST_F(TestHp1351aBinaryZ, reportsTheQuantizedBrightness)
+{
+    const Gcobundl requested{0.5f, 0.5f, 0.5f};
+    Gcobundl realized{};
+
+    display->setColor(2, requested);
+    ASSERT_EQ(gks::ColorRead::Complete, display->readColors(2, 1, &realized));
+
+    EXPECT_FLOAT_EQ(4.0f / 7.0f, realized.red);
+    EXPECT_FLOAT_EQ(4.0f / 7.0f, realized.green);
+    EXPECT_FLOAT_EQ(4.0f / 7.0f, realized.blue);
+}
+
+TEST_F(TestHp1351aBinaryZ, cachesTheAuxiliaryCodeAcrossEquivalentColors)
+{
+    display->setColor(1, {0.5f, 0.5f, 0.5f});
+    display->setColor(2, {0.55f, 0.55f, 0.55f});
+
+    path({{1, 2}, {3, 4}});
+    display->polyline({{3, 4}, {5, 6}}, coordinates, GLN_SOLID, 2, 1, nullptr);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("WX3,:PE0,:PA1,2;:PE1,:PA3,4;:PA5,6;:", bytes);
+}
+
+TEST_F(TestHp1351aBinaryZ, changesAuxiliaryIntensityForNativeText)
+{
+    display->setColor(2, {0.5f, 0.5f, 0.5f});
+    const gks::Text label{{20, 30}, {12, 0}, {0, 12}, "A", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 2, 1, 0};
+    path({{1, 2}, {3, 4}});
+
+    display->drawText(label, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("WX0,:PE0,:PA1,2;:PE1,:PA3,4;:WX3,:PE0,:PA20,30;:PE1,:CS0,:TXA\x03:", bytes);
+}
+
+TEST_F(TestHp1351aBinaryZ, leavesBlankedGeometryOutOfTheDisplayMemory)
+{
+    display->setColor(1, {0, 0, 0});
+
+    path({{1, 2}, {3, 4}});
+    ASSERT_TRUE(display->update());
+
+    EXPECT_TRUE(bytes.empty());
+}
+
+TEST_F(TestHp1351aBinaryZ, restoresAuxiliaryIntensityOnReplacement)
+{
+    display->setColor(1, {0.5f, 0.5f, 0.5f});
+    path({{1, 2}, {3, 4}});
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+
+    ASSERT_TRUE(display->clearForRegeneration());
+    path({{5, 6}, {7, 8}});
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("BM:EM:EX:SX:WX3,:PE0,:PA5,6;:PE1,:PA7,8;:UM:", bytes);
+}
 } // namespace

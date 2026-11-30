@@ -409,6 +409,8 @@ struct WorkstationType
     bool redrawOnColorChange = false;
     bool presentsColorChanges = false;
     Gint maxChoices = 9;
+    Gcobundl (*realizeOpenColor)(const gks::Workstation &backend, Gint index,
+        const Gcobundl &color) = nullptr;
 };
 
 static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
@@ -780,6 +782,10 @@ WorkstationType hpVectorWorkstationType(Gwstype id, Gipoint size, gks::Workstati
     lines.widths = gks::hp1350aMaxLineWidth;
     lines.max_width = gks::hp1350aMaxLineWidth;
     type.realizeColor = gks::realizeHp1350aColor;
+    if (id == GWSTYPE_HP1351A)
+    {
+        type.realizeOpenColor = gks::realizeHp1351aColor;
+    }
     type.redrawOnColorChange = true;
     type.description.textFacilities = gks::terminalTextFacilities();
     describeFill(type, tekColorFillFacilities());
@@ -4840,8 +4846,13 @@ Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
         const WorkstationType &type = *findWorkstationType(state.type);
         if (type.redrawOnColorChange && (index == 0 || !state.primitives.empty()))
         {
-            const Gcobundl oldColor = type.realizeColor(previous);
-            const Gcobundl newColor = type.realizeColor(*value);
+            const auto realize = [&](const Gcobundl &color)
+            {
+                return type.realizeOpenColor ? type.realizeOpenColor(*state.backend, index, color)
+                    : type.realizeColor(color);
+            };
+            const Gcobundl oldColor = realize(previous);
+            const Gcobundl newColor = realize(*value);
             if (oldColor.red != newColor.red || oldColor.green != newColor.green
                 || oldColor.blue != newColor.blue)
             {
