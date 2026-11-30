@@ -7,6 +7,8 @@
 
 namespace
 {
+constexpr std::string_view startup = "\x03\x14:EM:EN:EX:SN:SX:UM:";
+
 class Hp1350a : public gks::Workstation
 {
 public:
@@ -23,6 +25,15 @@ std::unique_ptr<gks::Workstation> gks::openHp1350a(const Gconn *connection)
     {
         return nullptr;
     }
-    std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(connection);
-    return sink ? std::make_unique<Hp1350a>(std::move(sink)) : nullptr;
+    return openHp1350aWithSink(openTerminalByteStream(connection));
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp1350aWithSink(
+    std::unique_ptr<TerminalByteSink> sink)
+{
+    if (!sink || !writeTerminalBytes(*sink, startup))
+    {
+        return nullptr;
+    }
+    return std::make_unique<Hp1350a>(std::move(sink));
 }
