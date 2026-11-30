@@ -4,11 +4,13 @@
 
 #include <gks/file_output.h>
 #include <gks/polyline.h>
+#include <gks/postscript_bounds.h>
 #include <gks/wmf.h>
 #include <gks/wmf_objects.h>
 #include <gks/wmf_writer.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <ostream>
@@ -17,6 +19,17 @@
 namespace
 {
 constexpr Glimit canvas{0, gks::wmfExtent, 0, gks::wmfExtent};
+
+Glimit intersect(const Glimit &left, const Glimit &right)
+{
+    return {std::max(left.xmin, right.xmin), std::min(left.xmax, right.xmax),
+        std::max(left.ymin, right.ymin), std::min(left.ymax, right.ymax)};
+}
+
+bool nonempty(const Glimit &bounds)
+{
+    return bounds.xmin < bounds.xmax && bounds.ymin < bounds.ymax;
+}
 
 Gpoint mapPoint(Gpoint point, const Gtran &transform, Gfloat scale)
 {
@@ -63,6 +76,35 @@ std::vector<Gpoint> mapPath(const std::vector<Gpoint> &points, const Gtran &tran
     return path;
 }
 
+using RectWords = std::array<std::uint16_t, 4>;
+
+std::optional<Glimit> clipBounds(const Gtran &transform, const Glimit *clip)
+{
+    const Glimit window = clip ? intersect(transform.w, *clip) : transform.w;
+    if (!nonempty(window))
+    {
+        return std::nullopt;
+    }
+    const Gfloat scale = gks::workstationScale(transform);
+    const Gpoint first = mapPoint({window.xmin, window.ymax}, transform, scale);
+    const Gpoint last = mapPoint({window.xmax, window.ymin}, transform, scale);
+    const Glimit bounds = intersect({first.x, last.x, first.y, last.y}, canvas);
+    return finite(first) && finite(last) && nonempty(bounds) ? std::optional<Glimit>{bounds} : std::nullopt;
+}
+
+std::optional<RectWords> rectClip(const Glimit &area)
+{
+    const Gfloat left = std::ceil(area.xmin);
+    const Gfloat right = std::floor(area.xmax) + 1;
+    const Gfloat top = std::ceil(area.ymin);
+    const Gfloat bottom = std::floor(area.ymax) + 1;
+    if (!(left < right && top < bottom))
+    {
+        return std::nullopt;
+    }
+    return RectWords{coord(bottom), coord(right), coord(top), coord(left)};
+}
+
 class WmfWorkstation : public gks::Workstation
 {
 public:
@@ -76,9 +118,15 @@ public:
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         [[maybe_unused]] Gint lineType, [[maybe_unused]] Gint colorIndex,
-        [[maybe_unused]] Gfloat widthScale, [[maybe_unused]] const Glimit *clip) override
+        [[maybe_unused]] Gfloat widthScale, const Glimit *clip) override
     {
         const std::vector<Gpoint> path = mapPath(points, transform);
+        const std::optional<Glimit> bounds = clipBounds(transform, clip);
+        if (!bounds || path.size() < 2 || !gks::epsStrokeBounds(path, GLN_SOLID, 1, *bounds)
+            || !selectClip(*bounds))
+        {
+            return;
+        }
         if (std::all_of(path.begin(), path.end(), fitsPoint))
         {
             writePolyline(path);
@@ -107,10 +155,39 @@ private:
     {
         writer = {};
         objects = {};
+        activeClip.reset();
         drawn = false;
         writer.words(META_SETMAPMODE, {MM_ANISOTROPIC});
         writer.words(META_SETWINDOWORG, {0, 0});
         writer.words(META_SETWINDOWEXT, {gks::wmfExtent, gks::wmfExtent});
+    }
+
+    void endClip()
+    {
+        if (activeClip)
+        {
+            objects.restore(writer);
+            activeClip.reset();
+        }
+    }
+
+    bool selectClip(const Glimit &area)
+    {
+        const std::optional<RectWords> clip = rectClip(area);
+        if (!clip || !writer.good())
+        {
+            return false;
+        }
+        if (clip == activeClip)
+        {
+            return true;
+        }
+
+        endClip();
+        objects.save(writer);
+        writer.words(META_INTERSECTCLIPRECT, {(*clip)[0], (*clip)[1], (*clip)[2], (*clip)[3]});
+        activeClip = clip;
+        return writer.good();
     }
 
     bool selectPen(std::uint16_t style, std::uint16_t width, COLORREF color)
@@ -159,6 +236,7 @@ private:
         {
             return false;
         }
+        endClip();
         const std::optional<std::string> bytes = writer.finish(objects.capacity());
         std::ostream &stream = output->stream();
         if (bytes)
@@ -183,6 +261,7 @@ private:
     gks::FileFrameFactory nextFrame;
     gks::WmfWriter writer;
     gks::WmfObjects objects;
+    std::optional<RectWords> activeClip;
     unsigned frame = 1;
     bool drawn = false;
 };

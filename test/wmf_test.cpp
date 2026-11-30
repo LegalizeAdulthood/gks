@@ -491,5 +491,53 @@ TEST(TestWmfObjects, retainsSavedPensUntilRestoringTheirScope)
     EXPECT_EQ(0u, word(deletions[1].parameters, 0));
     EXPECT_EQ(1u, word(selections[2].parameters, 0));
 }
+TEST_F(TestWmf, widensTheClipThroughARestore)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(viewport({0, 100, 0, 100}));
+    Glimit narrow{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &narrow));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+
+    ASSERT_EQ(GERROR_NONE, gsetclip(GNOCLIP));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    close();
+
+    const std::string file = capture();
+    const std::vector<DecodedRecord> clips = drawingRecords(file, META_INTERSECTCLIPRECT);
+    ASSERT_EQ(2u, clips.size());
+    EXPECT_EQ(476u, word(clips[0].parameters, 0));
+    EXPECT_EQ(76u, word(clips[0].parameters, 2));
+    EXPECT_EQ(425u, word(clips[0].parameters, 4));
+    EXPECT_EQ(25u, word(clips[0].parameters, 6));
+    EXPECT_EQ(101u, word(clips[1].parameters, 2));
+    EXPECT_EQ(2u, drawingRecords(file, META_RESTOREDC).size());
+}
+
+TEST_F(TestWmf, reusesAnUnchangedClipScope)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.75f}, {0.75f, 0.75f}));
+    close();
+
+    EXPECT_EQ(1u, drawingRecords(capture(), META_INTERSECTCLIPRECT).size());
+}
+
+TEST_F(TestWmf, skipsAStrokeOutsideItsClip)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(line({0.5f, 2}, {2, 0.5f}));
+    close();
+
+    EXPECT_TRUE(drawingRecords(capture(), META_POLYLINE).empty());
+}
 #endif
 } // namespace
