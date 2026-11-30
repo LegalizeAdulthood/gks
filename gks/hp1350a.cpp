@@ -15,7 +15,23 @@
 
 namespace
 {
-constexpr std::string_view startup = "\x03\x14:EM:EN:EX:SN:SX:UM:";
+constexpr std::string_view startupPrefix = "\x03\x14:";
+constexpr std::string_view resetMemory = "EM:EN:EX:SN:SX:";
+
+std::string startupCommands(bool stayBlank)
+{
+    std::string commands(startupPrefix);
+    if (stayBlank)
+    {
+        commands += "BM:";
+    }
+    commands += resetMemory;
+    if (!stayBlank)
+    {
+        commands += "UM:";
+    }
+    return commands;
+}
 
 struct DisplayState
 {
@@ -135,7 +151,7 @@ public:
           bounds{0, raster.x - 1.0f, 0, raster.y - 1.0f},
           memoryWords(model == GWSTYPE_HP1351A ? 8192 : 2048) {}
 
-    bool open() { return write(startup); }
+    bool open() { return write(startupCommands(false)); }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat width, const Glimit *clip) override
@@ -376,8 +392,12 @@ private:
     {
         if (deviceStateLost)
         {
-            std::string commands(startup);
-            commands += "BM:";
+            const bool stayBlank = model == GWSTYPE_HP1351A;
+            std::string commands = startupCommands(stayBlank);
+            if (!stayBlank)
+            {
+                commands += "BM:";
+            }
             if (!replacing)
             {
                 commands += displayedCommands;

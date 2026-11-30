@@ -1178,4 +1178,47 @@ TEST_F(TestHp1351aVectors, rejectsAFrameWhoseFillSpansExceedMemory)
 
     EXPECT_TRUE(bytes.empty());
 }
+TEST_F(TestHp1351aVectors, keepsRecoveryBlankUntilTheDisplayIsReplaced)
+{
+    path({{1, 2}, {3, 4}});
+    ASSERT_TRUE(display->update());
+    path({{5, 6}, {7, 8}});
+    sink->limit = 8;
+    sink->fail = true;
+    ASSERT_FALSE(display->update());
+    sink->limit = std::string_view::npos;
+    sink->fail = false;
+    bytes.clear();
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("\x03\x14:BM:EM:EN:EX:SN:SX:PE0,:PA1,2;:PE1,:PA3,4;:"
+        "PE0,:PA5,6;:PE1,:PA7,8;:UM:", bytes);
+}
+
+TEST_F(TestHp1351aVectors, discardsAnOversizeRegenerationBeforeBlanking)
+{
+    path({{1, 2}, {3, 4}});
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+    ASSERT_TRUE(display->clearForRegeneration());
+    path(frameEndpoints(8193));
+
+    EXPECT_FALSE(display->update());
+
+    EXPECT_TRUE(bytes.empty());
+}
+
+TEST_F(TestHp1351aVectors, reclaimsFullMemoryForAReplacementFrame)
+{
+    path(frameEndpoints(8192));
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+
+    ASSERT_TRUE(display->clearForRegeneration());
+    path({{10, 12}, {13, 14}});
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("BM:EM:PE0,:PA10,12;:PE1,:PA13,14;:UM:", bytes);
+}
 } // namespace
