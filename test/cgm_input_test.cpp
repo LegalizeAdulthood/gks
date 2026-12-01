@@ -449,8 +449,12 @@ TEST(TestCgmCoordinates, fitsSignedReversedExtentsWithoutStretching)
     const cgm::IntegerVdcRectangle extent{{{200, -200}, {-200, 0}}};
 
     ASSERT_TRUE(coordinates.setExtent(extent));
-    const Gpoint first = coordinates.map({200, -200});
-    const Gpoint last = coordinates.map({-200, 0});
+    const std::optional<Gpoint> mappedFirst = coordinates.position(cgm::Point<std::int64_t>{200, -200});
+    const std::optional<Gpoint> mappedLast = coordinates.position(cgm::Point<std::int64_t>{-200, 0});
+    ASSERT_TRUE(mappedFirst);
+    ASSERT_TRUE(mappedLast);
+    const Gpoint first = *mappedFirst;
+    const Gpoint last = *mappedLast;
 
     EXPECT_FLOAT_EQ(0, first.x);
     EXPECT_FLOAT_EQ(0.25f, first.y);
@@ -817,5 +821,52 @@ TEST_P(TestCgmInput, replaysSkewedCellsAsDirectedQuadrilaterals)
     EXPECT_FLOAT_EQ(50.0f / 32767, first.points[1].y);
     EXPECT_FLOAT_EQ(300.0f / 32767, last.points[2].x);
     EXPECT_FLOAT_EQ(200.0f / 32767, last.points[2].y);
+}
+TEST_P(TestCgmInput, replaysFiniteRealCoordinatesAtTheirDeclaredExtent)
+{
+    cgm_test::Metafile real(GetParam(), false);
+    real.add(1, 3, "VDCType Real", {0, 1});
+    real.begin();
+    real.add(2, 6, "VDCExt 0,0 1,1", {0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0});
+    real.body();
+    real.add(3, 2, "VDCRealPrec -10 10 4", {0, 1, 0, 16, 0, 16});
+    real.add(4, 1, "Line .25,.625 .75,.125", {0, 0, 128, 0, 0, 1, 64, 0, 0, 1, 128, 0, 0, 0, 64, 0});
+    save(real.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->lines.size());
+    ASSERT_EQ(2u, target->lines.front().points.size());
+    EXPECT_FLOAT_EQ(0.25f, target->lines[0].points[0].x);
+    EXPECT_FLOAT_EQ(0.625f, target->lines[0].points[0].y);
+    EXPECT_FLOAT_EQ(0.75f, target->lines[0].points[1].x);
+    EXPECT_FLOAT_EQ(0.125f, target->lines[0].points[1].y);
+}
+
+TEST_P(TestCgmInput, realizesDirectColorAgainstItsComponentExtent)
+{
+    cgm_test::Metafile direct(GetParam(), false);
+    direct.add(1, 10, "ColrValueExt 10 20 30 110 220 230", {10, 20, 30, 110, 220, 230});
+    direct.begin();
+    direct.add(2, 2, "ColrMode Direct", {0, 1});
+    direct.body();
+    direct.add(5, 4, "LineColr 50 80 190", {50, 80, 190});
+    direct.add(4, 1, "Line 0,0 100,200", {0, 0, 0, 0, 0, 100, 0, 200});
+    save(direct.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record(43, GWSTYPE_TEK4205);
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->lines.size());
+    Gcobundl realized{};
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(43, target->lines[0].colorIndex, GREALIZED, &realized));
+    EXPECT_FLOAT_EQ(0.4f, realized.red);
+    EXPECT_FLOAT_EQ(0.3f, realized.green);
+    EXPECT_FLOAT_EQ(0.8f, realized.blue);
 }
 } // namespace

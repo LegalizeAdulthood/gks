@@ -67,22 +67,6 @@ struct FillState
     }
 };
 
-template<typename Number>
-double numeric(const Number &number)
-{
-    return std::visit([](const auto &value) -> double
-    {
-        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, cgm::FixedPointReal>)
-        {
-            return value.whole + std::ldexp(static_cast<double>(value.fraction), -32);
-        }
-        else
-        {
-            return static_cast<double>(value);
-        }
-    }, number);
-}
-
 struct Stroke
 {
     std::int64_t type = 1;
@@ -235,11 +219,11 @@ private:
 
     std::optional<Gcobundl> mappedColor(const cgm::ColorValue &color) const
     {
-        const cgm::ColorIndex *index = std::get_if<cgm::ColorIndex>(&color);
-        if (!index)
+        if (const cgm::DirectColor *direct = std::get_if<cgm::DirectColor>(&color))
         {
-            return std::nullopt;
+            return direct->black ? std::nullopt : std::optional<Gcobundl>(rgb(*direct));
         }
+        const cgm::ColorIndex *index = std::get_if<cgm::ColorIndex>(&color);
         const auto found = palette.find(index->value);
         if (found != palette.end())
         {
@@ -254,13 +238,31 @@ private:
 
     std::optional<Gfloat> strokeSize(const cgm::AttributeSize &size) const
     {
-        const double value = numeric(size.value);
+        const double value = gks::cgmNumber(size.value);
         const double realized = size.mode == cgm::SpecificationMode::Absolute ? value * coordinates.scale() : value;
         return realized >= 0 && realized <= std::numeric_limits<Gfloat>::max()
             ? std::optional<Gfloat>(static_cast<Gfloat>(realized)) : std::nullopt;
     }
 
-    GError emitLines(const std::vector<cgm::Point<std::int64_t>> &points, bool disjoint)
+    template<typename Point>
+    bool mapPoints(const std::vector<Point> &source, std::size_t start, std::size_t count,
+        std::vector<Gpoint> &mapped) const
+    {
+        mapped.reserve(count);
+        for (std::size_t i = start; i < start + count; ++i)
+        {
+            const std::optional<Gpoint> point = coordinates.mapPoint(source[i]);
+            if (!point)
+            {
+                return false;
+            }
+            mapped.push_back(*point);
+        }
+        return true;
+    }
+
+    template<typename Point>
+    GError emitLines(const std::vector<Point> &points, bool disjoint)
     {
         if (points.size() < 2 || (disjoint && points.size() % 2 != 0))
         {
@@ -288,10 +290,9 @@ private:
         {
             gks::RetainedPolyline path{{}, static_cast<Gint>(stroke.type), 0, *width, clip(),
                 stroke.size.mode == cgm::SpecificationMode::Absolute};
-            path.points.reserve(count);
-            for (std::size_t i = start; i < start + count; ++i)
+            if (!mapPoints(points, start, count, path.points))
             {
-                path.points.push_back(coordinates.map(points[i]));
+                return GERROR_INVALID_ITEM;
             }
             if (const GError status = queue(gks::encodeMetafilePrimitive(path, {}, {}, 0, {*color})))
             {
@@ -359,14 +360,10 @@ private:
         }
     }
 
-    GError emitMarkers(const cgm::VdcPointList &list)
+    template<typename Point>
+    GError emitMarkers(const std::vector<Point> &points)
     {
-        const auto *points = std::get_if<std::vector<cgm::Point<std::int64_t>>>(&list);
-        if (!points)
-        {
-            return GERROR_CANT_INTERPRET_ITEM;
-        }
-        if (points->size() > maxPoints)
+        if (points.size() > maxPoints)
         {
             return GERROR_GKS_STORAGE_OVERFLOW;
         }
@@ -385,42 +382,42 @@ private:
         }
         gks::RetainedPolymarker marks{{}, clip(), static_cast<Gint>(stroke.type), *size, 0,
             {0, 1}, stroke.size.mode == cgm::SpecificationMode::Absolute};
-        marks.centers.reserve(points->size());
-        for (const cgm::Point<std::int64_t> &point : *points)
+        if (!mapPoints(points, 0, points.size(), marks.centers))
         {
-            marks.centers.push_back(coordinates.map(point));
+            return GERROR_INVALID_ITEM;
         }
         return queue(gks::encodeMetafilePrimitive(marks, {}, {}, 0, {*color}));
     }
 
     std::optional<Gpoint> textDirection(const cgm::VdcPoint &value, double height) const
     {
-        const cgm::Point<std::int64_t> *vector = std::get_if<cgm::Point<std::int64_t>>(&value);
-        if (!vector)
+        const std::optional<Gpoint> mapped = coordinates.direction(value);
+        if (!mapped)
         {
             return std::nullopt;
         }
-        const Gpoint mapped = coordinates.vector(*vector);
-        const double length = std::hypot(mapped.x, mapped.y);
+        const double length = std::hypot(static_cast<double>(mapped->x), static_cast<double>(mapped->y));
         if (!(length > 0))
         {
             return std::nullopt;
         }
-        return Gpoint{static_cast<Gfloat>(mapped.x / length * height),
-            static_cast<Gfloat>(mapped.y / length * height)};
+        return Gpoint{static_cast<Gfloat>(mapped->x / length * height),
+            static_cast<Gfloat>(mapped->y / length * height)};
     }
 
     GError beginText(const cgm::TextElement &label)
     {
-        const cgm::Point<std::int64_t> *position =
-            std::get_if<cgm::Point<std::int64_t>>(&label.position);
+        const std::optional<Gpoint> position = coordinates.position(label.position);
         const TextStyle style = text.realized();
         const double height = text.height ? *text.height * coordinates.scale() : 0.01;
+        if (!(height > 0 && height <= std::numeric_limits<Gfloat>::max()))
+        {
+            return GERROR_INVALID_ITEM;
+        }
         const std::optional<Gpoint> up = textDirection(text.up, height);
         const std::optional<Gpoint> base = textDirection(text.base, height);
         const std::optional<Gcobundl> color = mappedColor(style.color);
-        if (!position || !up || !base || !color || !(height > 0) || !std::isfinite(height)
-            || height > std::numeric_limits<Gfloat>::max()
+        if (!position || !up || !base || !color
             || text.horizontal == cgm::HorizAlign::Continuous || text.vertical == cgm::VertAlign::Continuous)
         {
             return GERROR_CANT_INTERPRET_ITEM;
@@ -441,7 +438,7 @@ private:
         {
             precision = GP_STROKE;
         }
-        pendingText = gks::Text{coordinates.map(*position), *base, *up, label.text, clip(),
+        pendingText = gks::Text{*position, *base, *up, label.text, clip(),
             {horizontal[static_cast<std::size_t>(text.horizontal)], vertical[static_cast<std::size_t>(text.vertical)]},
             paths[static_cast<std::size_t>(text.path)], {1, precision}, 0,
             static_cast<Gfloat>(style.expansion), static_cast<Gfloat>(style.spacing)};
@@ -476,7 +473,7 @@ private:
         }
         else if (const cgm::CharacterHeight *height = std::get_if<cgm::CharacterHeight>(&element))
         {
-            text.height = numeric(height->value);
+            text.height = gks::cgmNumber(height->value);
         }
         else if (const cgm::CharacterOrientation *orientation = std::get_if<cgm::CharacterOrientation>(&element))
         {
@@ -485,11 +482,11 @@ private:
         }
         else if (const cgm::CharacterExpansion *expansion = std::get_if<cgm::CharacterExpansion>(&element))
         {
-            text.individual.expansion = numeric(expansion->factor);
+            text.individual.expansion = gks::cgmNumber(expansion->factor);
         }
         else if (const cgm::CharacterSpacing *spacing = std::get_if<cgm::CharacterSpacing>(&element))
         {
-            text.individual.spacing = numeric(spacing->spacing);
+            text.individual.spacing = gks::cgmNumber(spacing->spacing);
         }
         else if (const cgm::TextPath *path = std::get_if<cgm::TextPath>(&element))
         {
@@ -503,7 +500,7 @@ private:
         else if (const cgm::TextRepresentation *bundle = std::get_if<cgm::TextRepresentation>(&element))
         {
             text.bundles[bundle->index] = {bundle->fontIndex, bundle->precision,
-                numeric(bundle->expansion), numeric(bundle->spacing), bundle->color};
+                gks::cgmNumber(bundle->expansion), gks::cgmNumber(bundle->spacing), bundle->color};
         }
         else if (const cgm::BundleIndex *bundle = std::get_if<cgm::BundleIndex>(&element);
             bundle && bundle->kind == cgm::BundleKind::Text)
@@ -601,7 +598,9 @@ private:
         const double columnY = static_cast<double>(rowEnd.y) - p.y;
         const double rowX = static_cast<double>(q.x) - rowEnd.x;
         const double rowY = static_cast<double>(q.y) - rowEnd.y;
-        if (columnX * rowY == columnY * rowX)
+        constexpr double limit = std::numeric_limits<Gfloat>::max();
+        if (columnX * rowY == columnY * rowX
+            || std::abs(p.x + rowX) > limit || std::abs(p.y + rowY) > limit)
         {
             return GERROR_INVALID_ITEM;
         }
@@ -638,9 +637,9 @@ private:
 
     GError emitCellArray(const cgm::CellArray &source)
     {
-        const auto *p = std::get_if<cgm::Point<std::int64_t>>(&source.p);
-        const auto *q = std::get_if<cgm::Point<std::int64_t>>(&source.q);
-        const auto *r = std::get_if<cgm::Point<std::int64_t>>(&source.r);
+        const std::optional<Gpoint> p = coordinates.position(source.p);
+        const std::optional<Gpoint> q = coordinates.position(source.q);
+        const std::optional<Gpoint> r = coordinates.position(source.r);
         if (!p || !q || !r)
         {
             return GERROR_CANT_INTERPRET_ITEM;
@@ -656,14 +655,14 @@ private:
         {
             return error;
         }
-        const gks::CellArray grid{{coordinates.map(*p), coordinates.map(*q)},
+        const gks::CellArray grid{{*p, *q},
             {static_cast<Guint>(source.grid.columns), static_cast<Guint>(source.grid.rows)},
             static_cast<std::size_t>(source.grid.columns), std::move(cells), clip()};
         if (p->y == r->y && r->x == q->x && p->x != q->x && p->y != q->y)
         {
             return queue(gks::encodeMetafilePrimitive(grid, {}, {}, 0, colors.values));
         }
-        return emitSkewedGrid(grid, coordinates.map(*r), colors.values);
+        return emitSkewedGrid(grid, *r, colors.values);
     }
 
     GError attachPattern(gks::FillArea &area, std::int64_t index, ItemColors &colors) const
@@ -678,9 +677,9 @@ private:
         {
             return GERROR_CANT_INTERPRET_ITEM;
         }
-        const auto *width = std::get_if<cgm::Point<std::int64_t>>(&fill.size->width);
-        const auto *height = std::get_if<cgm::Point<std::int64_t>>(&fill.size->height);
-        const auto *origin = std::get_if<cgm::Point<std::int64_t>>(&fill.reference);
+        const std::optional<Gpoint> width = coordinates.direction(fill.size->width);
+        const std::optional<Gpoint> height = coordinates.direction(fill.size->height);
+        const std::optional<Gpoint> origin = coordinates.position(fill.reference);
         if (!width || !height || !origin)
         {
             return GERROR_CANT_INTERPRET_ITEM;
@@ -692,26 +691,22 @@ private:
             return status;
         }
         pattern->dimensions = {static_cast<Guint>(grid.columns), static_cast<Guint>(grid.rows)};
-        area.patternWidth = coordinates.vector(*width);
-        area.patternHeight = coordinates.vector(*height);
-        area.patternReference = coordinates.map(*origin);
+        area.patternWidth = *width;
+        area.patternHeight = *height;
+        area.patternReference = *origin;
         area.indexedPattern = std::move(pattern);
         area.styleIndex = static_cast<Gint>(index);
         return GERROR_NONE;
     }
 
-    GError emitPolygon(const cgm::VdcPointList &list)
+    template<typename Point>
+    GError emitPolygon(const std::vector<Point> &points)
     {
-        const auto *points = std::get_if<std::vector<cgm::Point<std::int64_t>>>(&list);
-        if (!points)
-        {
-            return GERROR_CANT_INTERPRET_ITEM;
-        }
-        if (points->size() > maxPoints)
+        if (points.size() > maxPoints)
         {
             return GERROR_GKS_STORAGE_OVERFLOW;
         }
-        if (points->size() < 3)
+        if (points.size() < 3)
         {
             return GERROR_INVALID_ITEM;
         }
@@ -720,10 +715,9 @@ private:
             return GERROR_NONE;
         }
         std::vector<Gpoint> contour;
-        contour.reserve(points->size());
-        for (const cgm::Point<std::int64_t> &point : *points)
+        if (!mapPoints(points, 0, points.size(), contour))
         {
-            contour.push_back(coordinates.map(point));
+            return GERROR_INVALID_ITEM;
         }
         const FillStyle style = fill.realized();
         if (style.interior != cgm::InteriorStyle::Empty)
@@ -840,7 +834,7 @@ private:
     {
         if (const cgm::Polygon *polygon = std::get_if<cgm::Polygon>(&element))
         {
-            return emitPolygon(polygon->points);
+            return std::visit([this](const auto &points) { return emitPolygon(points); }, polygon->points);
         }
         if (const cgm::CellArray *array = std::get_if<cgm::CellArray>(&element))
         {
@@ -856,14 +850,17 @@ private:
         {
             return emitLines(path->points, false);
         }
+        if (const cgm::RealPolyline *path = std::get_if<cgm::RealPolyline>(&element))
+        {
+            return emitLines(path->points, false);
+        }
         if (const cgm::DisjointPolyline *path = std::get_if<cgm::DisjointPolyline>(&element))
         {
-            const auto *points = std::get_if<std::vector<cgm::Point<std::int64_t>>>(&path->points);
-            return points ? emitLines(*points, true) : GERROR_CANT_INTERPRET_ITEM;
+            return std::visit([this](const auto &points) { return emitLines(points, true); }, path->points);
         }
         if (const cgm::Polymarker *marks = std::get_if<cgm::Polymarker>(&element))
         {
-            return emitMarkers(marks->points);
+            return std::visit([this](const auto &points) { return emitMarkers(points); }, marks->points);
         }
         applyStrokeAttributes(element);
         return GERROR_NONE;
@@ -967,6 +964,10 @@ private:
         {
             clippingEnabled = body->clippingEnabled;
             rectangle = coordinates.rectangle(body->clipRectangle);
+            if (!rectangle)
+            {
+                return GERROR_INVALID_ITEM;
+            }
             if (pictureStarted)
             {
                 std::ostringstream payload = gks::metafilePayload();
@@ -993,10 +994,15 @@ private:
         else if (const cgm::ClipRectangle *clip = std::get_if<cgm::ClipRectangle>(&element))
         {
             rectangle = coordinates.rectangle(clip->corners);
+            return rectangle ? GERROR_NONE : GERROR_INVALID_ITEM;
         }
         else if (const cgm::ClipIndicator *clip = std::get_if<cgm::ClipIndicator>(&element))
         {
             clippingEnabled = clip->enabled;
+        }
+        else if (const cgm::ColorModel *model = std::get_if<cgm::ColorModel>(&element))
+        {
+            return *model == cgm::ColorModel::RGB ? GERROR_NONE : GERROR_CANT_INTERPRET_ITEM;
         }
         else if (const cgm::PictureScaling *scale = std::get_if<cgm::PictureScaling>(&element))
         {

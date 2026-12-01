@@ -6,29 +6,112 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
+#include <type_traits>
 
 namespace gks
 {
+template<typename Operand>
+double cgmNumber(const Operand &operand)
+{
+    return std::visit([](const auto &value) -> double
+    {
+        using Value = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<Value, cgm::FixedPointReal>)
+        {
+            return value.whole + std::ldexp(static_cast<double>(value.fraction), -32);
+        }
+        else
+        {
+            return static_cast<double>(value);
+        }
+    }, operand);
+}
+
 class CgmCoordinates
 {
 public:
     bool setExtent(const cgm::VdcRectangle &extent)
     {
-        const cgm::IntegerVdcRectangle *corners = std::get_if<cgm::IntegerVdcRectangle>(&extent);
-        if (!corners)
+        return std::visit([this](const auto &corners)
+        {
+            return setExtent(toDouble(corners.front()), toDouble(corners.back()));
+        }, extent);
+    }
+
+    template<typename Coordinate>
+    std::optional<Gpoint> mapPoint(const cgm::Point<Coordinate> &value) const
+    {
+        const cgm::Point<double> point = toDouble(value);
+        return checkedPoint(left + (point.x - originX) * xScale, bottom + (point.y - originY) * yScale);
+    }
+
+    std::optional<Gpoint> position(const cgm::VdcPoint &value) const
+    {
+        return std::visit([this](const auto &point) { return mapPoint(point); }, value);
+    }
+
+    std::optional<Gpoint> direction(const cgm::VdcPoint &value) const
+    {
+        return std::visit([this](const auto &point)
+        {
+            const cgm::Point<double> vector = toDouble(point);
+            return checkedPoint(vector.x * xScale, vector.y * yScale);
+        }, value);
+    }
+
+    std::optional<Glimit> rectangle(const cgm::VdcRectangle &extent) const
+    {
+        return std::visit([this](const auto &corners) -> std::optional<Glimit>
+        {
+            const std::optional<Gpoint> first = mapPoint(corners.front());
+            const std::optional<Gpoint> last = mapPoint(corners.back());
+            if (!first || !last)
+            {
+                return std::nullopt;
+            }
+            return Glimit{std::min(first->x, last->x), std::max(first->x, last->x),
+                std::min(first->y, last->y), std::max(first->y, last->y)};
+        }, extent);
+    }
+
+    double scale() const { return unit; }
+
+private:
+    static cgm::Point<double> toDouble(cgm::Point<std::int64_t> point)
+    {
+        return {static_cast<double>(point.x), static_cast<double>(point.y)};
+    }
+
+    static cgm::Point<double> toDouble(const cgm::RealVdcPoint &point)
+    {
+        return {cgmNumber(point.x), cgmNumber(point.y)};
+    }
+
+    static std::optional<Gpoint> checkedPoint(double x, double y)
+    {
+        constexpr Gfloat limit = std::numeric_limits<Gfloat>::max();
+        if (!(std::abs(x) <= limit && std::abs(y) <= limit))
+        {
+            return std::nullopt;
+        }
+        return Gpoint{static_cast<Gfloat>(x), static_cast<Gfloat>(y)};
+    }
+
+    bool setExtent(cgm::Point<double> first, cgm::Point<double> last)
+    {
+        const double width = last.x - first.x;
+        const double height = last.y - first.y;
+        const double longest = std::max(std::abs(width), std::abs(height));
+        if (width == 0 || height == 0 || !std::isfinite(width) || !std::isfinite(height)
+            || !std::isfinite(1.0 / longest))
         {
             return false;
         }
-        const double width = static_cast<double>((*corners)[1].x) - (*corners)[0].x;
-        const double height = static_cast<double>((*corners)[1].y) - (*corners)[0].y;
-        if (width == 0 || height == 0)
-        {
-            return false;
-        }
-        unit = 1 / std::max(std::abs(width), std::abs(height));
-        originX = static_cast<double>((*corners)[0].x);
-        originY = static_cast<double>((*corners)[0].y);
+        unit = 1.0 / longest;
+        originX = first.x;
+        originY = first.y;
         xScale = std::copysign(unit, width);
         yScale = std::copysign(unit, height);
         left = (1 - std::abs(width) * unit) * 0.5;
@@ -36,33 +119,6 @@ public:
         return true;
     }
 
-    Gpoint map(cgm::Point<std::int64_t> point) const
-    {
-        return {static_cast<Gfloat>(left + (static_cast<double>(point.x) - originX) * xScale),
-            static_cast<Gfloat>(bottom + (static_cast<double>(point.y) - originY) * yScale)};
-    }
-
-    Gpoint vector(cgm::Point<std::int64_t> value) const
-    {
-        return {static_cast<Gfloat>(value.x * xScale), static_cast<Gfloat>(value.y * yScale)};
-    }
-
-    std::optional<Glimit> rectangle(const cgm::VdcRectangle &extent) const
-    {
-        const cgm::IntegerVdcRectangle *corners = std::get_if<cgm::IntegerVdcRectangle>(&extent);
-        if (!corners)
-        {
-            return std::nullopt;
-        }
-        const Gpoint first = map(corners->front());
-        const Gpoint last = map(corners->back());
-        return Glimit{std::min(first.x, last.x), std::max(first.x, last.x),
-            std::min(first.y, last.y), std::max(first.y, last.y)};
-    }
-
-    double scale() const { return unit; }
-
-private:
     double unit = 1.0 / 32767;
     double xScale = unit;
     double yScale = unit;
