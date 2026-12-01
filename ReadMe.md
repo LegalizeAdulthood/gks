@@ -423,3 +423,22 @@ and valuator echo follow the GKS echo switch. Hardware-dependent behavior
 is tracked in the WY-370 physical verification slice.
 
 [WY-370 Programmer's Guide, Appendix H](https://bitsavers.org/pdf/wyse/WY-370/881133-02A_WY-370_Programmers_Guide_Jun90.pdf#page=255)
+
+## CGM file workstations
+
+Use the optional `cgm` manifest feature. Run `cmake --workflow --preset cgm`
+to configure, build, and test it. The vcpkg overlay uses
+[CGM v1.0.0](https://github.com/LegalizeAdulthood/cgm/tree/v1.0.0).
+
+Open `GWSTYPE_CGM_BINARY` or `GWSTYPE_CGM_CLEAR_TEXT` with a filename as
+the connection ID. Both write ISO/IEC 8632 version 1 with 16-bit integer
+VDC, an upward Y axis, and an eight-bit indexed RGB palette. Each
+nonempty clear commits one picture. Updates can flush the file and
+regenerate the current picture, which stays pending until clear or
+close.
+
+The workstations use native lines, markers, Courier string text, filled
+polygons, indexed patterns, and cell arrays where the profile fits.
+Shared geometry covers long dashes, clipped markers, other text, wider
+hatches, and cell runs outside an intact rectangular grid. The GKS
+metafile item API continues to use the GKSM workstation types.

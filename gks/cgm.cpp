@@ -275,7 +275,7 @@ public:
             if (!sameColor(palette[index], desired))
             {
                 palette[index] = desired;
-                dirtyColors[index] = true;
+                dirtyColors[index] = pictureOpen && !sameColor(emittedPalette[index], desired);
             }
         }
     }
@@ -788,6 +788,7 @@ private:
             if (dirtyColors[index])
             {
                 writer->colorTable(cgm::ColorIndex{static_cast<std::uint32_t>(index)}, {palette[index]});
+                emittedPalette[index] = palette[index];
                 dirtyColors[index] = false;
             }
         }
@@ -815,6 +816,7 @@ private:
             }
             writer->clipIndicator(true);
             writer->colorTable(cgm::ColorIndex{0}, palette);
+            emittedPalette = palette;
             dirtyColors.fill(false);
             pictureOpen = true;
         }
@@ -850,6 +852,7 @@ private:
     } fillAttributes;
     std::unordered_map<Gint, gks::IndexedPattern> activePatterns;
     std::vector<cgm::DirectColor> palette;
+    std::vector<cgm::DirectColor> emittedPalette;
     std::array<bool, gks::cgmColorCount> dirtyColors{};
     unsigned pictureNumber = 0;
     bool pictureOpen = false;

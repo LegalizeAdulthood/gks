@@ -77,6 +77,10 @@ std::vector<BinaryElement> decodeBinary(std::string_view bytes)
             {
                 throw std::runtime_error("Truncated CGM partition");
             }
+            if ((count & 1) && ((partition & 0x8000) || bytes[at + count] != '\0'))
+            {
+                throw std::runtime_error("Invalid CGM partition padding");
+            }
             element.data.append(bytes.substr(at, count));
             at += count + (count & 1);
         } while (partition & 0x8000);
@@ -227,6 +231,43 @@ protected:
     {
         std::ifstream file(path, std::ios::binary);
         return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    }
+
+    std::vector<std::string_view> elementOrder(const std::vector<Element> &catalog) const
+    {
+        const std::string file = capture();
+        std::vector<std::string_view> order;
+        if (GetParam() == GWSTYPE_CGM_BINARY)
+        {
+            for (const BinaryElement &element : decodeBinary(file))
+            {
+                const auto type = std::find_if(catalog.begin(), catalog.end(), [&](Element candidate)
+                {
+                    return element.group == candidate.group && element.id == candidate.id;
+                });
+                if (type != catalog.end())
+                {
+                    order.push_back(type->keyword);
+                }
+            }
+        }
+        else
+        {
+            for (const std::string &element : decodeText(file))
+            {
+                const std::string_view keyword = std::string_view(element)
+                    .substr(0, element.find_first_of(" \t\r\n"));
+                const auto type = std::find_if(catalog.begin(), catalog.end(), [&](Element candidate)
+                {
+                    return keyword == candidate.keyword;
+                });
+                if (type != catalog.end())
+                {
+                    order.push_back(type->keyword);
+                }
+            }
+        }
+        return order;
     }
 
     std::vector<std::string> operands(Element type) const
@@ -1141,5 +1182,56 @@ TEST_P(TestCgm, reportsUnderlyingFileCloseFailure)
     const Gint status = close();
 
     EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+}
+TEST_P(TestCgm, omitsAPaletteEntryRestoredBeforeTheNextPrimitive)
+{
+    open();
+    activate();
+    line();
+    Gcobundl previous{};
+    ASSERT_EQ(GERROR_NONE, ginqcolorrep(id, 2, &previous));
+    Gcobundl temporary{0.25f, 0.5f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(id, 2, &temporary));
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(id, 2, &previous));
+    line();
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_EQ(1, operands(colorTable).size());
+}
+
+TEST_P(TestCgm, emitsTheMixedMetafileElementsInIsoOrder)
+{
+    open();
+    activate();
+    line();
+    Gpoint marker{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &marker));
+    Gtxfp courier{1, GP_STRING};
+    Gpoint label{0.2f, 0.2f};
+    Gpoint up{-1, 0};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&courier));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.05f));
+    ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+    ASSERT_EQ(GERROR_NONE, gtext(&label, "A'B"));
+    fill(GSOLID);
+    Grect rect{{0.25f, 0.75f}, {0.75f, 0.25f}};
+    Gidim size{3, 2};
+    Gint colors[]{1, 2, 3, 4, 5, 6};
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rect, &size, colors));
+    ASSERT_EQ(GERROR_NONE, gclearws(id, GALWAYS));
+    line();
+
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::vector<Element> catalog{beginMetafile, version, elementList, beginPicture,
+        colorMode, vdcExtent, backgroundColor, beginBody, vdcPrecision, colorTable,
+        polyline, polymarker, textOrientation, textPrimitive, polygon, cellArray, endPicture, endMetafile};
+    const std::vector<std::string_view> expected{"BegMF", "MFVersion", "MFElemList",
+        "BegPic", "ColrMode", "VDCExt", "BackColr", "BegPicBody", "VDCIntegerPrec", "ColrTable",
+        "Line", "Marker", "CharOri", "Text", "Polygon", "CellArray", "EndPic",
+        "BegPic", "ColrMode", "VDCExt", "BackColr", "BegPicBody", "VDCIntegerPrec", "ColrTable",
+        "Line", "EndPic", "EndMF"};
+    EXPECT_EQ(expected, elementOrder(catalog));
 }
 } // namespace
