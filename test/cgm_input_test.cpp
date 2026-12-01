@@ -103,6 +103,11 @@ public:
         fills.push_back(area);
     }
 
+    void cellArray(const gks::CellArray &array, [[maybe_unused]] const Gtran &transform) override
+    {
+        arrays.push_back(array);
+    }
+
     void setColor(Gint index, const Gcobundl &color) override
     {
         palette[index] = color;
@@ -118,6 +123,7 @@ public:
     std::vector<gks::RetainedPolymarker> markers;
     std::vector<gks::Text> labels;
     std::vector<gks::FillArea> fills;
+    std::vector<gks::CellArray> arrays;
     Gfloat markerRadius = 0;
     bool acceptMarkers = true;
     std::vector<Gtran> transforms;
@@ -740,5 +746,76 @@ TEST_P(TestCgmInput, preservesTheIndexedPatternBasisAndCells)
     EXPECT_FLOAT_EQ(100.0f / 32767, area.patternWidth.x);
     EXPECT_FLOAT_EQ(200.0f / 32767, area.patternHeight.y);
     EXPECT_FLOAT_EQ(100.0f / 32767, area.patternReference.x);
+}
+TEST_P(TestCgmInput, retainsTheDirectedCellGrid)
+{
+    file.add(3, 5, "ClipRect 200,100 400,300", {0, 200, 0, 100, 1, 144, 1, 44});
+    file.add(4, 9, "CellArray 100,300 400,100 400,300 3 2 255 (1,0,1) (0,1,0)",
+        {0, 100, 1, 44, 1, 144, 0, 100, 1, 144, 1, 44,
+            0, 3, 0, 2, 0, 8, 0, 1, 1, 0, 1, 0, 0, 1, 0});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->arrays.size());
+    const gks::CellArray &grid = target->arrays.front();
+    EXPECT_EQ(3u, grid.dimensions.x_dim);
+    EXPECT_EQ(2u, grid.dimensions.y_dim);
+    EXPECT_FLOAT_EQ(100.0f / 32767, grid.rectangle.ul.x);
+    EXPECT_FLOAT_EQ(300.0f / 32767, grid.rectangle.ul.y);
+    EXPECT_FLOAT_EQ(400.0f / 32767, grid.rectangle.lr.x);
+    EXPECT_FLOAT_EQ(100.0f / 32767, grid.rectangle.lr.y);
+    ASSERT_TRUE(grid.clip);
+    EXPECT_FLOAT_EQ(200.0f / 32767, grid.clip->xmin);
+    EXPECT_NE(grid.colorAt(0, 0), grid.colorAt(0, 1));
+    EXPECT_EQ(grid.colorAt(0, 0), grid.colorAt(1, 1));
+}
+
+TEST_P(TestCgmInput, expandsCellRunsWithoutChangingTheirRowOrder)
+{
+    file.add(4, 9, "CellArray 0,0 300,200 300,0 3 2 3 (1,0) (1)",
+        {0, 0, 0, 0, 1, 44, 0, 200, 1, 44, 0, 0,
+            0, 3, 0, 2, 0, 2, 0, 0, 0, 1, 64, 0, 128, 0, 0, 3, 64, 0});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->arrays.size());
+    const gks::CellArray &grid = target->arrays.front();
+    EXPECT_NE(grid.colorAt(0, 0), grid.colorAt(1, 0));
+    EXPECT_EQ(grid.colorAt(1, 0), grid.colorAt(2, 0));
+    EXPECT_EQ(grid.colorAt(0, 0), grid.colorAt(0, 1));
+    EXPECT_EQ(grid.colorAt(0, 1), grid.colorAt(2, 1));
+}
+
+TEST_P(TestCgmInput, replaysSkewedCellsAsDirectedQuadrilaterals)
+{
+    file.add(4, 9, "CellArray 0,0 300,200 200,100 2 1 255 (1,0)",
+        {0, 0, 0, 0, 1, 44, 0, 200, 0, 200, 0, 100,
+            0, 2, 0, 1, 0, 8, 0, 1, 1, 0});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(2u, target->fills.size());
+    const gks::FillArea &first = target->fills[0];
+    const gks::FillArea &last = target->fills[1];
+    ASSERT_EQ(4u, first.points.size());
+    ASSERT_EQ(4u, last.points.size());
+    EXPECT_EQ(GSOLID, first.interior);
+    EXPECT_FLOAT_EQ(100.0f / 32767, first.points[1].x);
+    EXPECT_FLOAT_EQ(50.0f / 32767, first.points[1].y);
+    EXPECT_FLOAT_EQ(300.0f / 32767, last.points[2].x);
+    EXPECT_FLOAT_EQ(200.0f / 32767, last.points[2].y);
 }
 } // namespace

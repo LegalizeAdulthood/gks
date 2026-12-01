@@ -592,6 +592,80 @@ private:
         return GERROR_NONE;
     }
 
+    GError emitSkewedGrid(const gks::CellArray &grid, Gpoint rowEnd,
+        const std::vector<Gcobundl> &colors)
+    {
+        const Gpoint p = grid.rectangle.ul;
+        const Gpoint q = grid.rectangle.lr;
+        const double columnX = static_cast<double>(rowEnd.x) - p.x;
+        const double columnY = static_cast<double>(rowEnd.y) - p.y;
+        const double rowX = static_cast<double>(q.x) - rowEnd.x;
+        const double rowY = static_cast<double>(q.y) - rowEnd.y;
+        if (columnX * rowY == columnY * rowX)
+        {
+            return GERROR_INVALID_ITEM;
+        }
+
+        const auto corner = [&](Guint column, Guint row) -> Gpoint
+        {
+            const double x = static_cast<double>(column) / grid.dimensions.x_dim;
+            const double y = static_cast<double>(row) / grid.dimensions.y_dim;
+            return {static_cast<Gfloat>(p.x + x * columnX + y * rowX),
+                static_cast<Gfloat>(p.y + x * columnY + y * rowY)};
+        };
+        for (Guint row = 0; row < grid.dimensions.y_dim; ++row)
+        {
+            Guint start = 0;
+            while (start < grid.dimensions.x_dim)
+            {
+                const Gint index = grid.colorAt(start, row);
+                Guint end = start + 1;
+                while (end < grid.dimensions.x_dim && grid.colorAt(end, row) == index)
+                {
+                    ++end;
+                }
+                const gks::FillArea area{{corner(start, row), corner(end, row),
+                    corner(end, row + 1), corner(start, row + 1)}, grid.clip, GSOLID, 1, 0};
+                if (const GError error = queue(gks::encodeMetafilePrimitive(area, {}, {}, 0, {colors[index]})))
+                {
+                    return error;
+                }
+                start = end;
+            }
+        }
+        return GERROR_NONE;
+    }
+
+    GError emitCellArray(const cgm::CellArray &source)
+    {
+        const auto *p = std::get_if<cgm::Point<std::int64_t>>(&source.p);
+        const auto *q = std::get_if<cgm::Point<std::int64_t>>(&source.q);
+        const auto *r = std::get_if<cgm::Point<std::int64_t>>(&source.r);
+        if (!p || !q || !r)
+        {
+            return GERROR_CANT_INTERPRET_ITEM;
+        }
+        if (clippedOut())
+        {
+            return GERROR_NONE;
+        }
+
+        ItemColors colors;
+        std::vector<Gint> cells;
+        if (const GError error = translateGridColors(source.grid, colors, cells))
+        {
+            return error;
+        }
+        const gks::CellArray grid{{coordinates.map(*p), coordinates.map(*q)},
+            {static_cast<Guint>(source.grid.columns), static_cast<Guint>(source.grid.rows)},
+            static_cast<std::size_t>(source.grid.columns), std::move(cells), clip()};
+        if (p->y == r->y && r->x == q->x && p->x != q->x && p->y != q->y)
+        {
+            return queue(gks::encodeMetafilePrimitive(grid, {}, {}, 0, colors.values));
+        }
+        return emitSkewedGrid(grid, coordinates.map(*r), colors.values);
+    }
+
     GError attachPattern(gks::FillArea &area, std::int64_t index, ItemColors &colors) const
     {
         if (index < 1 || index > std::numeric_limits<int>::max())
@@ -767,6 +841,10 @@ private:
         if (const cgm::Polygon *polygon = std::get_if<cgm::Polygon>(&element))
         {
             return emitPolygon(polygon->points);
+        }
+        if (const cgm::CellArray *array = std::get_if<cgm::CellArray>(&element))
+        {
+            return emitCellArray(*array);
         }
         applyFillAttributes(element);
         return GERROR_NONE;
