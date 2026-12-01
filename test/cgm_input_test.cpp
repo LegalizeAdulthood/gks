@@ -98,6 +98,11 @@ public:
         labels.push_back(text);
     }
 
+    void fillArea(const gks::FillArea &area, [[maybe_unused]] const Gtran &transform) override
+    {
+        fills.push_back(area);
+    }
+
     void setColor(Gint index, const Gcobundl &color) override
     {
         palette[index] = color;
@@ -112,6 +117,7 @@ public:
     std::vector<gks::RetainedPolyline> lines;
     std::vector<gks::RetainedPolymarker> markers;
     std::vector<gks::Text> labels;
+    std::vector<gks::FillArea> fills;
     Gfloat markerRadius = 0;
     bool acceptMarkers = true;
     std::vector<Gtran> transforms;
@@ -672,5 +678,67 @@ TEST_P(TestCgmInput, preservesTextOrientationAndHeight)
     EXPECT_EQ(GTP_UP, label.path);
     EXPECT_FLOAT_EQ(2, label.expansion);
     EXPECT_FLOAT_EQ(0.5f, label.spacing);
+}
+TEST_P(TestCgmInput, replaysHollowAndSolidPolygons)
+{
+    file.add(4, 7, "Polygon 0,0 100,0 100,200", {0, 0, 0, 0, 0, 100, 0, 0, 0, 100, 0, 200});
+    file.add(5, 22, "IntStyle Solid", {0, 1});
+    file.add(4, 7, "Polygon 100,100 200,100 200,200",
+        {0, 100, 0, 100, 0, 200, 0, 100, 0, 200, 0, 200});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(2u, target->fills.size());
+    EXPECT_EQ(GHOLLOW, target->fills[0].interior);
+    EXPECT_EQ(GSOLID, target->fills[1].interior);
+}
+
+TEST_P(TestCgmInput, mapsHorizontalHatchToTheGksHatchFamily)
+{
+    file.add(5, 22, "IntStyle Hatch", {0, 3});
+    file.add(5, 24, "HatchIndex 1", {0, 1});
+    file.add(4, 7, "Polygon 0,0 100,0 100,200", {0, 0, 0, 0, 0, 100, 0, 0, 0, 100, 0, 200});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->fills.size());
+    EXPECT_EQ(GHATCH, target->fills.front().interior);
+    EXPECT_EQ(-2, target->fills.front().styleIndex);
+}
+
+TEST_P(TestCgmInput, preservesTheIndexedPatternBasisAndCells)
+{
+    file.add(5, 34, "ColrTable 2 255 0 0", {2, 255, 0, 0});
+    file.add(5, 32, "PatTable 2 2 1 0 1,2", {0, 2, 0, 2, 0, 1, 0, 0, 1, 2});
+    file.add(5, 25, "PatIndex 2", {0, 2});
+    file.add(5, 31, "FillRefPt 100,200", {0, 100, 0, 200});
+    file.add(5, 33, "PatSize 0,200 100,0", {0, 0, 0, 200, 0, 100, 0, 0});
+    file.add(5, 22, "IntStyle Pat", {0, 2});
+    file.add(4, 7, "Polygon 0,0 100,0 100,200", {0, 0, 0, 0, 0, 100, 0, 0, 0, 100, 0, 200});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->fills.size());
+    const gks::FillArea &area = target->fills.front();
+    EXPECT_EQ(GPATTERN, area.interior);
+    ASSERT_TRUE(area.indexedPattern);
+    ASSERT_EQ(2u, area.indexedPattern->colors.size());
+    EXPECT_NE(area.indexedPattern->colors[0], area.indexedPattern->colors[1]);
+    EXPECT_FLOAT_EQ(100.0f / 32767, area.patternWidth.x);
+    EXPECT_FLOAT_EQ(200.0f / 32767, area.patternHeight.y);
+    EXPECT_FLOAT_EQ(100.0f / 32767, area.patternReference.x);
 }
 } // namespace

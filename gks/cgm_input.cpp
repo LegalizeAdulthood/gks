@@ -16,6 +16,56 @@ namespace
 {
 constexpr std::size_t maxItemBytes = 16 * 1024 * 1024;
 constexpr std::size_t maxPoints = 262144;
+constexpr std::size_t maxCells = 1048576;
+constexpr std::size_t maxReplayColors = 65536;
+
+struct ItemColors
+{
+    std::map<std::array<Gfloat, 3>, Gint> indices;
+    std::vector<Gcobundl> values;
+
+    Gint index(Gcobundl color)
+    {
+        const std::array<Gfloat, 3> rgb{color.red, color.green, color.blue};
+        const auto [found, inserted] = indices.try_emplace(rgb, static_cast<Gint>(values.size()));
+        if (inserted)
+        {
+            values.push_back(color);
+        }
+        return found->second;
+    }
+};
+
+struct FillStyle
+{
+    cgm::InteriorStyle interior = cgm::InteriorStyle::Hollow;
+    cgm::ColorValue color = cgm::ColorIndex{1};
+    std::int64_t hatch = 1;
+    std::int64_t pattern = 1;
+};
+
+struct FillState
+{
+    FillStyle individual;
+    std::int64_t index = 1;
+    std::map<std::int64_t, FillStyle> bundles;
+    std::array<bool, 4> bundled{};
+    std::map<int, cgm::ColorGrid> patterns;
+    cgm::VdcPoint reference = cgm::Point<std::int64_t>{0, 0};
+    std::optional<cgm::PatternSize> size;
+    bool edges = false;
+
+    FillStyle realized() const
+    {
+        const auto found = bundles.find(index);
+        const FillStyle fallback{};
+        const FillStyle &bundle = found == bundles.end() ? fallback : found->second;
+        return {bundled[0] ? bundle.interior : individual.interior,
+            bundled[1] ? bundle.color : individual.color,
+            bundled[2] ? bundle.hatch : individual.hatch,
+            bundled[3] ? bundle.pattern : individual.pattern};
+    }
+};
 
 template<typename Number>
 double numeric(const Number &number)
@@ -512,6 +562,216 @@ private:
         return GERROR_NONE;
     }
 
+    static bool validGrid(const cgm::ColorGrid &grid)
+    {
+        return grid.columns > 0 && grid.rows > 0
+            && static_cast<std::size_t>(grid.rows) <= maxCells / grid.columns
+            && grid.cells.size() == static_cast<std::size_t>(grid.columns) * grid.rows;
+    }
+
+    GError translateGridColors(const cgm::ColorGrid &grid, ItemColors &palette, std::vector<Gint> &cells) const
+    {
+        if (!validGrid(grid))
+        {
+            return GERROR_INVALID_ITEM;
+        }
+        cells.reserve(grid.cells.size());
+        for (const cgm::ColorValue &source : grid.cells)
+        {
+            const std::optional<Gcobundl> color = mappedColor(source);
+            if (!color)
+            {
+                return GERROR_CANT_INTERPRET_ITEM;
+            }
+            cells.push_back(palette.index(*color));
+            if (palette.values.size() > maxReplayColors)
+            {
+                return GERROR_GKS_STORAGE_OVERFLOW;
+            }
+        }
+        return GERROR_NONE;
+    }
+
+    GError attachPattern(gks::FillArea &area, std::int64_t index, ItemColors &colors) const
+    {
+        if (index < 1 || index > std::numeric_limits<int>::max())
+        {
+            return GERROR_INVALID_ITEM;
+        }
+        const auto table = fill.patterns.find(static_cast<int>(index));
+        if (table == fill.patterns.end() || !fill.size
+            || fill.size->mode != cgm::SpecificationMode::Absolute)
+        {
+            return GERROR_CANT_INTERPRET_ITEM;
+        }
+        const auto *width = std::get_if<cgm::Point<std::int64_t>>(&fill.size->width);
+        const auto *height = std::get_if<cgm::Point<std::int64_t>>(&fill.size->height);
+        const auto *origin = std::get_if<cgm::Point<std::int64_t>>(&fill.reference);
+        if (!width || !height || !origin)
+        {
+            return GERROR_CANT_INTERPRET_ITEM;
+        }
+        const cgm::ColorGrid &grid = table->second;
+        std::shared_ptr<gks::IndexedPattern> pattern = std::make_shared<gks::IndexedPattern>();
+        if (const GError status = translateGridColors(grid, colors, pattern->colors))
+        {
+            return status;
+        }
+        pattern->dimensions = {static_cast<Guint>(grid.columns), static_cast<Guint>(grid.rows)};
+        area.patternWidth = coordinates.vector(*width);
+        area.patternHeight = coordinates.vector(*height);
+        area.patternReference = coordinates.map(*origin);
+        area.indexedPattern = std::move(pattern);
+        area.styleIndex = static_cast<Gint>(index);
+        return GERROR_NONE;
+    }
+
+    GError emitPolygon(const cgm::VdcPointList &list)
+    {
+        const auto *points = std::get_if<std::vector<cgm::Point<std::int64_t>>>(&list);
+        if (!points)
+        {
+            return GERROR_CANT_INTERPRET_ITEM;
+        }
+        if (points->size() > maxPoints)
+        {
+            return GERROR_GKS_STORAGE_OVERFLOW;
+        }
+        if (points->size() < 3)
+        {
+            return GERROR_INVALID_ITEM;
+        }
+        if (clippedOut())
+        {
+            return GERROR_NONE;
+        }
+        std::vector<Gpoint> contour;
+        contour.reserve(points->size());
+        for (const cgm::Point<std::int64_t> &point : *points)
+        {
+            contour.push_back(coordinates.map(point));
+        }
+        const FillStyle style = fill.realized();
+        if (style.interior != cgm::InteriorStyle::Empty)
+        {
+            if (const GError status = emitInterior(contour, style))
+            {
+                return status;
+            }
+        }
+        if (fill.edges && style.interior != cgm::InteriorStyle::Hollow)
+        {
+            contour.push_back(contour.front());
+            const gks::RetainedPolyline edge{std::move(contour), GLN_SOLID, 0, 1.0f, clip()};
+            return queue(gks::encodeMetafilePrimitive(edge, {}, {}, 0, {{0, 0, 0}}));
+        }
+        return GERROR_NONE;
+    }
+
+    GError emitInterior(const std::vector<Gpoint> &contour, const FillStyle &style)
+    {
+        const std::optional<Gcobundl> color = mappedColor(style.color);
+        if (!color)
+        {
+            return GERROR_CANT_INTERPRET_ITEM;
+        }
+        gks::FillArea area{contour, clip(), GHOLLOW, 1, 0};
+        ItemColors colors;
+        area.colorIndex = colors.index(*color);
+        switch (style.interior)
+        {
+        case cgm::InteriorStyle::Hollow: break;
+        case cgm::InteriorStyle::Solid: area.interior = GSOLID; break;
+        case cgm::InteriorStyle::Hatch:
+        {
+            constexpr std::array<Gint, 6> hatchStyles{-2, -1, -3, -4, -5, -6};
+            if (style.hatch < 1 || style.hatch > static_cast<std::int64_t>(hatchStyles.size()))
+            {
+                return GERROR_CANT_INTERPRET_ITEM;
+            }
+            area.interior = GHATCH;
+            area.styleIndex = hatchStyles[style.hatch - 1];
+            break;
+        }
+        case cgm::InteriorStyle::Pattern:
+            area.interior = GPATTERN;
+            if (const GError status = attachPattern(area, style.pattern, colors))
+            {
+                return status;
+            }
+            break;
+        default: return GERROR_CANT_INTERPRET_ITEM;
+        }
+        return queue(gks::encodeMetafilePrimitive(area, {}, {}, 0, colors.values));
+    }
+
+    void applyFillAttributes(const cgm::Element &element)
+    {
+        if (const cgm::InteriorStyle *value = std::get_if<cgm::InteriorStyle>(&element))
+        {
+            fill.individual.interior = *value;
+        }
+        else if (const cgm::HatchIndexAttribute *value = std::get_if<cgm::HatchIndexAttribute>(&element))
+        {
+            fill.individual.hatch = value->index;
+        }
+        else if (const cgm::PatternIndexAttribute *value = std::get_if<cgm::PatternIndexAttribute>(&element))
+        {
+            fill.individual.pattern = value->index;
+        }
+        else if (const cgm::PatternTable *table = std::get_if<cgm::PatternTable>(&element))
+        {
+            fill.patterns[table->index] = table->grid;
+        }
+        else if (const cgm::FillReferencePoint *point = std::get_if<cgm::FillReferencePoint>(&element))
+        {
+            fill.reference = point->point;
+        }
+        else if (const cgm::PatternSize *size = std::get_if<cgm::PatternSize>(&element))
+        {
+            fill.size = *size;
+        }
+        else if (const cgm::EdgeVisibility *value = std::get_if<cgm::EdgeVisibility>(&element))
+        {
+            fill.edges = value->enabled;
+        }
+        else if (const cgm::ColorAttribute *value = std::get_if<cgm::ColorAttribute>(&element);
+            value && value->kind == cgm::ColorAttributeKind::Fill)
+        {
+            fill.individual.color = value->value;
+        }
+        else if (const cgm::BundleIndex *bundle = std::get_if<cgm::BundleIndex>(&element);
+            bundle && bundle->kind == cgm::BundleKind::Fill)
+        {
+            fill.index = bundle->index;
+        }
+        else if (const cgm::FillRepresentation *rep = std::get_if<cgm::FillRepresentation>(&element))
+        {
+            fill.bundles[rep->index] = {rep->style, rep->color, rep->hatchIndex, rep->patternIndex};
+        }
+        else if (const cgm::AspectSourceFlags *flags = std::get_if<cgm::AspectSourceFlags>(&element))
+        {
+            for (const cgm::AspectSourceFlag &flag : flags->flags)
+            {
+                const int index = static_cast<int>(flag.aspect) - static_cast<int>(cgm::Aspect::InteriorStyle);
+                if (index >= 0 && index < 4)
+                {
+                    fill.bundled[index] = flag.source == cgm::AspectSource::Bundled;
+                }
+            }
+        }
+    }
+
+    GError translateFill(const cgm::Element &element)
+    {
+        if (const cgm::Polygon *polygon = std::get_if<cgm::Polygon>(&element))
+        {
+            return emitPolygon(polygon->points);
+        }
+        applyFillAttributes(element);
+        return GERROR_NONE;
+    }
+
     GError translateStroke(const cgm::Element &element)
     {
         if (const cgm::IntegerPolyline *path = std::get_if<cgm::IntegerPolyline>(&element))
@@ -598,6 +858,7 @@ private:
             line = {};
             marker = {};
             text = {};
+            fill = {};
             palette.clear();
             backgroundColor.reset();
             rectangle.reset();
@@ -608,6 +869,7 @@ private:
                 {
                     applyStrokeAttributes(value);
                     applyTextAttributes(value);
+                    applyFillAttributes(value);
                     if (applyColor(value))
                     {
                         continue;
@@ -731,6 +993,11 @@ private:
                     failure = status;
                     return failure;
                 }
+                if (const GError status = translateFill(*element))
+                {
+                    failure = status;
+                    return failure;
+                }
                 if (takeQueued())
                 {
                     return GERROR_NONE;
@@ -771,6 +1038,7 @@ private:
     StrokeState line;
     StrokeState marker;
     TextState text;
+    FillState fill;
     std::vector<std::string> fonts;
     std::optional<gks::Text> pendingText;
     Gcobundl textColor{};
