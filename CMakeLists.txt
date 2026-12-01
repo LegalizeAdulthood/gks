@@ -36,11 +36,7 @@ if("svg-png" IN_LIST VCPKG_MANIFEST_FEATURES)
     find_package(PNG REQUIRED)
 endif()
 
-set(GKS_ENABLE_CGM OFF)
-if("cgm" IN_LIST VCPKG_MANIFEST_FEATURES)
-    set(GKS_ENABLE_CGM ON)
-    find_package(cgm CONFIG REQUIRED)
-endif()
+find_package(cgm CONFIG REQUIRED)
 
 set_cxx_standard(17)
 

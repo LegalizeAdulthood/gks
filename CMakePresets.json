@@ -62,7 +62,7 @@
       "displayName": "Configure with CGM output",
       "inherits": "default",
       "cacheVariables": {
-        "VCPKG_MANIFEST_FEATURES": "cgm"
+        "VCPKG_MANIFEST_FEATURES": ""
       }
     }
 

@@ -1,9 +1,17 @@
 #include <cgm/reader.h>
+#include <gks/gks.h>
+#include <gks/gkserror.h>
+
+#include <TestGKSOpen.h>
 
 #include <cgm_input_fixture.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <memory>
+#include <string>
 #include <sstream>
 
 namespace
@@ -58,5 +66,122 @@ TEST_P(TestCgmReader, rejectsATruncatedMetafile)
 }
 
 INSTANTIATE_TEST_SUITE_P(Encodings, TestCgmReader,
+    testing::Values(cgm::Encoding::Binary, cgm::Encoding::ClearText), encodingName);
+class TestCgmInput : public TestGKSOpen, public testing::WithParamInterface<cgm::Encoding>
+{
+protected:
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        const testing::TestInfo *info = testing::UnitTest::GetInstance()->current_test_info();
+        path = std::string(info->name()) + (binary() ? "-binary.cgm" : "-text.cgm");
+        std::replace(path.begin(), path.end(), '/', '_');
+    }
+
+    void TearDown() override
+    {
+        if (opened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(source));
+        }
+        std::filesystem::remove(path);
+        TestGKSOpen::TearDown();
+    }
+
+    void save(std::string_view bytes) const
+    {
+        std::ofstream output(path, std::ios::binary);
+        output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        ASSERT_TRUE(output.good());
+    }
+
+    bool binary() const { return GetParam() == cgm::Encoding::Binary; }
+
+    Gwstype type() const
+    {
+        return binary() ? GWSTYPE_CGM_BINARY_INPUT : GWSTYPE_CGM_CLEAR_TEXT_INPUT;
+    }
+
+    Gint open()
+    {
+        const Gint status = gopenws(source, path.c_str(), type());
+        opened = status == GERROR_NONE;
+        return status;
+    }
+
+    static constexpr Gint source = 42;
+    cgm_test::Metafile file{GetParam()};
+    std::string path;
+    bool opened = false;
+};
+
+TEST_P(TestCgmInput, registersAMetafileInputCategory)
+{
+    Gwscat category{};
+
+    const Gint status = ginqwscategory(type(), &category);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GMI, category);
+}
+
+TEST_P(TestCgmInput, rejectsAnEncodingMismatch)
+{
+    const cgm_test::Metafile other(binary() ? cgm::Encoding::ClearText : cgm::Encoding::Binary);
+    save(other.complete());
+
+    const Gint status = open();
+
+    EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
+}
+
+TEST_P(TestCgmInput, opensAFileForInput)
+{
+    save(file.complete());
+
+    const Gint status = open();
+
+    EXPECT_EQ(GERROR_NONE, status);
+}
+
+TEST_P(TestCgmInput, rejectsAMissingFile)
+{
+    std::filesystem::remove(path);
+
+    const Gint status = open();
+
+    EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
+}
+
+TEST_P(TestCgmInput, cannotActivateAnInputWorkstation)
+{
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+
+    const Gint status = gactivatews(source);
+
+    EXPECT_EQ(GERROR_WS_IS_MI, status);
+}
+
+TEST_P(TestCgmInput, rejectsGraphicalOutputToTheInputWorkstation)
+{
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+
+    const Gint status = gclearws(source, GALWAYS);
+
+    EXPECT_EQ(GERROR_WS_IS_MI, status);
+}
+
+TEST_P(TestCgmInput, hasNoInteractiveInputDevices)
+{
+    Gnumdev devices{};
+
+    const Gint status = ginqnumavailinput(type(), &devices);
+
+    EXPECT_EQ(GERROR_WS_NOT_INPUT_OUTIN, status);
+}
+
+INSTANTIATE_TEST_SUITE_P(Encodings, TestCgmInput,
     testing::Values(cgm::Encoding::Binary, cgm::Encoding::ClearText), encodingName);
 } // namespace

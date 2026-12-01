@@ -426,8 +426,8 @@ is tracked in the WY-370 physical verification slice.
 
 ## CGM file workstations
 
-Use the optional `cgm` manifest feature. Run `cmake --workflow --preset cgm`
-to configure, build, and test it. The vcpkg overlay uses
+CGM support is built into GKS. Run `cmake --workflow --preset cgm` to
+configure, build, and test it in a dedicated build directory. The overlay uses
 [CGM v1.0.0](https://github.com/LegalizeAdulthood/cgm/tree/v1.0.0).
 
 Open `GWSTYPE_CGM_BINARY` or `GWSTYPE_CGM_CLEAR_TEXT` with a filename as

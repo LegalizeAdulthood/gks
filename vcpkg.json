@@ -2,13 +2,10 @@
   "name": "gks",
   "version": "1.0.0.0",
   "dependencies": [
+    "cgm",
     "gtest"
   ],
   "features": {
-    "cgm": {
-      "description": "Build the binary and clear-text CGM workstations",
-      "dependencies": ["cgm"]
-    },
     "x11": {
       "description": "Build the X11 Xlib workstation",
       "dependencies": ["libx11"]

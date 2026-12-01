@@ -301,10 +301,10 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
     expected.push_back(GWSTYPE_WIN32);
     expected.push_back(GWSTYPE_WMF);
 #endif
-#ifdef GKS_HAVE_CGM
     expected.push_back(GWSTYPE_CGM_BINARY);
     expected.push_back(GWSTYPE_CGM_CLEAR_TEXT);
-#endif
+    expected.push_back(GWSTYPE_CGM_BINARY_INPUT);
+    expected.push_back(GWSTYPE_CGM_CLEAR_TEXT_INPUT);
     std::vector<Gint> wsTypeValues(expected.size(), -1);
     Gintlist wsTypes{0, wsTypeValues.data()};
     Gint numAvailTypes = 0;

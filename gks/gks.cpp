@@ -34,9 +34,8 @@
 #include <gks/tek4207.h>
 #include <gks/polyline.h>
 
-#ifdef GKS_HAVE_CGM
 #include <gks/cgm.h>
-#endif
+#include <gks/cgm_input.h>
 #ifdef GKS_HAVE_X11
 #include <gks/x11_workstation.h>
 #endif
@@ -873,7 +872,6 @@ WorkstationType metafileWorkstationType(Gwstype wsType, Gwscat category, gks::Wo
     return type;
 }
 
-#ifdef GKS_HAVE_CGM
 WorkstationType cgmWorkstationType(Gwstype id, gks::WorkstationFactory open)
 {
     WorkstationType type = metafileWorkstationType(id, GMO, std::move(open));
@@ -898,7 +896,6 @@ WorkstationType cgmWorkstationType(Gwstype id, gks::WorkstationFactory open)
     type.classification = GVECTOR;
     return type;
 }
-#endif
 
 WorkstationType wissWorkstationType()
 {
@@ -1047,10 +1044,10 @@ static const WorkstationType g_workstationTypes[] =
     win32WorkstationType(),
     wmfWorkstationType(),
 #endif
-#ifdef GKS_HAVE_CGM
     cgmWorkstationType(GWSTYPE_CGM_BINARY, gks::openCgmBinary),
     cgmWorkstationType(GWSTYPE_CGM_CLEAR_TEXT, gks::openCgmClearText),
-#endif
+    metafileWorkstationType(GWSTYPE_CGM_BINARY_INPUT, GMI, gks::openCgmBinaryInput),
+    metafileWorkstationType(GWSTYPE_CGM_CLEAR_TEXT_INPUT, GMI, gks::openCgmClearTextInput),
 };
 
 using gks::RetainedPolyline;

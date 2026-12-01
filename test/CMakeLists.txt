@@ -52,11 +52,8 @@ if(GKS_ENABLE_SVG_PNG)
     target_link_libraries(test-gks PRIVATE PNG::PNG)
 endif()
 
-if(GKS_ENABLE_CGM)
-    set_source_files_properties(test.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_CGM)
-    target_sources(test-gks PRIVATE cgm_test.cpp cgm_input_test.cpp cgm_input_fixture.h)
-    target_link_libraries(test-gks PRIVATE cgm::cgm)
-endif()
+target_sources(test-gks PRIVATE cgm_test.cpp cgm_input_test.cpp cgm_input_fixture.h)
+target_link_libraries(test-gks PRIVATE cgm::cgm)
 
 gtest_discover_tests(test-gks)
 
