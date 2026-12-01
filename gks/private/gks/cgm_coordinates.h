@@ -42,6 +42,11 @@ public:
             static_cast<Gfloat>(bottom + (static_cast<double>(point.y) - originY) * yScale)};
     }
 
+    Gpoint vector(cgm::Point<std::int64_t> value) const
+    {
+        return {static_cast<Gfloat>(value.x * xScale), static_cast<Gfloat>(value.y * yScale)};
+    }
+
     std::optional<Glimit> rectangle(const cgm::VdcRectangle &extent) const
     {
         const cgm::IntegerVdcRectangle *corners = std::get_if<cgm::IntegerVdcRectangle>(&extent);

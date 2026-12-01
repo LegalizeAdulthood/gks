@@ -93,6 +93,11 @@ public:
         return true;
     }
 
+    void drawText(const gks::Text &text, [[maybe_unused]] const Gtran &transform) override
+    {
+        labels.push_back(text);
+    }
+
     void setColor(Gint index, const Gcobundl &color) override
     {
         palette[index] = color;
@@ -106,6 +111,7 @@ public:
 
     std::vector<gks::RetainedPolyline> lines;
     std::vector<gks::RetainedPolymarker> markers;
+    std::vector<gks::Text> labels;
     Gfloat markerRadius = 0;
     bool acceptMarkers = true;
     std::vector<Gtran> transforms;
@@ -628,5 +634,43 @@ TEST_P(TestCgmInput, fallsBackToClippedMarkerStrokes)
 
     ASSERT_FALSE(target->lines.empty());
     EXPECT_GE(target->lines.front().points.front().x, 100.0f / 32767);
+}
+TEST_P(TestCgmInput, joinsTextContinuationsBeforeReplayingTheLabel)
+{
+    file.add(4, 4, "Text 100,100 NotFinal 'A''B'", {0, 100, 0, 100, 0, 0, 3, 'A', 39, 'B'});
+    file.add(4, 6, "ApndText Final 'C'", {0, 1, 1, 'C'});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->labels.size());
+    EXPECT_EQ("A'BC", target->labels.front().string);
+}
+
+TEST_P(TestCgmInput, preservesTextOrientationAndHeight)
+{
+    file.add(5, 15, "CharHeight 1000", {3, 232});
+    file.add(5, 16, "CharOri -1 0 0 1", {255, 255, 0, 0, 0, 0, 0, 1});
+    file.add(5, 17, "TextPath Up", {0, 2});
+    file.add(5, 12, "CharExpan 2", {0, 2, 0, 0});
+    file.add(5, 13, "CharSpace 0.5", {0, 0, 128, 0});
+    file.add(4, 4, "Text 100,100 Final 'T'", {0, 100, 0, 100, 0, 1, 1, 'T'});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->labels.size());
+    const gks::Text &label = target->labels.front();
+    EXPECT_FLOAT_EQ(-1000.0f / 32767, label.up.x);
+    EXPECT_FLOAT_EQ(1000.0f / 32767, label.base.y);
+    EXPECT_EQ(GTP_UP, label.path);
+    EXPECT_FLOAT_EQ(2, label.expansion);
+    EXPECT_FLOAT_EQ(0.5f, label.spacing);
 }
 } // namespace

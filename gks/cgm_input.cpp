@@ -40,6 +40,41 @@ struct Stroke
     cgm::ColorValue color = cgm::ColorIndex{1};
 };
 
+struct TextStyle
+{
+    std::int64_t font = 1;
+    cgm::TextPrecision precision = cgm::TextPrecision::String;
+    double expansion = 1;
+    double spacing = 0;
+    cgm::ColorValue color = cgm::ColorIndex{1};
+};
+
+struct TextState
+{
+    TextStyle individual;
+    std::int64_t index = 1;
+    std::map<std::int64_t, TextStyle> bundles;
+    std::array<bool, 5> bundled{};
+    cgm::TextPath path = cgm::TextPath::Right;
+    cgm::HorizAlign horizontal = cgm::HorizAlign::Normal;
+    cgm::VertAlign vertical = cgm::VertAlign::Normal;
+    cgm::VdcPoint up = cgm::Point<std::int64_t>{0, 1};
+    cgm::VdcPoint base = cgm::Point<std::int64_t>{1, 0};
+    std::optional<double> height;
+
+    TextStyle realized() const
+    {
+        const auto found = bundles.find(index);
+        const TextStyle defaults{};
+        const TextStyle &bundle = found == bundles.end() ? defaults : found->second;
+        return {bundled[0] ? bundle.font : individual.font,
+            bundled[1] ? bundle.precision : individual.precision,
+            bundled[2] ? bundle.expansion : individual.expansion,
+            bundled[3] ? bundle.spacing : individual.spacing,
+            bundled[4] ? bundle.color : individual.color};
+    }
+};
+
 struct StrokeState
 {
     Stroke individual;
@@ -308,6 +343,175 @@ private:
         return queue(gks::encodeMetafilePrimitive(marks, {}, {}, 0, {*color}));
     }
 
+    std::optional<Gpoint> textDirection(const cgm::VdcPoint &value, double height) const
+    {
+        const cgm::Point<std::int64_t> *vector = std::get_if<cgm::Point<std::int64_t>>(&value);
+        if (!vector)
+        {
+            return std::nullopt;
+        }
+        const Gpoint mapped = coordinates.vector(*vector);
+        const double length = std::hypot(mapped.x, mapped.y);
+        if (!(length > 0))
+        {
+            return std::nullopt;
+        }
+        return Gpoint{static_cast<Gfloat>(mapped.x / length * height),
+            static_cast<Gfloat>(mapped.y / length * height)};
+    }
+
+    GError beginText(const cgm::TextElement &label)
+    {
+        const cgm::Point<std::int64_t> *position =
+            std::get_if<cgm::Point<std::int64_t>>(&label.position);
+        const TextStyle style = text.realized();
+        const double height = text.height ? *text.height * coordinates.scale() : 0.01;
+        const std::optional<Gpoint> up = textDirection(text.up, height);
+        const std::optional<Gpoint> base = textDirection(text.base, height);
+        const std::optional<Gcobundl> color = mappedColor(style.color);
+        if (!position || !up || !base || !color || !(height > 0) || !std::isfinite(height)
+            || height > std::numeric_limits<Gfloat>::max()
+            || text.horizontal == cgm::HorizAlign::Continuous || text.vertical == cgm::VertAlign::Continuous)
+        {
+            return GERROR_CANT_INTERPRET_ITEM;
+        }
+        if (!(style.expansion > 0) || style.expansion > std::numeric_limits<Gfloat>::max()
+            || !std::isfinite(style.spacing) || std::abs(style.spacing) > std::numeric_limits<Gfloat>::max()
+            || label.text.find('\0') != std::string::npos)
+        {
+            return GERROR_INVALID_ITEM;
+        }
+        constexpr std::array<Gtxprec, 3> precisions{GP_STRING, GP_CHAR, GP_STROKE};
+        constexpr std::array<Gtxpath, 4> paths{GTP_RIGHT, GTP_LEFT, GTP_UP, GTP_DOWN};
+        constexpr std::array<Gtxhor, 4> horizontal{GAH_NORMAL, GAH_LEFT, GAH_CENTER, GAH_RIGHT};
+        constexpr std::array<Gtxver, 6> vertical{GAV_NORMAL, GAV_TOP, GAV_CAP, GAV_HALF, GAV_BASE, GAV_BOTTOM};
+        Gtxprec precision = precisions[static_cast<std::size_t>(style.precision)];
+        if (!fonts.empty() && (style.font < 1 || static_cast<std::size_t>(style.font) > fonts.size()
+                || (fonts[style.font - 1] != "Courier" && fonts[style.font - 1] != "COURIER")))
+        {
+            precision = GP_STROKE;
+        }
+        pendingText = gks::Text{coordinates.map(*position), *base, *up, label.text, clip(),
+            {horizontal[static_cast<std::size_t>(text.horizontal)], vertical[static_cast<std::size_t>(text.vertical)]},
+            paths[static_cast<std::size_t>(text.path)], {1, precision}, 0,
+            static_cast<Gfloat>(style.expansion), static_cast<Gfloat>(style.spacing)};
+        textColor = *color;
+        return label.flag == cgm::TextFlag::Final ? finishText() : GERROR_NONE;
+    }
+
+    GError finishText()
+    {
+        GError result = GERROR_NONE;
+        if (!pendingText->string.empty() && !clippedOut())
+        {
+            result = queue(gks::encodeMetafilePrimitive(*pendingText, {}, {}, 0, {textColor}));
+        }
+        pendingText.reset();
+        return result;
+    }
+
+    bool applyTextAttributes(const cgm::Element &element)
+    {
+        if (const cgm::FontListDescriptor *list = std::get_if<cgm::FontListDescriptor>(&element))
+        {
+            fonts = list->names;
+        }
+        else if (const cgm::TextFontIndex *font = std::get_if<cgm::TextFontIndex>(&element))
+        {
+            text.individual.font = font->index;
+        }
+        else if (const cgm::TextPrecision *precision = std::get_if<cgm::TextPrecision>(&element))
+        {
+            text.individual.precision = *precision;
+        }
+        else if (const cgm::CharacterHeight *height = std::get_if<cgm::CharacterHeight>(&element))
+        {
+            text.height = numeric(height->value);
+        }
+        else if (const cgm::CharacterOrientation *orientation = std::get_if<cgm::CharacterOrientation>(&element))
+        {
+            text.up = orientation->up;
+            text.base = orientation->base;
+        }
+        else if (const cgm::CharacterExpansion *expansion = std::get_if<cgm::CharacterExpansion>(&element))
+        {
+            text.individual.expansion = numeric(expansion->factor);
+        }
+        else if (const cgm::CharacterSpacing *spacing = std::get_if<cgm::CharacterSpacing>(&element))
+        {
+            text.individual.spacing = numeric(spacing->spacing);
+        }
+        else if (const cgm::TextPath *path = std::get_if<cgm::TextPath>(&element))
+        {
+            text.path = *path;
+        }
+        else if (const cgm::TextAlignment *align = std::get_if<cgm::TextAlignment>(&element))
+        {
+            text.horizontal = align->horizontal;
+            text.vertical = align->vertical;
+        }
+        else if (const cgm::TextRepresentation *bundle = std::get_if<cgm::TextRepresentation>(&element))
+        {
+            text.bundles[bundle->index] = {bundle->fontIndex, bundle->precision,
+                numeric(bundle->expansion), numeric(bundle->spacing), bundle->color};
+        }
+        else if (const cgm::BundleIndex *bundle = std::get_if<cgm::BundleIndex>(&element);
+            bundle && bundle->kind == cgm::BundleKind::Text)
+        {
+            text.index = bundle->index;
+        }
+        else if (const cgm::ColorAttribute *color = std::get_if<cgm::ColorAttribute>(&element);
+            color && color->kind == cgm::ColorAttributeKind::Text)
+        {
+            text.individual.color = color->value;
+        }
+        else if (const cgm::AspectSourceFlags *flags = std::get_if<cgm::AspectSourceFlags>(&element))
+        {
+            bool changesText = false;
+            for (const cgm::AspectSourceFlag &flag : flags->flags)
+            {
+                const int index = static_cast<int>(flag.aspect) - static_cast<int>(cgm::Aspect::TextFontIndex);
+                if (index >= 0 && index < 5)
+                {
+                    text.bundled[index] = flag.source == cgm::AspectSource::Bundled;
+                    changesText = true;
+                }
+            }
+            return changesText;
+        }
+        else
+        {
+            return false;
+        }
+        return true;
+    }
+
+    GError translateText(const cgm::Element &element)
+    {
+        if (const cgm::TextElement *label = std::get_if<cgm::TextElement>(&element))
+        {
+            return beginText(*label);
+        }
+        if (const cgm::AppendText *next = std::get_if<cgm::AppendText>(&element))
+        {
+            if (!pendingText || next->text.find('\0') != std::string::npos)
+            {
+                return GERROR_INVALID_ITEM;
+            }
+            if (next->text.size() > maxItemBytes - pendingText->string.size())
+            {
+                return GERROR_GKS_STORAGE_OVERFLOW;
+            }
+            pendingText->string += next->text;
+            return next->flag == cgm::TextFlag::Final ? finishText() : GERROR_NONE;
+        }
+        if (applyTextAttributes(element) && pendingText)
+        {
+            return GERROR_CANT_INTERPRET_ITEM;
+        }
+        return GERROR_NONE;
+    }
+
     GError translateStroke(const cgm::Element &element)
     {
         if (const cgm::IntegerPolyline *path = std::get_if<cgm::IntegerPolyline>(&element))
@@ -393,6 +597,7 @@ private:
             coordinates = {};
             line = {};
             marker = {};
+            text = {};
             palette.clear();
             backgroundColor.reset();
             rectangle.reset();
@@ -402,6 +607,7 @@ private:
                 for (const cgm::Element &value : defaults->elements)
                 {
                     applyStrokeAttributes(value);
+                    applyTextAttributes(value);
                     if (applyColor(value))
                     {
                         continue;
@@ -515,6 +721,11 @@ private:
                 {
                     return GERROR_NONE;
                 }
+                if (const GError status = translateText(*element))
+                {
+                    failure = status;
+                    return failure;
+                }
                 if (const GError status = translateStroke(*element))
                 {
                     failure = status;
@@ -559,6 +770,10 @@ private:
     std::size_t queuedBytes = 0;
     StrokeState line;
     StrokeState marker;
+    TextState text;
+    std::vector<std::string> fonts;
+    std::optional<gks::Text> pendingText;
+    Gcobundl textColor{};
     std::optional<Gcobundl> backgroundColor;
     std::map<std::uint32_t, Gcobundl> palette;
     cgm::DirectColor colorMinimum{0, 0, 0};
