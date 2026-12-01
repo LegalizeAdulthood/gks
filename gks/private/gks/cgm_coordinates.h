@@ -114,8 +114,8 @@ private:
         originY = first.y;
         xScale = std::copysign(unit, width);
         yScale = std::copysign(unit, height);
-        left = (1 - std::abs(width) * unit) * 0.5;
-        bottom = (1 - std::abs(height) * unit) * 0.5;
+        left = ((longest - std::abs(width)) / longest) * 0.5;
+        bottom = ((longest - std::abs(height)) / longest) * 0.5;
         return true;
     }
 
