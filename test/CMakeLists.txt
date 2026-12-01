@@ -54,7 +54,7 @@ endif()
 
 if(GKS_ENABLE_CGM)
     set_source_files_properties(test.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_CGM)
-    target_sources(test-gks PRIVATE cgm_test.cpp)
+    target_sources(test-gks PRIVATE cgm_test.cpp cgm_input_test.cpp cgm_input_fixture.h)
     target_link_libraries(test-gks PRIVATE cgm::cgm)
 endif()
 
