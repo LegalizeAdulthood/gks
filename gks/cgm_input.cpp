@@ -216,42 +216,99 @@ private:
         return GERROR_NONE;
     }
 
-    void applyLineAttributes(const cgm::Element &element)
+    template<typename Kind>
+    StrokeState *forStroke(Kind value, Kind lineKind, Kind markerKind)
+    {
+        return value == lineKind ? &line : (value == markerKind ? &marker : nullptr);
+    }
+
+    void applyStrokeAttributes(const cgm::Element &element)
     {
         if (const cgm::TypeAttribute *value = std::get_if<cgm::TypeAttribute>(&element))
         {
-            if (value->kind == cgm::TypeAttributeKind::Line) { line.individual.type = value->value; }
+            if (StrokeState *state = forStroke(value->kind, cgm::TypeAttributeKind::Line, cgm::TypeAttributeKind::Marker))
+            {
+                state->individual.type = value->value;
+            }
         }
         else if (const cgm::AttributeSize *size = std::get_if<cgm::AttributeSize>(&element))
         {
-            if (size->attribute == cgm::SizeAttribute::LineWidth) { line.individual.size = *size; }
+            if (StrokeState *state = forStroke(size->attribute, cgm::SizeAttribute::LineWidth, cgm::SizeAttribute::MarkerSize))
+            {
+                state->individual.size = *size;
+            }
         }
         else if (const cgm::ColorAttribute *value = std::get_if<cgm::ColorAttribute>(&element))
         {
-            if (value->kind == cgm::ColorAttributeKind::Line) { line.individual.color = value->value; }
+            if (StrokeState *state = forStroke(value->kind, cgm::ColorAttributeKind::Line, cgm::ColorAttributeKind::Marker))
+            {
+                state->individual.color = value->value;
+            }
         }
         else if (const cgm::BundleIndex *bundle = std::get_if<cgm::BundleIndex>(&element))
         {
-            if (bundle->kind == cgm::BundleKind::Line) { line.index = bundle->index; }
+            if (StrokeState *state = forStroke(bundle->kind, cgm::BundleKind::Line, cgm::BundleKind::Marker))
+            {
+                state->index = bundle->index;
+            }
         }
         else if (const cgm::LineRepresentation *rep = std::get_if<cgm::LineRepresentation>(&element))
         {
             line.bundles[rep->index] = {rep->type, rep->width, rep->color};
         }
+        else if (const cgm::MarkerRepresentation *rep = std::get_if<cgm::MarkerRepresentation>(&element))
+        {
+            marker.bundles[rep->index] = {rep->type, rep->size, rep->color};
+        }
         else if (const cgm::AspectSourceFlags *flags = std::get_if<cgm::AspectSourceFlags>(&element))
         {
             for (const cgm::AspectSourceFlag &flag : flags->flags)
             {
-                const int index = static_cast<int>(flag.aspect) - static_cast<int>(cgm::Aspect::LineType);
-                if (index >= 0 && index < 3)
+                const int aspect = static_cast<int>(flag.aspect);
+                if (aspect >= 0 && aspect < 6)
                 {
-                    line.bundled[index] = flag.source == cgm::AspectSource::Bundled;
+                    StrokeState &state = aspect < 3 ? line : marker;
+                    state.bundled[aspect % 3] = flag.source == cgm::AspectSource::Bundled;
                 }
             }
         }
     }
 
-    GError translateLine(const cgm::Element &element)
+    GError emitMarkers(const cgm::VdcPointList &list)
+    {
+        const auto *points = std::get_if<std::vector<cgm::Point<std::int64_t>>>(&list);
+        if (!points)
+        {
+            return GERROR_CANT_INTERPRET_ITEM;
+        }
+        if (points->size() > maxPoints)
+        {
+            return GERROR_GKS_STORAGE_OVERFLOW;
+        }
+        if (clippedOut())
+        {
+            return GERROR_NONE;
+        }
+        const Stroke stroke = marker.realized();
+        const std::optional<Gfloat> size = strokeSize(stroke.size);
+        const std::optional<Gcobundl> color = mappedColor(stroke.color);
+        if (stroke.type < GMK_DOT || stroke.type > GMK_DIAGONAL_CROSS || !size || !color
+            || (stroke.size.mode != cgm::SpecificationMode::Absolute
+                && stroke.size.mode != cgm::SpecificationMode::Scaled))
+        {
+            return GERROR_CANT_INTERPRET_ITEM;
+        }
+        gks::RetainedPolymarker marks{{}, clip(), static_cast<Gint>(stroke.type), *size, 0,
+            {0, 1}, stroke.size.mode == cgm::SpecificationMode::Absolute};
+        marks.centers.reserve(points->size());
+        for (const cgm::Point<std::int64_t> &point : *points)
+        {
+            marks.centers.push_back(coordinates.map(point));
+        }
+        return queue(gks::encodeMetafilePrimitive(marks, {}, {}, 0, {*color}));
+    }
+
+    GError translateStroke(const cgm::Element &element)
     {
         if (const cgm::IntegerPolyline *path = std::get_if<cgm::IntegerPolyline>(&element))
         {
@@ -262,7 +319,11 @@ private:
             const auto *points = std::get_if<std::vector<cgm::Point<std::int64_t>>>(&path->points);
             return points ? emitLines(*points, true) : GERROR_CANT_INTERPRET_ITEM;
         }
-        applyLineAttributes(element);
+        if (const cgm::Polymarker *marks = std::get_if<cgm::Polymarker>(&element))
+        {
+            return emitMarkers(marks->points);
+        }
+        applyStrokeAttributes(element);
         return GERROR_NONE;
     }
 
@@ -331,6 +392,7 @@ private:
         {
             coordinates = {};
             line = {};
+            marker = {};
             palette.clear();
             backgroundColor.reset();
             rectangle.reset();
@@ -339,7 +401,7 @@ private:
             {
                 for (const cgm::Element &value : defaults->elements)
                 {
-                    applyLineAttributes(value);
+                    applyStrokeAttributes(value);
                     if (applyColor(value))
                     {
                         continue;
@@ -453,7 +515,7 @@ private:
                 {
                     return GERROR_NONE;
                 }
-                if (const GError status = translateLine(*element))
+                if (const GError status = translateStroke(*element))
                 {
                     failure = status;
                     return failure;
@@ -496,6 +558,7 @@ private:
     std::deque<Item> queued;
     std::size_t queuedBytes = 0;
     StrokeState line;
+    StrokeState marker;
     std::optional<Gcobundl> backgroundColor;
     std::map<std::uint32_t, Gcobundl> palette;
     cgm::DirectColor colorMinimum{0, 0, 0};

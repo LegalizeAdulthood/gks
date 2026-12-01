@@ -81,6 +81,18 @@ public:
         transforms.push_back(transform);
     }
 
+    bool drawMarker(const Gpoint &center, [[maybe_unused]] const Gtran &transform,
+        const Glimit *clip, Gint type, Gfloat size, Gint color, Gfloat radius) override
+    {
+        if (!acceptMarkers)
+        {
+            return false;
+        }
+        markers.push_back({{center}, clip ? std::optional<Glimit>(*clip) : std::nullopt, type, size, color});
+        markerRadius = radius;
+        return true;
+    }
+
     void setColor(Gint index, const Gcobundl &color) override
     {
         palette[index] = color;
@@ -93,6 +105,9 @@ public:
     }
 
     std::vector<gks::RetainedPolyline> lines;
+    std::vector<gks::RetainedPolymarker> markers;
+    Gfloat markerRadius = 0;
+    bool acceptMarkers = true;
     std::vector<Gtran> transforms;
     std::map<Gint, Gcobundl> palette;
     int clears = 0;
@@ -556,5 +571,62 @@ TEST_P(TestCgmInput, usesIndexedColorAtTheTimeOfEachLine)
 
     ASSERT_EQ(2u, target->lines.size());
     EXPECT_NE(target->lines[0].colorIndex, target->lines[1].colorIndex);
+}
+TEST_P(TestCgmInput, replaysNativeMarkersWithTheirTypeAndSize)
+{
+    file.add(5, 6, "MarkerType 2", {0, 2});
+    file.add(5, 7, "MarkerSize 2", {0, 2, 0, 0});
+    file.add(4, 3, "Marker 16384,16384", {64, 0, 64, 0});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->markers.size());
+    EXPECT_EQ(GMK_PLUS, target->markers.front().type);
+    EXPECT_FLOAT_EQ(2, target->markers.front().size);
+    EXPECT_FLOAT_EQ(6, target->markerRadius);
+}
+
+TEST_P(TestCgmInput, mapsAbsoluteMarkerSizeThroughTheDestinationViewport)
+{
+    cgm_test::Metafile picture(GetParam(), false);
+    picture.begin();
+    picture.add(2, 4, "MarkerSizeMode Abs", {0, 0});
+    picture.add(2, 6, "VDCExt 0,0 100,100", {0, 0, 0, 0, 0, 100, 0, 100});
+    picture.body();
+    picture.add(5, 6, "MarkerType 4", {0, 4});
+    picture.add(5, 7, "MarkerSize 10", {0, 10});
+    picture.add(4, 3, "Marker 50,50", {0, 50, 0, 50});
+    save(picture.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(43, &viewport));
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->markers.size());
+    EXPECT_FLOAT_EQ(5, target->markerRadius);
+}
+
+TEST_P(TestCgmInput, fallsBackToClippedMarkerStrokes)
+{
+    file.add(3, 5, "ClipRect 100,100 20000,25000", {0, 100, 0, 100, 78, 32, 97, 168});
+    file.add(5, 6, "MarkerType 2", {0, 2});
+    file.add(4, 3, "Marker 100,100", {0, 100, 0, 100});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+    target->acceptMarkers = false;
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_FALSE(target->lines.empty());
+    EXPECT_GE(target->lines.front().points.front().x, 100.0f / 32767);
 }
 } // namespace
