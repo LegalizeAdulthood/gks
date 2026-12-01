@@ -1,4 +1,5 @@
 #include <cgm/reader.h>
+#include <gks/cgm_coordinates.h>
 #include <gks/cgm_input.h>
 #include <gks/gks.h>
 #include <gks/gkserror.h>
@@ -323,5 +324,48 @@ TEST_P(TestCgmInput, preservesTheDecoderLocationForLimitFailures)
     const std::optional<gks::CgmReadDiagnostic> diagnostic = gks::cgmReadDiagnostic(*input);
     ASSERT_TRUE(diagnostic.has_value());
     EXPECT_GT(diagnostic->location.offset, 0u);
+}
+TEST_P(TestCgmInput, exposesAClearAtTheStartOfTheNextPicture)
+{
+    file.end();
+    file.begin();
+    file.body();
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    Ggksmit item{};
+
+    ASSERT_EQ(GERROR_NONE, ggetgksm(source, &item));
+
+    EXPECT_EQ(1, item.type);
+}
+
+TEST(TestCgmCoordinates, fitsSignedReversedExtentsWithoutStretching)
+{
+    gks::CgmCoordinates coordinates;
+    const cgm::IntegerVdcRectangle extent{{{200, -200}, {-200, 0}}};
+
+    ASSERT_TRUE(coordinates.setExtent(extent));
+    const Gpoint first = coordinates.map({200, -200});
+    const Gpoint last = coordinates.map({-200, 0});
+
+    EXPECT_FLOAT_EQ(0, first.x);
+    EXPECT_FLOAT_EQ(0.25f, first.y);
+    EXPECT_FLOAT_EQ(1, last.x);
+    EXPECT_FLOAT_EQ(0.75f, last.y);
+}
+
+TEST(TestCgmCoordinates, normalizesClipCornersIndependentlyOfAxisDirection)
+{
+    gks::CgmCoordinates coordinates;
+    ASSERT_TRUE(coordinates.setExtent(cgm::IntegerVdcRectangle{{{200, 0}, {0, 200}}}));
+
+    const std::optional<Glimit> bounds =
+        coordinates.rectangle(cgm::IntegerVdcRectangle{{{50, 40}, {100, 80}}});
+
+    ASSERT_TRUE(bounds.has_value());
+    EXPECT_FLOAT_EQ(0.5f, bounds->xmin);
+    EXPECT_FLOAT_EQ(0.75f, bounds->xmax);
+    EXPECT_FLOAT_EQ(0.2f, bounds->ymin);
+    EXPECT_FLOAT_EQ(0.4f, bounds->ymax);
 }
 } // namespace

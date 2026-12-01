@@ -116,7 +116,8 @@ if(GKS_ENABLE_SVG_PNG)
     target_link_libraries(gks PRIVATE PNG::PNG)
 endif()
 
-target_sources(gks PRIVATE cgm.cpp cgm_input.cpp private/gks/cgm.h private/gks/cgm_input.h)
+target_sources(gks PRIVATE cgm.cpp cgm_input.cpp private/gks/cgm.h
+        private/gks/cgm_coordinates.h private/gks/cgm_input.h)
 target_link_libraries(gks PRIVATE cgm::cgm)
 
 add_library(gks-error gkserror.cpp)

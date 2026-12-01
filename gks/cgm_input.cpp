@@ -1,3 +1,4 @@
+#include <gks/cgm_coordinates.h>
 #include <gks/cgm_input.h>
 #include <gks/metafile.h>
 
@@ -76,6 +77,60 @@ private:
         std::string payload;
     };
 
+    GError pictureControl(const cgm::Element &element)
+    {
+        if (const cgm::MetafileDefaultsReplacement *replacement =
+            std::get_if<cgm::MetafileDefaultsReplacement>(&element))
+        {
+            defaults = replacement->payload;
+        }
+        else if (std::holds_alternative<cgm::BeginPicture>(element))
+        {
+            coordinates = {};
+            rectangle.reset();
+            clippingEnabled = true;
+            if (defaults)
+            {
+                for (const cgm::Element &value : defaults->elements)
+                {
+                    if (const GError status = pictureControl(value))
+                    {
+                        return status;
+                    }
+                }
+            }
+        }
+        else if (const cgm::VdcExtent *extent = std::get_if<cgm::VdcExtent>(&element))
+        {
+            return coordinates.setExtent(extent->corners) ? GERROR_NONE : GERROR_INVALID_ITEM;
+        }
+        else if (const cgm::BeginPictureBody *body = std::get_if<cgm::BeginPictureBody>(&element))
+        {
+            clippingEnabled = body->clippingEnabled;
+            rectangle = coordinates.rectangle(body->clipRectangle);
+            if (pictureStarted)
+            {
+                std::ostringstream payload = gks::metafilePayload();
+                payload << GALWAYS;
+                pending = Item{gks::MetafileItem::Clear, payload.str()};
+            }
+            pictureStarted = true;
+        }
+        else if (const cgm::ClipRectangle *clip = std::get_if<cgm::ClipRectangle>(&element))
+        {
+            rectangle = coordinates.rectangle(clip->corners);
+        }
+        else if (const cgm::ClipIndicator *clip = std::get_if<cgm::ClipIndicator>(&element))
+        {
+            clippingEnabled = clip->enabled;
+        }
+        else if (const cgm::PictureScaling *scale = std::get_if<cgm::PictureScaling>(&element))
+        {
+            return scale->mode == cgm::ScalingMode::Abstract ? GERROR_NONE : GERROR_CANT_INTERPRET_ITEM;
+        }
+        return GERROR_NONE;
+    }
+
     GError ensureItem()
     {
         if (failure != GERROR_NONE)
@@ -107,6 +162,15 @@ private:
                         break;
                     }
                     pending = Item{gks::MetafileItem::Message, message->text};
+                    return GERROR_NONE;
+                }
+                if (const GError status = pictureControl(*element))
+                {
+                    failure = status;
+                    return failure;
+                }
+                if (pending)
+                {
                     return GERROR_NONE;
                 }
                 if (std::holds_alternative<cgm::EscapeRecord>(*element))
@@ -141,6 +205,11 @@ private:
     std::optional<Item> pending;
     std::optional<gks::CgmReadDiagnostic> readDiagnostic;
     GError failure = GERROR_NONE;
+    gks::CgmCoordinates coordinates;
+    std::shared_ptr<const cgm::MetafileDefaultElements> defaults;
+    std::optional<Glimit> rectangle;
+    bool clippingEnabled = true;
+    bool pictureStarted = false;
 };
 
 std::unique_ptr<gks::Workstation> openCgmInput(const Gconn *connection, cgm::Encoding encoding)
