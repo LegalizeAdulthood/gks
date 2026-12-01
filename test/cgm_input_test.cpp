@@ -95,6 +95,12 @@ protected:
         ASSERT_TRUE(output.good());
     }
 
+    void saveMessage()
+    {
+        file.add(7, 1, "Message NoAction 'abc'", {0, 0, 3, 'a', 'b', 'c'});
+        save(file.complete());
+    }
+
     bool binary() const { return GetParam() == cgm::Encoding::Binary; }
 
     Gwstype type() const
@@ -184,4 +190,73 @@ TEST_P(TestCgmInput, hasNoInteractiveInputDevices)
 
 INSTANTIATE_TEST_SUITE_P(Encodings, TestCgmInput,
     testing::Values(cgm::Encoding::Binary, cgm::Encoding::ClearText), encodingName);
+TEST_P(TestCgmInput, inspectsTheSameItemUntilItIsRead)
+{
+    saveMessage();
+    ASSERT_EQ(GERROR_NONE, open());
+
+    Ggksmit first{};
+    Ggksmit next{};
+    ASSERT_EQ(GERROR_NONE, ggetgksm(source, &first));
+    ASSERT_EQ(GERROR_NONE, ggetgksm(source, &next));
+
+    EXPECT_EQ(5, first.type);
+    EXPECT_EQ(3, first.length);
+    EXPECT_EQ(first.type, next.type);
+    EXPECT_EQ(first.length, next.length);
+}
+
+TEST_P(TestCgmInput, consumesAShortReadAndKeepsTheRequestedPrefix)
+{
+    saveMessage();
+    ASSERT_EQ(GERROR_NONE, open());
+    Gchar prefix[2]{};
+
+    ASSERT_EQ(GERROR_NONE, greadgksm(source, 2, prefix));
+    Ggksmit next{};
+    ASSERT_EQ(GERROR_NONE, ggetgksm(source, &next));
+
+    EXPECT_EQ("ab", std::string(prefix, 2));
+    EXPECT_EQ(0, next.type);
+}
+
+TEST_P(TestCgmInput, readsTheWholePayload)
+{
+    saveMessage();
+    ASSERT_EQ(GERROR_NONE, open());
+    Gchar message[3]{};
+
+    ASSERT_EQ(GERROR_NONE, greadgksm(source, 3, message));
+
+    EXPECT_EQ("abc", std::string(message, 3));
+}
+
+TEST_P(TestCgmInput, consumesOneEndItemAfterASkip)
+{
+    saveMessage();
+    ASSERT_EQ(GERROR_NONE, open());
+
+    ASSERT_EQ(GERROR_NONE, greadgksm(source, 0, nullptr));
+    Ggksmit end{};
+    ASSERT_EQ(GERROR_NONE, ggetgksm(source, &end));
+    ASSERT_EQ(GERROR_NONE, greadgksm(source, 0, nullptr));
+
+    EXPECT_EQ(0, end.type);
+    EXPECT_EQ(0, end.length);
+    EXPECT_EQ(GERROR_NO_MORE_ITEMS, ggetgksm(source, &end));
+}
+
+TEST_P(TestCgmInput, leavesGksOperatingStateUndisturbedDuringReading)
+{
+    saveMessage();
+    ASSERT_EQ(GERROR_NONE, open());
+
+    Ggksmit item{};
+    ASSERT_EQ(GERROR_NONE, ggetgksm(source, &item));
+    ASSERT_EQ(GERROR_NONE, greadgksm(source, 0, nullptr));
+
+    Gopst operatingState{};
+    ASSERT_EQ(GERROR_NONE, ginqopst(&operatingState));
+    EXPECT_EQ(GWSOP, operatingState);
+}
 } // namespace
