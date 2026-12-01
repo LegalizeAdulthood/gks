@@ -7464,6 +7464,131 @@ Gint forActiveWorkstations(const Operation &apply)
     return GERROR_NONE;
 }
 
+template<typename Visit>
+void visitMetafileColors(const RetainedPrimitive &primitive, const Visit &visit)
+{
+    if (const gks::CellArray *array = std::get_if<gks::CellArray>(&primitive))
+    {
+        for (Gint index : array->colors) { visit(index); }
+        return;
+    }
+    if (const gks::FillArea *fill = std::get_if<gks::FillArea>(&primitive))
+    {
+        if (fill->indexedPattern)
+        {
+            for (Gint index : fill->indexedPattern->colors) { visit(index); }
+        }
+    }
+    std::visit([&](const auto &value)
+    {
+        if constexpr (!std::is_same_v<std::decay_t<decltype(value)>, gks::CellArray>)
+        {
+            visit(value.colorIndex);
+        }
+    }, primitive);
+}
+
+void remapMetafileColors(RetainedPrimitive &primitive, const std::vector<Gint> &indices)
+{
+    std::visit([&](auto &value)
+    {
+        using Primitive = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<Primitive, gks::CellArray>)
+        {
+            for (Gint &color : value.colors) { color = indices[color]; }
+        }
+        else
+        {
+            value.colorIndex = indices[value.colorIndex];
+            if constexpr (std::is_same_v<Primitive, gks::FillArea>)
+            {
+                if (value.indexedPattern)
+                {
+                    std::shared_ptr<gks::IndexedPattern> pattern =
+                        std::make_shared<gks::IndexedPattern>(*value.indexedPattern);
+                    for (Gint &color : pattern->colors) { color = indices[color]; }
+                    value.indexedPattern = std::move(pattern);
+                }
+            }
+        }
+    }, primitive);
+}
+
+struct ReplayColor
+{
+    Gint index;
+    Gcobundl requested;
+};
+
+double colorDistance(Gcobundl first, Gcobundl second)
+{
+    const double r = first.red - second.red;
+    const double g = first.green - second.green;
+    const double b = first.blue - second.blue;
+    return r * r + g * g + b * b;
+}
+
+std::vector<Gint> stageReplayColors(const GWSState &state, const std::vector<Gcobundl> &source,
+    std::vector<ReplayColor> &changes)
+{
+    const WorkstationType &type = *findWorkstationType(state.type);
+    const auto realize = [&](Gint index, const Gcobundl &color)
+    {
+        if (type.realizeOpenColor)
+        {
+            return type.realizeOpenColor(*state.backend, index, color);
+        }
+        return type.realizeColor ? type.realizeColor(color) : color;
+    };
+    std::vector<bool> occupied(state.colorCount, false);
+    std::vector<Gcobundl> palette;
+    palette.reserve(state.colorCount);
+    for (Gint i = 0; i < state.colorCount; ++i)
+    {
+        palette.push_back(realize(i, state.colorTable[i]));
+    }
+    for (const PictureEntry &entry : state.primitives)
+    {
+        visitMetafileColors(entry.primitive, [&](Gint index)
+        {
+            if (index >= 0 && index < state.colorCount)
+            {
+                occupied[index] = true;
+            }
+        });
+    }
+    std::vector<Gint> indices;
+    indices.reserve(source.size());
+    for (const Gcobundl &color : source)
+    {
+        Gint best = 0;
+        Gint free = -1;
+        double distance = colorDistance(color, palette.front());
+        for (Gint i = 1; i < state.colorCount; ++i)
+        {
+            const double candidate = colorDistance(color, palette[i]);
+            if (candidate < distance)
+            {
+                best = i;
+                distance = candidate;
+            }
+            if (!occupied[i] && free < 0)
+            {
+                free = i;
+            }
+        }
+        if (free >= 0 && colorDistance(color, realize(free, color)) < distance)
+        {
+            best = free;
+            palette[best] = realize(best, color);
+            changes.push_back({best, color});
+        }
+        occupied[best] = true;
+        indices.push_back(best);
+    }
+    return indices;
+}
+
 Gint interpretPrimitive(MetafileItem type, std::string_view payload)
 {
     const std::optional<gks::MetafilePrimitive> primitive = gks::decodeMetafilePrimitive(type, payload);
@@ -7476,7 +7601,21 @@ Gint interpretPrimitive(MetafileItem type, std::string_view payload)
         return reportError(GERROR_NOT_STATE_WSAC_SGOP, GFN_INTERPRET_METAFILE_ITEM, g_errFile);
     }
 
+    if (!primitive->colors.empty())
+    {
+        bool valid = true;
+        visitMetafileColors(primitive->value, [&](Gint index)
+        {
+            valid = valid && index >= 0 && static_cast<std::size_t>(index) < primitive->colors.size();
+        });
+        if (!valid)
+        {
+            return invalidMetafileData();
+        }
+    }
+
     // Stage each copy before publishing any part of this item.
+    std::vector<std::vector<ReplayColor>> changes(g_gksState.numActiveWs);
     std::vector<PictureEntry> copies;
     copies.reserve(g_gksState.numActiveWs);
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
@@ -7487,7 +7626,14 @@ Gint interpretPrimitive(MetafileItem type, std::string_view payload)
                 primitive->pickIdentifier});
         if (!entry.binding && !isWiss(state))
         {
-            std::visit([&](auto &value) { limitMetafileColors(value, state.colorCount); }, entry.primitive);
+            if (primitive->colors.empty())
+            {
+                std::visit([&](auto &value) { limitMetafileColors(value, state.colorCount); }, entry.primitive);
+            }
+            else
+            {
+                remapMetafileColors(entry.primitive, stageReplayColors(state, primitive->colors, changes[i]));
+            }
         }
         state.primitives.reserve(state.primitives.size() + 1);
     }
@@ -7496,6 +7642,16 @@ Gint interpretPrimitive(MetafileItem type, std::string_view payload)
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
         if (!isWiss(state) || g_openSegment)
         {
+            for (const ReplayColor &change : changes[i])
+            {
+                state.colorTable[change.index] = change.requested;
+                state.backend->setColor(change.index, change.requested);
+                if (!recordMetafile(state, MetafileItem::Color, change.index, change.requested.red,
+                        change.requested.green, change.requested.blue))
+                {
+                    return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_INTERPRET_METAFILE_ITEM, g_errFile);
+                }
+            }
             state.primitives.push_back(std::move(copies[i]));
             drawSubmittedEntry(state);
         }

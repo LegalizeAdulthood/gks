@@ -472,9 +472,10 @@ bool gks::metafileAtEnd(std::istream &input)
     return input.eof();
 }
 
-bool gks::writeMetafilePrimitive(Workstation &workstation, const RetainedPrimitive &primitive,
+gks::MetafileItemData gks::encodeMetafilePrimitive(const RetainedPrimitive &primitive,
     const std::optional<PrimitiveBinding> &binding,
-    const std::optional<PrimitiveTransform> &placement, Gint pickIdentifier)
+    const std::optional<PrimitiveTransform> &placement, Gint pickIdentifier,
+    const std::vector<Gcobundl> &colors)
 {
     std::ostringstream payload = metafilePayload();
     if (pickIdentifier != 0)
@@ -500,10 +501,26 @@ bool gks::writeMetafilePrimitive(Workstation &workstation, const RetainedPrimiti
             payload << binding->aspects.*field << ' ';
         }
     }
+    if (!colors.empty())
+    {
+        payload << "C " << colors.size() << ' ';
+        for (const Gcobundl &color : colors)
+        {
+            payload << color.red << ' ' << color.green << ' ' << color.blue << ' ';
+        }
+    }
     const MetafileItem type = std::visit([&](const auto &value) {
         return writePrimitive(payload, value);
     }, primitive);
-    return workstation.writeMetafileItem(static_cast<Gint>(type), payload.str());
+    return {type, payload.str()};
+}
+
+bool gks::writeMetafilePrimitive(Workstation &workstation, const RetainedPrimitive &primitive,
+    const std::optional<PrimitiveBinding> &binding,
+    const std::optional<PrimitiveTransform> &placement, Gint pickIdentifier)
+{
+    const MetafileItemData item = encodeMetafilePrimitive(primitive, binding, placement, pickIdentifier);
+    return workstation.writeMetafileItem(static_cast<Gint>(item.type), item.payload);
 }
 
 std::optional<gks::IndexedPattern> gks::readMetafilePattern(std::istream &input, std::size_t limit)
@@ -585,13 +602,34 @@ std::optional<gks::MetafilePrimitive> gks::decodeMetafilePrimitive(
             }
             binding->aspects.*field = static_cast<Gasf>(flag);
         }
+        input >> std::ws;
+    }
+    std::vector<Gcobundl> colors;
+    if (input.peek() == 'C')
+    {
+        input.get();
+        std::size_t count = 0;
+        const auto component = [](Gfloat value) { return value >= 0 && value <= 1; };
+        if (binding || !(input >> count) || count == 0 || count > data.size() || count > 65536)
+        {
+            return std::nullopt;
+        }
+        colors.resize(count);
+        for (Gcobundl &color : colors)
+        {
+            if (!(input >> color.red >> color.green >> color.blue)
+                || !component(color.red) || !component(color.green) || !component(color.blue))
+            {
+                return std::nullopt;
+            }
+        }
     }
     std::optional<RetainedPrimitive> primitive = readMetafilePrimitive(type, input, data.size());
     if (!primitive)
     {
         return std::nullopt;
     }
-    return MetafilePrimitive{std::move(*primitive), binding, placement, pickIdentifier};
+    return MetafilePrimitive{std::move(*primitive), binding, placement, pickIdentifier, std::move(colors)};
 }
 
 std::unique_ptr<gks::Workstation> gks::openMetafileInput(const Gconn *connection)

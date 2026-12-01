@@ -59,7 +59,19 @@ struct MetafilePrimitive
     std::optional<PrimitiveBinding> binding;
     std::optional<PrimitiveTransform> placement;
     Gint pickIdentifier = 0;
+    std::vector<Gcobundl> colors;
 };
+
+struct MetafileItemData
+{
+    MetafileItem type;
+    std::string payload;
+};
+
+MetafileItemData encodeMetafilePrimitive(const RetainedPrimitive &primitive,
+    const std::optional<PrimitiveBinding> &binding,
+    const std::optional<PrimitiveTransform> &placement, Gint pickIdentifier,
+    const std::vector<Gcobundl> &colors = {});
 
 bool writeMetafilePrimitive(Workstation &workstation, const RetainedPrimitive &primitive,
     const std::optional<PrimitiveBinding> &binding,

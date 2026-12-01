@@ -3,6 +3,7 @@
 #include <gks/cgm_input.h>
 #include <gks/gks.h>
 #include <gks/gkserror.h>
+#include <gks/metafile.h>
 
 #include <TestGKSOpen.h>
 
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <string>
 #include <sstream>
@@ -69,6 +71,33 @@ TEST_P(TestCgmReader, rejectsATruncatedMetafile)
 
 INSTANTIATE_TEST_SUITE_P(Encodings, TestCgmReader,
     testing::Values(cgm::Encoding::Binary, cgm::Encoding::ClearText), encodingName);
+class CgmRecording : public gks::Workstation
+{
+public:
+    void polyline(const std::vector<Gpoint> &points, const Gtran &transform, Gint type,
+        Gint index, Gfloat width, const Glimit *clip) override
+    {
+        lines.push_back({points, type, index, width, clip ? std::optional<Glimit>(*clip) : std::nullopt});
+        transforms.push_back(transform);
+    }
+
+    void setColor(Gint index, const Gcobundl &color) override
+    {
+        palette[index] = color;
+    }
+
+    bool clear([[maybe_unused]] Gclrflag flag) override
+    {
+        ++clears;
+        return true;
+    }
+
+    std::vector<gks::RetainedPolyline> lines;
+    std::vector<Gtran> transforms;
+    std::map<Gint, Gcobundl> palette;
+    int clears = 0;
+};
+
 class TestCgmInput : public TestGKSOpen, public testing::WithParamInterface<cgm::Encoding>
 {
 protected:
@@ -82,6 +111,11 @@ protected:
 
     void TearDown() override
     {
+        for (Gint id : outputs)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(id));
+            EXPECT_EQ(GERROR_NONE, gclosews(id));
+        }
         if (opened)
         {
             EXPECT_EQ(GERROR_NONE, gclosews(source));
@@ -117,10 +151,47 @@ protected:
         return status;
     }
 
+    CgmRecording *record(Gint id = 43, Gwstype type = GWSTYPE_TEK4105)
+    {
+        CgmRecording *capture = nullptr;
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection)
+        {
+            std::unique_ptr<CgmRecording> recording = std::make_unique<CgmRecording>();
+            capture = recording.get();
+            return recording;
+        });
+        const Gint status = gopenws(id, "cgm-recording", type);
+        gks::setWorkstationFactoryForTest({});
+        EXPECT_EQ(GERROR_NONE, status);
+        if (status != GERROR_NONE)
+        {
+            return nullptr;
+        }
+        EXPECT_EQ(GERROR_NONE, gactivatews(id));
+        outputs.push_back(id);
+        return capture;
+    }
+
+    Gint replayOne()
+    {
+        Ggksmit item{};
+        if (const Gint status = ggetgksm(source, &item))
+        {
+            return status;
+        }
+        std::string payload(static_cast<std::size_t>(item.length), '\0');
+        if (const Gint status = greadgksm(source, item.length, payload.data()))
+        {
+            return status;
+        }
+        return ginterpret(&item, payload.data());
+    }
+
     static constexpr Gint source = 42;
     cgm_test::Metafile file{GetParam()};
     std::string path;
     bool opened = false;
+    std::vector<Gint> outputs;
 };
 
 TEST_P(TestCgmInput, registersAMetafileInputCategory)
@@ -367,5 +438,44 @@ TEST(TestCgmCoordinates, normalizesClipCornersIndependentlyOfAxisDirection)
     EXPECT_FLOAT_EQ(0.75f, bounds->xmax);
     EXPECT_FLOAT_EQ(0.2f, bounds->ymin);
     EXPECT_FLOAT_EQ(0.4f, bounds->ymax);
+}
+TEST_P(TestCgmInput, appliesThePictureBackgroundAsAColorItem)
+{
+    cgm_test::Metafile picture(GetParam(), false);
+    picture.begin();
+    picture.add(2, 7, "BackColr 64 128 0", {64, 128, 0});
+    picture.body();
+    save(picture.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const destination = record();
+    ASSERT_NE(nullptr, destination);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, destination->palette.count(0));
+    EXPECT_FLOAT_EQ(64.0f / 255, destination->palette.at(0).red);
+}
+
+TEST_P(TestCgmInput, preservesColorsOfPriorMarksWhenAnIndexIsRedefined)
+{
+    CgmRecording *const destination = record();
+    ASSERT_NE(nullptr, destination);
+    const gks::RetainedPolyline primitive{{{0, 0}, {1, 1}}, GLN_SOLID, 0, 1, {}};
+    const gks::MetafileItemData red = gks::encodeMetafilePrimitive(primitive, {}, {}, 0, {{1, 0, 0}});
+    const gks::MetafileItemData blue = gks::encodeMetafilePrimitive(primitive, {}, {}, 0, {{0, 0, 1}});
+
+    const Ggksmit redItem{static_cast<Gint>(red.type), static_cast<Gint>(red.payload.size())};
+    const Ggksmit blueItem{static_cast<Gint>(blue.type), static_cast<Gint>(blue.payload.size())};
+    ASSERT_EQ(GERROR_NONE, ginterpret(&redItem, red.payload.data()));
+    ASSERT_EQ(GERROR_NONE, ginterpret(&blueItem, blue.payload.data()));
+
+    ASSERT_EQ(2u, destination->lines.size());
+    const Gint first = destination->lines[0].colorIndex;
+    const Gint second = destination->lines[1].colorIndex;
+    EXPECT_NE(first, second);
+    Gcobundl original{};
+    ASSERT_EQ(GERROR_NONE, ginqcolorrep(43, first, &original));
+    EXPECT_FLOAT_EQ(1, original.red);
+    EXPECT_FLOAT_EQ(0, original.blue);
 }
 } // namespace
