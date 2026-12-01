@@ -509,6 +509,12 @@ gks::MetafileItemData gks::encodeMetafilePrimitive(const RetainedPrimitive &prim
             payload << color.red << ' ' << color.green << ' ' << color.blue << ' ';
         }
     }
+    const RetainedPolyline *line = std::get_if<RetainedPolyline>(&primitive);
+    const RetainedPolymarker *markers = std::get_if<RetainedPolymarker>(&primitive);
+    if ((line && line->widthInNdc) || (markers && markers->sizeInNdc))
+    {
+        payload << "S ";
+    }
     const MetafileItem type = std::visit([&](const auto &value) {
         return writePrimitive(payload, value);
     }, primitive);
@@ -624,10 +630,31 @@ std::optional<gks::MetafilePrimitive> gks::decodeMetafilePrimitive(
             }
         }
     }
+    input >> std::ws;
+    const bool absoluteSize = input.peek() == 'S';
+    if (absoluteSize)
+    {
+        input.get();
+        if (type != MetafileItem::Polyline && type != MetafileItem::Polymarker)
+        {
+            return std::nullopt;
+        }
+    }
     std::optional<RetainedPrimitive> primitive = readMetafilePrimitive(type, input, data.size());
     if (!primitive)
     {
         return std::nullopt;
+    }
+    if (absoluteSize)
+    {
+        if (RetainedPolyline *line = std::get_if<RetainedPolyline>(&*primitive))
+        {
+            line->widthInNdc = true;
+        }
+        else
+        {
+            std::get<RetainedPolymarker>(*primitive).sizeInNdc = true;
+        }
     }
     return MetafilePrimitive{std::move(*primitive), binding, placement, pickIdentifier, std::move(colors)};
 }

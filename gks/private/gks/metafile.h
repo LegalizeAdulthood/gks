@@ -27,6 +27,7 @@ struct RetainedPolyline
     Gint colorIndex;
     Gfloat widthScale;
     std::optional<Glimit> clip;
+    bool widthInNdc = false;
 };
 
 struct RetainedPolymarker
@@ -37,6 +38,7 @@ struct RetainedPolymarker
     Gfloat size;
     Gint colorIndex;
     Gpoint markerUp{0, 1};
+    bool sizeInNdc = false;
 };
 
 using RetainedPrimitive =

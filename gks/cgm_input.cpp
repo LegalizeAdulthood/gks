@@ -5,6 +5,7 @@
 #include <cgm/reader.h>
 
 #include <algorithm>
+#include <deque>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -14,6 +15,48 @@
 namespace
 {
 constexpr std::size_t maxItemBytes = 16 * 1024 * 1024;
+constexpr std::size_t maxPoints = 262144;
+
+template<typename Number>
+double numeric(const Number &number)
+{
+    return std::visit([](const auto &value) -> double
+    {
+        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, cgm::FixedPointReal>)
+        {
+            return value.whole + std::ldexp(static_cast<double>(value.fraction), -32);
+        }
+        else
+        {
+            return static_cast<double>(value);
+        }
+    }, number);
+}
+
+struct Stroke
+{
+    std::int64_t type = 1;
+    cgm::AttributeSize size{cgm::SizeAttribute::LineWidth, cgm::SpecificationMode::Scaled, 1.0};
+    cgm::ColorValue color = cgm::ColorIndex{1};
+};
+
+struct StrokeState
+{
+    Stroke individual;
+    std::int64_t index = 1;
+    std::map<std::int64_t, Stroke> bundles;
+    std::array<bool, 3> bundled{};
+
+    Stroke realized() const
+    {
+        const auto found = bundles.find(index);
+        const Stroke fallback{};
+        const Stroke &bundle = found == bundles.end() ? fallback : found->second;
+        return {bundled[0] ? bundle.type : individual.type,
+            bundled[1] ? bundle.size : individual.size,
+            bundled[2] ? bundle.color : individual.color};
+    }
+};
 
 GError classify(cgm::ReadErrorKind kind)
 {
@@ -73,6 +116,155 @@ public:
 
 private:
     using Item = gks::MetafileItemData;
+
+    GError queue(Item item)
+    {
+        if (item.payload.size() > maxItemBytes - queuedBytes)
+        {
+            return GERROR_GKS_STORAGE_OVERFLOW;
+        }
+        queuedBytes += item.payload.size();
+        queued.push_back(std::move(item));
+        return GERROR_NONE;
+    }
+
+    bool takeQueued()
+    {
+        if (queued.empty())
+        {
+            return false;
+        }
+        queuedBytes -= queued.front().payload.size();
+        pending = std::move(queued.front());
+        queued.pop_front();
+        return true;
+    }
+
+    std::optional<Glimit> clip() const { return clippingEnabled ? rectangle : std::nullopt; }
+
+    bool clippedOut() const
+    {
+        return clippingEnabled && rectangle
+            && (rectangle->xmin >= rectangle->xmax || rectangle->ymin >= rectangle->ymax);
+    }
+
+    std::optional<Gcobundl> mappedColor(const cgm::ColorValue &color) const
+    {
+        const cgm::ColorIndex *index = std::get_if<cgm::ColorIndex>(&color);
+        if (!index)
+        {
+            return std::nullopt;
+        }
+        const auto found = palette.find(index->value);
+        if (found != palette.end())
+        {
+            return found->second;
+        }
+        if (index->value == 0)
+        {
+            return backgroundColor.value_or(Gcobundl{1, 1, 1});
+        }
+        return Gcobundl{0, 0, 0};
+    }
+
+    std::optional<Gfloat> strokeSize(const cgm::AttributeSize &size) const
+    {
+        const double value = numeric(size.value);
+        const double realized = size.mode == cgm::SpecificationMode::Absolute ? value * coordinates.scale() : value;
+        return realized >= 0 && realized <= std::numeric_limits<Gfloat>::max()
+            ? std::optional<Gfloat>(static_cast<Gfloat>(realized)) : std::nullopt;
+    }
+
+    GError emitLines(const std::vector<cgm::Point<std::int64_t>> &points, bool disjoint)
+    {
+        if (points.size() < 2 || (disjoint && points.size() % 2 != 0))
+        {
+            return GERROR_INVALID_ITEM;
+        }
+        if (points.size() > maxPoints)
+        {
+            return GERROR_GKS_STORAGE_OVERFLOW;
+        }
+        if (clippedOut())
+        {
+            return GERROR_NONE;
+        }
+        const Stroke stroke = line.realized();
+        const std::optional<Gfloat> width = strokeSize(stroke.size);
+        const std::optional<Gcobundl> color = mappedColor(stroke.color);
+        if (stroke.type < 1 || stroke.type > 4 || !width || !color
+            || (stroke.size.mode != cgm::SpecificationMode::Absolute
+                && stroke.size.mode != cgm::SpecificationMode::Scaled))
+        {
+            return GERROR_CANT_INTERPRET_ITEM;
+        }
+        const std::size_t count = disjoint ? 2 : points.size();
+        for (std::size_t start = 0; start < points.size(); start += count)
+        {
+            gks::RetainedPolyline path{{}, static_cast<Gint>(stroke.type), 0, *width, clip(),
+                stroke.size.mode == cgm::SpecificationMode::Absolute};
+            path.points.reserve(count);
+            for (std::size_t i = start; i < start + count; ++i)
+            {
+                path.points.push_back(coordinates.map(points[i]));
+            }
+            if (const GError status = queue(gks::encodeMetafilePrimitive(path, {}, {}, 0, {*color})))
+            {
+                return status;
+            }
+        }
+        return GERROR_NONE;
+    }
+
+    void applyLineAttributes(const cgm::Element &element)
+    {
+        if (const cgm::TypeAttribute *value = std::get_if<cgm::TypeAttribute>(&element))
+        {
+            if (value->kind == cgm::TypeAttributeKind::Line) { line.individual.type = value->value; }
+        }
+        else if (const cgm::AttributeSize *size = std::get_if<cgm::AttributeSize>(&element))
+        {
+            if (size->attribute == cgm::SizeAttribute::LineWidth) { line.individual.size = *size; }
+        }
+        else if (const cgm::ColorAttribute *value = std::get_if<cgm::ColorAttribute>(&element))
+        {
+            if (value->kind == cgm::ColorAttributeKind::Line) { line.individual.color = value->value; }
+        }
+        else if (const cgm::BundleIndex *bundle = std::get_if<cgm::BundleIndex>(&element))
+        {
+            if (bundle->kind == cgm::BundleKind::Line) { line.index = bundle->index; }
+        }
+        else if (const cgm::LineRepresentation *rep = std::get_if<cgm::LineRepresentation>(&element))
+        {
+            line.bundles[rep->index] = {rep->type, rep->width, rep->color};
+        }
+        else if (const cgm::AspectSourceFlags *flags = std::get_if<cgm::AspectSourceFlags>(&element))
+        {
+            for (const cgm::AspectSourceFlag &flag : flags->flags)
+            {
+                const int index = static_cast<int>(flag.aspect) - static_cast<int>(cgm::Aspect::LineType);
+                if (index >= 0 && index < 3)
+                {
+                    line.bundled[index] = flag.source == cgm::AspectSource::Bundled;
+                }
+            }
+        }
+    }
+
+    GError translateLine(const cgm::Element &element)
+    {
+        if (const cgm::IntegerPolyline *path = std::get_if<cgm::IntegerPolyline>(&element))
+        {
+            return emitLines(path->points, false);
+        }
+        if (const cgm::DisjointPolyline *path = std::get_if<cgm::DisjointPolyline>(&element))
+        {
+            const auto *points = std::get_if<std::vector<cgm::Point<std::int64_t>>>(&path->points);
+            return points ? emitLines(*points, true) : GERROR_CANT_INTERPRET_ITEM;
+        }
+        applyLineAttributes(element);
+        return GERROR_NONE;
+    }
 
     Gcobundl rgb(const cgm::DirectColor &color) const
     {
@@ -138,6 +330,7 @@ private:
         else if (std::holds_alternative<cgm::BeginPicture>(element))
         {
             coordinates = {};
+            line = {};
             palette.clear();
             backgroundColor.reset();
             rectangle.reset();
@@ -146,6 +339,7 @@ private:
             {
                 for (const cgm::Element &value : defaults->elements)
                 {
+                    applyLineAttributes(value);
                     if (applyColor(value))
                     {
                         continue;
@@ -219,6 +413,10 @@ private:
             nextControl.reset();
             return GERROR_NONE;
         }
+        if (takeQueued())
+        {
+            return GERROR_NONE;
+        }
         try
         {
             while (const std::optional<cgm::Element> element = reader->next())
@@ -255,6 +453,15 @@ private:
                 {
                     return GERROR_NONE;
                 }
+                if (const GError status = translateLine(*element))
+                {
+                    failure = status;
+                    return failure;
+                }
+                if (takeQueued())
+                {
+                    return GERROR_NONE;
+                }
                 if (std::holds_alternative<cgm::EscapeRecord>(*element))
                 {
                     failure = GERROR_CANT_INTERPRET_ITEM;
@@ -286,6 +493,9 @@ private:
     std::unique_ptr<cgm::MetafileReader> reader;
     std::optional<Item> pending;
     std::optional<Item> nextControl;
+    std::deque<Item> queued;
+    std::size_t queuedBytes = 0;
+    StrokeState line;
     std::optional<Gcobundl> backgroundColor;
     std::map<std::uint32_t, Gcobundl> palette;
     cgm::DirectColor colorMinimum{0, 0, 0};

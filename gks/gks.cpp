@@ -2939,8 +2939,10 @@ namespace
 void drawPrimitive(gks::Workstation &backend, const RetainedPolyline &line,
     const Gtran &transform)
 {
+    const Gfloat width = line.widthInNdc
+        ? line.widthScale * gks::workstationScale(transform) : line.widthScale;
     backend.polyline(line.points, transform, line.lineType, line.colorIndex,
-        line.widthScale, line.clip ? &*line.clip : nullptr);
+        width, line.clip ? &*line.clip : nullptr);
 }
 
 void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
@@ -2953,8 +2955,8 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
     }
 
     const Gfloat nominalRadius = markers.type == GMK_DOT ? 0.5f : gks::nominalMarkerRadius;
-    const Gfloat deviceRadius = std::max(1.0f,
-        std::min(gks::maxMarkerRadius, nominalRadius * markers.size));
+    const Gfloat deviceRadius = std::max(1.0f, std::min(gks::maxMarkerRadius,
+        markers.sizeInNdc ? markers.size * scale * 0.5f : nominalRadius * markers.size));
     const Gfloat radius = deviceRadius / scale;
     if (!std::isfinite(radius) || radius <= 0.0f)
     {
@@ -2976,7 +2978,7 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
     const Glimit *clip = markers.clip ? &*markers.clip : nullptr;
     for (std::size_t index = 0; index < markers.centers.size();)
     {
-        if (markers.type == GMK_DOT)
+        if (markers.type == GMK_DOT && !markers.sizeInNdc)
         {
             const std::size_t drawn = backend.drawDotBatch(markers.centers.data() + index,
                 markers.centers.size() - index, transform, clip, markers.colorIndex);
@@ -2988,7 +2990,8 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
         }
         const Gpoint &center = markers.centers[index++];
         if (!backend.drawOrientedMarker(center, transform, clip,
-                markers.type, markers.size, markers.colorIndex, deviceRadius, markers.markerUp))
+                markers.type, markers.sizeInNdc ? deviceRadius / nominalRadius : markers.size,
+                markers.colorIndex, deviceRadius, markers.markerUp))
         {
             gks::forEachMarkerStroke(center, markers.type, radius, submitStroke);
         }

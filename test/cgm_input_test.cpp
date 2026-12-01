@@ -478,4 +478,83 @@ TEST_P(TestCgmInput, preservesColorsOfPriorMarksWhenAnIndexIsRedefined)
     EXPECT_FLOAT_EQ(1, original.red);
     EXPECT_FLOAT_EQ(0, original.blue);
 }
+TEST_P(TestCgmInput, replaysAClippedPolylineWithScaledWidth)
+{
+    file.add(5, 2, "LineType 2", {0, 2});
+    file.add(5, 3, "LineWidth 2", {0, 2, 0, 0});
+    file.add(3, 5, "ClipRect 0,0 20000,25000", {0, 0, 0, 0, 78, 32, 97, 168});
+    file.add(4, 1, "Line 0,0 16384,16384", {0, 0, 0, 0, 64, 0, 64, 0});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->lines.size());
+    const gks::RetainedPolyline &line = target->lines.front();
+    EXPECT_EQ(GLN_DASHED, line.lineType);
+    EXPECT_FLOAT_EQ(2, line.widthScale);
+    EXPECT_NEAR(0.5, line.points.back().x, 0.0001);
+    ASSERT_TRUE(line.clip);
+    EXPECT_FLOAT_EQ(20000.0f / 32767, line.clip->xmax);
+}
+
+TEST_P(TestCgmInput, mapsAbsoluteWidthThroughTheDestinationViewport)
+{
+    cgm_test::Metafile picture(GetParam(), false);
+    picture.begin();
+    picture.add(2, 3, "LineWidthMode Abs", {0, 0});
+    picture.add(2, 6, "VDCExt 0,0 100,100", {0, 0, 0, 0, 0, 100, 0, 100});
+    picture.body();
+    picture.add(5, 3, "LineWidth 4", {0, 4});
+    picture.add(4, 1, "Line 0,0 50,50", {0, 0, 0, 0, 0, 50, 0, 50});
+    save(picture.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(43, &viewport));
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->lines.size());
+    EXPECT_FLOAT_EQ(4, target->lines.front().widthScale);
+}
+
+TEST_P(TestCgmInput, leavesDisjointPairsUnconnected)
+{
+    file.add(4, 2, "DisjtLine 0,0 100,100 200,200 300,300",
+        {0, 0, 0, 0, 0, 100, 0, 100, 0, 200, 0, 200, 1, 44, 1, 44});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(2u, target->lines.size());
+    EXPECT_EQ(2u, target->lines[0].points.size());
+    EXPECT_EQ(2u, target->lines[1].points.size());
+}
+
+TEST_P(TestCgmInput, usesIndexedColorAtTheTimeOfEachLine)
+{
+    file.add(5, 34, "ColrTable 2 255 0 0", {2, 255, 0, 0});
+    file.add(5, 4, "LineColr 2", {2});
+    file.add(4, 1, "Line 0,0 100,100", {0, 0, 0, 0, 0, 100, 0, 100});
+    file.add(5, 34, "ColrTable 2 0 0 255", {2, 0, 0, 255});
+    file.add(4, 1, "Line 100,100 200,200", {0, 100, 0, 100, 0, 200, 0, 200});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(2u, target->lines.size());
+    EXPECT_NE(target->lines[0].colorIndex, target->lines[1].colorIndex);
+}
 } // namespace
