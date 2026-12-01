@@ -3,9 +3,6 @@ project(cgm LANGUAGES CXX)
 
 # Use the upstream library sources without its test targets.
 add_subdirectory(lib)
-if(MSVC)
-    target_compile_options(cgm PRIVATE /bigobj)
-endif()
 set_property(TARGET cgm PROPERTY INTERFACE_INCLUDE_DIRECTORIES
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lib/include>"
     "$<INSTALL_INTERFACE:include>")
