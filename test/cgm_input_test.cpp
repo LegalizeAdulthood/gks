@@ -154,6 +154,7 @@ protected:
             EXPECT_EQ(GERROR_NONE, gclosews(source));
         }
         std::filesystem::remove(path);
+        std::filesystem::remove(path + ".replayed");
         TestGKSOpen::TearDown();
     }
 
@@ -868,5 +869,190 @@ TEST_P(TestCgmInput, realizesDirectColorAgainstItsComponentExtent)
     EXPECT_FLOAT_EQ(0.4f, realized.red);
     EXPECT_FLOAT_EQ(0.3f, realized.green);
     EXPECT_FLOAT_EQ(0.8f, realized.blue);
+}
+TEST_P(TestCgmInput, roundTripsMixedPrimitivesAcrossPictures)
+{
+    const Gwstype writer = binary() ? GWSTYPE_CGM_BINARY : GWSTYPE_CGM_CLEAR_TEXT;
+    Gpoint line[]{{0.125f, 0.25f}, {0.75f, 0.875f}};
+    Gpoint marker{0.5f, 0.5f};
+    Gpoint label{0.25f, 0.25f};
+    Gpoint triangle[]{{0.25f, 0.25f}, {0.5f, 0.75f}, {0.75f, 0.25f}};
+    Grect rectangle{{0.25f, 0.75f}, {0.75f, 0.25f}};
+    Gidim dimensions{2, 1};
+    Gint colors[]{1, 2};
+    Gtxfp courier{1, GP_STRING};
+    constexpr Gint output = 44;
+    ASSERT_EQ(GERROR_NONE, gopenws(output, path.c_str(), writer));
+    ASSERT_EQ(GERROR_NONE, gactivatews(output));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &marker));
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&courier));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.05f));
+    ASSERT_EQ(GERROR_NONE, gtext(&label, "A'B"));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gfillarea(3, triangle));
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+    ASSERT_EQ(GERROR_NONE, gclearws(output, GALWAYS));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(output));
+    ASSERT_EQ(GERROR_NONE, gclosews(output));
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    std::vector<Gint> itemTypes;
+    for (;;)
+    {
+        Ggksmit item{};
+        const Gint status = ggetgksm(source, &item);
+        if (status == GERROR_NO_MORE_ITEMS)
+        {
+            break;
+        }
+        ASSERT_EQ(GERROR_NONE, status);
+        ASSERT_LT(itemTypes.size(), 12u);
+        itemTypes.push_back(item.type);
+        ASSERT_EQ(GERROR_NONE, replayOne()) << "item type " << item.type;
+    }
+
+    const std::vector<Gint> expected{56, 11, 12, 13, 14, 15, 1, 56, 11, 0};
+    EXPECT_EQ(expected, itemTypes);
+    EXPECT_EQ(1, target->clears);
+    ASSERT_EQ(2u, target->lines.size());
+    EXPECT_NEAR(0.125f, target->lines.front().points.front().x, 0.0001f);
+    EXPECT_NEAR(0.875f, target->lines.back().points.back().y, 0.0001f);
+    EXPECT_EQ(1u, target->markers.size());
+    ASSERT_EQ(1u, target->labels.size());
+    EXPECT_EQ("A'B", target->labels.front().string);
+    ASSERT_EQ(1u, target->fills.size());
+    EXPECT_EQ(GSOLID, target->fills.front().interior);
+    ASSERT_EQ(1u, target->arrays.size());
+    EXPECT_NE(target->arrays.front().colorAt(0, 0), target->arrays.front().colorAt(1, 0));
+}
+
+TEST_P(TestCgmInput, reportsAnUntranslatedDrawingPrimitive)
+{
+    file.add(4, 12, "Circle 100,100 20", {0, 100, 0, 100, 0, 20});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    Ggksmit item{};
+
+    const Gint status = ggetgksm(source, &item);
+
+    EXPECT_EQ(GERROR_CANT_INTERPRET_ITEM, status);
+}
+
+TEST_P(TestCgmInput, canInterpretACopiedItemAfterClosingItsSource)
+{
+    file.add(4, 1, "Line 0,0 100,100", {0, 0, 0, 0, 0, 100, 0, 100});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+    Ggksmit item{};
+    ASSERT_EQ(GERROR_NONE, ggetgksm(source, &item));
+    std::string data(static_cast<std::size_t>(item.length), '\0');
+    ASSERT_EQ(GERROR_NONE, greadgksm(source, item.length, data.data()));
+    ASSERT_EQ(GERROR_NONE, gclosews(source));
+    opened = false;
+
+    const Gint status = ginterpret(&item, data.data());
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(1u, target->lines.size());
+    EXPECT_FLOAT_EQ(100.0f / 32767, target->lines.front().points.back().x);
+}
+TEST_P(TestCgmInput, canReplayAnIndependentFixtureIntoAFileWorkstation)
+{
+    file.add(4, 1, "Line 0,0 16384,16384", {0, 0, 0, 0, 64, 0, 64, 0});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    const std::string replayedPath = path + ".replayed";
+    const Gwstype writer = binary() ? GWSTYPE_CGM_CLEAR_TEXT : GWSTYPE_CGM_BINARY;
+    constexpr Gint output = 44;
+    ASSERT_EQ(GERROR_NONE, gopenws(output, replayedPath.c_str(), writer));
+    ASSERT_EQ(GERROR_NONE, gactivatews(output));
+    outputs.push_back(output);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(output));
+    ASSERT_EQ(GERROR_NONE, gclosews(output));
+    outputs.pop_back();
+
+    std::ifstream stream(replayedPath, std::ios::binary);
+    const std::unique_ptr<cgm::MetafileReader> reader = cgm::createReader(stream,
+        binary() ? cgm::Encoding::ClearText : cgm::Encoding::Binary);
+    std::optional<cgm::Element> element;
+    do
+    {
+        element = reader->next();
+    } while (element && !std::holds_alternative<cgm::IntegerPolyline>(*element));
+    ASSERT_TRUE(element.has_value());
+    const cgm::IntegerPolyline &drawn = std::get<cgm::IntegerPolyline>(*element);
+    ASSERT_EQ(2u, drawn.points.size());
+    EXPECT_EQ(16384, drawn.points.back().x);
+    EXPECT_EQ(16384, drawn.points.back().y);
+}
+TEST_P(TestCgmInput, selectsAnExplicitPolylineBundleForBundledAspects)
+{
+    cgm_test::Metafile picture(GetParam(), false, 2);
+    picture.begin();
+    picture.add(2, 11, "LineRep 2 2 3 1", {0, 2, 0, 2, 0, 3, 0, 0, 1});
+    picture.body();
+    picture.add(5, 1, "LineIndex 2", {0, 2});
+    picture.add(5, 2, "LineType 1", {0, 1});
+    picture.add(5, 35, "ASF LineType Bundled, LineWidth Bundled", {0, 0, 0, 1, 0, 1, 0, 1});
+    picture.add(4, 1, "Line 0,0 100,100", {0, 0, 0, 0, 0, 100, 0, 100});
+    save(picture.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->lines.size());
+    EXPECT_EQ(GLN_DASHED, target->lines[0].lineType);
+    EXPECT_FLOAT_EQ(3, target->lines[0].widthScale);
+}
+TEST_P(TestCgmInput, preservesTextLayoutAttributes)
+{
+    file.add(5, 12, "CharExpan 1.5", {0, 1, 128, 0});
+    file.add(5, 13, "CharSpace .25", {0, 0, 64, 0});
+    file.add(5, 17, "TextPath Up", {0, 2});
+    file.add(5, 18, "TextAlign Ctr Half 0 0", {0, 2, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0});
+    file.add(4, 4, "Text 100,200 Final 'A'", {0, 100, 0, 200, 0, 1, 1, 'A'});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->labels.size());
+    const gks::Text &label = target->labels.front();
+    EXPECT_EQ(GTP_UP, label.path);
+    EXPECT_EQ(GAH_CENTER, label.alignment.hor);
+    EXPECT_EQ(GAV_HALF, label.alignment.ver);
+    EXPECT_FLOAT_EQ(1.5, label.expansion);
+    EXPECT_FLOAT_EQ(0.25, label.spacing);
+}
+TEST_P(TestCgmInput, usesTheUnitSquareWhenRealVdcOmitsItsExtent)
+{
+    cgm_test::Metafile real(GetParam(), false);
+    real.add(1, 3, "VDCType Real", {0, 1});
+    real.begin();
+    real.body();
+    real.add(4, 1, "Line 0,0 .5,.75", {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 0, 0, 0, 192, 0});
+    save(real.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+    CgmRecording *const target = record();
+    ASSERT_NE(nullptr, target);
+
+    ASSERT_EQ(GERROR_NONE, replayOne());
+
+    ASSERT_EQ(1u, target->lines.size());
+    ASSERT_EQ(2u, target->lines.front().points.size());
+    EXPECT_FLOAT_EQ(0.5f, target->lines.front().points[1].x);
+    EXPECT_FLOAT_EQ(0.75f, target->lines.front().points[1].y);
 }
 } // namespace

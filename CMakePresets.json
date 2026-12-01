@@ -59,7 +59,7 @@
 
     {
       "name": "cgm",
-      "displayName": "Configure with CGM output",
+      "displayName": "Configure CGM workstations",
       "inherits": "default",
       "cacheVariables": {
         "VCPKG_MANIFEST_FEATURES": ""
@@ -91,7 +91,7 @@
 
     {
       "name": "cgm",
-      "displayName": "Build with CGM output",
+      "displayName": "Build CGM workstations",
       "inherits": "default",
       "configurePreset": "cgm"
     }
@@ -132,7 +132,7 @@
 
     {
       "name": "cgm",
-      "displayName": "Test with CGM output",
+      "displayName": "Test CGM workstations",
       "inherits": "default",
       "configurePreset": "cgm"
     }
@@ -199,7 +199,7 @@
 
     {
       "name": "cgm",
-      "displayName": "Configure, build and test with CGM output",
+      "displayName": "Configure, build and test CGM workstations",
       "steps": [
         {
           "type": "configure",

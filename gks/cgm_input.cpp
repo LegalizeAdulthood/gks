@@ -138,6 +138,49 @@ GError classify(cgm::ReadErrorKind kind)
     }
 }
 
+template<typename... Types>
+bool isElement(const cgm::Element &element)
+{
+    return (std::holds_alternative<Types>(element) || ...);
+}
+
+bool supportedElement(const cgm::Element &element)
+{
+    if (const cgm::TypeAttribute *type = std::get_if<cgm::TypeAttribute>(&element))
+    {
+        return type->kind != cgm::TypeAttributeKind::Edge;
+    }
+    if (const cgm::AttributeSize *size = std::get_if<cgm::AttributeSize>(&element))
+    {
+        return size->attribute != cgm::SizeAttribute::EdgeWidth;
+    }
+    if (const cgm::ColorAttribute *color = std::get_if<cgm::ColorAttribute>(&element))
+    {
+        return color->kind != cgm::ColorAttributeKind::Edge;
+    }
+    if (const cgm::BundleIndex *bundle = std::get_if<cgm::BundleIndex>(&element))
+    {
+        return bundle->kind != cgm::BundleKind::Edge;
+    }
+    return isElement<cgm::NoOp, cgm::MetafileVersion, cgm::MetafileDescription,
+        cgm::MetafileElementList, cgm::BeginPicture, cgm::BeginPictureBody, cgm::EndPicture,
+        cgm::IntegerPrecision, cgm::IndexPrecision, cgm::GeneralRealPrecision, cgm::VdcType,
+        cgm::VdcIntegerPrecision, cgm::VdcRealPrecision, cgm::VdcExtent, cgm::MaximumVdcExtent,
+        cgm::PictureDirectory, cgm::ClipRectangle, cgm::ClipIndicator, cgm::PictureScaling,
+        cgm::SizeSpecification, cgm::IntegerPolyline, cgm::RealPolyline, cgm::DisjointPolyline,
+        cgm::Polymarker, cgm::TextElement, cgm::AppendText, cgm::Polygon, cgm::CellArray,
+        cgm::CharacterHeight, cgm::CharacterOrientation, cgm::ColorPrecision, cgm::ColorIndexPrecision,
+        cgm::MaximumColorIndex, cgm::ColorValueExtent, cgm::ColorModel, cgm::ColorMode,
+        cgm::BackgroundColor, cgm::ColorTable, cgm::PatternTable, cgm::FillReferencePoint,
+        cgm::PatternSize, cgm::EdgeVisibility, cgm::InteriorStyle, cgm::HatchIndexAttribute,
+        cgm::PatternIndexAttribute, cgm::AspectSourceFlags, cgm::FontListDescriptor,
+        cgm::CharCodeAnnouncer, cgm::TextFontIndex, cgm::TextPrecision, cgm::TextPath,
+        cgm::CharacterExpansion, cgm::CharacterSpacing, cgm::TextAlignment,
+        cgm::LineRepresentation, cgm::MarkerRepresentation, cgm::TextRepresentation,
+        cgm::FillRepresentation, cgm::PickIdentifier, cgm::MetafileMessage,
+        cgm::ApplicationData, cgm::MetafileDefaultsReplacement>(element);
+}
+
 class CgmInput : public gks::Workstation
 {
 public:
@@ -927,9 +970,17 @@ private:
         {
             defaults = replacement->payload;
         }
+        else if (const cgm::VdcType *type = std::get_if<cgm::VdcType>(&element))
+        {
+            vdcType = *type;
+        }
         else if (std::holds_alternative<cgm::BeginPicture>(element))
         {
             coordinates = {};
+            if (vdcType == cgm::VdcType::Real)
+            {
+                coordinates.setExtent(cgm::RealVdcRectangle{{{0.0, 0.0}, {1.0, 1.0}}});
+            }
             line = {};
             marker = {};
             text = {};
@@ -942,6 +993,10 @@ private:
             {
                 for (const cgm::Element &value : defaults->elements)
                 {
+                    if (!supportedElement(value))
+                    {
+                        return GERROR_CANT_INTERPRET_ITEM;
+                    }
                     applyStrokeAttributes(value);
                     applyTextAttributes(value);
                     applyFillAttributes(value);
@@ -1054,6 +1109,11 @@ private:
                     pending = Item{gks::MetafileItem::Message, message->text};
                     return GERROR_NONE;
                 }
+                if (!supportedElement(*element))
+                {
+                    failure = GERROR_CANT_INTERPRET_ITEM;
+                    return failure;
+                }
                 if (applyColor(*element))
                 {
                     continue;
@@ -1085,11 +1145,6 @@ private:
                 if (takeQueued())
                 {
                     return GERROR_NONE;
-                }
-                if (std::holds_alternative<cgm::EscapeRecord>(*element))
-                {
-                    failure = GERROR_CANT_INTERPRET_ITEM;
-                    return failure;
                 }
             }
         }
@@ -1133,6 +1188,7 @@ private:
     std::optional<gks::CgmReadDiagnostic> readDiagnostic;
     GError failure = GERROR_NONE;
     gks::CgmCoordinates coordinates;
+    cgm::VdcType vdcType = cgm::VdcType::Integer;
     std::shared_ptr<const cgm::MetafileDefaultElements> defaults;
     std::optional<Glimit> rectangle;
     bool clippingEnabled = true;

@@ -440,5 +440,26 @@ close.
 The workstations use native lines, markers, Courier string text, filled
 polygons, indexed patterns, and cell arrays where the profile fits.
 Shared geometry covers long dashes, clipped markers, other text, wider
-hatches, and cell runs outside an intact rectangular grid. The GKS
-metafile item API continues to use the GKSM workstation types.
+hatches, and cell runs outside an intact rectangular grid.
+
+Open `GWSTYPE_CGM_BINARY_INPUT` or `GWSTYPE_CGM_CLEAR_TEXT_INPUT` with a
+filename as the connection ID. These are metafile input workstations
+(`GMI`). Activate the output workstation, inspect each source item
+with `ggetgksm`, allocate its reported length, consume it with `greadgksm`,
+and pass the copied bytes to `ginterpret`. A read with length zero
+skips the item. The end item has type zero. Subsequent reads report
+`GERROR_NO_MORE_ITEMS`.
+
+Input supports abstract pictures with integer or real VDC, indexed or
+direct RGB, lines, disjoint lines, markers, text and simple continuation,
+filled polygons, standard hatches, indexed patterns, and cell arrays.
+Picture extents fit into normalized coordinates with their aspect
+ratio preserved. A subsequent picture clears the destination. The
+destination realizes the imported colors within its palette capacity.
+
+An invalid or truncated stream reports `GERROR_INVALID_ITEM`.
+Unsupported CGM features report `GERROR_CANT_INTERPRET_ITEM`.
+I/O failures report `GERROR_IO_ERROR_WHILE_READING_WS`. Oversized
+records report `GERROR_GKS_STORAGE_OVERFLOW`. The input limits each
+decoded element and pending item data to 16 MiB, a path to 262,144
+points, and a cell or pattern grid to 1,048,576 cells.

@@ -12,10 +12,11 @@ namespace cgm_test
 class Metafile
 {
 public:
-    explicit Metafile(cgm::Encoding encoding, bool picture = true) : encoding(encoding)
+    explicit Metafile(cgm::Encoding encoding, bool picture = true, unsigned char version = 1)
+        : encoding(encoding)
     {
         add(0, 1, "BegMF 'M'", {1, 'M'});
-        add(1, 1, "MFVersion 1", {0, 1});
+        add(1, 1, "MFVersion " + std::to_string(version), {0, version});
         add(1, 11, "MFElemList 'DRAWINGPLUS'", {0, 1, 255, 255, 0, 1});
         if (picture)
         {
