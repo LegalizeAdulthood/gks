@@ -11,11 +11,24 @@
 
 namespace
 {
+constexpr std::size_t maxItemBytes = 16 * 1024 * 1024;
+
+GError classify(cgm::ReadErrorKind kind)
+{
+    switch (kind)
+    {
+    case cgm::ReadErrorKind::Unsupported: return GERROR_CANT_INTERPRET_ITEM;
+    case cgm::ReadErrorKind::IoFailure: return GERROR_IO_ERROR_WHILE_READING_WS;
+    case cgm::ReadErrorKind::LimitExceeded: return GERROR_GKS_STORAGE_OVERFLOW;
+    default: return GERROR_INVALID_ITEM;
+    }
+}
+
 class CgmInput : public gks::Workstation
 {
 public:
-    CgmInput(std::unique_ptr<std::istream> stream, cgm::Encoding encoding)
-        : stream(std::move(stream)), reader(cgm::createReader(*this->stream, encoding))
+    CgmInput(std::unique_ptr<std::istream> stream, cgm::Encoding encoding, const cgm::ReadLimits &limits)
+        : stream(std::move(stream)), reader(cgm::createReader(*this->stream, encoding, limits))
     {
     }
 
@@ -24,6 +37,8 @@ public:
         const std::optional<cgm::Element> begin = reader->next();
         return begin && std::holds_alternative<cgm::BeginMetafile>(*begin);
     }
+
+    std::optional<gks::CgmReadDiagnostic> diagnostic() const { return readDiagnostic; }
 
     GError inspectMetafileItem(Ggksmit &item) override
     {
@@ -82,17 +97,40 @@ private:
                 }
                 if (const cgm::MetafileMessage *message = std::get_if<cgm::MetafileMessage>(&*element))
                 {
-                    if (message->text.size() > static_cast<std::size_t>(std::numeric_limits<Gint>::max()))
+                    if (message->text.size() > maxItemBytes)
+                    {
+                        failure = GERROR_GKS_STORAGE_OVERFLOW;
+                        return failure;
+                    }
+                    if (message->text.find('\0') != std::string::npos)
                     {
                         break;
                     }
                     pending = Item{gks::MetafileItem::Message, message->text};
                     return GERROR_NONE;
                 }
+                if (std::holds_alternative<cgm::EscapeRecord>(*element))
+                {
+                    failure = GERROR_CANT_INTERPRET_ITEM;
+                    return failure;
+                }
             }
         }
-        catch (const cgm::ReadError &)
+        catch (const cgm::ReadError &error)
         {
+            readDiagnostic = gks::CgmReadDiagnostic{error.kind, error.location, error.element};
+            failure = classify(error.kind);
+            return failure;
+        }
+        catch (const std::ios_base::failure &)
+        {
+            failure = GERROR_IO_ERROR_WHILE_READING_WS;
+            return failure;
+        }
+        catch (const std::bad_alloc &)
+        {
+            failure = GERROR_GKS_STORAGE_OVERFLOW;
+            return failure;
         }
         failure = GERROR_INVALID_ITEM;
         return failure;
@@ -101,6 +139,7 @@ private:
     std::unique_ptr<std::istream> stream;
     std::unique_ptr<cgm::MetafileReader> reader;
     std::optional<Item> pending;
+    std::optional<gks::CgmReadDiagnostic> readDiagnostic;
     GError failure = GERROR_NONE;
 };
 
@@ -111,21 +150,39 @@ std::unique_ptr<gks::Workstation> openCgmInput(const Gconn *connection, cgm::Enc
         return nullptr;
     }
     std::unique_ptr<std::ifstream> stream = std::make_unique<std::ifstream>(connection, std::ios::binary);
-    if (!*stream)
+    cgm::ReadLimits limits{};
+    limits.elementBytes = maxItemBytes;
+    return gks::openCgmInputStream(std::move(stream), encoding, limits);
+}
+} // namespace
+
+std::optional<gks::CgmReadDiagnostic> gks::cgmReadDiagnostic(const Workstation &workstation)
+{
+    const CgmInput *const input = dynamic_cast<const CgmInput *>(&workstation);
+    return input ? input->diagnostic() : std::nullopt;
+}
+
+std::unique_ptr<gks::Workstation> gks::openCgmInputStream(std::unique_ptr<std::istream> stream,
+    cgm::Encoding encoding, const cgm::ReadLimits &limits)
+{
+    if (!stream || !*stream)
     {
         return nullptr;
     }
     try
     {
-        std::unique_ptr<CgmInput> input = std::make_unique<CgmInput>(std::move(stream), encoding);
+        std::unique_ptr<CgmInput> input = std::make_unique<CgmInput>(std::move(stream), encoding, limits);
         return input->hasHeader() ? std::move(input) : nullptr;
     }
     catch (const cgm::ReadError &)
     {
         return nullptr;
     }
+    catch (const std::ios_base::failure &)
+    {
+        return nullptr;
+    }
 }
-} // namespace
 
 std::unique_ptr<gks::Workstation> gks::openCgmBinaryInput(const Gconn *connection)
 {

@@ -1,4 +1,5 @@
 #include <cgm/reader.h>
+#include <gks/cgm_input.h>
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 
@@ -258,5 +259,69 @@ TEST_P(TestCgmInput, leavesGksOperatingStateUndisturbedDuringReading)
     Gopst operatingState{};
     ASSERT_EQ(GERROR_NONE, ginqopst(&operatingState));
     EXPECT_EQ(GWSOP, operatingState);
+}
+TEST_P(TestCgmInput, latchesATruncatedReadWithoutChangingTheItem)
+{
+    save(file.inPicture());
+    ASSERT_EQ(GERROR_NONE, open());
+    Ggksmit item{99, 17};
+
+    const Gint first = ggetgksm(source, &item);
+    const Gint repeat = greadgksm(source, 0, nullptr);
+
+    EXPECT_EQ(GERROR_INVALID_ITEM, first);
+    EXPECT_EQ(first, repeat);
+    EXPECT_EQ(99, item.type);
+    EXPECT_EQ(17, item.length);
+}
+
+TEST_P(TestCgmInput, rejectsAnUnsupportedEscape)
+{
+    file.add(6, 1, "Escape 42 'x'", {0, 42, 1, 'x'});
+    save(file.complete());
+    ASSERT_EQ(GERROR_NONE, open());
+
+    Ggksmit item{};
+    const Gint status = ggetgksm(source, &item);
+
+    EXPECT_EQ(GERROR_CANT_INTERPRET_ITEM, status);
+}
+
+TEST_P(TestCgmInput, reportsStreamFailureAsWorkstationIO)
+{
+    std::unique_ptr<std::istringstream> stream =
+        std::make_unique<std::istringstream>(file.complete());
+    std::istringstream *const handle = stream.get();
+    const std::unique_ptr<gks::Workstation> input =
+        gks::openCgmInputStream(std::move(stream), GetParam());
+    ASSERT_TRUE(input);
+    handle->setstate(std::ios::badbit);
+    Ggksmit item{};
+
+    const GError status = input->inspectMetafileItem(item);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
+}
+
+TEST_P(TestCgmInput, preservesTheDecoderLocationForLimitFailures)
+{
+    file.add(7, 1, "Message NoAction '1234567890123456789012345678901234'",
+        {0, 0, 30, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '1', '2', '3',
+            '4', '5', '6', '7', '8', '9', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0'}, 8);
+    cgm::ReadLimits limits{};
+    limits.elementBytes = 20;
+    std::unique_ptr<std::istringstream> stream =
+        std::make_unique<std::istringstream>(file.complete());
+    const std::unique_ptr<gks::Workstation> input =
+        gks::openCgmInputStream(std::move(stream), GetParam(), limits);
+    ASSERT_TRUE(input);
+    Ggksmit item{};
+
+    const GError status = input->inspectMetafileItem(item);
+
+    EXPECT_EQ(GERROR_GKS_STORAGE_OVERFLOW, status);
+    const std::optional<gks::CgmReadDiagnostic> diagnostic = gks::cgmReadDiagnostic(*input);
+    ASSERT_TRUE(diagnostic.has_value());
+    EXPECT_GT(diagnostic->location.offset, 0u);
 }
 } // namespace
