@@ -753,6 +753,29 @@ private:
                     static_cast<int>(points.size()), CoordModeOrigin);
             });
         }
+        for (const gks::EchoRectangle &rectangle : echo.rectangles)
+        {
+            const gks::IndexedPattern tile = rectangle.fill.interior == GPATTERN && !rectangle.pattern
+                ? gks::indexedRasterTile(rectangle.fill.style, gks::x11PredefinedPattern)
+                : gks::IndexedPattern{};
+            const gks::IndexedPattern *pattern = rectangle.pattern ? rectangle.pattern.get()
+                : (tile.colors.empty() ? nullptr : &tile);
+            gks::drawEchoRectangle(rectangle, pattern, echo.area, height - 1,
+                [&](int x, int y, int length, Gint color) {
+                    XSetForeground(connection, presentation, color ? foreground : background);
+                    XFillRectangle(connection, window, presentation, x, y, static_cast<unsigned>(length), 1);
+                });
+        }
+        if (!echo.labels.empty())
+        {
+            XSetForeground(connection, presentation, foreground);
+            for (const gks::EchoLabel &label : echo.labels)
+            {
+                XDrawString(connection, window, presentation, static_cast<int>(std::lround(label.anchor.x)),
+                    height - 1 - static_cast<int>(std::lround(label.anchor.y)) + 12,
+                    label.text.data(), static_cast<int>(label.text.size()));
+            }
+        }
         XSetClipMask(connection, presentation, None);
     }
 

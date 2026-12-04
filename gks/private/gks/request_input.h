@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -95,10 +96,27 @@ struct EchoPath
     Glnbundl line;
 };
 
+struct IndexedPattern;
+
+struct EchoRectangle
+{
+    Grect rectangle;
+    Gflbundl fill;
+    std::shared_ptr<const IndexedPattern> pattern;
+};
+
+struct EchoLabel
+{
+    Gpoint anchor;
+    std::string text;
+};
+
 struct InputEcho
 {
     Glimit area;
     std::vector<EchoPath> paths;
+    std::vector<EchoRectangle> rectangles;
+    std::vector<EchoLabel> labels;
 };
 
 class InputEchoes

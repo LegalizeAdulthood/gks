@@ -3291,6 +3291,76 @@ TEST_F(TestGraphicalInput, advertisesContinuousSegmentPriorities)
     EXPECT_EQ(0, count);
 }
 
+class TestLocatorEchoTypes : public TestGraphicalInput, public WithParamInterface<Gint> {};
+
+TEST_P(TestLocatorEchoTypes, publishesTheSelectedLocatorEcho)
+{
+    const Gint pet = GetParam();
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    Gdefloc setup{pet, {10, 90, 10, 90}, initial.position};
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    workstation->script.events = {motion, {gks::InputEventKind::Break, {}}};
+    Gqloc measure{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &measure));
+
+    ASSERT_EQ(2u, workstation->script.echoes.size());
+    ASSERT_TRUE(workstation->script.echoes.front());
+    const gks::InputEcho &echo = *workstation->script.echoes.front();
+    if (pet == 6)
+    {
+        ASSERT_EQ(1u, echo.labels.size());
+        EXPECT_EQ("75, 60", echo.labels.front().text);
+    }
+    else
+    {
+        ASSERT_FALSE(echo.paths.empty());
+        if (pet == 2)
+        {
+            EXPECT_FLOAT_EQ(10, echo.paths.front().points.front().x);
+            EXPECT_FLOAT_EQ(90, echo.paths.front().points.back().x);
+        }
+        else if (pet == 3)
+        {
+            EXPECT_FLOAT_EQ(70, echo.paths.front().points.front().x);
+            EXPECT_FLOAT_EQ(80, echo.paths.front().points.back().x);
+        }
+        else
+        {
+            ASSERT_EQ(5u, echo.paths.front().points.size());
+            EXPECT_FLOAT_EQ(25, echo.paths.front().points.front().x);
+            EXPECT_FLOAT_EQ(75, echo.paths.front().points[2].x);
+            EXPECT_FLOAT_EQ(60, echo.paths.front().points[2].y);
+        }
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(LocatorPrompts, TestLocatorEchoTypes, Values(2, 3, 5, 6));
+
+TEST_F(TestGraphicalInput, fillsTheLocatorRectangleWithSpecifiedAttributes)
+{
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    Gdefloc setup{5, {10, 90, 10, 90}, initial.position};
+    setup.rectangleEcho = GLOC_ECHO_FILL;
+    setup.fillEcho = {GECHO_SPECIFIED, {GSOLID, 1, 1}, 1,
+        GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL};
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    workstation->script.events = {motion, {gks::InputEventKind::Trigger, {}}};
+    Gqloc measure{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &measure));
+
+    ASSERT_EQ(2u, workstation->script.echoes.size());
+    ASSERT_TRUE(workstation->script.echoes.front());
+    const gks::InputEcho &echo = *workstation->script.echoes.front();
+    ASSERT_EQ(1u, echo.rectangles.size());
+    EXPECT_EQ(GSOLID, echo.rectangles.front().fill.interior);
+    EXPECT_FLOAT_EQ(25, echo.rectangles.front().rectangle.ul.x);
+    EXPECT_FLOAT_EQ(60, echo.rectangles.front().rectangle.ul.y);
+}
+
 TEST_F(TestGraphicalInput, advertisesRubberBandLocatorEcho)
 {
     Gdefloc setup{};

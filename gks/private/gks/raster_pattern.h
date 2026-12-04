@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/polyline.h>
+#include <gks/request_input.h>
 #include <gks/marker.h>
 #include <gks/workstation.h>
 
@@ -107,6 +108,47 @@ IndexedPattern indexedRasterTile(Gint style, const Get &get)
     description.colors = tile.colors.data();
     get(style, static_cast<Gint>(tile.colors.size()), description);
     return tile;
+}
+
+template<typename Paint>
+void drawEchoRectangle(const EchoRectangle &echo, const IndexedPattern *tile,
+    const Glimit &clip, int bottomRow, const Paint &paint)
+{
+    const Grect &rect = echo.rectangle;
+    const int left = static_cast<int>(std::ceil(std::clamp(rect.ul.x, clip.xmin, clip.xmax)));
+    const int right = static_cast<int>(std::ceil(std::clamp(rect.lr.x, clip.xmin, clip.xmax)));
+    const int top = bottomRow - static_cast<int>(std::floor(std::clamp(rect.ul.y, clip.ymin, clip.ymax)));
+    const int bottom = bottomRow - static_cast<int>(std::floor(std::clamp(rect.lr.y, clip.ymin, clip.ymax)));
+    if (left >= right || top >= bottom)
+    {
+        return;
+    }
+    if (!tile)
+    {
+        for (int y = top; y < bottom; ++y)
+        {
+            paint(left, y, right - left, echo.fill.color);
+        }
+        return;
+    }
+    const int columns = static_cast<int>(tile->dimensions.x_dim);
+    const int rows = static_cast<int>(tile->dimensions.y_dim);
+    const int startX = static_cast<int>(std::fmod(std::floor(rect.ul.x), columns));
+    const int startY = static_cast<int>(std::fmod(bottomRow - std::floor(rect.ul.y), rows));
+    const auto phase = [](int value, int period) {
+        const int index = value % period;
+        return static_cast<std::size_t>(index < 0 ? index + period : index);
+    };
+    for (int y = top; y < bottom; ++y)
+    {
+        const std::size_t row = phase(y - startY, rows);
+        for (int x = left; x < right; ++x)
+        {
+            const std::size_t column = phase(x - startX, columns);
+            const Gint value = tile->colors[row * tile->dimensions.x_dim + column];
+            paint(x, y, 1, echo.pattern ? value : (value ? echo.fill.color : 0));
+        }
+    }
 }
 
 struct RasterPattern

@@ -1163,6 +1163,30 @@ private:
             }
             DeleteObject(pen);
         }
+        for (const gks::EchoRectangle &rectangle : echo.rectangles)
+        {
+            const gks::IndexedPattern tile = rectangle.fill.interior == GPATTERN && !rectangle.pattern
+                ? gks::indexedRasterTile(rectangle.fill.style, gks::win32PredefinedPattern)
+                : gks::IndexedPattern{};
+            const gks::IndexedPattern *pattern = rectangle.pattern ? rectangle.pattern.get()
+                : (tile.colors.empty() ? nullptr : &tile);
+            gks::drawEchoRectangle(rectangle, pattern, echo.area, height - 1,
+                [&](int x, int y, int length, Gint color) {
+                    PatBlt(device, x, y, length, 1, color ? WHITENESS : BLACKNESS);
+                });
+        }
+        if (!echo.labels.empty())
+        {
+            SelectObject(device, GetStockObject(DEFAULT_GUI_FONT));
+            SetBkMode(device, TRANSPARENT);
+            SetTextColor(device, RGB(255, 255, 255));
+            for (const gks::EchoLabel &label : echo.labels)
+            {
+                TextOutA(device, static_cast<int>(std::lround(label.anchor.x)),
+                    height - 1 - static_cast<int>(std::lround(label.anchor.y)),
+                    label.text.data(), static_cast<int>(label.text.size()));
+            }
+        }
         RestoreDC(device, saved);
     }
 

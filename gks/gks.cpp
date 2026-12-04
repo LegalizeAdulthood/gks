@@ -465,7 +465,7 @@ WorkstationType x11WorkstationType()
     describeFill(type, gks::x11FillFacilities());
     type.predefinedPatterns = gks::x11PredefinedPatterns();
     type.predefinedPattern = gks::x11PredefinedPattern;
-    type.promptEchoTypes[0] |= 1u << 3;
+    type.promptEchoTypes[0] = 0x3fu;
     return type;
 }
 #endif
@@ -482,7 +482,7 @@ WorkstationType win32WorkstationType()
     describeFill(type, gks::win32FillFacilities());
     type.predefinedPatterns = gks::win32PredefinedPatterns();
     type.predefinedPattern = gks::win32PredefinedPattern;
-    type.promptEchoTypes[0] |= 1u << 3;
+    type.promptEchoTypes[0] = 0x3fu;
     return type;
 }
 #endif
@@ -1078,6 +1078,7 @@ struct InputDevice
     Setup setup;
     Measure initial;
     Glnbundl echoLine{};
+    Gflbundl echoFill{};
 };
 
 struct InitialStroke
@@ -4041,6 +4042,68 @@ static GError resolveEchoLine(const GWSState &state, const Glineecho &record, Gl
     return GERROR_NONE;
 }
 
+static GError resolveEchoFill(const GWSState &state, const Gfillecho &record, Gflbundl &fill)
+{
+    Gfillecho attributes = record;
+    if (record.attributes == GECHO_CURRENT)
+    {
+        attributes = {GECHO_CURRENT,
+            {g_gksState.currentFillStyle, g_gksState.currentFillStyleIndex, g_gksState.currentFillColorIndex},
+            g_gksState.currentFillIndex, g_gksState.asfs.fl_inter, g_gksState.asfs.fl_style,
+            g_gksState.asfs.fl_color};
+    }
+    else if (record.attributes != GECHO_SPECIFIED)
+    {
+        return GERROR_INVALID_ENUM;
+    }
+    const auto validAspect = [](Gasf source) { return source == GBUNDLED || source == GINDIVIDUAL; };
+    if (!validAspect(attributes.interiorSource) || !validAspect(attributes.styleSource)
+        || !validAspect(attributes.colorSource) || attributes.fill.interior < GHOLLOW
+        || attributes.fill.interior > GHATCH)
+    {
+        return GERROR_INVALID_ENUM;
+    }
+    if (attributes.index < 1)
+    {
+        return GERROR_INVALID_FILL_INDEX;
+    }
+    if (attributes.fill.style == 0)
+    {
+        return GERROR_FILL_STYLE_ZERO;
+    }
+    if (attributes.fill.color < 0)
+    {
+        return GERROR_NEGATIVE_COLOR_INDEX;
+    }
+    const WorkstationType &type = *findWorkstationType(state.type);
+    const Gflbundl &bundle = bundleForDrawing(state.fillBundles, attributes.index);
+    fill = realizeFillBundle(type, {
+        attributes.interiorSource == GBUNDLED ? bundle.interior : attributes.fill.interior,
+        attributes.styleSource == GBUNDLED ? bundle.style : attributes.fill.style,
+        attributes.colorSource == GBUNDLED ? bundle.color : attributes.fill.color});
+    if (fill.color >= state.colorCount)
+    {
+        fill.color = 1;
+    }
+    return GERROR_NONE;
+}
+
+static GError prepareLocatorEcho(const GWSState &state, InputDevice<Gdefloc, Gloc> &device)
+{
+    const Gdefloc &setup = device.setup;
+    if (setup.promptEchoType == 5)
+    {
+        switch (setup.rectangleEcho)
+        {
+        case GLOC_ECHO_FILL: return resolveEchoFill(state, setup.fillEcho, device.echoFill);
+        case GLOC_ECHO_LINE: break;
+        default: return GERROR_INVALID_ENUM;
+        }
+    }
+    return setup.promptEchoType == 4 || setup.promptEchoType == 5
+        ? resolveEchoLine(state, setup.lineEcho, device.echoLine) : GERROR_NONE;
+}
+
 template<typename Setup, typename Measure, typename Initial>
 static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
     Gint Gnumdev::*count, std::optional<InputDevice<Setup, Measure>> LogicalInput::*slot,
@@ -4083,12 +4146,9 @@ static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
         }
         if constexpr (std::is_same_v<Setup, Gdefloc>)
         {
-            if (pet == 4)
+            if (const GError error = prepareLocatorEcho(*state, staged))
             {
-                if (const GError error = resolveEchoLine(*state, setup->lineEcho, staged.echoLine))
-                {
-                    return reportError(error, function, g_errFile);
-                }
+                return reportError(error, function, g_errFile);
             }
         }
         state->input.*slot = std::move(staged);
@@ -5915,10 +5975,53 @@ static Gpoint locatorDevicePosition(const GWSState &state, const Gloc &locator)
     return gks::mapWorkstationPoint(ndc, workstation, gks::workstationScale(workstation));
 }
 
+static Gpoint echoLabelAnchor(const Glimit &area)
+{
+    return {area.xmin + 4, std::max(area.ymin, area.ymax - 16)};
+}
+
+static std::string deviceCoordinates(const Gpoint &point)
+{
+    std::ostringstream label = gks::metafilePayload();
+    label << point.x << ", " << point.y;
+    return label.str();
+}
+
+static void echoLocatorRectangle(const GWSState &state, const InputDevice<Gdefloc, Gloc> &locator,
+    Gpoint anchor, Gpoint moving, gks::InputEcho &echo)
+{
+    const Gpoint upperLeft{std::min(anchor.x, moving.x), std::max(anchor.y, moving.y)};
+    const Gpoint lowerRight{std::max(anchor.x, moving.x), std::min(anchor.y, moving.y)};
+    const bool filled = locator.setup.rectangleEcho == GLOC_ECHO_FILL;
+    const Gflbundl fill = locator.echoFill;
+    if (filled && (fill.interior == GSOLID || fill.interior == GPATTERN))
+    {
+        std::shared_ptr<const gks::IndexedPattern> pattern;
+        if (fill.interior == GPATTERN && fill.style >= 1 && fill.style <= maxPatternIndex)
+        {
+            pattern = state.patterns[fill.style];
+        }
+        echo.rectangles.push_back({{upperLeft, lowerRight}, fill, std::move(pattern)});
+        return;
+    }
+
+    const std::vector<Gpoint> corners{anchor, {moving.x, anchor.y}, moving, {anchor.x, moving.y}, anchor};
+    if (filled && fill.interior == GHATCH)
+    {
+        gks::forEachGliHatchSpan(corners, echo.area, &echo.area, fill.style,
+            [&](const std::vector<Gpoint> &line) { echo.paths.push_back({line, {GLN_SOLID, 1, fill.color}}); });
+    }
+    else
+    {
+        const Glnbundl line = filled ? Glnbundl{GLN_SOLID, 1, fill.color} : locator.echoLine;
+        echo.paths.push_back({corners, line});
+    }
+}
+
 static void echoLocator(GWSState &state, const gks::InputEvent &event, Gesw echo)
 {
     const std::optional<InputDevice<Gdefloc, Gloc>> &device = state.input.locator;
-    if (echo != GECHO || !device || device->setup.promptEchoType != 4)
+    if (echo != GECHO || !device || device->setup.promptEchoType == 1)
     {
         return;
     }
@@ -5929,13 +6032,45 @@ static void echoLocator(GWSState &state, const gks::InputEvent &event, Gesw echo
     }
     else if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
     {
-        const Gpoint anchor = locatorDevicePosition(state, device->initial);
-        if (!validInputPoint(anchor))
+
+        const Gpoint position = event.position;
+        gks::InputEcho frame{device->setup.echoArea};
+        switch (device->setup.promptEchoType)
         {
-            return;
+        case 2:
+            frame.paths = {{{{frame.area.xmin, position.y}, {frame.area.xmax, position.y}},
+                                {GLN_SOLID, 1, 1}},
+                {{{position.x, frame.area.ymin}, {position.x, frame.area.ymax}}, {GLN_SOLID, 1, 1}}};
+            break;
+        case 3:
+            frame.paths = {{{{position.x - 5, position.y}, {position.x + 5, position.y}},
+                                {GLN_SOLID, 1, 1}},
+                {{{position.x, position.y - 5}, {position.x, position.y + 5}}, {GLN_SOLID, 1, 1}}};
+            break;
+        case 4:
+        case 5:
+        {
+            const Gpoint anchor = locatorDevicePosition(state, device->initial);
+            if (!validInputPoint(anchor))
+            {
+                return;
+            }
+            if (device->setup.promptEchoType == 4)
+            {
+                frame.paths.push_back({{anchor, position}, device->echoLine});
+            }
+            else
+            {
+                echoLocatorRectangle(state, *device, anchor, position, frame);
+            }
+            break;
         }
-        input.setEcho(GFN_REQUEST_LOCATOR, gks::InputEcho{device->setup.echoArea,
-            {{{anchor, event.position}, device->echoLine}}});
+        case 6:
+            frame.labels.push_back({echoLabelAnchor(frame.area), deviceCoordinates(position)});
+            break;
+        default: return;
+        }
+        input.setEcho(GFN_REQUEST_LOCATOR, std::move(frame));
     }
 }
 

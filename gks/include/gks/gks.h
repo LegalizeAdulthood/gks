@@ -742,6 +742,18 @@ typedef struct Glineecho
     Gasf colorSource;
 } Glineecho;
 
+typedef enum Glocechoshape { GLOC_ECHO_LINE, GLOC_ECHO_FILL } Glocechoshape;
+
+typedef struct Gfillecho
+{
+    Gechoattribute attributes;
+    Gflbundl fill;
+    Gint index;
+    Gasf interiorSource;
+    Gasf styleSource;
+    Gasf colorSource;
+} Gfillecho;
+
 typedef struct Gdefloc
 {
     Gint promptEchoType;
@@ -750,6 +762,8 @@ typedef struct Gdefloc
     Gimode mode;
     Gesw echo;
     Glineecho lineEcho;
+    Glocechoshape rectangleEcho;
+    Gfillecho fillEcho;
     Guint supportedPromptEchoTypes; // Bit n - 1 represents prompt and echo type n.
 } Gdefloc;
 
