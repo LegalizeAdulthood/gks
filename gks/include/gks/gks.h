@@ -805,6 +805,7 @@ typedef struct Gdefval
     Gfloat high;
     Gimode mode;
     Gesw echo;
+    Guint supportedPromptEchoTypes;
 } Gdefval;
 
 Gint ginqdefval(Gwstype wsType, Gint device, Gdefval *value);

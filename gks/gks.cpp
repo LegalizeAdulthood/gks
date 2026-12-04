@@ -467,6 +467,7 @@ WorkstationType x11WorkstationType()
     type.predefinedPattern = gks::x11PredefinedPattern;
     type.promptEchoTypes[0] = 0x3fu;
     type.promptEchoTypes[1] = 0x0fu;
+    type.promptEchoTypes[2] = 0x07u;
     return type;
 }
 #endif
@@ -485,6 +486,7 @@ WorkstationType win32WorkstationType()
     type.predefinedPattern = gks::win32PredefinedPattern;
     type.promptEchoTypes[0] = 0x3fu;
     type.promptEchoTypes[1] = 0x0fu;
+    type.promptEchoTypes[2] = 0x07u;
     return type;
 }
 #endif
@@ -3830,7 +3832,11 @@ Gint ginqdefstroke(Gwstype wsType, Gint device, Gdefstroke *value)
 Gint ginqdefval(Gwstype wsType, Gint device, Gdefval *value)
 {
     return inquireDefaultInput(wsType, device, value, &Gnumdev::valuator,
-        [](const WorkstationType &type) -> Gdefval { return {1, type.defaultViewport, 0.0f, 0.0f, 1.0f}; });
+        [](const WorkstationType &type) -> Gdefval {
+            Gdefval setup{1, type.defaultViewport, 0.0f, 0.0f, 1.0f};
+            setup.supportedPromptEchoTypes = type.promptEchoTypes[2];
+            return setup;
+        });
 }
 
 Gint ginqdefchoice(Gwstype wsType, Gint device, Gdefchoice *value)
@@ -6750,10 +6756,39 @@ Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstrok
     return GERROR_NONE;
 }
 
+static void echoValuator(const Gdefval &setup, Gfloat measure, gks::RequestInput &input)
+{
+    if (setup.echo != GECHO || setup.promptEchoType == 1)
+    {
+        return;
+    }
+    gks::InputEcho frame{setup.echoArea};
+    const Glimit &area = frame.area;
+    if (setup.promptEchoType == 2)
+    {
+        const double extent = static_cast<double>(setup.high) - setup.low;
+        const double fraction = extent > 0 ? (static_cast<double>(measure) - setup.low) / extent : 0;
+        const Gfloat x = static_cast<Gfloat>(area.xmin + fraction
+            * (static_cast<double>(area.xmax) - area.xmin));
+        const Gfloat y = area.ymin + (area.ymax - area.ymin) * 0.5f;
+        const Gfloat tick = (area.ymax - area.ymin) * 0.25f;
+        frame.paths = {{{{area.xmin, y}, {area.xmax, y}}, {GLN_SOLID, 1, 1}},
+            {{{x, y - tick}, {x, y + tick}}, {GLN_SOLID, 1, 1}}};
+    }
+    else
+    {
+        std::ostringstream value = gks::metafilePayload();
+        value << measure;
+        frame.labels.push_back({echoLabelAnchor(area), value.str()});
+    }
+    input.setEcho(GFN_REQUEST_VALUATOR, std::move(frame));
+}
+
 static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
     const Gdefval &setup, gks::RequestInput &input, const gks::InputEvent &event,
     Gimode mode)
 {
+    const Gfloat previous = measure;
     if (event.kind == gks::InputEventKind::Key)
     {
         if (event.key == '\b' && !digits.empty())
@@ -6765,7 +6800,7 @@ static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
         {
             digits.push_back(event.key);
         }
-        if (setup.echo == GECHO)
+        if (setup.echo == GECHO && setup.promptEchoType == 1)
         {
             input.echoText(digits, digits.size());
         }
@@ -6791,10 +6826,19 @@ static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
             0.0f, 1.0f);
         measure = static_cast<Gfloat>((1.0 - fraction) * setup.low + fraction * setup.high);
     }
-    if (event.kind == gks::InputEventKind::Valuator)
+    if (event.kind == gks::InputEventKind::Valuator && std::isfinite(event.fraction))
     {
         const Gfloat fraction = std::clamp(event.fraction, 0.0f, 1.0f);
         measure = (1.0f - fraction) * setup.low + fraction * setup.high;
+    }
+
+    if (event.kind == gks::InputEventKind::Break && setup.promptEchoType != 1)
+    {
+        input.setEcho(GFN_REQUEST_VALUATOR, std::nullopt);
+    }
+    else if (measure != previous)
+    {
+        echoValuator(setup, measure, input);
     }
     return event.kind == gks::InputEventKind::Trigger;
 }
@@ -6842,7 +6886,10 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
     gks::RequestInput *input = findWorkstation(wsId)->backend->requestInput();
     Gistat status = GNONE;
     const Gint error = runDeviceRequest(wsId, setup, function, status,
-        [&] { measure = setup.value; }, [&](const gks::InputEvent &event) {
+        [&] {
+            measure = setup.value;
+            echoValuator(setup, measure, *input);
+        }, [&](const gks::InputEvent &event) {
             return updateValuatorMeasure(measure, digits, setup, *input, event, GREQUEST);
         });
     if (error == GERROR_NONE)
@@ -7398,6 +7445,7 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         if (!input.currentValuator)
         {
             input.currentValuator = ValuatorMeasure{setup.value, {}};
+            echoValuator(setup, setup.value, *state.backend->requestInput());
         }
         ValuatorMeasure &measure = *input.currentValuator;
         valuatorReady = updateValuatorMeasure(measure.value, measure.digits, setup,

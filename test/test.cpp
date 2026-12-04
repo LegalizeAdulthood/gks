@@ -3417,6 +3417,39 @@ TEST_P(TestStrokeEchoMode, usesOneViewportForTheEntireEchoedStroke)
 
 INSTANTIATE_TEST_SUITE_P(StrokeModes, TestStrokeEchoMode, Values(GREQUEST, GSAMPLE, GEVENT));
 
+class TestValuatorPrompt : public TestGraphicalInput, public WithParamInterface<Gint> {};
+
+TEST_P(TestValuatorPrompt, displaysTheSameMeasureThatRequestReturns)
+{
+    const Gint pet = GetParam();
+    const Gdefval setup{pet, {10, 90, 10, 90}, 6, 2, 10};
+    ASSERT_EQ(GERROR_NONE, ginitval(wsId, 1, &setup));
+    workstation->script.events = {{gks::InputEventKind::Position, {90, 50}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gqval result{};
+
+    ASSERT_EQ(GERROR_NONE, greqval(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(10, result.value);
+    ASSERT_EQ(3u, workstation->script.echoes.size());
+    ASSERT_TRUE(workstation->script.echoes[0]);
+    ASSERT_TRUE(workstation->script.echoes[1]);
+    EXPECT_FALSE(workstation->script.echoes[2]);
+    if (pet == 2)
+    {
+        EXPECT_FLOAT_EQ(50, workstation->script.echoes[0]->paths.at(1).points.at(0).x);
+        EXPECT_FLOAT_EQ(90, workstation->script.echoes[1]->paths.at(1).points.at(0).x);
+    }
+    else
+    {
+        EXPECT_EQ("6", workstation->script.echoes[0]->labels.at(0).text);
+        EXPECT_EQ("10", workstation->script.echoes[1]->labels.at(0).text);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(ValuatorPrompts, TestValuatorPrompt, Values(2, 3));
+
 TEST_F(TestGraphicalInput, advertisesRubberBandLocatorEcho)
 {
     Gdefloc setup{};
