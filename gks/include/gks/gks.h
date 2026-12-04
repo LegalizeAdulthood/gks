@@ -817,6 +817,9 @@ typedef struct Gdefchoice
     Gint maxChoices;
     Gimode mode;
     Gesw echo;
+    const Gint *prompts; // One 0 or 1 entry per choice for type 2.
+    const Gchar *const *strings; // One string per choice for types 3 and 4.
+    Guint supportedPromptEchoTypes;
 } Gdefchoice;
 
 Gint ginqdefchoice(Gwstype wsType, Gint device, Gdefchoice *value);

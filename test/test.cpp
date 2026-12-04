@@ -3450,6 +3450,59 @@ TEST_P(TestValuatorPrompt, displaysTheSameMeasureThatRequestReturns)
 
 INSTANTIATE_TEST_SUITE_P(ValuatorPrompts, TestValuatorPrompt, Values(2, 3));
 
+TEST_F(TestGraphicalInput, skipsDisabledChoiceAlternatives)
+{
+    Gint prompts[]{1, 0, 1};
+    Gdefchoice setup{2, {0, 100, 0, 100}, 3};
+    setup.prompts = prompts;
+    ASSERT_EQ(GERROR_NONE, ginitchoice(wsId, 1, 0, &setup));
+    prompts[1] = 1;
+    workstation->script.events = {{gks::InputEventKind::Key, {}, '2'},
+        {gks::InputEventKind::Trigger, {}}};
+    Gchoice result{};
+
+    ASSERT_EQ(GERROR_NONE, greqchoice(wsId, 1, &result));
+
+    EXPECT_EQ(GC_NOCHOICE, result.status);
+}
+
+TEST_F(TestGraphicalInput, selectsAnOwnedStringFromTheChoiceMenu)
+{
+    Gchar first[]{"first"};
+    const Gchar *labels[]{first, "second"};
+    Gdefchoice setup{3, {0, 100, 0, 100}, 2};
+    setup.strings = labels;
+    ASSERT_EQ(GERROR_NONE, ginitchoice(wsId, 1, 0, &setup));
+    first[0] = 'x';
+    workstation->script.events = {{gks::InputEventKind::Position, {25, 75}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gchoice result{};
+
+    ASSERT_EQ(GERROR_NONE, greqchoice(wsId, 1, &result));
+
+    ASSERT_EQ(GC_OK, result.status);
+    EXPECT_EQ(1, result.choice);
+    ASSERT_TRUE(workstation->script.echoes.front());
+    EXPECT_NE(std::string::npos, workstation->script.echoes.front()->labels.front().text.find("first"));
+}
+
+TEST_F(TestGraphicalInput, choosesTheFirstExactTypedMatch)
+{
+    const Gchar *labels[]{"red", "green", "red"};
+    Gdefchoice setup{4, {0, 100, 0, 100}, 3};
+    setup.strings = labels;
+    ASSERT_EQ(GERROR_NONE, ginitchoice(wsId, 1, 0, &setup));
+    workstation->script.events = {{gks::InputEventKind::Key, {}, 'r'},
+        {gks::InputEventKind::Key, {}, 'e'}, {gks::InputEventKind::Key, {}, 'd'},
+        {gks::InputEventKind::Trigger, {}}};
+    Gchoice result{};
+
+    ASSERT_EQ(GERROR_NONE, greqchoice(wsId, 1, &result));
+
+    ASSERT_EQ(GC_OK, result.status);
+    EXPECT_EQ(1, result.choice);
+}
+
 TEST_F(TestGraphicalInput, advertisesRubberBandLocatorEcho)
 {
     Gdefloc setup{};

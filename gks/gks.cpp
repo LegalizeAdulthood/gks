@@ -468,6 +468,7 @@ WorkstationType x11WorkstationType()
     type.promptEchoTypes[0] = 0x3fu;
     type.promptEchoTypes[1] = 0x0fu;
     type.promptEchoTypes[2] = 0x07u;
+    type.promptEchoTypes[3] = 0x0fu;
     return type;
 }
 #endif
@@ -487,6 +488,7 @@ WorkstationType win32WorkstationType()
     type.promptEchoTypes[0] = 0x3fu;
     type.promptEchoTypes[1] = 0x0fu;
     type.promptEchoTypes[2] = 0x07u;
+    type.promptEchoTypes[3] = 0x0fu;
     return type;
 }
 #endif
@@ -1076,6 +1078,20 @@ struct PictureEntry
     Gint pickIdentifier = 0;
 };
 
+struct ChoicePrompts
+{
+    std::vector<Gint> enabled;
+    std::vector<std::string> strings;
+    std::vector<const Gchar *> addresses;
+    std::size_t maximumLength = 0;
+};
+
+struct ChoiceMeasure
+{
+    Gint choice = 0;
+    std::string text;
+};
+
 template<typename Setup, typename Measure>
 struct InputDevice
 {
@@ -1084,6 +1100,7 @@ struct InputDevice
     Glnbundl echoLine{};
     Gflbundl echoFill{};
     Gmkbundl echoMarker{};
+    std::shared_ptr<const ChoicePrompts> choicePrompts;
 };
 
 struct InitialStroke
@@ -1123,7 +1140,7 @@ struct LogicalInput
     std::optional<InputDevice<Gdefval, Gfloat>> valuator;
     std::optional<ValuatorMeasure> currentValuator;
     std::optional<InputDevice<Gdefchoice, Gint>> choice;
-    std::optional<Gint> currentChoice;
+    std::optional<ChoiceMeasure> currentChoice;
     std::optional<InputDevice<Gdefpick, Gpick>> pick;
     std::optional<Gpoint> currentPickPosition;
     std::optional<InputDevice<Gdefstroke, InitialStroke>> stroke;
@@ -3842,7 +3859,11 @@ Gint ginqdefval(Gwstype wsType, Gint device, Gdefval *value)
 Gint ginqdefchoice(Gwstype wsType, Gint device, Gdefchoice *value)
 {
     return inquireDefaultInput(wsType, device, value, &Gnumdev::choice,
-        [](const WorkstationType &type) -> Gdefchoice { return {1, type.defaultViewport, type.maxChoices}; });
+        [](const WorkstationType &type) -> Gdefchoice {
+            Gdefchoice setup{1, type.defaultViewport, type.maxChoices};
+            setup.supportedPromptEchoTypes = type.promptEchoTypes[3];
+            return setup;
+        });
 }
 
 Gint ginqdefpick(Gwstype wsType, Gint device, Gdefpick *value)
@@ -4185,6 +4206,61 @@ static GError prepareStrokeEcho(const GWSState &state, InputDevice<Gdefstroke, I
         ? resolveEchoLine(state, setup.lineEcho, device.echoLine) : GERROR_NONE;
 }
 
+static GError prepareChoiceEcho(InputDevice<Gdefchoice, Gint> &device)
+{
+    Gdefchoice &setup = device.setup;
+    if (setup.promptEchoType == 1)
+    {
+        setup.prompts = nullptr;
+        setup.strings = nullptr;
+        return GERROR_NONE;
+    }
+    std::shared_ptr<ChoicePrompts> prompts = std::make_shared<ChoicePrompts>();
+    if (setup.promptEchoType == 2)
+    {
+        if (!setup.prompts)
+        {
+            return GERROR_INVALID_INPUT_DATA;
+        }
+        prompts->enabled.assign(setup.prompts, setup.prompts + setup.maxChoices);
+        if (std::any_of(prompts->enabled.begin(), prompts->enabled.end(),
+                [](Gint flag) { return flag != 0 && flag != 1; }))
+        {
+            return GERROR_INVALID_INPUT_DATA;
+        }
+        if (device.initial && !prompts->enabled[device.initial - 1])
+        {
+            return GERROR_INVALID_INITIAL_VALUE;
+        }
+        setup.prompts = prompts->enabled.data();
+        setup.strings = nullptr;
+    }
+    else
+    {
+        if (!setup.strings)
+        {
+            return GERROR_INVALID_INPUT_DATA;
+        }
+        for (Gint i = 0; i < setup.maxChoices; ++i)
+        {
+            if (!setup.strings[i])
+            {
+                return GERROR_INVALID_INPUT_DATA;
+            }
+            prompts->strings.emplace_back(setup.strings[i]);
+            prompts->maximumLength = std::max(prompts->maximumLength, prompts->strings.back().size());
+        }
+        for (const std::string &text : prompts->strings)
+        {
+            prompts->addresses.push_back(text.c_str());
+        }
+        setup.prompts = nullptr;
+        setup.strings = prompts->addresses.data();
+    }
+    device.choicePrompts = std::move(prompts);
+    return GERROR_NONE;
+}
+
 template<typename Setup, typename Measure, typename Initial>
 static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
     Gint Gnumdev::*count, std::optional<InputDevice<Setup, Measure>> LogicalInput::*slot,
@@ -4235,6 +4311,13 @@ static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
         else if constexpr (std::is_same_v<Setup, Gdefstroke>)
         {
             if (const GError error = prepareStrokeEcho(*state, staged))
+            {
+                return reportError(error, function, g_errFile);
+            }
+        }
+        else if constexpr (std::is_same_v<Setup, Gdefchoice>)
+        {
+            if (const GError error = prepareChoiceEcho(staged))
             {
                 return reportError(error, function, g_errFile);
             }
@@ -6903,12 +6986,90 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
     return error;
 }
 
-static void updateChoiceMeasure(Gint &measure, Gint maxChoices, const gks::InputEvent &event)
+static void echoChoice(const Gdefchoice &setup, const ChoiceMeasure &measure, gks::RequestInput &input)
 {
-    if (event.kind == gks::InputEventKind::Key || event.kind == gks::InputEventKind::Choice)
+    if (setup.echo != GECHO || setup.promptEchoType == 1)
     {
-        const Gint choice = event.kind == gks::InputEventKind::Choice ? event.choice : event.key - '0';
-        measure = choice >= 1 && choice <= maxChoices ? choice : 0;
+        return;
+    }
+    gks::InputEcho frame{setup.echoArea};
+    if (setup.promptEchoType == 4)
+    {
+        frame.labels.push_back({echoLabelAnchor(frame.area), measure.text + "|"});
+    }
+    else
+    {
+        const Gfloat step = (frame.area.ymax - frame.area.ymin) / setup.maxChoices;
+        for (Gint i = 0; i < setup.maxChoices; ++i)
+        {
+            if (setup.promptEchoType == 2 && !setup.prompts[i])
+            {
+                continue;
+            }
+            std::string line = i + 1 == measure.choice ? "* " : "  ";
+            line += std::to_string(i + 1);
+            if (setup.promptEchoType == 3)
+            {
+                line += " ";
+                line += setup.strings[i];
+            }
+            frame.labels.push_back({{frame.area.xmin + 4,
+                frame.area.ymax - i * step - std::min(step, 16.0f)}, std::move(line)});
+        }
+    }
+    input.setEcho(GFN_REQUEST_CHOICE, std::move(frame));
+}
+
+static void updateTypedChoice(ChoiceMeasure &measure, const ChoicePrompts &prompts,
+    const gks::InputEvent &event)
+{
+    if (event.kind != gks::InputEventKind::Key)
+    {
+        return;
+    }
+    if (event.key == '\b' && !measure.text.empty())
+    {
+        measure.text.pop_back();
+    }
+    else if (event.key >= ' ' && event.key <= '~' && measure.text.size() <= prompts.maximumLength)
+    {
+        measure.text += event.key;
+    }
+    const auto match = std::find(prompts.strings.begin(), prompts.strings.end(), measure.text);
+    measure.choice = match == prompts.strings.end() ? 0
+        : static_cast<Gint>(match - prompts.strings.begin()) + 1;
+}
+
+static void updateChoiceMeasure(ChoiceMeasure &measure, const Gdefchoice &setup,
+    const ChoicePrompts *prompts, gks::RequestInput &input, const gks::InputEvent &event)
+{
+    using gks::InputEventKind;
+    const Gint previous = measure.choice;
+    if (setup.promptEchoType == 4)
+    {
+        updateTypedChoice(measure, *prompts, event);
+    }
+    else if (event.kind == InputEventKind::Key || event.kind == InputEventKind::Choice)
+    {
+        const Gint choice = event.kind == InputEventKind::Choice ? event.choice : event.key - '0';
+        measure.choice = choice >= 1 && choice <= setup.maxChoices
+            && (setup.promptEchoType != 2 || setup.prompts[choice - 1]) ? choice : 0;
+    }
+    else if (setup.promptEchoType == 3 && event.kind == InputEventKind::Position)
+    {
+        const Glimit &area = setup.echoArea;
+        measure.choice = event.position.x >= area.xmin && event.position.x <= area.xmax
+            && event.position.y >= area.ymin && event.position.y <= area.ymax
+            ? 1 + std::min(setup.maxChoices - 1, static_cast<Gint>(
+                (area.ymax - event.position.y) / (area.ymax - area.ymin) * setup.maxChoices)) : 0;
+    }
+    if (event.kind == InputEventKind::Break && setup.promptEchoType != 1)
+    {
+        input.setEcho(GFN_REQUEST_CHOICE, std::nullopt);
+    }
+    else if (measure.choice != previous || (setup.promptEchoType == 4 && event.kind == InputEventKind::Key))
+    {
+        echoChoice(setup, measure, input);
     }
 }
 
@@ -6920,7 +7081,7 @@ Gint gsamplechoice(Gint wsId, Gint device, Gchoice *value)
         return error;
     }
     const LogicalInput &input = findWorkstation(wsId)->input;
-    const Gint choice = input.currentChoice.value_or(input.choice ? input.choice->initial : 0);
+    const Gint choice = input.currentChoice ? input.currentChoice->choice : (input.choice ? input.choice->initial : 0);
     *value = {choice ? GC_OK : GC_NOCHOICE, choice};
     return GERROR_NONE;
 }
@@ -6942,19 +7103,27 @@ Gint greqchoice(Gint wsId, Gint device, Gchoice *value)
     {
         return reportError(GERROR_C_NULLPTR, function, g_errFile);
     }
-    Gint measure = 0;
+
+    GWSState &state = *findWorkstation(wsId);
+    const std::optional<InputDevice<Gdefchoice, Gint>> &choice = state.input.choice;
+    if (!state.backend->requestInput())
+    {
+        return reportError(GERROR_WS_NOT_INPUT_OUTIN, function, g_errFile);
+    }
+    gks::RequestInput &input = *state.backend->requestInput();
+    ChoiceMeasure measure{initial};
     Gistat status = GNONE;
     const Gint error = runDeviceRequest(wsId, setup, function, status,
-        [&] { measure = initial; }, [&](const gks::InputEvent &event) {
-            updateChoiceMeasure(measure, setup.maxChoices, event);
+        [&] { echoChoice(setup, measure, input); }, [&](const gks::InputEvent &event) {
+            updateChoiceMeasure(measure, setup, choice ? choice->choicePrompts.get() : nullptr, input, event);
             return event.kind == gks::InputEventKind::Trigger;
         });
     if (error == GERROR_NONE)
     {
-        value->status = status == GNONE ? GC_NONE : (measure ? GC_OK : GC_NOCHOICE);
+        value->status = status == GNONE ? GC_NONE : (measure.choice ? GC_OK : GC_NOCHOICE);
         if (value->status == GC_OK)
         {
-            value->choice = measure;
+            value->choice = measure.choice;
         }
     }
     return error;
@@ -7394,7 +7563,7 @@ static void queueTriggerReports(GWSState &state, const gks::InputEvent &event, b
     }
     if (enabled(&Gnumdev::choice))
     {
-        const Gint choice = *input.currentChoice;
+        const Gint choice = input.currentChoice->choice;
         reports.push_back({state.id, 1, GFN_REQUEST_CHOICE,
             Gchoice{choice ? GC_OK : GC_NOCHOICE, choice}});
     }
@@ -7453,12 +7622,17 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
     }
     if (receivesInput(input, &Gnumdev::choice, event))
     {
+        Gdefchoice setup{};
+        Gint initial = 0;
+        ginqchoicest(state.id, 1, &initial, &setup);
+        gks::RequestInput &device = *state.backend->requestInput();
         if (!input.currentChoice)
         {
-            input.currentChoice = input.choice ? input.choice->initial : 0;
+            input.currentChoice = ChoiceMeasure{initial};
+            echoChoice(setup, *input.currentChoice, device);
         }
-        const Gint limit = input.choice ? input.choice->setup.maxChoices : findWorkstationType(state.type)->maxChoices;
-        updateChoiceMeasure(*input.currentChoice, limit, event);
+        updateChoiceMeasure(*input.currentChoice, setup,
+            input.choice ? input.choice->choicePrompts.get() : nullptr, device, event);
     }
     if (receivesInput(input, &Gnumdev::pick, event)
         && event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
