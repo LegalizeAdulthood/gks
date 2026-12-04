@@ -3210,11 +3210,17 @@ protected:
     }
 };
 
+#if defined(GKS_HAVE_WIN32) || defined(GKS_HAVE_X11)
 #ifdef GKS_HAVE_WIN32
+inline constexpr Gwstype graphicalWorkstationType = GWSTYPE_WIN32;
+#else
+inline constexpr Gwstype graphicalWorkstationType = GWSTYPE_X11;
+#endif
+
 class TestGraphicalInput : public TestPolylineDispatch
 {
 protected:
-    Gwstype workstationType() const override { return GWSTYPE_WIN32; }
+    Gwstype workstationType() const override { return graphicalWorkstationType; }
     const Gloc initial{0, {0.25f, 0.25f}};
     const gks::InputEvent motion{gks::InputEventKind::Position, {75, 60}};
 
@@ -3270,9 +3276,9 @@ TEST_F(TestGraphicalInput, exposesTheTableTwoFillMinima)
     Gint predefinedPatterns = 0;
     Gwstables tables{};
 
-    ASSERT_EQ(GERROR_NONE, ginqfillfacil(GWSTYPE_WIN32, 3, &hatchCount, &facilities));
-    ASSERT_EQ(GERROR_NONE, ginqpatfacil(GWSTYPE_WIN32, &predefinedPatterns));
-    ASSERT_EQ(GERROR_NONE, ginqmaxwssttables(GWSTYPE_WIN32, &tables));
+    ASSERT_EQ(GERROR_NONE, ginqfillfacil(graphicalWorkstationType, 3, &hatchCount, &facilities));
+    ASSERT_EQ(GERROR_NONE, ginqpatfacil(graphicalWorkstationType, &predefinedPatterns));
+    ASSERT_EQ(GERROR_NONE, ginqmaxwssttables(graphicalWorkstationType, &tables));
 
     EXPECT_GE(facilities.predefined, 5);
     EXPECT_GE(predefinedPatterns, 1);
@@ -3285,7 +3291,7 @@ TEST_F(TestGraphicalInput, advertisesContinuousSegmentPriorities)
 {
     Gint count = -1;
 
-    const Gint status = ginqsegfacil(GWSTYPE_WIN32, &count);
+    const Gint status = ginqsegfacil(graphicalWorkstationType, &count);
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ(0, count);
@@ -3630,11 +3636,160 @@ TEST_P(TestPickPrompt, keepsThePickReportWithEchoDisabled)
 
 INSTANTIATE_TEST_SUITE_P(PickPrompts, TestPickPrompt, Values(1, 2, 3));
 
+TEST_F(TestGraphicalInput, showsTheInitialValuatorPromptOnEnteringSampleMode)
+{
+    const Gdefval setup{3, {10, 90, 10, 90}, 6, 2, 10};
+    ASSERT_EQ(GERROR_NONE, ginitval(wsId, 1, &setup));
+    workstation->script.continuousInput = true;
+
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 1, GSAMPLE, GECHO));
+
+    ASSERT_FALSE(workstation->script.echoes.empty());
+    const std::optional<gks::InputEcho> &frame = workstation->script.echoes.back();
+    ASSERT_TRUE(frame);
+    ASSERT_EQ(1u, frame->labels.size());
+    EXPECT_EQ("6", frame->labels.front().text);
+}
+
+TEST_F(TestGraphicalInput, removesAChoicePromptWhenSwitchingToNoEcho)
+{
+    const Gchar *labels[]{"first", "second"};
+    Gdefchoice setup{3, {10, 90, 10, 90}, 2};
+    setup.strings = labels;
+    ASSERT_EQ(GERROR_NONE, ginitchoice(wsId, 1, 0, &setup));
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(wsId, 1, GEVENT, GECHO));
+    ASSERT_TRUE(workstation->script.echoes.back());
+
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(wsId, 1, GEVENT, GNOECHO));
+
+    EXPECT_FALSE(workstation->script.echoes.back());
+}
+
+class TestStrokePromptChecks : public TestGraphicalInput
+{
+protected:
+    Glimit viewport{0, 100, 0, 100};
+
+    void SetUp() override
+    {
+        TestGraphicalInput::SetUp();
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+};
+
+TEST_F(TestStrokePromptChecks, showsTheDigitalStrokePosition)
+{
+    const Gdefstroke setup{2, viewport, 4};
+    ASSERT_EQ(GERROR_NONE, ginitstroke(wsId, 1, 0, nullptr, 0, &setup));
+    workstation->script.events = {{gks::InputEventKind::Position, {25, 50}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gpoint points[4]{};
+    Gqstroke result{};
+
+    ASSERT_EQ(GERROR_NONE, greqstroke(wsId, 1, points, numOf(points), &result));
+
+    ASSERT_EQ(2u, workstation->script.echoes.size());
+    const std::optional<gks::InputEcho> &frame = workstation->script.echoes.front();
+    ASSERT_TRUE(frame);
+    ASSERT_EQ(1u, frame->labels.size());
+    EXPECT_EQ("25, 50", frame->labels.front().text);
+}
+
+TEST_F(TestStrokePromptChecks, echoesEveryStrokePointWithAMarker)
+{
+    const Gdefstroke setup{3, viewport, 4};
+    ASSERT_EQ(GERROR_NONE, ginitstroke(wsId, 1, 0, nullptr, 0, &setup));
+    workstation->script.events = {{gks::InputEventKind::Position, {25, 25}},
+        {gks::InputEventKind::Position, {75, 75}}, {gks::InputEventKind::Trigger, {}}};
+    Gpoint points[4]{};
+    Gqstroke result{};
+
+    ASSERT_EQ(GERROR_NONE, greqstroke(wsId, 1, points, numOf(points), &result));
+
+    ASSERT_EQ(3u, workstation->script.echoes.size());
+    ASSERT_TRUE(workstation->script.echoes[0]);
+    ASSERT_TRUE(workstation->script.echoes[1]);
+    const std::size_t first = workstation->script.echoes[0]->paths.size();
+    EXPECT_GT(first, 0u);
+    EXPECT_EQ(2 * first, workstation->script.echoes[1]->paths.size());
+}
+
+TEST_F(TestStrokePromptChecks, replacesStrokePointsAtTheConfiguredEditingPosition)
+{
+    Gdefstroke setup{4, viewport, 4};
+    setup.editingPosition = 1;
+    const Gpoint initial[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, ginitstroke(wsId, 1, 0, initial, numOf(initial), &setup));
+    workstation->script.events = {{gks::InputEventKind::Position, {50, 50}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gpoint points[4]{};
+    Gqstroke result{};
+
+    ASSERT_EQ(GERROR_NONE, greqstroke(wsId, 1, points, numOf(points), &result));
+
+    ASSERT_EQ(2u, result.count);
+    EXPECT_FLOAT_EQ(0.5f, points[0].x);
+    EXPECT_FLOAT_EQ(0.75f, points[1].x);
+}
+
+TEST_F(TestStrokePromptChecks, suppressesStrokePointsWithinTheSpatialInterval)
+{
+    Gdefstroke setup{4, viewport, 4};
+    setup.interval = {0.1f, 0.1f};
+    ASSERT_EQ(GERROR_NONE, ginitstroke(wsId, 1, 0, nullptr, 0, &setup));
+    workstation->script.events = {{gks::InputEventKind::Position, {25, 25}},
+        {gks::InputEventKind::Position, {26, 26}}, {gks::InputEventKind::Position, {50, 25}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gpoint points[4]{};
+    Gqstroke result{};
+
+    ASSERT_EQ(GERROR_NONE, greqstroke(wsId, 1, points, numOf(points), &result));
+
+    ASSERT_EQ(2u, result.count);
+    EXPECT_FLOAT_EQ(0.5f, points[1].x);
+}
+
+TEST_F(TestGraphicalInput, reportsTheGraphicalPromptCapabilitiesInDefaultInquiries)
+{
+    Gdefloc locator{};
+    Gdefstroke stroke{};
+    Gdefval valuator{};
+    Gdefchoice choice{};
+    Gdefpick pick{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdefloc(workstationType(), 1, &locator));
+    ASSERT_EQ(GERROR_NONE, ginqdefstroke(workstationType(), 1, &stroke));
+    ASSERT_EQ(GERROR_NONE, ginqdefval(workstationType(), 1, &valuator));
+    ASSERT_EQ(GERROR_NONE, ginqdefchoice(workstationType(), 1, &choice));
+    ASSERT_EQ(GERROR_NONE, ginqdefpick(workstationType(), 1, &pick));
+
+    EXPECT_EQ(0x3fu, locator.supportedPromptEchoTypes);
+    EXPECT_EQ(0x0fu, stroke.supportedPromptEchoTypes);
+    EXPECT_EQ(0x07u, valuator.supportedPromptEchoTypes);
+    EXPECT_EQ(0x1fu, choice.supportedPromptEchoTypes);
+    EXPECT_EQ(0x07u, pick.supportedPromptEchoTypes);
+}
+
+TEST_F(TestGraphicalInput, preservesTheChoiceCapabilitiesInDeviceState)
+{
+    const Gint enabled[]{1, 1};
+    Gdefchoice setup{2, {10, 90, 10, 90}, 2};
+    setup.prompts = enabled;
+    ASSERT_EQ(GERROR_NONE, ginitchoice(wsId, 1, 1, &setup));
+    Gint initialChoice = 0;
+    Gdefchoice state{};
+
+    ASSERT_EQ(GERROR_NONE, ginqchoicest(wsId, 1, &initialChoice, &state));
+
+    EXPECT_EQ(0x1fu, state.supportedPromptEchoTypes);
+}
+
 TEST_F(TestGraphicalInput, advertisesRubberBandLocatorEcho)
 {
     Gdefloc setup{};
 
-    ASSERT_EQ(GERROR_NONE, ginqdefloc(GWSTYPE_WIN32, 1, &setup));
+    ASSERT_EQ(GERROR_NONE, ginqdefloc(graphicalWorkstationType, 1, &setup));
 
     EXPECT_NE(0u, setup.supportedPromptEchoTypes & (1u << 3));
 }

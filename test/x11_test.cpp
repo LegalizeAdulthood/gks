@@ -173,6 +173,19 @@ protected:
         return pixel;
     }
 
+    bool waitForPixel(int x, int y, unsigned long color)
+    {
+        for (int attempt = 0; attempt < 50; ++attempt)
+        {
+            if (pixelAt(x, y) == color)
+            {
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        return false;
+    }
+
     unsigned long foreground() const
     {
         Display *display = observer.get();
@@ -201,6 +214,33 @@ TEST_F(TestX11, reusesGcAttributesAcrossPresentedDashedLines)
     ASSERT_TRUE(target->update());
 
     EXPECT_EQ(first, gks::x11GcChangesForTest(*target));
+}
+
+TEST_F(TestX11, removesTheNativeLocatorEchoAfterLeavingSampleMode)
+{
+    const int x = 100;
+    const int y = 100;
+    const Gfloat deviceY = static_cast<Gfloat>(lineY - y);
+    const Gloc initial{0, {0.5f, 0.5f}};
+    const Gdefloc setup{3, {90, 110, deviceY - 10, deviceY + 10}, initial.position};
+    const unsigned long before = pixelAt(x, y);
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GECHO));
+    XEvent motion{};
+    motion.xmotion.type = MotionNotify;
+    motion.xmotion.display = observer.get();
+    motion.xmotion.window = window;
+    motion.xmotion.x = x;
+    motion.xmotion.y = y;
+    ASSERT_NE(0, XSendEvent(observer.get(), window, False, NoEventMask, &motion));
+    XSync(observer.get(), False);
+    Gloc result{};
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &result));
+    ASSERT_TRUE(waitForPixel(x, y, foreground()));
+
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GREQUEST, GECHO));
+
+    EXPECT_TRUE(waitForPixel(x, y, before));
 }
 
 TEST_F(TestX11, samplesLocatorFromNativeMotion)

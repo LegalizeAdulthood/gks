@@ -120,6 +120,26 @@ TEST_F(TestWin32, servicesCloseWhileAwaitingWithoutAnActiveInputDevice)
     EXPECT_FALSE(IsWindow(window));
 }
 
+TEST_F(TestWin32, removesTheNativeLocatorEchoAfterLeavingSampleMode)
+{
+    const int x = 100;
+    const int y = 100;
+    const Gfloat deviceY = static_cast<Gfloat>(lineY - y);
+    const Gloc initial{0, {0.5f, 0.5f}};
+    const Gdefloc setup{3, {90, 110, deviceY - 10, deviceY + 10}, initial.position};
+    const COLORREF before = pixelAt(x, y);
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GECHO));
+    ASSERT_TRUE(PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(x, y)));
+    Gloc result{};
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &result));
+    ASSERT_EQ(RGB(255, 255, 255), pixelAt(x, y));
+
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GREQUEST, GECHO));
+
+    EXPECT_EQ(before, pixelAt(x, y));
+}
+
 TEST_F(TestWin32, samplesLocatorFromNativeMotion)
 {
     ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));

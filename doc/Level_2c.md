@@ -20,6 +20,29 @@ and [Level 2b audit](Level_2b.md).
 | Await, timeouts, and cleanup | Tests cover zero and finite waits, invalid timeouts, removal on workstation close, connection loss, and workstation ID reuse. An idle Win32 window can close during a wait. |
 | Native input | Xlib and Win32 decode native pointer and keyboard events. Tests cover requests and EVENT reports for all six logical classes. Duplex terminal tests cover fragmented reports, session switching, rearming, and Tektronix dialog restoration. |
 
+## Optional facilities
+
+| Facility | Win32 GDI and X11 Xlib |
+| --- | --- |
+| Fill and pattern tables | Report the Level 2c minima. Undefined pattern entries use the realized entry 1. Pattern tiles follow both axes of the transformed pattern box. |
+| Segment priority | Use continuous priorities. Higher-priority visible segments take precedence for drawing and picking. For equal priorities, later primitives take precedence. |
+| Locator | Types 1 through 6. Crosshairs, rubber bands, and numeric positions use temporary feedback. |
+| Stroke | Types 1 through 4. Numeric, marker, and line feedback follows the stored stroke. |
+| Valuator | Types 1 through 3. Graphical and digital feedback track the returned measure. |
+| Choice | Types 1 through 5. Choice records and segment menus are owned by the input device. |
+| Pick | Types 1 through 3. The temporary highlight covers the selected primitive, all primitives with its identifier in that segment, or the whole segment. |
+
+The supported prompt and echo masks are available through the default
+device and device state inquiries. Bit zero denotes type 1. REQUEST
+feedback is removed when the request ends. SAMPLE and EVENT show the initial measure when enabled and
+clear feedback when echo is disabled or the mode ends.
+
+Terminal input uses the native type 1 interaction. Optional graphics
+echoes require a transient surface or a way to restore the picture.
+Terminal dialogs have fixed placement. The optional prompts use the
+supplied echo area. The final section of the workstation plan records
+the physical verification checks.
+
 ## Remaining verification
 
 - The implementation services input cooperatively through SAMPLE
@@ -31,9 +54,8 @@ and [Level 2b audit](Level_2b.md).
   services armed event devices, advancing after a trigger or break.
   Check the resulting mixed-mode behavior, physical report timing,
   and recovery after a partial report in slice 20.4.
-- Pick now uses marker strokes for non-dot markers. Native text
-  continues to use its extent for picking. Verify the applicable
-  pick aperture and remaining request echo findings from Level 2b.
+- Pick uses marker strokes for non-dot markers and text extents for
+  native text. Check the pick aperture on physical terminals.
 - Verify prompt, echo, and native output restoration on physical
   terminals. The 4105 and 4205 must preserve the graphics picture
   while switching between dialog input and cursor reports. Keep
@@ -46,6 +68,13 @@ Source revision 17adebd.
 - Terminal-only Debug passed all 1,238 CTest entries.
 - Release Win32 passed all 1,243 CTest entries.
 - X11 on the WSL display passed all 1,240 CTest entries.
+
+### Optional capability qualification
+
+- Win32 Release passed all 3,650 CTest entries, including the native
+  Win32 suite. The run used the `temp` preset.
+- X11 under WSL passed 3,578 library tests and 86 native window tests.
+  The native locator cleanup test also passed ten consecutive runs.
 
 GKS continues to report GLMA. Resolve the remaining software and
 physical checks, including the inherited output requirements,

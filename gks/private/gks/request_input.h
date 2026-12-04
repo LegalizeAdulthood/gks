@@ -125,7 +125,12 @@ class InputEchoes
 public:
     bool set(GFunction request, std::optional<InputEcho> echo)
     {
-        std::optional<InputEcho> &current = frames[request - GFN_REQUEST_LOCATOR];
+        const auto slot = std::find(inputRequests.begin(), inputRequests.end(), request);
+        if (slot == inputRequests.end())
+        {
+            return false;
+        }
+        std::optional<InputEcho> &current = frames[slot - inputRequests.begin()];
         if (!echo && !current)
         {
             return false;

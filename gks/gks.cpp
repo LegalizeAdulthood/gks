@@ -3918,6 +3918,8 @@ static std::size_t inputClassIndex(Gint Gnumdev::*count)
         - std::begin(inputCounts));
 }
 
+static void primeContinuousEcho(GWSState &state, GFunction request);
+
 static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
     Gint Gnumdev::*count, GFunction function)
 {
@@ -3978,6 +3980,10 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
         input->setEcho(gks::inputRequests[inputClassIndex(count)], std::nullopt);
     }
     control = {mode, echo};
+    if (mode != GREQUEST && echo == GECHO)
+    {
+        primeContinuousEcho(*state, gks::inputRequests[inputClassIndex(count)]);
+    }
     return GERROR_NONE;
 }
 
@@ -7836,6 +7842,50 @@ Gint greqpick(Gint wsId, Gint device, Gqpick *value)
         }
     }
     return error;
+}
+
+static void primeContinuousEcho(GWSState &state, GFunction request)
+{
+    LogicalInput &input = state.input;
+    gks::RequestInput &backend = *state.backend->requestInput();
+    switch (request)
+    {
+    case GFN_REQUEST_LOCATOR:
+        if (input.locator && input.locator->setup.promptEchoType != 1)
+        {
+            const Gpoint position = locatorDevicePosition(state, input.locator->initial);
+            echoLocator(state, {gks::InputEventKind::Position, position}, GECHO);
+        }
+        break;
+    case GFN_REQUEST_STROKE:
+        if (input.stroke && input.stroke->setup.promptEchoType != 1)
+        {
+            Gdefstroke setup = input.stroke->setup;
+            setup.echo = GECHO;
+            echoStroke(state, setup, currentStrokeMeasure(input));
+        }
+        break;
+    case GFN_REQUEST_VALUATOR:
+        if (input.valuator && input.valuator->setup.promptEchoType != 1)
+        {
+            Gdefval setup = input.valuator->setup;
+            setup.echo = GECHO;
+            input.currentValuator = ValuatorMeasure{setup.value, {}};
+            echoValuator(setup, setup.value, backend);
+        }
+        break;
+    case GFN_REQUEST_CHOICE:
+        if (input.choice && input.choice->setup.promptEchoType != 1)
+        {
+            Gdefchoice setup = input.choice->setup;
+            setup.echo = GECHO;
+            input.currentChoice = ChoiceMeasure{input.choice->initial};
+            echoChoice(state, setup, *input.currentChoice, input.choice->choicePrompts.get(), backend);
+        }
+        break;
+    default:
+        break;
+    }
 }
 
 static bool receivesInput(const LogicalInput &input, Gint Gnumdev::*count,
