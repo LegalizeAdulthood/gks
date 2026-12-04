@@ -3565,6 +3565,71 @@ TEST_F(TestSegmentChoiceMenu, mapsTheUnitSquareOntoTheEntireEchoArea)
     ASSERT_TRUE(workstation->script.echoes.back() == std::nullopt);
 }
 
+class TestPickPrompt : public TestGraphicalInput, public WithParamInterface<Gint>
+{
+protected:
+    const Glimit area{0, 100, 0, 100};
+
+    void createScene()
+    {
+        Glimit viewport = area;
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gcreateseg(17));
+        Gpoint picked[]{{0.1f, 0.25f}, {0.7f, 0.25f}};
+        Gpoint grouped[]{{0.2f, 0.5f}, {0.7f, 0.5f}};
+        Gpoint unrelated[]{{0.2f, 0.75f}, {0.7f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gsetpickid(4));
+        ASSERT_EQ(GERROR_NONE, gpolyline(numOf(picked), picked));
+        ASSERT_EQ(GERROR_NONE, gpolyline(numOf(grouped), grouped));
+        ASSERT_EQ(GERROR_NONE, gsetpickid(9));
+        ASSERT_EQ(GERROR_NONE, gpolyline(numOf(unrelated), unrelated));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+        const Gfloat shift[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
+        ASSERT_EQ(GERROR_NONE, gsetsegtran(17, shift));
+        ASSERT_EQ(GERROR_NONE, gsetdet(17, GDETECTABLE));
+        const Gpick initial{};
+        const Gdefpick setup{GetParam(), {30, 90, 10, 90}};
+        ASSERT_EQ(GERROR_NONE, ginitpick(wsId, 1, &initial, &setup));
+        workstation->script.events = {{gks::InputEventKind::Position, {40, 25}},
+            {gks::InputEventKind::Trigger, {}}};
+    }
+};
+
+TEST_P(TestPickPrompt, brieflyHighlightsTheSelectedScope)
+{
+    createScene();
+    Gqpick picked{};
+
+    ASSERT_EQ(GERROR_NONE, greqpick(wsId, 1, &picked));
+
+    ASSERT_EQ(2u, workstation->script.echoes.size());
+    const std::optional<gks::InputEcho> &frame = workstation->script.echoes.front();
+    ASSERT_TRUE(frame);
+    ASSERT_EQ(static_cast<std::size_t>(GetParam()), frame->paths.size());
+    EXPECT_FLOAT_EQ(30, frame->paths[0].points.front().x);
+    EXPECT_FLOAT_EQ(82.5f, frame->paths[0].points.back().x);
+    EXPECT_FALSE(workstation->script.echoes[1]);
+}
+
+TEST_P(TestPickPrompt, keepsThePickReportWithEchoDisabled)
+{
+    createScene();
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(wsId, 1, GREQUEST, GNOECHO));
+    Gqpick picked{};
+
+    ASSERT_EQ(GERROR_NONE, greqpick(wsId, 1, &picked));
+
+    ASSERT_EQ(GP_OK, picked.status);
+    EXPECT_EQ(17, picked.pick.segment);
+    EXPECT_EQ(4, picked.pick.identifier);
+    EXPECT_TRUE(std::none_of(workstation->script.echoes.begin(), workstation->script.echoes.end(),
+        [](const std::optional<gks::InputEcho> &echo) { return echo.has_value(); }));
+}
+
+INSTANTIATE_TEST_SUITE_P(PickPrompts, TestPickPrompt, Values(1, 2, 3));
+
 TEST_F(TestGraphicalInput, advertisesRubberBandLocatorEcho)
 {
     Gdefloc setup{};

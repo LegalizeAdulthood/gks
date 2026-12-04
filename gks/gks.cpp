@@ -470,6 +470,7 @@ WorkstationType x11WorkstationType()
     type.promptEchoTypes[1] = 0x0fu;
     type.promptEchoTypes[2] = 0x07u;
     type.promptEchoTypes[3] = 0x1fu;
+    type.promptEchoTypes[4] = 0x07u;
     return type;
 }
 #endif
@@ -490,6 +491,7 @@ WorkstationType win32WorkstationType()
     type.promptEchoTypes[1] = 0x0fu;
     type.promptEchoTypes[2] = 0x07u;
     type.promptEchoTypes[3] = 0x1fu;
+    type.promptEchoTypes[4] = 0x07u;
     return type;
 }
 #endif
@@ -3872,7 +3874,11 @@ Gint ginqdefchoice(Gwstype wsType, Gint device, Gdefchoice *value)
 Gint ginqdefpick(Gwstype wsType, Gint device, Gdefpick *value)
 {
     return inquireDefaultInput(wsType, device, value, &Gnumdev::pick,
-        [](const WorkstationType &type) -> Gdefpick { return {1, type.defaultViewport}; });
+        [](const WorkstationType &type) -> Gdefpick {
+            Gdefpick setup{1, type.defaultViewport};
+            setup.supportedPromptEchoTypes = type.promptEchoTypes[4];
+            return setup;
+        });
 }
 
 Gint ginqdefstring(Gwstype wsType, Gint device, Gdefstring *value)
@@ -6297,7 +6303,7 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
         prompt.initialPosition = locatorDevicePosition(*findWorkstation(wsId), *initialPosition);
     }
     const gks::RequestResult result = gks::runInputRequest(*input, prompt, reset, accept);
-    if (setup.promptEchoType != 1 && setup.echo == GECHO)
+    if (function != GFN_REQUEST_PICK && setup.promptEchoType != 1 && setup.echo == GECHO)
     {
         input->setEcho(function, std::nullopt);
     }
@@ -7449,15 +7455,14 @@ bool hitsPictureEntry(const PictureEntry &entry, const PickMeasure &measure)
 }
 }
 
-std::optional<Gpick> gks::pickInputGeometry(Gint wsId, const Gpoint &position)
+static const PictureEntry *pickPictureEntry(const GWSState &state, const Gpoint &position)
 {
-    const GWSState &state = *findWorkstation(wsId);
-    const Gfloat scale = workstationScale(state.transform.current);
+    const Gfloat scale = gks::workstationScale(state.transform.current);
     if (!(scale > 0) || !std::isfinite(scale) || !validInputPoint(position))
     {
-        return std::nullopt;
+        return nullptr;
     }
-    const PickMeasure measure{state, deviceToNdc(wsId, position), scale, 4.0f / scale};
+    const PickMeasure measure{state, deviceToNdc(state.id, position), scale, 4.0f / scale};
     const PictureEntry *top = nullptr;
     for (const PictureEntry &entry : state.primitives)
     {
@@ -7468,11 +7473,16 @@ std::optional<Gpick> gks::pickInputGeometry(Gint wsId, const Gpoint &position)
             top = &entry;
         }
     }
-    if (!top || top->segment->attributes.det != GDETECTABLE)
+    return top && top->segment->attributes.det == GDETECTABLE ? top : nullptr;
+}
+
+std::optional<Gpick> gks::pickInputGeometry(Gint wsId, const Gpoint &position)
+{
+    if (const PictureEntry *picked = pickPictureEntry(*findWorkstation(wsId), position))
     {
-        return std::nullopt;
+        return Gpick{picked->segment->attributes.seg, picked->pickIdentifier};
     }
-    return Gpick{top->segment->attributes.seg, top->pickIdentifier};
+    return std::nullopt;
 }
 
 static GError prepareChoiceMenu(const GWSState &state, Gdefchoice &setup, ChoicePrompts &prompts)
@@ -7556,7 +7566,10 @@ public:
     {
         const Glimit bounds = clippingWindow(transform, clip);
         gks::forEachClippedPolyline(points, bounds, [&](const std::vector<Gpoint> &path) {
-            frame.paths.push_back({devicePoints(path, transform), echoLine(lineType, color, width)});
+            gks::forEachClippedPolyline(devicePoints(path, transform), frame.area,
+                [&](const std::vector<Gpoint> &device) {
+                    frame.paths.push_back({device, echoLine(lineType, color, width)});
+                });
         });
     }
 
@@ -7714,22 +7727,38 @@ static void echoSegmentMenu(const GWSState &state, const ChoicePrompts &prompts,
     }
 }
 
-static bool validInitialPick(Gint wsId, const Gpick &pick)
+static const PictureEntry *initialPickEntry(const GWSState &state, const Gpick &pick)
 {
-    const GWSState &state = *findWorkstation(wsId);
-    return std::any_of(state.primitives.begin(), state.primitives.end(), [&](const PictureEntry &entry) {
-        return entry.segment && entry.segment->attributes.seg == pick.segment
-            && entry.segment->attributes.vis == GVISIBLE && entry.segment->attributes.det == GDETECTABLE
-            && entry.pickIdentifier == pick.identifier;
-    });
+    const auto entry = std::find_if(state.primitives.rbegin(), state.primitives.rend(),
+        [&](const PictureEntry &candidate) {
+            return candidate.segment && candidate.segment->attributes.seg == pick.segment
+                && candidate.segment->attributes.vis == GVISIBLE
+                && candidate.segment->attributes.det == GDETECTABLE && candidate.pickIdentifier == pick.identifier;
+        });
+    return entry == state.primitives.rend() ? nullptr : &*entry;
 }
 
-static void updatePickMeasure(std::optional<Gpick> &measure, Gint wsId,
-    const gks::InputEvent &event)
+static void echoPickedGeometry(GWSState &state, const Gdefpick &setup, const PictureEntry *picked)
 {
-    if (event.kind == gks::InputEventKind::Position)
+    if (setup.echo != GECHO || !picked
+        || !(findWorkstationType(state.type)->promptEchoTypes[4] & 0x06u))
     {
-        measure = gks::pickInputGeometry(wsId, event.position);
+        return;
+    }
+    const Glimit &area = setup.echoArea;
+    const Gtran &transform = state.transform.current;
+    gks::InputEcho frame{area};
+    for (const PictureEntry &entry : state.primitives)
+    {
+        if (&entry == picked || (entry.segment == picked->segment && setup.promptEchoType >= 2
+                && (setup.promptEchoType == 3 || entry.pickIdentifier == picked->pickIdentifier)))
+        {
+            appendPictureEcho(entry, state, transform, false, true, frame);
+        }
+    }
+    if (!frame.paths.empty())
+    {
+        state.backend->requestInput()->flashEcho(GFN_REQUEST_PICK, std::move(frame));
     }
 }
 
@@ -7739,7 +7768,7 @@ static std::optional<Gpick> currentPickMeasure(const GWSState &state)
     {
         return gks::pickInputGeometry(state.id, *state.input.currentPickPosition);
     }
-    if (state.input.pick && validInitialPick(state.id, state.input.pick->initial))
+    if (state.input.pick && initialPickEntry(state, state.input.pick->initial))
     {
         return state.input.pick->initial;
     }
@@ -7775,17 +7804,29 @@ Gint greqpick(Gint wsId, Gint device, Gqpick *value)
     {
         return reportError(GERROR_C_NULLPTR, function, g_errFile);
     }
+    GWSState &state = *findWorkstation(wsId);
     Gistat status = GNONE;
     std::optional<Gpick> measure;
-    const Gint error = runDeviceRequest(wsId, setup, function, status, [&] {
-        if (validInitialPick(wsId, initial))
-        {
-            measure = initial;
-        }
-    }, [&](const gks::InputEvent &event) {
-        updatePickMeasure(measure, wsId, event);
-        return event.kind == gks::InputEventKind::Trigger;
-    });
+    std::optional<Gpoint> position;
+    const Gint error = runDeviceRequest(wsId, setup, function, status, [] {},
+        [&](const gks::InputEvent &event) {
+            if (event.kind == gks::InputEventKind::Position)
+            {
+                position = event.position;
+            }
+            if (event.kind != gks::InputEventKind::Trigger)
+            {
+                return false;
+            }
+            const PictureEntry *picked = position ? pickPictureEntry(state, *position)
+                : initialPickEntry(state, initial);
+            if (picked)
+            {
+                measure = Gpick{picked->segment->attributes.seg, picked->pickIdentifier};
+                echoPickedGeometry(state, setup, picked);
+            }
+            return true;
+        });
     if (error == GERROR_NONE)
     {
         value->status = status == GNONE ? GP_NONE : (measure ? GP_OK : GP_NOPICK);
@@ -7911,10 +7952,21 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         }
         updateChoiceMeasure(state, *input.currentChoice, setup, prompts, device, event);
     }
-    if (receivesInput(input, &Gnumdev::pick, event)
-        && event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
+    if (receivesInput(input, &Gnumdev::pick, event))
     {
-        input.currentPickPosition = event.position;
+        if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
+        {
+            input.currentPickPosition = event.position;
+        }
+        else if (event.kind == gks::InputEventKind::Trigger)
+        {
+            Gdefpick setup{};
+            Gpick initial{};
+            ginqpickst(state.id, 1, &initial, &setup);
+            const PictureEntry *picked = input.currentPickPosition
+                ? pickPictureEntry(state, *input.currentPickPosition) : initialPickEntry(state, initial);
+            echoPickedGeometry(state, setup, picked);
+        }
     }
     const InputControl &stringControl = input.controls[inputClassIndex(&Gnumdev::string)];
     if (receivesInput(input, &Gnumdev::string, event)

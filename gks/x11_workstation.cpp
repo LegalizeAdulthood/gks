@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <chrono>
+#include <thread>
 #include <cstdint>
 #include <optional>
 #include <limits>
@@ -562,6 +564,11 @@ public:
             return GERROR_IO_ERROR_WHILE_READING_WS;
         }
         return GERROR_NONE;
+    }
+
+    void waitForEcho() override
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(80));
     }
 
     void setEcho(GFunction request, std::optional<gks::InputEcho> echo) override

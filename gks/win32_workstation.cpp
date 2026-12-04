@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
+#include <thread>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -534,6 +536,11 @@ public:
             restoreInputTitle();
         }
         return GERROR_NONE;
+    }
+
+    void waitForEcho() override
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(80));
     }
 
     void setEcho(GFunction request, std::optional<gks::InputEcho> echo) override

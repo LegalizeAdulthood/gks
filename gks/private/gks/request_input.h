@@ -184,6 +184,13 @@ public:
     }
     virtual void setEcho([[maybe_unused]] GFunction request,
         [[maybe_unused]] std::optional<InputEcho> echo) {}
+    void flashEcho(GFunction request, InputEcho echo)
+    {
+        setEcho(request, std::move(echo));
+        waitForEcho();
+        setEcho(request, std::nullopt);
+    }
+    virtual void waitForEcho() {}
     virtual void echoText([[maybe_unused]] std::string_view text,
         [[maybe_unused]] std::size_t cursor) {}
     virtual void end() = 0;

@@ -832,6 +832,7 @@ typedef struct Gdefpick
     Glimit echoArea;
     Gimode mode;
     Gesw echo;
+    Guint supportedPromptEchoTypes;
 } Gdefpick;
 
 Gint ginqdefpick(Gwstype wsType, Gint device, Gdefpick *value);
