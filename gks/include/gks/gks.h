@@ -820,6 +820,8 @@ typedef struct Gdefchoice
     const Gint *prompts; // One 0 or 1 entry per choice for type 2.
     const Gchar *const *strings; // One string per choice for types 3 and 4.
     Guint supportedPromptEchoTypes;
+    Gint menuSegment;
+    const Gint *pickIdentifiers; // One pick identifier per choice for type 5.
 } Gdefchoice;
 
 Gint ginqdefchoice(Gwstype wsType, Gint device, Gdefchoice *value);

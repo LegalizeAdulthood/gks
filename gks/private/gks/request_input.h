@@ -94,6 +94,7 @@ struct EchoPath
 {
     std::vector<Gpoint> points;
     Glnbundl line;
+    bool filled = false;
 };
 
 struct IndexedPattern;

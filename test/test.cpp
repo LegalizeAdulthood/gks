@@ -3503,6 +3503,68 @@ TEST_F(TestGraphicalInput, choosesTheFirstExactTypedMatch)
     EXPECT_EQ(1, result.choice);
 }
 
+class TestSegmentChoiceMenu : public TestGraphicalInput
+{
+protected:
+    static constexpr Gint menu = 42;
+    static constexpr Gint leftIdentifier = 31;
+    static constexpr Gint rightIdentifier = 72;
+    const Glimit area{10, 90, 30, 70};
+
+    void createMenu()
+    {
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gcreateseg(menu));
+        Gpoint left[]{{0.25f, 0.25f}, {0.25f, 0.75f}};
+        Gpoint right[]{{0.75f, 0.25f}, {0.75f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gsetpickid(leftIdentifier));
+        ASSERT_EQ(GERROR_NONE, gpolyline(numOf(left), left));
+        ASSERT_EQ(GERROR_NONE, gsetpickid(rightIdentifier));
+        ASSERT_EQ(GERROR_NONE, gpolyline(numOf(right), right));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+
+        const Gint identifiers[]{rightIdentifier, leftIdentifier};
+        Gdefchoice setup{5, area, 2};
+        setup.menuSegment = menu;
+        setup.pickIdentifiers = identifiers;
+        ASSERT_EQ(GERROR_NONE, ginitchoice(wsId, 1, 0, &setup));
+    }
+};
+
+TEST_F(TestSegmentChoiceMenu, selectsByPickIdentifierAfterDeletingTheSource)
+{
+    createMenu();
+    ASSERT_EQ(GERROR_NONE, gdelseg(menu));
+    workstation->script.events = {{gks::InputEventKind::Position, {30, 50}},
+        {gks::InputEventKind::Trigger, {}}};
+    Gchoice result{};
+
+    ASSERT_EQ(GERROR_NONE, greqchoice(wsId, 1, &result));
+
+    ASSERT_EQ(GC_OK, result.status);
+    EXPECT_EQ(2, result.choice);
+}
+
+TEST_F(TestSegmentChoiceMenu, mapsTheUnitSquareOntoTheEntireEchoArea)
+{
+    createMenu();
+    workstation->script.events = {{gks::InputEventKind::Trigger, {}}};
+    Gchoice result{};
+
+    ASSERT_EQ(GERROR_NONE, greqchoice(wsId, 1, &result));
+
+    ASSERT_FALSE(workstation->script.echoes.empty());
+    const std::optional<gks::InputEcho> &frame = workstation->script.echoes.front();
+    ASSERT_TRUE(frame);
+    ASSERT_EQ(2u, frame->paths.size());
+    const std::vector<Gpoint> &left = frame->paths.front().points;
+    ASSERT_EQ(2u, left.size());
+    EXPECT_FLOAT_EQ(30, left.front().x);
+    EXPECT_FLOAT_EQ(40, left.front().y);
+    EXPECT_FLOAT_EQ(60, left.back().y);
+    ASSERT_TRUE(workstation->script.echoes.back() == std::nullopt);
+}
+
 TEST_F(TestGraphicalInput, advertisesRubberBandLocatorEcho)
 {
     Gdefloc setup{};

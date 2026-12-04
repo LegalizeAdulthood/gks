@@ -1137,8 +1137,28 @@ private:
         {
             const DWORD pixels = static_cast<DWORD>(std::lround(std::clamp(path.line.width,
                 1.0f, static_cast<Gfloat>(gks::win32MaxLineWidth))));
-            const int style = gdiPenStyle(path.line.type);
             const COLORREF color = path.line.color == 0 ? RGB(0, 0, 0) : RGB(255, 255, 255);
+            if (path.filled)
+            {
+                const HBRUSH brush = CreateSolidBrush(color);
+                if (brush)
+                {
+                    HGDIOBJ oldBrush = SelectObject(device, brush);
+                    HGDIOBJ oldPen = SelectObject(device, GetStockObject(NULL_PEN));
+                    std::vector<POINT> points;
+                    points.reserve(path.points.size());
+                    for (const Gpoint &point : path.points)
+                    {
+                        points.push_back({std::lround(point.x), height - 1 - std::lround(point.y)});
+                    }
+                    Polygon(device, points.data(), static_cast<int>(points.size()));
+                    SelectObject(device, oldPen);
+                    SelectObject(device, oldBrush);
+                    DeleteObject(brush);
+                }
+                continue;
+            }
+            const int style = gdiPenStyle(path.line.type);
             const LOGBRUSH brush{BS_SOLID, color, 0};
             const HPEN pen = pixels == 1 ? CreatePen(style, 1, color)
                 : ExtCreatePen(PS_GEOMETRIC | PS_ENDCAP_FLAT | PS_JOIN_ROUND | style,

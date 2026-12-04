@@ -741,6 +741,19 @@ private:
                 XSetDashes(connection, presentation, 0, dashes.data(), static_cast<int>(dashes.size()));
             }
             XSetForeground(connection, presentation, path.line.color == 0 ? background : foreground);
+            if (path.filled)
+            {
+                std::vector<XPoint> points;
+                points.reserve(path.points.size());
+                for (const Gpoint &point : path.points)
+                {
+                    points.push_back({static_cast<short>(std::lround(point.x)),
+                        static_cast<short>(height - 1 - std::lround(point.y))});
+                }
+                XFillPolygon(connection, window, presentation, points.data(),
+                    static_cast<int>(points.size()), Complex, CoordModeOrigin);
+                continue;
+            }
             gks::forEachClippedPolyline(path.points, echo.area, [&](const std::vector<Gpoint> &run) {
                 std::vector<XPoint> points;
                 points.reserve(run.size());

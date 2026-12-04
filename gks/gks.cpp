@@ -25,6 +25,7 @@
 #include <gks/marker.h>
 #include <gks/metafile.h>
 #include <gks/request_input.h>
+#include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 #include <gks/workstation.h>
 #include <gks/tek4014.h>
@@ -468,7 +469,7 @@ WorkstationType x11WorkstationType()
     type.promptEchoTypes[0] = 0x3fu;
     type.promptEchoTypes[1] = 0x0fu;
     type.promptEchoTypes[2] = 0x07u;
-    type.promptEchoTypes[3] = 0x0fu;
+    type.promptEchoTypes[3] = 0x1fu;
     return type;
 }
 #endif
@@ -488,7 +489,7 @@ WorkstationType win32WorkstationType()
     type.promptEchoTypes[0] = 0x3fu;
     type.promptEchoTypes[1] = 0x0fu;
     type.promptEchoTypes[2] = 0x07u;
-    type.promptEchoTypes[3] = 0x0fu;
+    type.promptEchoTypes[3] = 0x1fu;
     return type;
 }
 #endif
@@ -1084,6 +1085,8 @@ struct ChoicePrompts
     std::vector<std::string> strings;
     std::vector<const Gchar *> addresses;
     std::size_t maximumLength = 0;
+    std::vector<PictureEntry> menu;
+    std::vector<Gint> pickIdentifiers;
 };
 
 struct ChoiceMeasure
@@ -4206,9 +4209,16 @@ static GError prepareStrokeEcho(const GWSState &state, InputDevice<Gdefstroke, I
         ? resolveEchoLine(state, setup.lineEcho, device.echoLine) : GERROR_NONE;
 }
 
-static GError prepareChoiceEcho(InputDevice<Gdefchoice, Gint> &device)
+static GError prepareChoiceMenu(const GWSState &state, Gdefchoice &setup, ChoicePrompts &prompts);
+
+static GError prepareChoiceEcho(const GWSState &state, InputDevice<Gdefchoice, Gint> &device)
 {
     Gdefchoice &setup = device.setup;
+    if (setup.promptEchoType != 5)
+    {
+        setup.menuSegment = 0;
+        setup.pickIdentifiers = nullptr;
+    }
     if (setup.promptEchoType == 1)
     {
         setup.prompts = nullptr;
@@ -4216,7 +4226,14 @@ static GError prepareChoiceEcho(InputDevice<Gdefchoice, Gint> &device)
         return GERROR_NONE;
     }
     std::shared_ptr<ChoicePrompts> prompts = std::make_shared<ChoicePrompts>();
-    if (setup.promptEchoType == 2)
+    if (setup.promptEchoType == 5)
+    {
+        if (const GError error = prepareChoiceMenu(state, setup, *prompts))
+        {
+            return error;
+        }
+    }
+    else if (setup.promptEchoType == 2)
     {
         if (!setup.prompts)
         {
@@ -4317,7 +4334,7 @@ static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
         }
         else if constexpr (std::is_same_v<Setup, Gdefchoice>)
         {
-            if (const GError error = prepareChoiceEcho(staged))
+            if (const GError error = prepareChoiceEcho(*state, staged))
             {
                 return reportError(error, function, g_errFile);
             }
@@ -5496,61 +5513,61 @@ void transformSegmentPoints(std::vector<Gpoint> &points, const Gfloat matrix[2][
     }
 }
 
-void drawTransformed(GWSState &state, RetainedPolyline &line,
+void drawTransformed(gks::Workstation &backend, Gwstype type, RetainedPolyline &line,
     const Gfloat matrix[2][3], const Gtran &transform)
 {
     transformSegmentPoints(line.points, matrix);
-    if (line.clip && state.type != GWSTYPE_WMF)
+    if (line.clip && type != GWSTYPE_WMF)
     {
         gks::forEachClippedPolyline(line.points, *line.clip, [&](const std::vector<Gpoint> &path) {
-            state.backend->polyline(path, transform, line.lineType, line.colorIndex,
+            backend.polyline(path, transform, line.lineType, line.colorIndex,
                 line.widthScale, &*line.clip);
         });
     }
     else
     {
-        drawPrimitive(*state.backend, line, transform);
+        drawPrimitive(backend, line, transform);
     }
 }
 
-void drawTransformed(GWSState &state, RetainedPolymarker &markers,
+void drawTransformed(gks::Workstation &backend, [[maybe_unused]] Gwstype type, RetainedPolymarker &markers,
     const Gfloat matrix[2][3], const Gtran &transform)
 {
     transformSegmentPoints(markers.centers, matrix);
     markers.markerUp = applySegmentVector({0, 1}, matrix);
-    drawPrimitive(*state.backend, markers, transform);
+    drawPrimitive(backend, markers, transform);
 }
 
-void drawTransformed(GWSState &state, gks::Text &text,
+void drawTransformed(gks::Workstation &backend, [[maybe_unused]] Gwstype type, gks::Text &text,
     const Gfloat matrix[2][3], const Gtran &transform)
 {
     text.anchor = applySegmentPoint(text.anchor, matrix);
     text.base = applySegmentVector(text.base, matrix);
     text.up = applySegmentVector(text.up, matrix);
-    drawPrimitive(*state.backend, text, transform);
+    drawPrimitive(backend, text, transform);
 }
 
-void drawTransformed(GWSState &state, gks::FillArea &area,
+void drawTransformed(gks::Workstation &backend, [[maybe_unused]] Gwstype type, gks::FillArea &area,
     const Gfloat matrix[2][3], const Gtran &transform)
 {
     transformSegmentPoints(area.points, matrix);
     area.patternReference = applySegmentPoint(area.patternReference, matrix);
     area.patternWidth = applySegmentVector(area.patternWidth, matrix);
     area.patternHeight = applySegmentVector(area.patternHeight, matrix);
-    drawPrimitive(*state.backend, area, transform);
+    drawPrimitive(backend, area, transform);
 }
 
-void drawTransformed(GWSState &state, gks::CellArray &array,
+void drawTransformed(gks::Workstation &backend, Gwstype type, gks::CellArray &array,
     const Gfloat matrix[2][3], const Gtran &transform)
 {
     if (matrix[0][1] == 0.0f && matrix[1][0] == 0.0f)
     {
         array.rectangle.ul = applySegmentPoint(array.rectangle.ul, matrix);
         array.rectangle.lr = applySegmentPoint(array.rectangle.lr, matrix);
-        drawPrimitive(*state.backend, array, transform);
+        drawPrimitive(backend, array, transform);
         return;
     }
-    const bool solid = supportsFillInterior(*findWorkstationType(state.type), GSOLID);
+    const bool solid = supportsFillInterior(*findWorkstationType(type), GSOLID);
     const Glimit *clip = array.clip ? &*array.clip : nullptr;
     for (Guint row = 0; row < array.dimensions.y_dim; ++row)
     {
@@ -5563,14 +5580,14 @@ void drawTransformed(GWSState &state, gks::CellArray &array,
             const Gint color = array.colorAt(column, row);
             if (solid)
             {
-                state.backend->fillArea({std::move(contour), array.clip, GSOLID, 1, color}, transform);
+                backend.fillArea({std::move(contour), array.clip, GSOLID, 1, color}, transform);
             }
             else
             {
                 const Glimit &bounds = clip ? *clip : transform.w;
                 gks::forEachFillSpan(contour, transform, clip, [&](const std::vector<Gpoint> &span) {
                     gks::forEachClippedPolyline(span, bounds, [&](const std::vector<Gpoint> &path) {
-                        state.backend->polyline(path, transform, GLN_SOLID, color, 1.0f, clip);
+                        backend.polyline(path, transform, GLN_SOLID, color, 1.0f, clip);
                     });
                 });
             }
@@ -5679,7 +5696,7 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
     realizePictureEntry(primitive, entry, state);
     const PrimitiveTransform placement = picturePlacement(entry);
     std::visit([&](auto &value) {
-        drawTransformed(state, value, placement.matrix, transform);
+        drawTransformed(*state.backend, state.type, value, placement.matrix, transform);
     }, primitive);
 }
 
@@ -6986,14 +7003,24 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
     return error;
 }
 
-static void echoChoice(const Gdefchoice &setup, const ChoiceMeasure &measure, gks::RequestInput &input)
+static Gint segmentMenuChoice(const GWSState &state, const Glimit &area,
+    const ChoicePrompts &prompts, const Gpoint &position);
+static void echoSegmentMenu(const GWSState &state, const ChoicePrompts &prompts,
+    Gint selected, gks::InputEcho &frame);
+
+static void echoChoice(const GWSState &state, const Gdefchoice &setup, const ChoiceMeasure &measure,
+    const ChoicePrompts *prompts, gks::RequestInput &input)
 {
     if (setup.echo != GECHO || setup.promptEchoType == 1)
     {
         return;
     }
     gks::InputEcho frame{setup.echoArea};
-    if (setup.promptEchoType == 4)
+    if (setup.promptEchoType == 5)
+    {
+        echoSegmentMenu(state, *prompts, measure.choice, frame);
+    }
+    else if (setup.promptEchoType == 4)
     {
         frame.labels.push_back({echoLabelAnchor(frame.area), measure.text + "|"});
     }
@@ -7040,12 +7067,20 @@ static void updateTypedChoice(ChoiceMeasure &measure, const ChoicePrompts &promp
         : static_cast<Gint>(match - prompts.strings.begin()) + 1;
 }
 
-static void updateChoiceMeasure(ChoiceMeasure &measure, const Gdefchoice &setup,
-    const ChoicePrompts *prompts, gks::RequestInput &input, const gks::InputEvent &event)
+static void updateChoiceMeasure(const GWSState &state, ChoiceMeasure &measure,
+    const Gdefchoice &setup, const ChoicePrompts *prompts,
+    gks::RequestInput &input, const gks::InputEvent &event)
 {
     using gks::InputEventKind;
     const Gint previous = measure.choice;
-    if (setup.promptEchoType == 4)
+    if (setup.promptEchoType == 5)
+    {
+        if (event.kind == InputEventKind::Position)
+        {
+            measure.choice = segmentMenuChoice(state, setup.echoArea, *prompts, event.position);
+        }
+    }
+    else if (setup.promptEchoType == 4)
     {
         updateTypedChoice(measure, *prompts, event);
     }
@@ -7069,7 +7104,7 @@ static void updateChoiceMeasure(ChoiceMeasure &measure, const Gdefchoice &setup,
     }
     else if (measure.choice != previous || (setup.promptEchoType == 4 && event.kind == InputEventKind::Key))
     {
-        echoChoice(setup, measure, input);
+        echoChoice(state, setup, measure, prompts, input);
     }
 }
 
@@ -7113,9 +7148,10 @@ Gint greqchoice(Gint wsId, Gint device, Gchoice *value)
     gks::RequestInput &input = *state.backend->requestInput();
     ChoiceMeasure measure{initial};
     Gistat status = GNONE;
+    const ChoicePrompts *prompts = choice ? choice->choicePrompts.get() : nullptr;
     const Gint error = runDeviceRequest(wsId, setup, function, status,
-        [&] { echoChoice(setup, measure, input); }, [&](const gks::InputEvent &event) {
-            updateChoiceMeasure(measure, setup, choice ? choice->choicePrompts.get() : nullptr, input, event);
+        [&] { echoChoice(state, setup, measure, prompts, input); }, [&](const gks::InputEvent &event) {
+            updateChoiceMeasure(state, measure, setup, prompts, input, event);
             return event.kind == gks::InputEventKind::Trigger;
         });
     if (error == GERROR_NONE)
@@ -7310,6 +7346,7 @@ struct PickMeasure
     Gpoint point;
     Gfloat scale;
     Gfloat aperture;
+    const Gtran *menuMapping = nullptr;
 };
 
 bool hitsPrimitive(RetainedPolyline &line, const Gfloat matrix[2][3],
@@ -7377,7 +7414,8 @@ bool hitsPrimitive(gks::Text &text, const Gfloat matrix[2][3],
     text.base = applySegmentVector(text.base, matrix);
     text.up = applySegmentVector(text.up, matrix);
     Gextent extent{};
-    if (!measure.workstation.backend->textExtent(text, measure.workstation.transform.current, extent))
+    if (measure.menuMapping
+        || !measure.workstation.backend->textExtent(text, measure.workstation.transform.current, extent))
     {
         extent = gks::strokeTextExtent(text, gks::usesGliFilledFont(text));
     }
@@ -7400,7 +7438,7 @@ bool hitsPictureEntry(const PictureEntry &entry, const PickMeasure &measure)
     realizePictureEntry(primitive, entry, measure.workstation);
     const PrimitiveTransform placement = picturePlacement(entry);
     return std::visit([&](auto &value) {
-        Glimit clip = measure.workstation.transform.current.w;
+        Glimit clip = measure.menuMapping ? measure.menuMapping->w : measure.workstation.transform.current.w;
         if (value.clip)
         {
             clip = {std::max(clip.xmin, value.clip->xmin), std::min(clip.xmax, value.clip->xmax),
@@ -7435,6 +7473,245 @@ std::optional<Gpick> gks::pickInputGeometry(Gint wsId, const Gpoint &position)
         return std::nullopt;
     }
     return Gpick{top->segment->attributes.seg, top->pickIdentifier};
+}
+
+static GError prepareChoiceMenu(const GWSState &state, Gdefchoice &setup, ChoicePrompts &prompts)
+{
+    if (setup.menuSegment < 1)
+    {
+        return GERROR_INVALID_SEGMENT_NAME;
+    }
+    const auto segment = g_segments.find(setup.menuSegment);
+    if (segment == g_segments.end())
+    {
+        return GERROR_SEGMENT_NOT_EXIST;
+    }
+    const std::vector<Gint> &workstations = segment->second->workstations;
+    if (std::find(workstations.begin(), workstations.end(), state.id) == workstations.end())
+    {
+        return GERROR_SEGMENT_NOT_EXIST_ON_WS;
+    }
+    if (!setup.pickIdentifiers)
+    {
+        return GERROR_INVALID_INPUT_DATA;
+    }
+    prompts.pickIdentifiers.assign(setup.pickIdentifiers, setup.pickIdentifiers + setup.maxChoices);
+    if (std::any_of(prompts.pickIdentifiers.begin(), prompts.pickIdentifiers.end(),
+            [](Gint identifier) { return identifier < 0; }))
+    {
+        return GERROR_INVALID_INPUT_DATA;
+    }
+    for (const PictureEntry &entry : state.primitives)
+    {
+        if (entry.segment == segment->second)
+        {
+            PictureEntry &snapshot = prompts.menu.emplace_back(entry);
+            snapshot.placement = picturePlacement(entry);
+            realizePictureEntry(snapshot.primitive, entry, state);
+            snapshot.binding.reset();
+            snapshot.segment.reset();
+        }
+    }
+    setup.prompts = nullptr;
+    setup.strings = nullptr;
+    setup.pickIdentifiers = prompts.pickIdentifiers.data();
+    return GERROR_NONE;
+}
+
+static Gint segmentMenuChoice(const GWSState &state, const Glimit &area,
+    const ChoicePrompts &prompts, const Gpoint &position)
+{
+    if (!inPickBounds(position, area))
+    {
+        return 0;
+    }
+    const Gtran mapping{{0, 1, 0, 1}, area};
+    const Gpoint ndc{(position.x - area.xmin) / (area.xmax - area.xmin),
+        (position.y - area.ymin) / (area.ymax - area.ymin)};
+    const Gfloat scale = gks::workstationScale(mapping);
+    const PickMeasure measure{state, ndc, scale, 4.0f / scale, &mapping};
+    for (auto entry = prompts.menu.rbegin(); entry != prompts.menu.rend(); ++entry)
+    {
+        if (hitsPictureEntry(*entry, measure))
+        {
+            const auto match = std::find(prompts.pickIdentifiers.begin(), prompts.pickIdentifiers.end(),
+                entry->pickIdentifier);
+            return match != prompts.pickIdentifiers.end()
+                ? static_cast<Gint>(match - prompts.pickIdentifiers.begin()) + 1 : 0;
+        }
+    }
+    return 0;
+}
+
+class PictureEcho final : public gks::Workstation
+{
+public:
+    PictureEcho(gks::InputEcho &frame, const WorkstationType &type, bool stretch, bool highlight)
+        : frame(frame), type(type), stretch(stretch), highlight(highlight)
+    {
+    }
+
+    void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip) override
+    {
+        const Glimit bounds = clippingWindow(transform, clip);
+        gks::forEachClippedPolyline(points, bounds, [&](const std::vector<Gpoint> &path) {
+            frame.paths.push_back({devicePoints(path, transform), echoLine(lineType, color, width)});
+        });
+    }
+
+    void drawText(const gks::Text &text, const Gtran &transform) override
+    {
+        gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &path) {
+            polyline(path, transform, GLN_SOLID, text.colorIndex, 1, text.clip ? &*text.clip : nullptr);
+        }, gks::usesGliFilledFont(text));
+    }
+
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        if (area.points.size() < 3)
+        {
+            return;
+        }
+        if (highlight || area.interior == GHOLLOW)
+        {
+            std::vector<Gpoint> boundary = area.points;
+            boundary.push_back(boundary.front());
+            polyline(boundary, transform, GLN_SOLID, area.colorIndex, 1, clip);
+        }
+        else if (area.interior == GHATCH)
+        {
+            gks::forEachGliHatchSpan(area.points, transform.w, clip, area.styleIndex,
+                [&](const std::vector<Gpoint> &path) {
+                    polyline(path, transform, GLN_SOLID, area.colorIndex, 1, clip);
+                });
+        }
+        else if (area.interior != GPATTERN || !fillPattern(area, transform))
+        {
+            const std::vector<Gpoint> contour = gks::clipFillContour(area.points, clippingWindow(transform, clip));
+            if (contour.size() >= 3)
+            {
+                frame.paths.push_back({devicePoints(contour, transform), echoLine(GLN_SOLID, area.colorIndex, 1), true});
+            }
+        }
+    }
+
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        if (highlight)
+        {
+            echoCell(array.rectangle, array.clip, 1, transform);
+            return;
+        }
+        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+        {
+            for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+            {
+                echoCell(array.cellRectangle(column, row), array.clip, array.colorAt(column, row), transform);
+            }
+        }
+    }
+
+private:
+    static Glimit clippingWindow(const Gtran &transform, const Glimit *clip)
+    {
+        const Glimit &window = transform.w;
+        return clip ? Glimit{std::max(window.xmin, clip->xmin), std::min(window.xmax, clip->xmax),
+            std::max(window.ymin, clip->ymin), std::min(window.ymax, clip->ymax)} : window;
+    }
+
+    Gpoint devicePoint(const Gpoint &point, const Gtran &transform) const
+    {
+        if (!stretch)
+        {
+            return gks::mapWorkstationPoint(point, transform, gks::workstationScale(transform));
+        }
+        return {transform.v.xmin + (point.x - transform.w.xmin)
+                * (transform.v.xmax - transform.v.xmin) / (transform.w.xmax - transform.w.xmin),
+            transform.v.ymin + (point.y - transform.w.ymin)
+                * (transform.v.ymax - transform.v.ymin) / (transform.w.ymax - transform.w.ymin)};
+    }
+
+    std::vector<Gpoint> devicePoints(const std::vector<Gpoint> &points, const Gtran &transform) const
+    {
+        std::vector<Gpoint> device;
+        device.reserve(points.size());
+        for (const Gpoint &point : points)
+        {
+            device.push_back(devicePoint(point, transform));
+        }
+        return device;
+    }
+
+    Glnbundl echoLine(Gint lineType, Gint color, Gfloat width) const
+    {
+        return highlight ? Glnbundl{GLN_SOLID, std::max(3.0f, width + 1), 1}
+            : Glnbundl{lineType, width, color};
+    }
+
+    void echoCell(const Grect &cell, const std::optional<Glimit> &clip, Gint color, const Gtran &transform)
+    {
+        fillArea({{cell.ul, {cell.lr.x, cell.ul.y}, cell.lr, {cell.ul.x, cell.lr.y}},
+            clip, GSOLID, 1, color}, transform);
+    }
+
+    bool fillPattern(const gks::FillArea &area, const Gtran &transform)
+    {
+        const gks::IndexedPattern builtIn = !area.indexedPattern && type.predefinedPattern
+            ? gks::indexedRasterTile(area.styleIndex, type.predefinedPattern) : gks::IndexedPattern{};
+        const gks::IndexedPattern &tile = area.indexedPattern ? *area.indexedPattern : builtIn;
+        if (tile.colors.empty())
+        {
+            return false;
+        }
+        const Gpoint origin = devicePoint(area.patternReference, transform);
+        const Gpoint x = devicePoint({area.patternReference.x + area.patternWidth.x,
+            area.patternReference.y + area.patternWidth.y}, transform);
+        const Gpoint y = devicePoint({area.patternReference.x + area.patternHeight.x,
+            area.patternReference.y + area.patternHeight.y}, transform);
+        const Glimit clip = clippingWindow(transform, area.clip ? &*area.clip : nullptr);
+        gks::FillArea device{devicePoints(gks::clipFillContour(area.points, clip), transform), frame.area,
+            GPATTERN, area.styleIndex, area.colorIndex, {x.x - origin.x, x.y - origin.y},
+            {y.x - origin.x, y.y - origin.y}, origin, area.indexedPattern};
+        const Gtran identity{frame.area, frame.area};
+        const gks::MarkerPixelClip bounds{std::ceil(frame.area.xmin), std::floor(frame.area.xmax),
+            std::ceil(-frame.area.ymax), std::floor(-frame.area.ymin)};
+        return gks::drawAffinePattern(device, tile, identity, 1, 0, bounds,
+            [&](int column, int row, int length, Gint color) {
+                const Gfloat x = static_cast<Gfloat>(column);
+                const Gfloat y = -static_cast<Gfloat>(row);
+                frame.paths.push_back({{{x, y}, {x + length, y}}, echoLine(GLN_SOLID, color, 1)});
+            });
+    }
+
+    gks::InputEcho &frame;
+    const WorkstationType &type;
+    bool stretch;
+    bool highlight;
+};
+
+static void appendPictureEcho(const PictureEntry &entry, const GWSState &state, const Gtran &mapping,
+    bool stretch, bool highlight, gks::InputEcho &frame)
+{
+    RetainedPrimitive primitive = entry.primitive;
+    realizePictureEntry(primitive, entry, state);
+    const PrimitiveTransform placement = picturePlacement(entry);
+    PictureEcho echo(frame, *findWorkstationType(state.type), stretch, highlight);
+    std::visit([&](auto &value) {
+        drawTransformed(echo, state.type, value, placement.matrix, mapping);
+    }, primitive);
+}
+
+static void echoSegmentMenu(const GWSState &state, const ChoicePrompts &prompts, Gint selected,
+    gks::InputEcho &frame)
+{
+    const Gtran mapping{{0, 1, 0, 1}, frame.area};
+    for (const PictureEntry &entry : prompts.menu)
+    {
+        const bool highlight = selected > 0 && entry.pickIdentifier == prompts.pickIdentifiers[selected - 1];
+        appendPictureEcho(entry, state, mapping, true, highlight, frame);
+    }
 }
 
 static bool validInitialPick(Gint wsId, const Gpick &pick)
@@ -7626,13 +7903,13 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         Gint initial = 0;
         ginqchoicest(state.id, 1, &initial, &setup);
         gks::RequestInput &device = *state.backend->requestInput();
+        const ChoicePrompts *prompts = input.choice ? input.choice->choicePrompts.get() : nullptr;
         if (!input.currentChoice)
         {
             input.currentChoice = ChoiceMeasure{initial};
-            echoChoice(setup, *input.currentChoice, device);
+            echoChoice(state, setup, *input.currentChoice, prompts, device);
         }
-        updateChoiceMeasure(*input.currentChoice, setup,
-            input.choice ? input.choice->choicePrompts.get() : nullptr, device, event);
+        updateChoiceMeasure(state, *input.currentChoice, setup, prompts, device, event);
     }
     if (receivesInput(input, &Gnumdev::pick, event)
         && event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
