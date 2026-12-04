@@ -8,6 +8,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace gks
 {
@@ -87,6 +89,41 @@ inline constexpr std::array<GFunction, 6> inputRequests{
     GFN_REQUEST_CHOICE, GFN_REQUEST_PICK, GFN_REQUEST_STRING
 };
 
+struct EchoPath
+{
+    std::vector<Gpoint> points;
+    Glnbundl line;
+};
+
+struct InputEcho
+{
+    Glimit area;
+    std::vector<EchoPath> paths;
+};
+
+class InputEchoes
+{
+public:
+    bool set(GFunction request, std::optional<InputEcho> echo)
+    {
+        std::optional<InputEcho> &current = frames[request - GFN_REQUEST_LOCATOR];
+        if (!echo && !current)
+        {
+            return false;
+        }
+        current = std::move(echo);
+        return true;
+    }
+
+    const std::array<std::optional<InputEcho>, inputRequests.size()> &values() const
+    {
+        return frames;
+    }
+
+private:
+    std::array<std::optional<InputEcho>, inputRequests.size()> frames;
+};
+
 class ContinuousInputModes
 {
 public:
@@ -126,6 +163,8 @@ public:
     {
         return GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE;
     }
+    virtual void setEcho([[maybe_unused]] GFunction request,
+        [[maybe_unused]] std::optional<InputEcho> echo) {}
     virtual void echoText([[maybe_unused]] std::string_view text,
         [[maybe_unused]] std::size_t cursor) {}
     virtual void end() = 0;

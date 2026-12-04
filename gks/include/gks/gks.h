@@ -729,6 +729,18 @@ Gint gsetviewportinputpri(Gint transform, Gint reference, Gvpri priority);
 typedef enum Gimode { GREQUEST, GSAMPLE, GEVENT } Gimode;
 typedef enum Gesw { GECHO, GNOECHO } Gesw;
 
+typedef enum Gechoattribute { GECHO_CURRENT, GECHO_SPECIFIED } Gechoattribute;
+
+typedef struct Glineecho
+{
+    Gechoattribute attributes;
+    Glnbundl line;
+    Gint index;
+    Gasf typeSource;
+    Gasf widthSource;
+    Gasf colorSource;
+} Glineecho;
+
 typedef struct Gdefloc
 {
     Gint promptEchoType;
@@ -736,6 +748,8 @@ typedef struct Gdefloc
     Gpoint position;
     Gimode mode;
     Gesw echo;
+    Glineecho lineEcho;
+    Guint supportedPromptEchoTypes; // Bit n - 1 represents prompt and echo type n.
 } Gdefloc;
 
 Gint ginqdefloc(Gwstype wsType, Gint device, Gdefloc *value);

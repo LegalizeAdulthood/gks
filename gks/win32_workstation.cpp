@@ -519,9 +519,22 @@ public:
         return GERROR_NONE;
     }
 
+    void setEcho(GFunction request, std::optional<gks::InputEcho> echo) override
+    {
+        if (inputEchoes.set(request, std::move(echo)) && window)
+        {
+            InvalidateRect(window, nullptr, FALSE);
+            UpdateWindow(window);
+        }
+    }
+
     void stopContinuousInput() override
     {
         continuousModes = {};
+        for (GFunction request : gks::inputRequests)
+        {
+            setEcho(request, std::nullopt);
+        }
         if (!requestingInput)
         {
             restoreInputTitle();
@@ -1092,6 +1105,50 @@ private:
         return DefWindowProcW(handle, message, wParam, lParam);
     }
 
+    void paintInputEcho(HDC device, const gks::InputEcho &echo) const
+    {
+        const int saved = SaveDC(device);
+        if (!saved)
+        {
+            return;
+        }
+        IntersectClipRect(device, static_cast<int>(std::ceil(echo.area.xmin)),
+            height - 1 - static_cast<int>(std::floor(echo.area.ymax)),
+            static_cast<int>(std::floor(echo.area.xmax)) + 1,
+            height - static_cast<int>(std::ceil(echo.area.ymin)));
+        for (const gks::EchoPath &path : echo.paths)
+        {
+            const DWORD pixels = static_cast<DWORD>(std::lround(std::clamp(path.line.width,
+                1.0f, static_cast<Gfloat>(gks::win32MaxLineWidth))));
+            const int style = gdiPenStyle(path.line.type);
+            const COLORREF color = path.line.color == 0 ? RGB(0, 0, 0) : RGB(255, 255, 255);
+            const LOGBRUSH brush{BS_SOLID, color, 0};
+            const HPEN pen = pixels == 1 ? CreatePen(style, 1, color)
+                : ExtCreatePen(PS_GEOMETRIC | PS_ENDCAP_FLAT | PS_JOIN_ROUND | style,
+                    pixels, &brush, 0, nullptr);
+            if (!pen)
+            {
+                continue;
+            }
+            if (HGDIOBJ previous = SelectObject(device, pen))
+            {
+                SetBkMode(device, TRANSPARENT);
+                gks::forEachClippedPolyline(path.points, echo.area, [&](const std::vector<Gpoint> &run) {
+                    std::vector<POINT> points;
+                    points.reserve(run.size());
+                    for (const Gpoint &point : run)
+                    {
+                        points.push_back({std::lround(point.x), height - 1 - std::lround(point.y)});
+                    }
+                    Polyline(device, points.data(), static_cast<int>(points.size()));
+                });
+                SelectObject(device, previous);
+            }
+            DeleteObject(pen);
+        }
+        RestoreDC(device, saved);
+    }
+
     void paint(HWND handle) const
     {
         PAINTSTRUCT paintState{};
@@ -1099,6 +1156,13 @@ private:
         if (device && originalBitmap)
         {
             BitBlt(device, 0, 0, width, height, backing, 0, 0, SRCCOPY);
+            for (const std::optional<gks::InputEcho> &echo : inputEchoes.values())
+            {
+                if (echo)
+                {
+                    paintInputEcho(device, *echo);
+                }
+            }
         }
         EndPaint(handle, &paintState);
     }
@@ -1115,6 +1179,7 @@ private:
         savedTitle.reset();
     }
 
+    gks::InputEchoes inputEchoes;
     gks::ContinuousInputModes continuousModes;
     bool requestingInput = false;
     bool interrupted = false;

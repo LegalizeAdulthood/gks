@@ -86,6 +86,12 @@ public:
     Gint begins = 0;
     Gint ends = 0;
     bool continuousInput = false;
+    std::vector<std::optional<gks::InputEcho>> echoes;
+
+    void setEcho([[maybe_unused]] GFunction request, std::optional<gks::InputEcho> echo) override
+    {
+        echoes.push_back(std::move(echo));
+    }
 
     GError changeMode([[maybe_unused]] GFunction function, [[maybe_unused]] Gint device,
         [[maybe_unused]] Gimode mode, [[maybe_unused]] Gesw echo) override
@@ -3147,6 +3153,8 @@ protected:
     static constexpr Gint wsId = 17;
     PolylineWorkstation *workstation = nullptr;
 
+    virtual Gwstype workstationType() const { return GWSTYPE_TEK4105; }
+
     void SetUp() override
     {
         TestGKSOpen::SetUp();
@@ -3156,7 +3164,7 @@ protected:
             workstation = backend.get();
             return backend;
         });
-        ASSERT_EQ(GERROR_NONE, gopenws(wsId, "recording", GWSTYPE_TEK4105));
+        ASSERT_EQ(GERROR_NONE, gopenws(wsId, "recording", workstationType()));
     }
 
     void TearDown() override
@@ -3173,6 +3181,135 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+#ifdef GKS_HAVE_WIN32
+class TestGraphicalInput : public TestPolylineDispatch
+{
+protected:
+    Gwstype workstationType() const override { return GWSTYPE_WIN32; }
+    const Gloc initial{0, {0.25f, 0.25f}};
+    const gks::InputEvent motion{gks::InputEventKind::Position, {75, 60}};
+
+    void initializeRubberBand()
+    {
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        Gdefloc setup{4, {12, 88, 15, 92}, initial.position};
+        setup.lineEcho = {GECHO_SPECIFIED, {GLN_DASHED, 3, 1}, 1,
+            GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL};
+        ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    }
+
+    void expectRubberBand(const gks::InputEcho &echo) const
+    {
+        ASSERT_EQ(1u, echo.paths.size());
+        const gks::EchoPath &path = echo.paths.front();
+        ASSERT_EQ(2u, path.points.size());
+        EXPECT_FLOAT_EQ(25, path.points.front().x);
+        EXPECT_FLOAT_EQ(25, path.points.front().y);
+        EXPECT_FLOAT_EQ(75, path.points.back().x);
+        EXPECT_FLOAT_EQ(60, path.points.back().y);
+        EXPECT_EQ(GLN_DASHED, path.line.type);
+        EXPECT_FLOAT_EQ(3, path.line.width);
+        EXPECT_FLOAT_EQ(12, echo.area.xmin);
+    }
+};
+
+TEST_F(TestGraphicalInput, advertisesRubberBandLocatorEcho)
+{
+    Gdefloc setup{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdefloc(GWSTYPE_WIN32, 1, &setup));
+
+    EXPECT_NE(0u, setup.supportedPromptEchoTypes & (1u << 3));
+}
+
+TEST_F(TestGraphicalInput, drawsRubberBandOutsideRetainedOutputInRequestMode)
+{
+    initializeRubberBand();
+    workstation->script.events = {motion, {gks::InputEventKind::Trigger, {}}};
+    Gqloc measure{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &measure));
+
+    ASSERT_EQ(2u, workstation->script.echoes.size());
+    ASSERT_TRUE(workstation->script.echoes.front());
+    expectRubberBand(*workstation->script.echoes.front());
+    EXPECT_FALSE(workstation->script.echoes.back());
+    EXPECT_TRUE(workstation->lines.empty());
+}
+
+TEST_F(TestGraphicalInput, drawsAndClearsRubberBandWhenLeavingSampleMode)
+{
+    initializeRubberBand();
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GECHO));
+    workstation->script.events = {motion};
+    workstation->script.echoes.clear();
+    Gloc measure{};
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &measure));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GREQUEST, GECHO));
+
+    ASSERT_EQ(2u, workstation->script.echoes.size());
+    ASSERT_TRUE(workstation->script.echoes.front());
+    expectRubberBand(*workstation->script.echoes.front());
+    EXPECT_FALSE(workstation->script.echoes.back());
+}
+
+TEST_F(TestGraphicalInput, drawsRubberBandBeforeAQueuedLocatorReport)
+{
+    initializeRubberBand();
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GECHO));
+    workstation->script.events = {motion, {gks::InputEventKind::Trigger, {}}};
+    workstation->script.echoes.clear();
+    Gevent event{};
+
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+
+    EXPECT_EQ(GLOCATOR, event.inputClass);
+    ASSERT_EQ(1u, workstation->script.echoes.size());
+    ASSERT_TRUE(workstation->script.echoes.front());
+    expectRubberBand(*workstation->script.echoes.front());
+}
+
+TEST_F(TestGraphicalInput, clearsRubberBandOnRequestBreak)
+{
+    initializeRubberBand();
+    workstation->script.events = {motion, {gks::InputEventKind::Break, {}}};
+    Gqloc measure{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &measure));
+
+    ASSERT_EQ(GNONE, measure.status);
+    ASSERT_EQ(2u, workstation->script.echoes.size());
+    EXPECT_FALSE(workstation->script.echoes.back());
+}
+
+TEST_F(TestGraphicalInput, samplesLocatorUsingTheCurrentDeferredViewport)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit initialViewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &initialViewport));
+    Gpoint line[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GBNIG, GSUPPRESSED));
+    Glimit deferredViewport{0, 200, 0, 200};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &deferredViewport));
+    workstation->script.continuousInput = true;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    workstation->script.events = {motion, motion};
+    Gloc pending{}, applied{};
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &pending));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &applied));
+
+    EXPECT_FLOAT_EQ(0.75f, pending.position.x);
+    EXPECT_FLOAT_EQ(0.375f, applied.position.x);
+}
+#endif
 
 class TestAdditionalNormalization : public TestPolylineDispatch,
     public WithParamInterface<Gint>

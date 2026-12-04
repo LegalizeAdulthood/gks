@@ -541,9 +541,22 @@ public:
         return GERROR_NONE;
     }
 
+    void setEcho(GFunction request, std::optional<gks::InputEcho> echo) override
+    {
+        if (inputEchoes.set(request, std::move(echo)) && window != None)
+        {
+            present();
+            XFlush(display.get());
+        }
+    }
+
     void stopContinuousInput() override
     {
         continuousModes = {};
+        for (GFunction request : gks::inputRequests)
+        {
+            setEcho(request, std::nullopt);
+        }
         syncInputSubscription();
     }
 
@@ -666,8 +679,7 @@ public:
         Display *connection = display.get();
         if (window != None && dirty)
         {
-            XCopyArea(connection, backing, window, presentation, 0, 0, width, height, 0, 0);
-            dirty = false;
+            present();
         }
         XSync(connection, False);
         return true;
@@ -680,6 +692,60 @@ public:
     }
 
 private:
+    void paintInputEcho(const gks::InputEcho &echo) const
+    {
+        Display *connection = display.get();
+        const int left = static_cast<int>(std::ceil(echo.area.xmin));
+        const int right = static_cast<int>(std::floor(echo.area.xmax));
+        const int top = height - 1 - static_cast<int>(std::floor(echo.area.ymax));
+        const int bottom = height - 1 - static_cast<int>(std::ceil(echo.area.ymin));
+        if (left > right || top > bottom)
+        {
+            return;
+        }
+        XRectangle bounds{static_cast<short>(left), static_cast<short>(top),
+            static_cast<unsigned short>(right - left + 1), static_cast<unsigned short>(bottom - top + 1)};
+        XSetClipRectangles(connection, presentation, 0, 0, &bounds, 1, Unsorted);
+        for (const gks::EchoPath &path : echo.paths)
+        {
+            const unsigned pixels = static_cast<unsigned>(std::lround(std::clamp(path.line.width,
+                1.0f, static_cast<Gfloat>(gks::x11MaxLineWidth))));
+            const std::string_view dashes = xgksLineDashes(path.line.type);
+            XSetLineAttributes(connection, presentation, pixels,
+                dashes.empty() ? LineSolid : LineOnOffDash, CapButt, JoinRound);
+            if (!dashes.empty())
+            {
+                XSetDashes(connection, presentation, 0, dashes.data(), static_cast<int>(dashes.size()));
+            }
+            XSetForeground(connection, presentation, path.line.color == 0 ? background : foreground);
+            gks::forEachClippedPolyline(path.points, echo.area, [&](const std::vector<Gpoint> &run) {
+                std::vector<XPoint> points;
+                points.reserve(run.size());
+                for (const Gpoint &point : run)
+                {
+                    points.push_back({static_cast<short>(std::lround(point.x)),
+                        static_cast<short>(height - 1 - std::lround(point.y))});
+                }
+                XDrawLines(connection, window, presentation, points.data(),
+                    static_cast<int>(points.size()), CoordModeOrigin);
+            });
+        }
+        XSetClipMask(connection, presentation, None);
+    }
+
+    void present()
+    {
+        XCopyArea(display.get(), backing, window, presentation, 0, 0, width, height, 0, 0);
+        for (const std::optional<gks::InputEcho> &echo : inputEchoes.values())
+        {
+            if (echo)
+            {
+                paintInputEcho(*echo);
+            }
+        }
+        dirty = false;
+    }
+
     bool fillCell(const Grect &cell, Gint colorIndex, const Gtran &transform,
         Gfloat scale, const gks::MarkerPixelClip &bounds)
     {
@@ -1075,6 +1141,7 @@ private:
         return window != None;
     }
 
+    gks::InputEchoes inputEchoes;
     gks::ContinuousInputModes continuousModes;
     bool requestingInput = false;
     bool requestEcho = false;

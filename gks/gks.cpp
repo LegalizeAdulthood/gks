@@ -411,6 +411,7 @@ struct WorkstationType
     bool redrawOnColorChange = false;
     bool presentsColorChanges = false;
     Gint maxChoices = 9;
+    std::array<Guint, 6> promptEchoTypes{1, 1, 1, 1, 1, 1};
     Gcobundl (*realizeOpenColor)(const gks::Workstation &backend, Gint index,
         const Gcobundl &color) = nullptr;
 };
@@ -464,6 +465,7 @@ WorkstationType x11WorkstationType()
     describeFill(type, gks::x11FillFacilities());
     type.predefinedPatterns = gks::x11PredefinedPatterns();
     type.predefinedPattern = gks::x11PredefinedPattern;
+    type.promptEchoTypes[0] |= 1u << 3;
     return type;
 }
 #endif
@@ -480,6 +482,7 @@ WorkstationType win32WorkstationType()
     describeFill(type, gks::win32FillFacilities());
     type.predefinedPatterns = gks::win32PredefinedPatterns();
     type.predefinedPattern = gks::win32PredefinedPattern;
+    type.promptEchoTypes[0] |= 1u << 3;
     return type;
 }
 #endif
@@ -1074,6 +1077,7 @@ struct InputDevice
 {
     Setup setup;
     Measure initial;
+    Glnbundl echoLine{};
 };
 
 struct InitialStroke
@@ -1107,7 +1111,7 @@ struct LogicalInput
 {
     std::array<InputControl, std::size(inputCounts)> controls{};
     std::optional<InputDevice<Gdefloc, Gloc>> locator;
-    std::optional<Gloc> currentLocator;
+    std::optional<Gpoint> currentLocatorPosition;
     std::optional<InputDevice<Gdefval, Gfloat>> valuator;
     std::optional<ValuatorMeasure> currentValuator;
     std::optional<InputDevice<Gdefchoice, Gint>> choice;
@@ -3780,7 +3784,11 @@ static Gint inquireDefaultInput(Gwstype wsType, Gint device, Data *value,
 Gint ginqdefloc(Gwstype wsType, Gint device, Gdefloc *value)
 {
     return inquireDefaultInput(wsType, device, value, &Gnumdev::locator,
-        [](const WorkstationType &type) -> Gdefloc { return {1, type.defaultViewport, {0.5f, 0.5f}}; });
+        [](const WorkstationType &type) -> Gdefloc {
+            Gdefloc setup{1, type.defaultViewport, {0.5f, 0.5f}};
+            setup.supportedPromptEchoTypes = type.promptEchoTypes[0];
+            return setup;
+        });
 }
 
 Gint ginqdefstroke(Gwstype wsType, Gint device, Gdefstroke *value)
@@ -3876,7 +3884,7 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
     {
         if (count == &Gnumdev::locator)
         {
-            state->input.currentLocator.reset();
+            state->input.currentLocatorPosition.reset();
         }
         if (count == &Gnumdev::stroke)
         {
@@ -3898,6 +3906,10 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
         {
             state->input.currentString.reset();
         }
+    }
+    if (gks::RequestInput *input = state->backend->requestInput())
+    {
+        input->setEcho(gks::inputRequests[inputClassIndex(count)], std::nullopt);
     }
     control = {mode, echo};
     return GERROR_NONE;
@@ -3960,6 +3972,55 @@ static bool validInputPoint(const Gpoint &point)
     return std::isfinite(point.x) && std::isfinite(point.y);
 }
 
+static GError resolveEchoLine(const GWSState &state, const Glineecho &record, Glnbundl &line)
+{
+    Glineecho attributes = record;
+    if (record.attributes == GECHO_CURRENT)
+    {
+        attributes = {GECHO_CURRENT,
+            {g_gksState.currentLineType, g_gksState.currentLineWidthScale, g_gksState.currentLineColorIndex},
+            g_gksState.currentLineIndex, g_gksState.asfs.ln_type, g_gksState.asfs.ln_width,
+            g_gksState.asfs.ln_color};
+    }
+    else if (record.attributes != GECHO_SPECIFIED)
+    {
+        return GERROR_INVALID_ENUM;
+    }
+    const auto validAspect = [](Gasf source) { return source == GBUNDLED || source == GINDIVIDUAL; };
+    if (!validAspect(attributes.typeSource) || !validAspect(attributes.widthSource)
+        || !validAspect(attributes.colorSource))
+    {
+        return GERROR_INVALID_ENUM;
+    }
+    if (attributes.index < 1)
+    {
+        return GERROR_INVALID_LINE_INDEX;
+    }
+    if (attributes.line.type == 0)
+    {
+        return GERROR_LINE_TYPE_ZERO;
+    }
+    if (!(attributes.line.width >= 0 && std::isfinite(attributes.line.width)))
+    {
+        return GERROR_NEGATIVE_LINE_WIDTH;
+    }
+    if (attributes.line.color < 0)
+    {
+        return GERROR_NEGATIVE_COLOR_INDEX;
+    }
+    const WorkstationType &type = *findWorkstationType(state.type);
+    const Glnbundl bundle = bundleForDrawing(state.lineBundles, attributes.index);
+    line = realizeLineBundle(type, {
+        attributes.typeSource == GBUNDLED ? bundle.type : attributes.line.type,
+        attributes.widthSource == GBUNDLED ? bundle.width : attributes.line.width,
+        attributes.colorSource == GBUNDLED ? bundle.color : attributes.line.color});
+    if (line.color >= state.colorCount)
+    {
+        line.color = 1;
+    }
+    return GERROR_NONE;
+}
+
 template<typename Setup, typename Measure, typename Initial>
 static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
     Gint Gnumdev::*count, std::optional<InputDevice<Setup, Measure>> LogicalInput::*slot,
@@ -3982,7 +4043,10 @@ static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
     {
         return reportError(GERROR_INPUT_DEVICE_NOT_REQUEST_MODE, function, g_errFile);
     }
-    if (setup->promptEchoType != 1)
+    const Gint pet = setup->promptEchoType;
+    const Guint supported = findWorkstationType(state->type)->promptEchoTypes[inputClassIndex(count)];
+    if (pet < 1 || pet > std::numeric_limits<Guint>::digits
+        || !(supported & (1u << (pet - 1))))
     {
         return reportError(GERROR_PROMPT_ECHO_TYPE_NOT_SUPPORTED_ON_WS, function, g_errFile);
     }
@@ -3996,6 +4060,16 @@ static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
         if (const GError error = initial(staged.initial))
         {
             return reportError(error, function, g_errFile);
+        }
+        if constexpr (std::is_same_v<Setup, Gdefloc>)
+        {
+            if (pet == 4)
+            {
+                if (const GError error = resolveEchoLine(*state, setup->lineEcho, staged.echoLine))
+                {
+                    return reportError(error, function, g_errFile);
+                }
+            }
         }
         state->input.*slot = std::move(staged);
     }
@@ -4031,6 +4105,10 @@ static Gint inquireInput(Gint wsId, Gint device, Setup *setup, Gint Gnumdev::*co
     const InputControl &control = state->input.controls[inputClassIndex(count)];
     setup->mode = control.mode;
     setup->echo = control.echo;
+    if constexpr (std::is_same_v<Setup, Gdefloc>)
+    {
+        setup->supportedPromptEchoTypes = findWorkstationType(state->type)->promptEchoTypes[0];
+    }
     return GERROR_NONE;
 }
 
@@ -5797,6 +5875,37 @@ Gloc gks::mapInputPosition(Gint wsId, const Gpoint &position)
     return {transform, denormalizePoint(ndc, normalizationTransform(transform))};
 }
 
+static Gpoint locatorDevicePosition(const GWSState &state, const Gloc &locator)
+{
+    const Gtran &workstation = state.transform.current;
+    const Gpoint ndc = normalizePoint(locator.position, normalizationTransform(locator.transform));
+    return gks::mapWorkstationPoint(ndc, workstation, gks::workstationScale(workstation));
+}
+
+static void echoLocator(GWSState &state, const gks::InputEvent &event, Gesw echo)
+{
+    const std::optional<InputDevice<Gdefloc, Gloc>> &device = state.input.locator;
+    if (echo != GECHO || !device || device->setup.promptEchoType != 4)
+    {
+        return;
+    }
+    gks::RequestInput &input = *state.backend->requestInput();
+    if (event.kind == gks::InputEventKind::Break)
+    {
+        input.setEcho(GFN_REQUEST_LOCATOR, std::nullopt);
+    }
+    else if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
+    {
+        const Gpoint anchor = locatorDevicePosition(state, device->initial);
+        if (!validInputPoint(anchor))
+        {
+            return;
+        }
+        input.setEcho(GFN_REQUEST_LOCATOR, gks::InputEcho{device->setup.echoArea,
+            {{{anchor, event.position}, device->echoLine}}});
+    }
+}
+
 template<typename Setup, typename Reset, typename Accept>
 static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
     Gistat &status, const Reset &reset, const Accept &accept, std::string_view initialText = {},
@@ -5823,13 +5932,13 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
     }
     if (initialPosition)
     {
-        const Gtran &workstation = findWorkstation(wsId)->transform.current;
-        const Gpoint ndc = normalizePoint(initialPosition->position,
-            normalizationTransform(initialPosition->transform));
-        prompt.initialPosition = gks::mapWorkstationPoint(ndc, workstation,
-            gks::workstationScale(workstation));
+        prompt.initialPosition = locatorDevicePosition(*findWorkstation(wsId), *initialPosition);
     }
     const gks::RequestResult result = gks::runInputRequest(*input, prompt, reset, accept);
+    if (setup.promptEchoType != 1 && setup.echo == GECHO)
+    {
+        input->setEcho(function, std::nullopt);
+    }
     if (result == gks::RequestResult::Failed)
     {
         return reportError(GERROR_IO_ERROR_WHILE_READING_WS, function, g_errFile);
@@ -6155,14 +6264,11 @@ Gint gsampleloc(Gint wsId, Gint device, Gloc *value)
     {
         return error;
     }
-    const std::optional<Gloc> &current = findWorkstation(wsId)->input.currentLocator;
-    if (current)
-    {
-        *value = *current;
-        return GERROR_NONE;
-    }
-    Gdefloc setup{};
-    return ginqlocst(wsId, device, value, &setup);
+    const LogicalInput &input = findWorkstation(wsId)->input;
+    *value = input.currentLocatorPosition
+        ? gks::mapInputPosition(wsId, *input.currentLocatorPosition)
+        : (input.locator ? input.locator->initial : Gloc{0, {0.5f, 0.5f}});
+    return GERROR_NONE;
 }
 
 Gint greqloc(Gint wsId, Gint device, Gqloc *value)
@@ -6188,6 +6294,7 @@ Gint greqloc(Gint wsId, Gint device, Gqloc *value)
     const Gint error = runDeviceRequest(wsId, setup, function, status,
         [&] { measure = initial; }, [&](const gks::InputEvent &event) {
             updateLocatorMeasure(measure, wsId, event);
+            echoLocator(*findWorkstation(wsId), event, setup.echo);
             return event.kind == gks::InputEventKind::Trigger;
         }, {}, initial);
     if (error == GERROR_NONE)
@@ -6880,7 +6987,10 @@ static void queueTriggerReports(GWSState &state, const gks::InputEvent &event, b
     };
     if (enabled(&Gnumdev::locator))
     {
-        reports.push_back({state.id, 1, GFN_REQUEST_LOCATOR, *input.currentLocator});
+        const Gloc locator = input.currentLocatorPosition
+            ? gks::mapInputPosition(state.id, *input.currentLocatorPosition)
+            : (input.locator ? input.locator->initial : Gloc{0, {0.5f, 0.5f}});
+        reports.push_back({state.id, 1, GFN_REQUEST_LOCATOR, locator});
     }
     if (enabled(&Gnumdev::stroke))
     {
@@ -6919,14 +7029,11 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
     LogicalInput &input = state.input;
     if (receivesInput(input, &Gnumdev::locator, event))
     {
-        if (!input.currentLocator)
+        if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
         {
-            Gdefloc setup{};
-            Gloc initial{};
-            ginqlocst(state.id, 1, &initial, &setup);
-            input.currentLocator = initial;
+            input.currentLocatorPosition = event.position;
         }
-        updateLocatorMeasure(*input.currentLocator, state.id, event);
+        echoLocator(state, event, input.controls[inputClassIndex(&Gnumdev::locator)].echo);
     }
     if (receivesInput(input, &Gnumdev::stroke, event))
     {
