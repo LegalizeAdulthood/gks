@@ -2195,6 +2195,26 @@ Gint ginqpredfillrep(Gwstype wsType, Gint index, Gflbundl *value)
         });
 }
 
+Gint ginqsegfacil(Gwstype wsType, Gint *priorities)
+{
+    const WorkstationType *type = findWorkstationType(wsType);
+    return inquireGKSValue([&] {
+        // Raster workstations retain the complete ordered scene and can
+        // regenerate at every distinct priority value.
+        *priorities = type->classification == GRASTER ? 0 : 1;
+    }, [&] {
+        if (!type)
+        {
+            return missingWorkstationTypeError(wsType);
+        }
+        if (type->category != GOUTPUT && type->category != GOUTIN)
+        {
+            return priorities ? GERROR_WS_NOT_OUTPUT_OUTIN : GERROR_C_NULLPTR;
+        }
+        return priorities ? GERROR_NONE : GERROR_C_NULLPTR;
+    });
+}
+
 Gint ginqpatfacil(Gwstype wsType, Gint *predefined)
 {
     const WorkstationType *type = findWorkstationType(wsType);

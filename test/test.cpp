@@ -3281,6 +3281,16 @@ TEST_F(TestGraphicalInput, exposesTheTableTwoFillMinima)
     EXPECT_GE(tables.pat, 10);
 }
 
+TEST_F(TestGraphicalInput, advertisesContinuousSegmentPriorities)
+{
+    Gint count = -1;
+
+    const Gint status = ginqsegfacil(GWSTYPE_WIN32, &count);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(0, count);
+}
+
 TEST_F(TestGraphicalInput, advertisesRubberBandLocatorEcho)
 {
     Gdefloc setup{};
@@ -5211,6 +5221,17 @@ TEST_F(TestPickGeometry, skipsAHiddenSegment)
     const std::optional<Gpick> hit = gks::pickInputGeometry(firstId, {50, 50});
 
     EXPECT_FALSE(hit);
+}
+
+TEST_F(TestPickGeometry, picksTheMostRecentlyDrawnOfEqualPriorities)
+{
+    ASSERT_NO_FATAL_FAILURE(addLine(11, 0.5f, GDETECTABLE));
+    ASSERT_NO_FATAL_FAILURE(addLine(7, 0.5f, GDETECTABLE));
+
+    const std::optional<Gpick> pick = gks::pickInputGeometry(firstId, {50, 50});
+
+    ASSERT_TRUE(pick);
+    EXPECT_EQ(7, pick->segment);
 }
 
 TEST_F(TestPickGeometry, accountsForAnUndetectableOccluder)

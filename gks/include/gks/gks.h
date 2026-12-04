@@ -644,6 +644,7 @@ Gint gsetpatrep(Gint wsId, Gint index, size_t capacity, const Gptbundl *value);
 Gint ginqpatrep(Gint wsId, Gint index, Ginqtype type, size_t capacity, Gptbundl *value);
 Gint ginqpatindices(Gint wsId, Gint maxIds, Gint start, Gintlist *ids, Gint *count);
 Gint ginqpatfacil(Gwstype wsType, Gint *predefined);
+Gint ginqsegfacil(Gwstype wsType, Gint *priorities);
 Gint ginqpredcolorrep(Gwstype wsType, Gint index, Gcobundl *value);
 Gint gsetlinerep(Gint wsId, Gint index, const Glnbundl *value);
 Gint ginqlinerep(Gint wsId, Gint index, Ginqtype type, Glnbundl *value);
