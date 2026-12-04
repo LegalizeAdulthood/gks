@@ -466,6 +466,7 @@ WorkstationType x11WorkstationType()
     type.predefinedPatterns = gks::x11PredefinedPatterns();
     type.predefinedPattern = gks::x11PredefinedPattern;
     type.promptEchoTypes[0] = 0x3fu;
+    type.promptEchoTypes[1] = 0x0fu;
     return type;
 }
 #endif
@@ -483,6 +484,7 @@ WorkstationType win32WorkstationType()
     type.predefinedPatterns = gks::win32PredefinedPatterns();
     type.predefinedPattern = gks::win32PredefinedPattern;
     type.promptEchoTypes[0] = 0x3fu;
+    type.promptEchoTypes[1] = 0x0fu;
     return type;
 }
 #endif
@@ -1079,12 +1081,15 @@ struct InputDevice
     Measure initial;
     Glnbundl echoLine{};
     Gflbundl echoFill{};
+    Gmkbundl echoMarker{};
 };
 
 struct InitialStroke
 {
     Gint transform;
     std::vector<Gpoint> points;
+    std::size_t editingIndex = 0;
+    std::optional<std::chrono::steady_clock::time_point> previousPointTime;
 };
 
 struct ValuatorMeasure
@@ -3815,7 +3820,11 @@ Gint ginqdefloc(Gwstype wsType, Gint device, Gdefloc *value)
 Gint ginqdefstroke(Gwstype wsType, Gint device, Gdefstroke *value)
 {
     return inquireDefaultInput(wsType, device, value, &Gnumdev::stroke,
-        [](const WorkstationType &type) -> Gdefstroke { return {1, type.defaultViewport, 64}; });
+        [](const WorkstationType &type) -> Gdefstroke {
+            Gdefstroke setup{1, type.defaultViewport, 64};
+            setup.supportedPromptEchoTypes = type.promptEchoTypes[1];
+            return setup;
+        });
 }
 
 Gint ginqdefval(Gwstype wsType, Gint device, Gdefval *value)
@@ -4104,6 +4113,72 @@ static GError prepareLocatorEcho(const GWSState &state, InputDevice<Gdefloc, Glo
         ? resolveEchoLine(state, setup.lineEcho, device.echoLine) : GERROR_NONE;
 }
 
+static GError resolveEchoMarker(const GWSState &state, const Gmarkecho &record, Gmkbundl &marker)
+{
+    Gmarkecho attributes = record;
+    if (record.attributes == GECHO_CURRENT)
+    {
+        attributes = {GECHO_CURRENT,
+            {g_gksState.currentMarkerType, g_gksState.currentMarkerSize, g_gksState.currentMarkerColorIndex},
+            g_gksState.currentMarkerIndex, g_gksState.asfs.mk_type, g_gksState.asfs.mk_size,
+            g_gksState.asfs.mk_color};
+    }
+    else if (record.attributes != GECHO_SPECIFIED)
+    {
+        return GERROR_INVALID_ENUM;
+    }
+    const auto validAspect = [](Gasf source) { return source == GBUNDLED || source == GINDIVIDUAL; };
+    if (!validAspect(attributes.typeSource) || !validAspect(attributes.sizeSource)
+        || !validAspect(attributes.colorSource))
+    {
+        return GERROR_INVALID_ENUM;
+    }
+    if (attributes.index < 1)
+    {
+        return GERROR_INVALID_MARKER_INDEX;
+    }
+    if (attributes.marker.type == 0)
+    {
+        return GERROR_MARKER_TYPE_ZERO;
+    }
+    if (!std::isfinite(attributes.marker.size) || attributes.marker.size < 0)
+    {
+        return GERROR_NEGATIVE_MARKER_SIZE;
+    }
+    if (attributes.marker.color < 0)
+    {
+        return GERROR_NEGATIVE_COLOR_INDEX;
+    }
+    const Gmkbundl &bundle = bundleForDrawing(state.markerBundles, attributes.index);
+    marker = {
+        attributes.typeSource == GBUNDLED ? bundle.type : attributes.marker.type,
+        attributes.sizeSource == GBUNDLED ? bundle.size : attributes.marker.size,
+        attributes.colorSource == GBUNDLED ? bundle.color : attributes.marker.color};
+    if (marker.color >= state.colorCount)
+    {
+        marker.color = 1;
+    }
+    return GERROR_NONE;
+}
+
+static GError prepareStrokeEcho(const GWSState &state, InputDevice<Gdefstroke, InitialStroke> &device)
+{
+    const Gdefstroke &setup = device.setup;
+    if (!validInputPoint(setup.interval) || setup.interval.x < 0 || setup.interval.y < 0
+        || !std::isfinite(setup.timeInterval) || setup.timeInterval < 0
+        || setup.editingPosition < 0
+        || static_cast<std::size_t>(setup.editingPosition) > device.initial.points.size() + 1)
+    {
+        return GERROR_INVALID_INPUT_DATA;
+    }
+    if (setup.promptEchoType == 3)
+    {
+        return resolveEchoMarker(state, setup.markerEcho, device.echoMarker);
+    }
+    return setup.promptEchoType == 4
+        ? resolveEchoLine(state, setup.lineEcho, device.echoLine) : GERROR_NONE;
+}
+
 template<typename Setup, typename Measure, typename Initial>
 static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
     Gint Gnumdev::*count, std::optional<InputDevice<Setup, Measure>> LogicalInput::*slot,
@@ -4151,6 +4226,13 @@ static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
                 return reportError(error, function, g_errFile);
             }
         }
+        else if constexpr (std::is_same_v<Setup, Gdefstroke>)
+        {
+            if (const GError error = prepareStrokeEcho(*state, staged))
+            {
+                return reportError(error, function, g_errFile);
+            }
+        }
         state->input.*slot = std::move(staged);
     }
     catch (const std::bad_alloc &)
@@ -4159,6 +4241,12 @@ static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
     }
     return GERROR_NONE;
 }
+
+template<typename Setup, typename = void>
+constexpr bool hasPromptEchoTypes = false;
+
+template<typename Setup>
+constexpr bool hasPromptEchoTypes<Setup, std::void_t<decltype(Setup::supportedPromptEchoTypes)>> = true;
 
 template<typename Setup, typename Measure, typename Defaults, typename Copy>
 static Gint inquireInput(Gint wsId, Gint device, Setup *setup, Gint Gnumdev::*count,
@@ -4185,9 +4273,9 @@ static Gint inquireInput(Gint wsId, Gint device, Setup *setup, Gint Gnumdev::*co
     const InputControl &control = state->input.controls[inputClassIndex(count)];
     setup->mode = control.mode;
     setup->echo = control.echo;
-    if constexpr (std::is_same_v<Setup, Gdefloc>)
+    if constexpr (hasPromptEchoTypes<Setup>)
     {
-        setup->supportedPromptEchoTypes = findWorkstationType(state->type)->promptEchoTypes[0];
+        setup->supportedPromptEchoTypes = findWorkstationType(state->type)->promptEchoTypes[inputClassIndex(count)];
     }
     return GERROR_NONE;
 }
@@ -6476,14 +6564,88 @@ Gint greqloc(Gint wsId, Gint device, Gqloc *value)
     return error;
 }
 
-static void updateStrokeMeasure(std::vector<Gpoint> &measure, size_t limit, Gint wsId,
+static bool updateStrokeMeasure(InitialStroke &measure, const Gdefstroke &setup, Gint wsId,
     const gks::InputEvent &event)
 {
-    if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position)
-        && measure.size() < limit)
+    if (event.kind != gks::InputEventKind::Position || !validInputPoint(event.position)
+        || measure.editingIndex >= static_cast<std::size_t>(setup.maxPoints))
     {
-        measure.push_back(deviceToNdc(wsId, event.position));
+        return false;
     }
+
+    const Gpoint ndc = deviceToNdc(wsId, event.position);
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    if (measure.previousPointTime)
+    {
+        const Gtran &normalization = normalizationTransform(measure.transform);
+        const Gpoint previous = denormalizePoint(measure.points[measure.editingIndex - 1], normalization);
+        const Gpoint current = denormalizePoint(ndc, normalization);
+        const std::chrono::duration<double> elapsed = now - *measure.previousPointTime;
+        const bool withinSpacing = setup.interval.x > 0 && setup.interval.y > 0
+            ? std::abs(current.x - previous.x) < setup.interval.x
+                && std::abs(current.y - previous.y) < setup.interval.y
+            : (setup.interval.x > 0 && std::abs(current.x - previous.x) < setup.interval.x)
+                || (setup.interval.y > 0 && std::abs(current.y - previous.y) < setup.interval.y);
+        if (withinSpacing || elapsed.count() < setup.timeInterval)
+        {
+            return false;
+        }
+    }
+    if (measure.editingIndex == measure.points.size())
+    {
+        measure.points.push_back(ndc);
+    }
+    else
+    {
+        measure.points[measure.editingIndex] = ndc;
+    }
+    ++measure.editingIndex;
+    measure.previousPointTime = now;
+    return true;
+}
+
+static void echoStroke(GWSState &state, const Gdefstroke &setup, const InitialStroke &measure)
+{
+    if (setup.echo != GECHO || setup.promptEchoType == 1 || measure.points.empty())
+    {
+        return;
+    }
+    const Gtran &mapping = state.transform.current;
+    const Gfloat scale = gks::workstationScale(mapping);
+    std::vector<Gpoint> points;
+    points.reserve(measure.points.size());
+    for (const Gpoint &point : measure.points)
+    {
+        points.push_back(gks::mapWorkstationPoint(point, mapping, scale));
+    }
+    gks::InputEcho frame{setup.echoArea};
+    if (setup.promptEchoType == 2)
+    {
+        frame.labels.push_back({echoLabelAnchor(frame.area), deviceCoordinates(points.back())});
+    }
+    else if (setup.promptEchoType == 3)
+    {
+        const Gmkbundl &marker = state.input.stroke->echoMarker;
+        const Gfloat radius = std::clamp(marker.size * gks::nominalMarkerRadius, 1.0f, gks::maxMarkerRadius);
+        for (const Gpoint &center : points)
+        {
+            if (marker.type == GMK_DOT)
+            {
+                frame.paths.push_back({{center, {center.x + 1, center.y}}, {GLN_SOLID, 1, marker.color}});
+            }
+            else
+            {
+                gks::forEachMarkerStroke(center, marker.type, radius, [&](const std::vector<Gpoint> &path) {
+                    frame.paths.push_back({path, {GLN_SOLID, 1, marker.color}});
+                });
+            }
+        }
+    }
+    else if (points.size() > 1)
+    {
+        frame.paths.push_back({std::move(points), state.input.stroke->echoLine});
+    }
+    state.backend->requestInput()->setEcho(GFN_REQUEST_STROKE, std::move(frame));
 }
 
 static Gint snapshotStroke(const std::vector<Gpoint> &measure, Gint initialTransform,
@@ -6505,6 +6667,8 @@ static InitialStroke &currentStrokeMeasure(LogicalInput &input)
     {
         input.currentStroke = input.stroke ? input.stroke->initial : InitialStroke{0, {}};
         InitialStroke &measure = *input.currentStroke;
+        const Gint editing = input.stroke ? input.stroke->setup.editingPosition : 0;
+        measure.editingIndex = editing ? static_cast<std::size_t>(editing - 1) : measure.points.size();
         const Gtran &normalization = normalizationTransform(measure.transform);
         for (Gpoint &point : measure.points)
         {
@@ -6552,17 +6716,21 @@ Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstrok
         return reportError(GERROR_C_NULLPTR, function, g_errFile);
     }
 
-    std::vector<Gpoint> measure;
+
+    GWSState &state = *findWorkstation(wsId);
+    InitialStroke measure{initialTransform, {}};
     Gistat status = GNONE;
     const Gint error = runDeviceRequest(wsId, setup, function, status, [&] {
-        const Gtran &normalization = normalizationTransform(initialTransform);
-        measure.reserve(static_cast<size_t>(setup.maxPoints));
-        for (size_t i = 0; i < count; ++i)
-        {
-            measure.push_back(normalizePoint(initial[i], normalization));
-        }
+        measure.points = normalizePoints(static_cast<Gint>(count), initial.data(),
+            normalizationTransform(initialTransform));
+        measure.editingIndex = setup.editingPosition
+            ? static_cast<std::size_t>(setup.editingPosition - 1) : measure.points.size();
+        echoStroke(state, setup, measure);
     }, [&](const gks::InputEvent &event) {
-        updateStrokeMeasure(measure, static_cast<size_t>(setup.maxPoints), wsId, event);
+        if (updateStrokeMeasure(measure, setup, wsId, event))
+        {
+            echoStroke(state, setup, measure);
+        }
         return event.kind == gks::InputEventKind::Trigger;
     }, {}, count ? std::optional<Gloc>{{initialTransform, initial[count - 1]}} : std::nullopt);
     if (error != GERROR_NONE)
@@ -6574,11 +6742,11 @@ Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstrok
         value->status = status;
         return GERROR_NONE;
     }
-    if (measure.size() > capacity)
+    if (measure.points.size() > capacity)
     {
         return reportError(GERROR_INITIAL_STROKE_POINTS_EXCEED_BUFFER, function, g_errFile);
     }
-    *value = {GOK, snapshotStroke(measure, initialTransform, points), measure.size()};
+    *value = {GOK, snapshotStroke(measure.points, initialTransform, points), measure.points.size()};
     return GERROR_NONE;
 }
 
@@ -7167,6 +7335,10 @@ static void queueTriggerReports(GWSState &state, const gks::InputEvent &event, b
         report.transform = snapshotStroke(stroke.points, stroke.transform, report.points.data());
         reports.push_back({state.id, 1, GFN_REQUEST_STROKE, std::move(report)});
         input.currentStroke.reset();
+        if (input.stroke && input.stroke->setup.promptEchoType != 1)
+        {
+            state.backend->requestInput()->setEcho(GFN_REQUEST_STROKE, std::nullopt);
+        }
     }
     if (enabled(&Gnumdev::valuator) && valuatorReady)
     {
@@ -7205,8 +7377,17 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
     }
     if (receivesInput(input, &Gnumdev::stroke, event))
     {
-        const size_t limit = input.stroke ? static_cast<size_t>(input.stroke->setup.maxPoints) : 64;
-        updateStrokeMeasure(currentStrokeMeasure(input).points, limit, state.id, event);
+        Gdefstroke setup = input.stroke ? input.stroke->setup : Gdefstroke{1, state.deviceViewport, 64};
+        setup.echo = input.controls[inputClassIndex(&Gnumdev::stroke)].echo;
+        InitialStroke &measure = currentStrokeMeasure(input);
+        if (updateStrokeMeasure(measure, setup, state.id, event))
+        {
+            echoStroke(state, setup, measure);
+        }
+        if (event.kind == gks::InputEventKind::Break && setup.promptEchoType != 1)
+        {
+            state.backend->requestInput()->setEcho(GFN_REQUEST_STROKE, std::nullopt);
+        }
     }
     bool valuatorReady = false;
     const Gimode valuatorMode = input.controls[inputClassIndex(&Gnumdev::valuator)].mode;

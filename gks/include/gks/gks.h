@@ -769,6 +769,16 @@ typedef struct Gdefloc
 
 Gint ginqdefloc(Gwstype wsType, Gint device, Gdefloc *value);
 
+typedef struct Gmarkecho
+{
+    Gechoattribute attributes;
+    Gmkbundl marker;
+    Gint index;
+    Gasf typeSource;
+    Gasf sizeSource;
+    Gasf colorSource;
+} Gmarkecho;
+
 typedef struct Gdefstroke
 {
     Gint promptEchoType;
@@ -776,6 +786,12 @@ typedef struct Gdefstroke
     Gint maxPoints;
     Gimode mode;
     Gesw echo;
+    Gint editingPosition;
+    Gpoint interval;
+    Gfloat timeInterval;
+    Glineecho lineEcho;
+    Gmarkecho markerEcho;
+    Guint supportedPromptEchoTypes;
 } Gdefstroke;
 
 Gint ginqdefstroke(Gwstype wsType, Gint device, Gdefstroke *value);

@@ -3361,6 +3361,62 @@ TEST_F(TestGraphicalInput, fillsTheLocatorRectangleWithSpecifiedAttributes)
     EXPECT_FLOAT_EQ(60, echo.rectangles.front().rectangle.ul.y);
 }
 
+class TestStrokeEchoMode : public TestGraphicalInput, public WithParamInterface<Gimode> {};
+
+TEST_P(TestStrokeEchoMode, usesOneViewportForTheEntireEchoedStroke)
+{
+    Glimit device{0, 100, 0, 100};
+    Glimit low{0.125f, 0.875f, 0.125f, 0.875f};
+    Glimit high{0.125f, 0.5f, 0.125f, 0.5f};
+    Glimit window{10, 22, 10, 22};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &device));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &low));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(2, &high));
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &window));
+    ASSERT_EQ(GERROR_NONE, gsetviewportinputpri(1, 0, GHIGHER));
+    ASSERT_EQ(GERROR_NONE, gsetviewportinputpri(2, 1, GHIGHER));
+    const Gdefstroke setup{4, device, 4};
+    ASSERT_EQ(GERROR_NONE, ginitstroke(wsId, 1, 0, nullptr, 0, &setup));
+    workstation->script.continuousInput = true;
+    const Gimode mode = GetParam();
+    ASSERT_EQ(GERROR_NONE, gsetstrokemode(wsId, 1, mode, GECHO));
+    workstation->script.events = {{gks::InputEventKind::Position, {25, 25}},
+        {gks::InputEventKind::Position, {75, 75}}, {gks::InputEventKind::Trigger, {}}};
+    workstation->script.echoes.clear();
+    Gpoint points[4]{};
+    Gqstroke measure{};
+
+    if (mode == GREQUEST)
+    {
+        ASSERT_EQ(GERROR_NONE, greqstroke(wsId, 1, points, numOf(points), &measure));
+    }
+    else if (mode == GSAMPLE)
+    {
+        ASSERT_EQ(GERROR_NONE, gsamplestroke(wsId, 1, points, numOf(points), &measure));
+    }
+    else
+    {
+        Gevent event{};
+        ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+        ASSERT_EQ(GISTROKE, event.inputClass);
+        ASSERT_EQ(GERROR_NONE, ggetstroke(points, numOf(points), &measure));
+    }
+
+    ASSERT_EQ(2u, measure.count);
+    EXPECT_EQ(1, measure.transform);
+    EXPECT_FLOAT_EQ(12, points[0].x);
+    EXPECT_FLOAT_EQ(20, points[1].x);
+    const auto echo = std::find_if(workstation->script.echoes.rbegin(), workstation->script.echoes.rend(),
+        [](const std::optional<gks::InputEcho> &frame) { return frame && !frame->paths.empty(); });
+    ASSERT_NE(workstation->script.echoes.rend(), echo);
+    const std::vector<Gpoint> &path = (*echo)->paths.front().points;
+    ASSERT_EQ(2u, path.size());
+    EXPECT_FLOAT_EQ(25, path.front().x);
+    EXPECT_FLOAT_EQ(75, path.back().x);
+}
+
+INSTANTIATE_TEST_SUITE_P(StrokeModes, TestStrokeEchoMode, Values(GREQUEST, GSAMPLE, GEVENT));
+
 TEST_F(TestGraphicalInput, advertisesRubberBandLocatorEcho)
 {
     Gdefloc setup{};
