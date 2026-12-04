@@ -5192,9 +5192,22 @@ void realizePrimitive(gks::FillArea &area, const GWSState &state, const Primitiv
     area.styleIndex = asf.fl_style == GBUNDLED ? bundle.style : area.styleIndex;
     area.colorIndex = realizeColorIndex(asf.fl_color == GBUNDLED ? bundle.color : area.colorIndex,
         state.colorCount);
-    if (area.interior == GPATTERN && area.styleIndex >= 1 && area.styleIndex <= maxPatternIndex)
+    if (area.interior == GPATTERN)
     {
-        area.indexedPattern = state.patterns[area.styleIndex];
+        const WorkstationType &type = *findWorkstationType(state.type);
+        const bool custom = area.styleIndex >= 1 && area.styleIndex <= maxPatternIndex
+            && state.patterns[area.styleIndex];
+        const bool native = type.predefinedPatterns > 0
+            ? area.styleIndex >= 1 && area.styleIndex <= type.predefinedPatterns
+            : type.usesTekPanelPatterns;
+        if (!custom && !native)
+        {
+            area.styleIndex = 1;
+        }
+        if (area.styleIndex >= 1 && area.styleIndex <= maxPatternIndex)
+        {
+            area.indexedPattern = state.patterns[area.styleIndex];
+        }
     }
 }
 

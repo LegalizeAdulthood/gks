@@ -3215,6 +3215,44 @@ protected:
     }
 };
 
+TEST_F(TestGraphicalInput, fallsBackToTheRedefinedFirstPattern)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gint colors[]{0, 1};
+    const Gptbundl pattern{{2, 1}, colors};
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 1, 2, &pattern));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(250));
+    Gpoint triangle[]{{0, 0}, {1, 0}, {0, 1}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(triangle), triangle));
+
+    ASSERT_EQ(1u, workstation->fills.size());
+    const gks::FillArea &area = workstation->fills.front();
+    ASSERT_TRUE(area.indexedPattern);
+    EXPECT_EQ((std::vector<Gint>{0, 1}), area.indexedPattern->colors);
+}
+
+TEST_F(TestGraphicalInput, exposesTheTableTwoFillMinima)
+{
+    std::array<Gflinter, 4> interiors{};
+    std::array<Gint, 3> hatches{};
+    Gflfac facilities{0, interiors.data(), hatches.data(), 0};
+    Gint hatchCount = 0;
+    Gint predefinedPatterns = 0;
+    Gwstables tables{};
+
+    ASSERT_EQ(GERROR_NONE, ginqfillfacil(GWSTYPE_WIN32, 3, &hatchCount, &facilities));
+    ASSERT_EQ(GERROR_NONE, ginqpatfacil(GWSTYPE_WIN32, &predefinedPatterns));
+    ASSERT_EQ(GERROR_NONE, ginqmaxwssttables(GWSTYPE_WIN32, &tables));
+
+    EXPECT_GE(facilities.predefined, 5);
+    EXPECT_GE(predefinedPatterns, 1);
+    EXPECT_GE(hatchCount, 3);
+    EXPECT_GE(tables.fill, 10);
+    EXPECT_GE(tables.pat, 10);
+}
+
 TEST_F(TestGraphicalInput, advertisesRubberBandLocatorEcho)
 {
     Gdefloc setup{};
