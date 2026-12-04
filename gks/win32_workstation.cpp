@@ -309,6 +309,23 @@ public:
             return;
         }
 
+        if (gks::needsAffinePattern(area))
+        {
+            const gks::IndexedPattern predefined = area.indexedPattern ? gks::IndexedPattern{}
+                : gks::indexedRasterTile(area.styleIndex, gks::win32PredefinedPattern);
+            const gks::IndexedPattern &tile = area.indexedPattern ? *area.indexedPattern : predefined;
+            if (applyClip(bounds)
+                && gks::drawAffinePattern(area, tile, transform, scale, height - 1, bounds,
+                    [&](int x, int y, int length, Gint color) {
+                        const bool foreground = color && (area.indexedPattern || area.colorIndex != 0);
+                        PatBlt(backing, x, y, length, 1, foreground ? WHITENESS : BLACKNESS);
+                    }))
+            {
+                markDrawn();
+                return;
+            }
+        }
+
         const bool filled = area.interior == GSOLID || area.interior == GPATTERN
             || area.interior == GHATCH;
         if (!selectStockPen(filled ? NULL_PEN : (area.colorIndex == 0 ? BLACK_PEN : WHITE_PEN)))

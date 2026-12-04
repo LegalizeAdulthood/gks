@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/polyline.h>
+#include <gks/marker.h>
 #include <gks/workstation.h>
 
 #include <algorithm>
@@ -9,6 +10,105 @@
 
 namespace gks
 {
+class AffinePattern
+{
+public:
+    AffinePattern(Gpoint origin, Gpoint width, Gpoint height)
+        : origin(origin), width(width), height(height),
+          area(static_cast<double>(width.x) * height.y - static_cast<double>(width.y) * height.x)
+    {
+    }
+
+    bool valid() const { return std::isfinite(area) && area != 0; }
+
+    Gint colorAt(const IndexedPattern &tile, Gpoint point) const
+    {
+        const double x = static_cast<double>(point.x) - origin.x;
+        const double y = static_cast<double>(point.y) - origin.y;
+        const double u = (x * height.y - y * height.x) / area;
+        // Tile rows increase down the device from the pattern reference point.
+        const double v = (x * width.y - y * width.x) / area;
+        const std::size_t column = cell(u, tile.dimensions.x_dim);
+        const std::size_t row = cell(v, tile.dimensions.y_dim);
+        return tile.colors[row * tile.dimensions.x_dim + column];
+    }
+
+private:
+    static Guint cell(double position, Guint count)
+    {
+        const double fraction = position - std::floor(position);
+        return std::min(count - 1, static_cast<Guint>(fraction * count));
+    }
+
+    Gpoint origin;
+    Gpoint width;
+    Gpoint height;
+    double area;
+};
+
+inline bool needsAffinePattern(const FillArea &area)
+{
+    return area.interior == GPATTERN
+        && (area.patternWidth.y != 0 || area.patternHeight.x != 0
+            || area.patternWidth.x < 0 || area.patternHeight.y < 0);
+}
+
+template<typename Paint>
+bool drawAffinePattern(const FillArea &area, const IndexedPattern &tile, const Gtran &transform,
+    Gfloat scale, int bottomRow, const MarkerPixelClip &bounds, const Paint &paint)
+{
+    const AffinePattern sampling(mapWorkstationPoint(area.patternReference, transform, scale),
+        {area.patternWidth.x * scale, area.patternWidth.y * scale},
+        {area.patternHeight.x * scale, area.patternHeight.y * scale});
+    if (!sampling.valid())
+    {
+        return false;
+    }
+
+    forEachFillSpan(area.points, transform, area.clip ? &*area.clip : nullptr,
+        [&](const std::vector<Gpoint> &span) {
+            const Gpoint first = mapWorkstationPoint(span.front(), transform, scale);
+            const Gpoint last = mapWorkstationPoint(span.back(), transform, scale);
+            const double left = std::max(bounds.left, std::ceil(static_cast<double>(first.x)));
+            const double right = std::min(bounds.right + 1, std::ceil(static_cast<double>(last.x)));
+            const double row = bottomRow - std::round(first.y);
+            if (!(left < right && row >= bounds.top && row <= bounds.bottom))
+            {
+                return;
+            }
+            const int end = static_cast<int>(right);
+            const int y = static_cast<int>(row);
+            int start = static_cast<int>(left);
+            while (start < end)
+            {
+                const auto colorAt = [&](int x) {
+                    return sampling.colorAt(tile, {static_cast<Gfloat>(x), first.y});
+                };
+                const Gint color = colorAt(start);
+                int next = start + 1;
+                while (next < end && colorAt(next) == color)
+                {
+                    ++next;
+                }
+                paint(start, y, next - start, color);
+                start = next;
+            }
+        });
+    return true;
+}
+
+template<typename Get>
+IndexedPattern indexedRasterTile(Gint style, const Get &get)
+{
+    Gptbundl description{};
+    get(style, 0, description);
+    IndexedPattern tile{description.dimensions, {}};
+    tile.colors.resize(static_cast<std::size_t>(tile.dimensions.x_dim) * tile.dimensions.y_dim);
+    description.colors = tile.colors.data();
+    get(style, static_cast<Gint>(tile.colors.size()), description);
+    return tile;
+}
+
 struct RasterPattern
 {
     int width;

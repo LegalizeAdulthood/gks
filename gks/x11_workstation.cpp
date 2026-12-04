@@ -305,6 +305,29 @@ public:
             return;
         }
 
+        if (gks::needsAffinePattern(area))
+        {
+            const gks::IndexedPattern predefined = area.indexedPattern ? gks::IndexedPattern{}
+                : gks::indexedRasterTile(area.styleIndex, gks::x11PredefinedPattern);
+            const gks::IndexedPattern &tile = area.indexedPattern ? *area.indexedPattern : predefined;
+            clearGraphicsClip();
+            selectFill(FillSolid);
+            if (gks::drawAffinePattern(area, tile, transform, scale, height - 1, bounds,
+                [&](int x, int y, int length, Gint color) {
+                    if ((!color && !area.indexedPattern) || !fitsXCoordinate(x) || !fitsXCoordinate(y))
+                    {
+                        return;
+                    }
+                    selectForeground(color && (area.indexedPattern || area.colorIndex != 0)
+                        ? foreground : background);
+                    XFillRectangle(display.get(), backing, graphics, x, y, static_cast<unsigned>(length), 1);
+                }))
+            {
+                markDrawn();
+                return;
+            }
+        }
+
         std::vector<XPoint> vertices;
         const bool encoded = encodeFillVertices(area.points, transform, scale, vertices);
         const bool nativeClip = fitsXCoordinate(bounds.left) && fitsXCoordinate(bounds.top);

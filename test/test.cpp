@@ -3,6 +3,7 @@
 #include <gks/workstation.h>
 #include <gks/input_queue.h>
 #include <gks/request_input.h>
+#include <gks/raster_pattern.h>
 #include <gks/metafile.h>
 
 #include <vector>
@@ -120,6 +121,33 @@ public:
         ++ends;
     }
 };
+
+struct AffinePatternCase
+{
+    Gpoint width;
+    Gpoint height;
+    Gpoint point;
+    Gint color;
+};
+
+class TestAffinePattern : public TestWithParam<AffinePatternCase> {};
+
+TEST_P(TestAffinePattern, mapsRowsAndColumnsThroughBothBasisVectors)
+{
+    const AffinePatternCase &value = GetParam();
+    const gks::IndexedPattern tile{{2, 2}, {2, 3, 4, 5}};
+    const gks::AffinePattern sampling{{10, 10}, value.width, value.height};
+
+    const Gint color = sampling.colorAt(tile, value.point);
+
+    EXPECT_EQ(value.color, color);
+}
+
+INSTANTIATE_TEST_SUITE_P(PatternTransforms, TestAffinePattern,
+    Values(AffinePatternCase{{0, 8}, {-8, 0}, {8, 16}, 5},
+        AffinePatternCase{{8, 0}, {4, 8}, {15, 12}, 5},
+        AffinePatternCase{{-8, 0}, {0, 8}, {4, 12}, 5},
+        AffinePatternCase{{-8, 0}, {0, 8}, {12, 12}, 5}));
 
 TEST(TestInputQueue, preservesOrderAcrossTriggerGroups)
 {
