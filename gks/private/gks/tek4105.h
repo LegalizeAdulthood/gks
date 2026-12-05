@@ -24,5 +24,6 @@ inline constexpr bool isTekColorPanelPattern(Gint index)
 
 Gcobundl realizeTek4105Color(const Gcobundl &color);
 std::unique_ptr<Workstation> openTek4105(const Gconn *connection);
+std::unique_ptr<Workstation> openTekColorPreserving(const Gconn *connection, Gwstype type);
 std::unique_ptr<Workstation> openTek4105WithSink(std::unique_ptr<TerminalByteSink> sink);
 }

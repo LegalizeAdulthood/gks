@@ -5,6 +5,8 @@
 
 // Open a supported terminal without clearing its existing picture.
 // GKS regeneration can erase inherited marks because they cannot be replayed.
+// For a Tektronix color terminal, configure the view and surface to match the
+// workstation profile before opening it through this escape.
 #define GESC_TERMINAL_OPEN_PRESERVING (-11)
 typedef struct Gpreserveopen
 {

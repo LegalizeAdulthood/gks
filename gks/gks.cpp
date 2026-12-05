@@ -970,8 +970,8 @@ WorkstationType whizzardWorkstationType(Gwstype id, gks::WhizzardGeometry geomet
 
 static const WorkstationType g_workstationTypes[] =
 {
-    tekColorWorkstationType(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
-        gks::openTek4105, gks::tek4105Colors, gks::realizeTek4105Color),
+    withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
+        gks::openTek4105, gks::tek4105Colors, gks::realizeTek4105Color), gks::openTekColorPreserving),
     withPreservingOpen(tekStorageWorkstationType(GWSTYPE_TEK4014, gks::tek4014Width,
         gks::tek4014Height, gks::openTek4014), gks::openTekStoragePreserving),
     tekColorWorkstationType(GWSTYPE_TEK4205, gks::tek4205Width, gks::tek4205Height,
@@ -1003,8 +1003,8 @@ static const WorkstationType g_workstationTypes[] =
     svgWorkstationType(),
     hpVectorWorkstationType(GWSTYPE_HP1350A, gks::hp1350aRaster, gks::openHp1350a),
     hpVectorWorkstationType(GWSTYPE_HP1351A, gks::hp1351aRaster, gks::openHp1351a),
-    tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
-        gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color),
+    withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
+        gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
     tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
         gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color),
     tekColorWorkstationType(GWSTYPE_TEK4208, gks::tek4207Width, gks::tek4207Height,

@@ -476,6 +476,14 @@ public:
         configure(output, profile.initializeSurface);
     }
 
+    bool openPreserving(std::string &output) override
+    {
+        preserving = true;
+        paletteOverrides.assign(palette.size(), false);
+        configurePreservedSurface(output);
+        return true;
+    }
+
     void resynchronize(std::string &output) override
     {
         output.append("\x1f\x1f");
@@ -484,7 +492,14 @@ public:
             // Terminate a panel whose End Panel command may have been lost.
             output.append("\x1bLE");
         }
-        configure(output, {});
+        if (preserving)
+        {
+            configurePreservedSurface(output);
+        }
+        else
+        {
+            configure(output, {});
+        }
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
@@ -682,8 +697,12 @@ public:
         const ColorCoordinates desired = profile.encodeColor(color);
         palette[index] = color;
         if (previous.first != desired.first || previous.second != desired.second
-            || previous.third != desired.third)
+            || previous.third != desired.third || (preserving && !paletteOverrides[index]))
         {
+            if (preserving)
+            {
+                paletteOverrides[index] = true;
+            }
             appendPalette(index, 1, output);
         }
     }
@@ -775,6 +794,10 @@ public:
     void close(std::string &output) override
     {
         output.push_back('\x1f');
+        if (preserving)
+        {
+            return;
+        }
         output.append(profile.restore);
         if (interactive)
         {
@@ -890,6 +913,19 @@ private:
         }
     }
 
+    void configurePreservedSurface(std::string &output) const
+    {
+        // SELECT CODE enters TEK syntax without redefining the active view or surface.
+        output.append("\x1b%!0");
+        for (Gint index = 0; index < profile.colorCount; ++index)
+        {
+            if (paletteOverrides[index])
+            {
+                appendPalette(index, 1, output);
+            }
+        }
+    }
+
     void configure(std::string &output, std::string_view initializeSurface)
     {
         output.append("\x1b%!0\x1bLV0");
@@ -937,6 +973,8 @@ private:
     const TekColorProfile &profile;
     bool interactive;
     std::vector<Gcobundl> palette;
+    std::vector<bool> paletteOverrides;
+    bool preserving = false;
     mutable gks::TerminalRasterShadow raster;
     bool usedPanel = false;
     gks::TerminalAttribute<Gint> lineColor;
@@ -959,11 +997,12 @@ private:
     std::size_t echoedLength = 0;
 };
 std::unique_ptr<gks::Workstation> openTekColor(
-    std::unique_ptr<gks::TerminalByteSink> sink, const TekColorProfile &profile)
+    std::unique_ptr<gks::TerminalByteSink> sink, const TekColorProfile &profile,
+    gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard)
 {
     const bool interactive = sink && sink->supportsRead();
     return gks::openCharacterTerminal(std::move(sink),
-        std::make_unique<TekColorProtocol>(profile, interactive));
+        std::make_unique<TekColorProtocol>(profile, interactive), std::nullopt, mode);
 }
 } // namespace
 
@@ -986,6 +1025,18 @@ Gcobundl gks::realizeTek4205Color(const Gcobundl &color)
 {
     const ColorCoordinates encoded = toTektronixRgb(color);
     return {encoded.first / 100.0f, encoded.second / 100.0f, encoded.third / 100.0f};
+}
+
+std::unique_ptr<gks::Workstation> gks::openTekColorPreserving(const Gconn *connection, Gwstype type)
+{
+    const TekColorProfile *profile = nullptr;
+    switch (type)
+    {
+    case GWSTYPE_TEK4105: profile = &tek4105; break;
+    case GWSTYPE_TEK4107: profile = &tek4107; break;
+    default: return {};
+    }
+    return openTekColor(openTerminalByteStream(connection), *profile, TerminalOpenMode::PreservePicture);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4105(const Gconn *connection)
