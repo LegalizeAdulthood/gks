@@ -427,6 +427,22 @@ TEST_F(TestX11Redraw, reportsRetainedRegeneration)
     EXPECT_EQ((std::vector<Gredrawreason>{GREDRAW_REGENERATION}), probe.reasons);
 }
 
+TEST_F(TestX11, projectsALogicalViewportIntoTheNativeDrawable)
+{
+    const Gdisplayextent extent{100, 100};
+    Gescin input{};
+    input.workstation = {wsId, &extent, sizeof(extent)};
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_DISPLAY_SET_LOGICAL_EXTENT, &input, 0, nullptr, nullptr));
+    Glimit viewport{0, 50, 0, 50};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+
+    ASSERT_EQ(GERROR_NONE, plotLine());
+
+    EXPECT_TRUE(waitForPixel(200, lineY, foreground()));
+    EXPECT_EQ(background(), pixelAt(300, lineY));
+}
+
 TEST_F(TestX11, reusesGcAttributesAcrossPresentedDashedLines)
 {
     std::unique_ptr<gks::Workstation> target = gks::openX11(nullptr);

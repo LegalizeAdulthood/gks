@@ -293,6 +293,101 @@ TEST_F(TestWin32, reportsRetainedRegenerationAfterAResize)
     EXPECT_EQ((std::vector<Gredrawreason>{GREDRAW_REGENERATION}), probe.reasons);
 }
 
+namespace
+{
+Gint setDisplayExtent(Gint wsId, const Gdisplayextent &extent)
+{
+    Gescin input{};
+    input.workstation = {wsId, &extent, sizeof(extent)};
+    return gescape(GESC_DISPLAY_SET_LOGICAL_EXTENT, &input, 0, nullptr, nullptr);
+}
+}
+
+TEST_F(TestWin32, mapsTheLogicalViewportToNativeDrawingPixels)
+{
+    ASSERT_EQ(GERROR_NONE, setDisplayExtent(wsId, {100, 100}));
+    Glimit viewport{0, 50, 0, 50};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+
+    ASSERT_EQ(GERROR_NONE, plotLine());
+
+    EXPECT_EQ(RGB(255, 255, 255), pixelAt(200, lineY));
+    EXPECT_EQ(RGB(0, 0, 0), pixelAt(300, lineY));
+}
+
+TEST_F(TestWin32, keepsPixelArrayDimensionsInNativePixels)
+{
+    ASSERT_EQ(GERROR_NONE, setDisplayExtent(wsId, {100, 100}));
+    const Grect rectangle{{0, 1}, {1, 0}};
+    Gipoint size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqpixelarraydim(wsId, &rectangle, &size));
+
+    EXPECT_EQ(lineY + 1, size.x);
+    EXPECT_EQ(lineY + 1, size.y);
+}
+
+TEST_F(TestWin32, mapsNativeLocatorEventsThroughTheLogicalViewport)
+{
+    ASSERT_EQ(GERROR_NONE, setDisplayExtent(wsId, {100, 100}));
+    Glimit viewport{0, 50, 0, 50};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const Gloc initial{0, {0, 0}};
+    const Gdefloc setup{1, {0, 100, 0, 100}, initial.position};
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    ASSERT_TRUE(PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(120, lineY - 120)));
+    Gloc result{};
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &result));
+
+    EXPECT_NEAR(0.5f, result.position.x, 0.01f);
+    EXPECT_NEAR(0.5f, result.position.y, 0.01f);
+}
+
+TEST_F(TestWin32, clipsLocatorEchoInTheProjectedLogicalArea)
+{
+    ASSERT_EQ(GERROR_NONE, setDisplayExtent(wsId, {100, 100}));
+    const Gloc initial{0, {0, 0}};
+    const Gdefloc setup{3, {15, 35, 15, 35}, initial.position};
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GECHO));
+    ASSERT_TRUE(PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(120, lineY - 120)));
+    Gloc result{};
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &result));
+
+    EXPECT_EQ(RGB(255, 255, 255), pixelAt(120, lineY - 120));
+}
+
+TEST_F(TestWin32, retainsTheLogicalExtentWhenTheBackingBitmapResizes)
+{
+    ASSERT_EQ(GERROR_NONE, setDisplayExtent(wsId, {300, 200}));
+    RECT outer{};
+    ASSERT_TRUE(GetWindowRect(window, &outer));
+    ASSERT_TRUE(SetWindowPos(window, nullptr, 0, 0, outer.right - outer.left + 64,
+        outer.bottom - outer.top + 64, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
+    Gwsti transform{};
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wsId, &transform));
+
+    EXPECT_FLOAT_EQ(300, transform.current.v.xmax);
+    EXPECT_FLOAT_EQ(200, transform.current.v.ymax);
+}
+
+TEST_F(TestWin32, restoresTheNativeExtent)
+{
+    ASSERT_EQ(GERROR_NONE, setDisplayExtent(wsId, {100, 100}));
+    Gwsti transform{};
+
+    ASSERT_EQ(GERROR_NONE, setDisplayExtent(wsId, {0, 0}));
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wsId, &transform));
+
+    EXPECT_FLOAT_EQ(static_cast<Gfloat>(lineY), transform.current.v.ymax);
+}
+
 TEST_F(TestWin32, reusesDcAttributesForRepeatedPatternFill)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));

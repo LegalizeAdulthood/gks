@@ -20,4 +20,14 @@ typedef struct Gdisplayredraw
     void *context;
 } Gdisplayredraw;
 
+// Set a display's logical device width and height using a Gdisplayextent
+// payload in Gescin.workstation. Both must be positive. Two zeros restore
+// native coordinates. The mapping preserves aspect ratio at the lower left.
+#define GESC_DISPLAY_SET_LOGICAL_EXTENT (-17)
+typedef struct Gdisplayextent
+{
+    Gfloat width;
+    Gfloat height;
+} Gdisplayextent;
+
 #endif

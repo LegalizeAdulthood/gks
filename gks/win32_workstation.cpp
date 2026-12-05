@@ -1,3 +1,4 @@
+#include <gks/display_projection.h>
 #include <gks/display_redraw.h>
 #include <gks/marker.h>
 #include <gks/polyline.h>
@@ -225,6 +226,8 @@ public:
         redraw.set(wsId, registration);
         return true;
     }
+
+    void setDisplayScale(double scale) { deviceScale = scale; }
 
     void notifyRegeneration() const
     {
@@ -681,9 +684,9 @@ public:
                     pendingTrigger = message.message == WM_LBUTTONDOWN;
                     RECT client{};
                     GetClientRect(window, &client);
-                    return {InputEventKind::Position,
-                        {static_cast<Gfloat>(GET_X_LPARAM(message.lParam)),
-                            static_cast<Gfloat>(client.bottom - 1 - GET_Y_LPARAM(message.lParam))}};
+                    const Gpoint position{static_cast<Gfloat>(GET_X_LPARAM(message.lParam)),
+                        static_cast<Gfloat>(client.bottom - 1 - GET_Y_LPARAM(message.lParam))};
+                    return {InputEventKind::Position, gks::scaleDisplayPoint(position, 1 / deviceScale)};
                 }
                 case WM_RBUTTONDOWN: return {InputEventKind::Break, {}};
                 case WM_KEYDOWN:
@@ -1274,7 +1277,8 @@ private:
             {
                 if (echo)
                 {
-                    paintInputEcho(device, *echo);
+                    gks::paintDisplayEcho(*echo, deviceScale,
+                        [&](const gks::InputEcho &projected) { paintInputEcho(device, projected); });
                 }
             }
         }
@@ -1327,12 +1331,21 @@ private:
     bool dirty = false;
     bool paintQueuedByGks = false;
     gks::DisplayRedrawNotifier redraw;
+    double deviceScale = 1;
 };
 } // namespace
 
 Gwin32window gks::win32Window(const Workstation &workstation)
 {
     return static_cast<const Win32Workstation &>(workstation).windowHandle();
+}
+
+void gks::setWin32DisplayScale(Workstation &workstation, double scale)
+{
+    if (Win32Workstation *target = dynamic_cast<Win32Workstation *>(&workstation))
+    {
+        target->setDisplayScale(scale);
+    }
 }
 
 bool gks::setWin32Redraw(Workstation &workstation, Gint wsId, const Gdisplayredraw &registration)

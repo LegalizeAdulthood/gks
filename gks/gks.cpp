@@ -35,6 +35,7 @@
 #include <gks/tek4207.h>
 #include <gks/terminal_escapes.h>
 #if defined(GKS_X11) || defined(GKS_WIN32)
+#include <gks/display_projection.h>
 #include <gks/display_redraw.h>
 #endif
 #include <gks/polyline.h>
@@ -1212,12 +1213,57 @@ struct GWSState
     Gint colorCount = 0;
     LogicalInput input;
     gks::FileStrokeStyle fileStroke{};
+    Glimit nativeDisplayViewport{};
+    std::optional<Gpoint> logicalDisplayExtent;
 };
 
 static void retainPictureEntry(GWSState &state, PictureEntry entry)
 {
     entry.fileStroke = state.fileStroke;
     state.primitives.push_back(std::move(entry));
+}
+
+#if defined(GKS_X11) || defined(GKS_WIN32)
+static double displayScale(const GWSState &state)
+{
+    if (!state.logicalDisplayExtent)
+    {
+        return 1;
+    }
+    return std::min(
+        std::max(1.0, static_cast<double>(state.nativeDisplayViewport.xmax))
+            / state.logicalDisplayExtent->x,
+        std::max(1.0, static_cast<double>(state.nativeDisplayViewport.ymax))
+            / state.logicalDisplayExtent->y);
+}
+
+static void setBackendDisplayScale(GWSState &state)
+{
+#if defined(GKS_X11)
+    if (state.type == GWSTYPE_X11)
+    {
+        gks::setX11DisplayScale(*state.backend, displayScale(state));
+    }
+#endif
+#if defined(GKS_WIN32)
+    if (state.type == GWSTYPE_WIN32)
+    {
+        gks::setWin32DisplayScale(*state.backend, displayScale(state));
+    }
+#endif
+}
+#endif
+
+static Gtran nativeWorkstationTransform([[maybe_unused]] const GWSState &state, const Gtran &transform)
+{
+#if defined(GKS_X11) || defined(GKS_WIN32)
+    if (state.logicalDisplayExtent)
+    {
+        const double scale = displayScale(state);
+        return {transform.w, gks::scaleDisplayLimits(transform.v, scale, scale)};
+    }
+#endif
+    return transform;
 }
 
 static GWSState initialWsState()
@@ -1762,6 +1808,7 @@ static Gint nameNextCgmPicture(const Gescin *input, Gint *outputSize)
 namespace
 {
 Gint presentPendingOutput(GWSState &state, GFunction function);
+Gint updateWorkstation(GWSState &state, bool perform, GFunction function, bool segmentsOnly);
 }
 
 template<typename Record>
@@ -1784,6 +1831,70 @@ static Gint inquireWindowHandles(const Gescin *input, Gint capacity, Gescout *ou
     if (outputSize)
     {
         *outputSize = sizeof(Record);
+    }
+    return GERROR_NONE;
+}
+
+static Gint setDisplayExtent(const Gescin *input, Gint *outputSize)
+{
+    const Gdisplayextent *extent = escapePayload<Gdisplayextent>(input);
+    if (!extent)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    const bool reset = extent->width == 0 && extent->height == 0;
+    if (!reset && (!std::isfinite(extent->width) || !std::isfinite(extent->height)
+            || !(extent->width > 0) || !(extent->height > 0)))
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+
+    GWSState *workstation = nullptr;
+    const GError status = findEscapeWorkstation(input->workstation.wsId, workstation);
+    if (status != GERROR_NONE)
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+    if (workstation->type != GWSTYPE_X11 && workstation->type != GWSTYPE_WIN32)
+    {
+        return reportError(GERROR_ESCAPE_NOT_SUPPORTED, GFN_ESCAPE, g_errFile);
+    }
+
+    const std::optional<Gpoint> previousExtent = workstation->logicalDisplayExtent;
+    const bool sameExtent = reset ? !previousExtent
+        : previousExtent && previousExtent->x == extent->width && previousExtent->y == extent->height;
+    if (!sameExtent)
+    {
+        const Glimit previousViewport = workstation->deviceViewport;
+        const Gwsti previousTransform = workstation->transform;
+        workstation->logicalDisplayExtent = reset ? std::nullopt
+            : std::optional<Gpoint>{{extent->width, extent->height}};
+        workstation->deviceViewport = reset ? workstation->nativeDisplayViewport
+            : Glimit{0, extent->width, 0, extent->height};
+        if (workstation->useDefaultViewport)
+        {
+            workstation->transform.request.v = workstation->deviceViewport;
+        }
+        else
+        {
+            const double width = previousViewport.xmax > 0 ? previousViewport.xmax : 1;
+            const double height = previousViewport.ymax > 0 ? previousViewport.ymax : 1;
+            workstation->transform.request.v = gks::scaleDisplayLimits(previousTransform.request.v,
+                workstation->deviceViewport.xmax / width, workstation->deviceViewport.ymax / height);
+        }
+        workstation->redrawNeeded = true;
+        if (const Gint error = updateWorkstation(*workstation, true, GFN_ESCAPE, false))
+        {
+            workstation->logicalDisplayExtent = previousExtent;
+            workstation->deviceViewport = previousExtent ? previousViewport : workstation->nativeDisplayViewport;
+            workstation->transform = previousTransform;
+            setBackendDisplayScale(*workstation);
+            return error;
+        }
+    }
+    if (outputSize)
+    {
+        *outputSize = 0;
     }
     return GERROR_NONE;
 }
@@ -1870,6 +1981,12 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     {
         return reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, GFN_ESCAPE, g_errFile);
     }
+#if defined(GKS_X11) || defined(GKS_WIN32)
+    if (function == GESC_DISPLAY_SET_LOGICAL_EXTENT)
+    {
+        return setDisplayExtent(inData, escOutSize);
+    }
+#endif
 #if defined(GKS_X11)
     if (function == GESC_X11_INQUIRE_HANDLES)
     {
@@ -3197,6 +3314,7 @@ static Gint openWorkstation(Gint wsId, const Gconn *connId, Gwstype wsType,
     {
         state.deviceViewport = {0, size->x - 1.0f, 0, size->y - 1.0f};
     }
+    state.nativeDisplayViewport = state.deviceViewport;
     state.transform.request.v = state.deviceViewport;
     state.transform.current.v = state.deviceViewport;
     state.backend->setViewport(state.deviceViewport);
@@ -3321,7 +3439,7 @@ static bool workstationNeedsRegeneration(const GWSState &state)
 static void commitWorkstationTransform(GWSState &state)
 {
     state.transform.current = state.transform.request;
-    state.backend->setViewport(state.transform.current.v);
+    state.backend->setViewport(nativeWorkstationTransform(state, state.transform.current).v);
     state.transform.wstus = GNOTPENDING;
     state.redrawNeeded = false;
 }
@@ -3494,7 +3612,11 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
     }
     if (size.x > 0 && size.y > 0)
     {
-        state.deviceViewport = {0.0f, size.x - 1.0f, 0.0f, size.y - 1.0f};
+        state.nativeDisplayViewport = {0.0f, size.x - 1.0f, 0.0f, size.y - 1.0f};
+        if (!state.logicalDisplayExtent)
+        {
+            state.deviceViewport = state.nativeDisplayViewport;
+        }
         if (state.useDefaultViewport)
         {
             state.transform.request.v = state.deviceViewport;
@@ -3511,6 +3633,10 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
     {
         return false;
     }
+#if defined(GKS_X11) || defined(GKS_WIN32)
+    setBackendDisplayScale(state);
+#endif
+    const Gtran transform = nativeWorkstationTransform(state, state.transform.request);
     std::vector<const PictureEntry *> ordered;
     for (const PictureEntry &entry : state.primitives)
     {
@@ -3520,7 +3646,7 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
         }
         else if (!segmentsOnly)
         {
-            drawPictureEntry(state, entry, state.transform.request);
+            drawPictureEntry(state, entry, transform);
         }
     }
     std::stable_sort(ordered.begin(), ordered.end(),
@@ -3529,9 +3655,9 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
         });
     for (const PictureEntry *entry : ordered)
     {
-        drawPictureEntry(state, *entry, state.transform.request);
+        drawPictureEntry(state, *entry, transform);
     }
-    drawSegmentHighlights(state, state.transform.request);
+    drawSegmentHighlights(state, transform);
     regenerated = true;
     return true;
 }
@@ -6307,7 +6433,7 @@ void drawSubmittedEntry(GWSState &state)
             return;
         }
     }
-    drawPictureEntry(state, entry, state.transform.current);
+    drawPictureEntry(state, entry, nativeWorkstationTransform(state, state.transform.current));
 }
 
 template <typename Primitive>
@@ -7925,7 +8051,8 @@ bool hitsPictureEntry(const PictureEntry &entry, const PickMeasure &measure)
 
 static const PictureEntry *pickPictureEntry(const GWSState &state, const Gpoint &position)
 {
-    const Gfloat scale = gks::workstationScale(state.transform.current);
+    const Gtran device = nativeWorkstationTransform(state, state.transform.current);
+    const Gfloat scale = gks::workstationScale(device);
     if (!(scale > 0) || !std::isfinite(scale) || !validInputPoint(position))
     {
         return nullptr;
@@ -8006,7 +8133,7 @@ static Gint segmentMenuChoice(const GWSState &state, const Glimit &area,
     const Gtran mapping{{0, 1, 0, 1}, area};
     const Gpoint ndc{(position.x - area.xmin) / (area.xmax - area.xmin),
         (position.y - area.ymin) / (area.ymax - area.ymin)};
-    const Gfloat scale = gks::workstationScale(mapping);
+    const Gfloat scale = gks::workstationScale(nativeWorkstationTransform(state, mapping));
     const PickMeasure measure{state, ndc, scale, 4.0f / scale, &mapping};
     for (auto entry = prompts.menu.rbegin(); entry != prompts.menu.rend(); ++entry)
     {
@@ -8785,7 +8912,7 @@ GError checkPixelInquiry(Gint wsId, const GWSState *state)
 
 Gpoint mapPixel(const GWSState &state, const Gpoint &point)
 {
-    const Gtran &workstation = state.transform.current;
+    const Gtran workstation = nativeWorkstationTransform(state, state.transform.current);
     const Gpoint ndc = normalizePoint(point, currentNormalization());
     const Gpoint device =
         gks::mapWorkstationPoint(ndc, workstation, gks::workstationScale(workstation));
@@ -8846,11 +8973,12 @@ Gint ginqpixelarray(Gint wsId, const Gpoint *upperLeft, const Gipoint *dimension
         return GERROR_INVALID_RECT;
     }
 
+    const Glimit &raster = state->logicalDisplayExtent ? state->nativeDisplayViewport : state->deviceViewport;
     const std::size_t stride = dimensions->x;
     const double left = std::max(0.0, static_cast<double>(origin.x));
-    const double top = std::min(static_cast<double>(state->deviceViewport.ymax),
+    const double top = std::min(static_cast<double>(raster.ymax),
         static_cast<double>(origin.y));
-    const double right = std::min(static_cast<double>(state->deviceViewport.xmax),
+    const double right = std::min(static_cast<double>(raster.xmax),
         static_cast<double>(origin.x) + dimensions->x - 1);
     const double bottom = std::max(0.0, static_cast<double>(origin.y) - dimensions->y + 1);
     const bool outside = left != origin.x || top != origin.y
@@ -8915,7 +9043,8 @@ Gint ginqtextextent(Gint wsId, Gpoint *pos, const Gchar *text, Gextent *value)
         Gextent ndc{};
         gks::Text realized = makeText(*pos, text, normalization);
         realizePrimitive(realized, *state, {g_gksState.asfs, g_gksState.currentTextIndex});
-        if (state->backend->textExtent(realized, state->transform.current, ndc))
+        const Gtran device = nativeWorkstationTransform(*state, state->transform.current);
+        if (state->backend->textExtent(realized, device, ndc))
         {
             *value = {denormalizePoint(ndc.concat, normalization),
                 denormalizePoint(ndc.corner_1, normalization),

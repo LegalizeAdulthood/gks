@@ -1,3 +1,4 @@
+#include <gks/display_projection.h>
 #include <gks/display_redraw.h>
 #include <gks/marker.h>
 #include <gks/request_input.h>
@@ -174,6 +175,8 @@ public:
         redraw.set(wsId, registration);
         return true;
     }
+
+    void setDisplayScale(double scale) { deviceScale = scale; }
 
     void notifyRegeneration() const
     {
@@ -676,11 +679,9 @@ public:
                     return {InputEventKind::Break, {}};
                 }
                 pendingTrigger = true;
-                return {InputEventKind::Position, {static_cast<Gfloat>(event.xbutton.x),
-                    static_cast<Gfloat>(requestedHeight - 1 - event.xbutton.y)}};
+                return displayPositionEvent(event.xbutton.x, event.xbutton.y);
             case MotionNotify:
-                return {InputEventKind::Position, {static_cast<Gfloat>(event.xmotion.x),
-                    static_cast<Gfloat>(requestedHeight - 1 - event.xmotion.y)}};
+                return displayPositionEvent(event.xmotion.x, event.xmotion.y);
             case FocusOut:
                 if (event.xfocus.mode == NotifyNormal)
                 {
@@ -770,6 +771,12 @@ public:
     }
 
 private:
+    gks::InputEvent displayPositionEvent(int x, int y) const
+    {
+        const Gpoint position{static_cast<Gfloat>(x), static_cast<Gfloat>(requestedHeight - 1 - y)};
+        return {gks::InputEventKind::Position, gks::scaleDisplayPoint(position, 1 / deviceScale)};
+    }
+
     void paintInputEcho(const gks::InputEcho &echo) const
     {
         Display *connection = display.get();
@@ -854,7 +861,8 @@ private:
         {
             if (echo)
             {
-                paintInputEcho(*echo);
+                gks::paintDisplayEcho(*echo, deviceScale,
+                    [&](const gks::InputEcho &projected) { paintInputEcho(projected); });
             }
         }
         dirty = false;
@@ -1295,6 +1303,7 @@ private:
     bool hasDrawing = false;
     bool exposurePending = false;
     gks::DisplayRedrawNotifier redraw;
+    double deviceScale = 1;
 };
 } // namespace
 
@@ -1342,6 +1351,14 @@ Gtxfac gks::x11TextFacilities()
 Gx11handles gks::x11Handles(const Workstation &workstation)
 {
     return static_cast<const X11Workstation &>(workstation).handles();
+}
+
+void gks::setX11DisplayScale(Workstation &workstation, double scale)
+{
+    if (X11Workstation *target = dynamic_cast<X11Workstation *>(&workstation))
+    {
+        target->setDisplayScale(scale);
+    }
 }
 
 bool gks::setX11Redraw(Workstation &workstation, Gint wsId, const Gdisplayredraw &registration)

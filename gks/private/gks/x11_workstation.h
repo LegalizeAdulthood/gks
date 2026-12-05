@@ -17,5 +17,6 @@ Gx11handles x11Handles(const Workstation &workstation);
 bool drawX11Native(Workstation &workstation, const Gx11drawing &drawing);
 bool setX11Redraw(Workstation &workstation, Gint wsId, const Gdisplayredraw &registration);
 void notifyX11Regeneration(const Workstation &workstation);
+void setX11DisplayScale(Workstation &workstation, double scale);
 unsigned x11GcChangesForTest(const Workstation &workstation);
 }
