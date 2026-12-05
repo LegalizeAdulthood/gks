@@ -267,7 +267,7 @@ protected:
         }
         if (opened)
         {
-            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+            EXPECT_EQ(expectedCloseStatus, gclosews(wsId));
         }
         TestGKSOpen::TearDown();
     }
@@ -275,6 +275,7 @@ protected:
     static constexpr Gint wsId = 41;
     Hp2393aStream *stream = nullptr;
     bool opened = false;
+    GError expectedCloseStatus = GERROR_NONE;
 };
 
 TEST_F(TestIbm7371Gks, replaysUnsentDrawingWithTheNewViewport)
@@ -450,61 +451,248 @@ TEST_F(TestIbm7371, boundsAnUnansweredLocatorRequest)
 
     EXPECT_EQ(gks::InputEventKind::Failed, event.kind);
 }
-struct Ibm7371Exchange
+enum class PenExchangeEntry { Escape, Wrapper };
+
+void PrintTo(PenExchangeEntry entry, std::ostream *output)
 {
-    Hp2393aStream &stream;
-    std::vector<Gibm7371penstage> stages;
-    bool acceptReplacement = true;
+    *output << (entry == PenExchangeEntry::Escape ? "Escape" : "Wrapper");
+}
+
+class TestIbm7371PenExchange : public TestIbm7371Gks,
+    public testing::WithParamInterface<PenExchangeEntry>
+{
+protected:
+    void prepareExchange(bool duplex = true, bool enabled = true)
+    {
+        ASSERT_NO_FATAL_FAILURE(openPlotter(duplex, enabled));
+        stream->output.clear();
+    }
+
+    void queueDrawing()
+    {
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GBNIG, GSUPPRESSED));
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        Gpoint path[]{{0.1f, 0.1f}, {0.2f, 0.2f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(numOf(path), path));
+        ASSERT_TRUE(stream->output.empty());
+    }
+
+    Gint exchange(const Gcobundl *ink, Gibm7371penhandler handler = confirm)
+    {
+        if (GetParam() == PenExchangeEntry::Wrapper)
+        {
+            return gexchangeibm7371pen(wsId, ink, handler, this);
+        }
+        Gescin record{};
+        record.ibm7371PenExchange = {wsId, ink, handler, this};
+        return gescape(GESC_IBM7371_EXCHANGE_PEN, &record, 0, nullptr, nullptr);
+    }
 
     static Gint confirm(Gibm7371penstage stage, const Gcobundl *ink, void *context)
     {
-        EXPECT_NE(nullptr, ink);
-        Ibm7371Exchange &exchange = *static_cast<Ibm7371Exchange *>(context);
-        EXPECT_NE(std::string::npos, exchange.stream.output.find("PU;SP0;"));
-        exchange.stages.push_back(stage);
-        return stage != GIBM7371_REPLACE_PEN || exchange.acceptReplacement;
+        TestIbm7371PenExchange &fixture = *static_cast<TestIbm7371PenExchange *>(context);
+        if (fixture.stages.empty())
+        {
+            fixture.outputAtFirstConfirmation = fixture.stream->output;
+            fixture.inkAtFirstConfirmation = ink ? *ink : Gcobundl{};
+        }
+        fixture.stages.push_back(stage);
+        return stage != fixture.declinedStage;
     }
+
+    Gcobundl blue{0, 0, 1};
+    std::optional<Gibm7371penstage> declinedStage;
+    std::vector<Gibm7371penstage> stages;
+    std::string outputAtFirstConfirmation;
+    Gcobundl inkAtFirstConfirmation{};
 };
 
-TEST_F(TestIbm7371Gks, changesTheRealizedInkAfterOperatorAcknowledgement)
+TEST_P(TestIbm7371PenExchange, flushesDrawingAndParksBeforeRequestingConfirmation)
 {
-    openPlotter(true, true);
-    Gcobundl blue{0, 0, 1};
-    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &blue));
-    Ibm7371Exchange exchange{*stream};
+    ASSERT_NO_FATAL_FAILURE(prepareExchange());
+    ASSERT_NO_FATAL_FAILURE(queueDrawing());
 
-    ASSERT_EQ(GERROR_NONE, gexchangeibm7371pen(wsId, &blue, Ibm7371Exchange::confirm, &exchange));
+    const Gint status = exchange(&blue);
 
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ("SP1;PA10,10;PD20,20;PU;PU;SP0;", outputAtFirstConfirmation);
+}
+
+TEST_P(TestIbm7371PenExchange, requestsConfirmationsInOrder)
+{
+    ASSERT_NO_FATAL_FAILURE(prepareExchange());
+
+    const Gint status = exchange(&blue);
+
+    ASSERT_EQ(GERROR_NONE, status);
     const std::vector<Gibm7371penstage> order{GIBM7371_VERIFY_PARKED, GIBM7371_REPLACE_PEN};
-    EXPECT_EQ(order, exchange.stages);
+    EXPECT_EQ(order, stages);
+}
+
+TEST_P(TestIbm7371PenExchange, passesTheReplacementInkToTheCallback)
+{
+    ASSERT_NO_FATAL_FAILURE(prepareExchange());
+
+    const Gint status = exchange(&blue);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(blue.blue, inkAtFirstConfirmation.blue);
+}
+
+TEST_P(TestIbm7371PenExchange, changesTheRealizedInkAfterOperatorAcknowledgement)
+{
+    ASSERT_NO_FATAL_FAILURE(prepareExchange());
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &blue));
+
+    const Gint status = exchange(&blue);
+
+    ASSERT_EQ(GERROR_NONE, status);
     Gcobundl realized{};
     ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &realized));
     EXPECT_FLOAT_EQ(1.0f, realized.blue);
 }
 
-TEST_F(TestIbm7371Gks, preservesTheOriginalInkWhenReplacementIsDeclined)
+TEST_P(TestIbm7371PenExchange, stopsWhenParkConfirmationIsDeclined)
 {
-    openPlotter(true, true);
-    Gcobundl blue{0, 0, 1};
-    Ibm7371Exchange exchange{*stream, {}, false};
+    ASSERT_NO_FATAL_FAILURE(prepareExchange());
+    declinedStage = GIBM7371_VERIFY_PARKED;
 
-    ASSERT_EQ(GERROR_NONE, gexchangeibm7371pen(wsId, &blue, Ibm7371Exchange::confirm, &exchange));
+    const Gint status = exchange(&blue);
 
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(std::vector<Gibm7371penstage>{GIBM7371_VERIFY_PARKED}, stages);
     Gcobundl realized{};
     ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &realized));
     EXPECT_FLOAT_EQ(1.0f, realized.red);
 }
 
-TEST_F(TestIbm7371Gks, rejectsPenChangesForACapture)
+TEST_P(TestIbm7371PenExchange, preservesTheOriginalInkWhenReplacementIsDeclined)
 {
-    openPlotter();
-    Gcobundl blue{0, 0, 1};
-    Ibm7371Exchange exchange{*stream};
+    ASSERT_NO_FATAL_FAILURE(prepareExchange());
+    declinedStage = GIBM7371_REPLACE_PEN;
 
-    const Gint status = gexchangeibm7371pen(wsId, &blue, Ibm7371Exchange::confirm, &exchange);
+    const Gint status = exchange(&blue);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    Gcobundl realized{};
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &realized));
+    EXPECT_FLOAT_EQ(1.0f, realized.red);
+}
+
+TEST_P(TestIbm7371PenExchange, rejectsPenChangesForACapture)
+{
+    ASSERT_NO_FATAL_FAILURE(prepareExchange(false, false));
+
+    const Gint status = exchange(&blue);
 
     EXPECT_EQ(GERROR_INVALID_CONNID, status);
+    EXPECT_TRUE(stream->output.empty());
 }
+
+TEST_P(TestIbm7371PenExchange, requiresOptInOnADuplexConnection)
+{
+    ASSERT_NO_FATAL_FAILURE(prepareExchange(true, false));
+
+    const Gint status = exchange(&blue);
+
+    EXPECT_EQ(GERROR_INVALID_CONNID, status);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_P(TestIbm7371PenExchange, stopsWhenFlushingTheDrawingFails)
+{
+    ASSERT_NO_FATAL_FAILURE(prepareExchange());
+    ASSERT_NO_FATAL_FAILURE(queueDrawing());
+    stream->failNextWrite = true;
+    expectedCloseStatus = GERROR_IO_ERROR_WHILE_WRITING_WS;
+
+    const Gint status = exchange(&blue);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+    EXPECT_EQ("SP1", stream->output);
+    EXPECT_TRUE(stages.empty());
+}
+
+TEST_P(TestIbm7371PenExchange, stopsWhenWritingTheParkCommandFails)
+{
+    ASSERT_NO_FATAL_FAILURE(prepareExchange());
+    stream->failNextWrite = true;
+    expectedCloseStatus = GERROR_IO_ERROR_WHILE_WRITING_WS;
+
+    const Gint status = exchange(&blue);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+    EXPECT_EQ("PU;", stream->output);
+    EXPECT_TRUE(stages.empty());
+}
+
+TEST_P(TestIbm7371PenExchange, rejectsMissingInkBeforeWriting)
+{
+    ASSERT_NO_FATAL_FAILURE(prepareExchange());
+
+    const Gint status = exchange(nullptr);
+
+    EXPECT_EQ(GERROR_C_NULLPTR, status);
+    EXPECT_TRUE(stream->output.empty());
+    EXPECT_TRUE(g_recordedErrors.empty());
+}
+
+TEST_P(TestIbm7371PenExchange, rejectsMissingCallbackBeforeWriting)
+{
+    ASSERT_NO_FATAL_FAILURE(prepareExchange());
+
+    const Gint status = exchange(&blue, nullptr);
+
+    EXPECT_EQ(GERROR_C_NULLPTR, status);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_P(TestIbm7371PenExchange, rejectsInvalidInkBeforeWriting)
+{
+    ASSERT_NO_FATAL_FAILURE(prepareExchange());
+    const Gcobundl invalid{0, -0.25f, 1};
+
+    const Gint status = exchange(&invalid);
+
+    EXPECT_EQ(GERROR_INVALID_COLOR, status);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(EntryPoint, TestIbm7371PenExchange,
+    testing::Values(PenExchangeEntry::Escape, PenExchangeEntry::Wrapper),
+    [](const testing::TestParamInfo<PenExchangeEntry> &info) {
+        return info.param == PenExchangeEntry::Escape ? "Escape" : "Wrapper";
+    });
+
+TEST_F(TestIbm7371Gks, rejectsMissingEscapeDataBeforeWriting)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter(true, true));
+    stream->output.clear();
+
+    const Gint status = gescape(GESC_IBM7371_EXCHANGE_PEN, nullptr, 0, nullptr, nullptr);
+
+    EXPECT_TRUE(expectError(status, GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE));
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestIbm7371Gks, reportsZeroEscapeOutputSize)
+{
+    const Gcobundl blue{0, 0, 1};
+    ASSERT_NO_FATAL_FAILURE(openPlotter(true, true));
+    Gescin record{};
+    record.ibm7371PenExchange = {wsId, &blue,
+        []([[maybe_unused]] Gibm7371penstage stage, [[maybe_unused]] const Gcobundl *ink,
+            [[maybe_unused]] void *context) -> Gint { return 1; }, nullptr};
+    Gint outputSize = -1;
+
+    const Gint status = gescape(GESC_IBM7371_EXCHANGE_PEN, &record, 0, nullptr, &outputSize);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(0, outputSize);
+}
+
 TEST_F(TestIbm7371Connection, reportsTheConfiguredSecondInk)
 {
     const std::string connection = std::string("ink=0033ff:") + path;

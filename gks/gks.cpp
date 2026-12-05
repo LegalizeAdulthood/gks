@@ -1551,16 +1551,32 @@ Gint gerrorlog(Gint errNum, Gint funcName, Gfile *errFile)
     return GERROR_NONE;
 }
 
-Gint gescape(Gint function, Gescin *indata, Gint bufsize, Gescout *outdata, Gint *escoutSize)
+static GError exchangeIbm7371Pen(const Gibm7371penexchange &exchange);
+
+Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
+    [[maybe_unused]] Gescout *outData, Gint *escOutSize)
 {
     if (g_inErrorHandler)
     {
         return GERROR_IN_ERROR_HANDLER;
     }
+    // A typed exchange returns the existing pen exchange status codes.
+    if (function == GESC_IBM7371_EXCHANGE_PEN && inData)
+    {
+        const GError status = exchangeIbm7371Pen(inData->ibm7371PenExchange);
+        if (status == GERROR_NONE && escOutSize)
+        {
+            *escOutSize = 0;
+        }
+        return status;
+    }
     if (g_opState == GGKCL)
     {
-        reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, GFN_ESCAPE, g_errFile);
-        return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
+        return reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, GFN_ESCAPE, g_errFile);
+    }
+    if (function == GESC_IBM7371_EXCHANGE_PEN)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
     }
     return reportError(function == 0 ? GERROR_INVALID_ESCAPE_ID : GERROR_ESCAPE_NOT_SUPPORTED,
         GFN_ESCAPE, g_errFile);
@@ -5173,23 +5189,19 @@ static bool isColorComponent(Gfloat component)
     return component >= 0.0f && component <= 1.0f;
 }
 
-Gint gexchangeibm7371pen(Gint wsId, const Gcobundl *ink,
-    Gibm7371penhandler handler, void *context)
+static GError exchangeIbm7371Pen(const Gibm7371penexchange &exchange)
 {
-    if (g_inErrorHandler)
-    {
-        return GERROR_IN_ERROR_HANDLER;
-    }
-    if (const GError error = checkWorkstationMutation(wsId, true))
+    if (const GError error = checkWorkstationMutation(exchange.wsId, true))
     {
         return error;
     }
-    GWSState &state = *findWorkstation(wsId);
+    GWSState &state = *findWorkstation(exchange.wsId);
     if (state.type != GWSTYPE_IBM7371)
     {
         return GERROR_INVALID_WSTYPE;
     }
-    if (!ink || !handler)
+    const Gcobundl *ink = exchange.ink;
+    if (!ink || !exchange.handler)
     {
         return GERROR_C_NULLPTR;
     }
@@ -5202,7 +5214,15 @@ Gint gexchangeibm7371pen(Gint wsId, const Gcobundl *ink,
         CallbackGuard() { g_inErrorHandler = true; }
         ~CallbackGuard() { g_inErrorHandler = false; }
     } guard;
-    return state.backend->exchangePlotterPen(*ink, handler, context);
+    return state.backend->exchangePlotterPen(*ink, exchange.handler, exchange.context);
+}
+
+Gint gexchangeibm7371pen(Gint wsId, const Gcobundl *ink,
+    Gibm7371penhandler handler, void *context)
+{
+    Gescin record{};
+    record.ibm7371PenExchange = {wsId, ink, handler, context};
+    return gescape(GESC_IBM7371_EXCHANGE_PEN, &record, 0, nullptr, nullptr);
 }
 
 Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)

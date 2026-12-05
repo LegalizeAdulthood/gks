@@ -270,9 +270,30 @@ typedef struct Guesc_idatarec
     Gchar **list_strings;
 } Guesc_idatarec;
 
+// Implementation-specific escape identifiers.
+#define GESC_IBM7371_EXCHANGE_PEN (-1)
+
+typedef enum Gibm7371penstage
+{
+    GIBM7371_VERIFY_PARKED,
+    GIBM7371_REPLACE_PEN
+} Gibm7371penstage;
+
+// Return nonzero after visually confirming park or replacing the ink.
+typedef Gint (*Gibm7371penhandler)(Gibm7371penstage stage, const Gcobundl *ink, void *context);
+
+typedef struct Gibm7371penexchange
+{
+    Gint wsId;
+    const Gcobundl *ink;
+    Gibm7371penhandler handler;
+    void *context;
+} Gibm7371penexchange;
+
 typedef union Gescin
 {
     Guesc_idatarec esc_idatarec;
+    Gibm7371penexchange ibm7371PenExchange;
 } Gescin;
 
 typedef struct Guesc_odatarec
@@ -971,14 +992,6 @@ Gint ginqwstran(Gint wsId, Gwsti *value);
 
 Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value);
 
-typedef enum Gibm7371penstage
-{
-    GIBM7371_VERIFY_PARKED,
-    GIBM7371_REPLACE_PEN
-} Gibm7371penstage;
-
-// Return nonzero after visually confirming park or replacing the ink.
-typedef Gint (*Gibm7371penhandler)(Gibm7371penstage stage, const Gcobundl *ink, void *context);
 Gint gexchangeibm7371pen(Gint wsId, const Gcobundl *ink,
     Gibm7371penhandler handler, void *context);
 Gint gsetwsviewport(Gint wsId, Glimit *value);

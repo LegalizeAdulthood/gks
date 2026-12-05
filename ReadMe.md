@@ -40,8 +40,13 @@ panel locator sequence. Use a request on device 1, move the pen with
 the panel controls, then press ENTER. Requests time out after 30 seconds. Buffer polling remains
 disabled pending verification on the IBM model.
 
-Use `pen-change:duplex:<device>` to allow `gexchangeibm7371pen`.
-With both features selected, put `locator:` before `pen-change:`.
+Use `pen-change:duplex:<device>` to enable pen exchange. Set
+`Gescin.ibm7371PenExchange` with the workstation ID, a pointer to the
+replacement ink, the confirmation callback, and its context. Pass the
+record to `gescape` with `GESC_IBM7371_EXCHANGE_PEN`, a zero output buffer
+size, and a null output record. The `gexchangeibm7371pen` convenience
+function prepares the same record. With both features selected, put
+`locator:` before `pen-change:`.
 The operation writes the queued drawing, raises and returns the pen,
 then calls the application to confirm that the plotter has stopped
 and that the pen is parked. A second call requests the replacement
