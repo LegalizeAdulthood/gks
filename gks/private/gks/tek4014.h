@@ -19,6 +19,7 @@ FillFacilities tek4014FillFacilities();
 std::unique_ptr<Workstation> openTek4010(const Gconn *connection);
 std::unique_ptr<Workstation> openTek4014(const Gconn *connection);
 std::unique_ptr<Workstation> openTek4014Enhanced(const Gconn *connection);
+std::unique_ptr<Workstation> openTekStoragePreserving(const Gconn *connection, Gwstype type);
 std::unique_ptr<Workstation> openWhizzardTek4014(const Gconn *connection);
 std::unique_ptr<Workstation> openWhizzardTek4014Enhanced(const Gconn *connection);
 std::unique_ptr<Workstation> openTek4014WithSink(std::unique_ptr<TerminalByteSink> sink,

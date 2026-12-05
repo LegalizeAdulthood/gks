@@ -118,6 +118,16 @@ public:
         resetEnhancedVectorMode(output);
     }
 
+    bool openPreserving(std::string &output) override
+    {
+        if (wyse)
+        {
+            return false;
+        }
+        open(output);
+        return true;
+    }
+
     void outputCompleted(bool written) override
     {
         vectorMode.outputCompleted(written);
@@ -614,11 +624,25 @@ std::unique_ptr<gks::Workstation> gks::openWhizzardTek4014Enhanced(const Gconn *
     return openWhizzardEmulation(connection, GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED);
 }
 
+static std::unique_ptr<gks::Workstation> openTekStorageWithMode(
+    std::unique_ptr<gks::TerminalByteSink> sink, Gwstype type, gks::TekGinTerminator terminator,
+    gks::TerminalOpenMode mode)
+{
+    return gks::openCharacterTerminal(std::move(sink),
+        std::make_unique<TekStorageProtocol>(gks::tek::storageProfile(type), terminator),
+        std::nullopt, mode);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTekStoragePreserving(const Gconn *connection, Gwstype type)
+{
+    return openTekStorageWithMode(openTerminalByteStream(connection), type,
+        TekGinTerminator::Optional, TerminalOpenMode::PreservePicture);
+}
+
 std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
     std::unique_ptr<gks::TerminalByteSink> sink, Gwstype type, TekGinTerminator terminator)
 {
-    return openCharacterTerminal(std::move(sink),
-        std::make_unique<TekStorageProtocol>(tek::storageProfile(type), terminator));
+    return openTekStorageWithMode(std::move(sink), type, terminator, TerminalOpenMode::Standard);
 }
 
 std::unique_ptr<gks::Workstation> gks::openWy370(const Gconn *connection)

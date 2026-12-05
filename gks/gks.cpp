@@ -425,6 +425,14 @@ static WorkstationType withPreservingOpen(WorkstationType type, gks::Workstation
     return type;
 }
 
+static WorkstationType withPreservingOpen(WorkstationType type,
+    std::unique_ptr<gks::Workstation> (*open)(const Gconn *connection, Gwstype profile))
+{
+    const Gwstype profile = type.id;
+    return withPreservingOpen(std::move(type),
+        [open, profile](const Gconn *connection) { return open(connection, profile); });
+}
+
 static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
     gks::WorkstationFactory open, Gcofac colors = {2, GMONOCHROME, 2},
     const Gcobundl *defaultColors = g_defaultMonochromeColors)
@@ -964,14 +972,14 @@ static const WorkstationType g_workstationTypes[] =
 {
     tekColorWorkstationType(GWSTYPE_TEK4105, gks::tek4105Width, gks::tek4105Height,
         gks::openTek4105, gks::tek4105Colors, gks::realizeTek4105Color),
-    tekStorageWorkstationType(GWSTYPE_TEK4014, gks::tek4014Width,
-        gks::tek4014Height, gks::openTek4014),
+    withPreservingOpen(tekStorageWorkstationType(GWSTYPE_TEK4014, gks::tek4014Width,
+        gks::tek4014Height, gks::openTek4014), gks::openTekStoragePreserving),
     tekColorWorkstationType(GWSTYPE_TEK4205, gks::tek4205Width, gks::tek4205Height,
         gks::openTek4205, gks::tek4205Colors, gks::realizeTek4205Color),
-    tekStorageWorkstationType(GWSTYPE_TEK4014_ENHANCED, gks::tek4014EnhancedWidth,
-        gks::tek4014EnhancedHeight, gks::openTek4014Enhanced),
-    tekStorageWorkstationType(GWSTYPE_TEK4010, gks::tek4010Width,
-        gks::tek4010Height, gks::openTek4010),
+    withPreservingOpen(tekStorageWorkstationType(GWSTYPE_TEK4014_ENHANCED, gks::tek4014EnhancedWidth,
+        gks::tek4014EnhancedHeight, gks::openTek4014Enhanced), gks::openTekStoragePreserving),
+    withPreservingOpen(tekStorageWorkstationType(GWSTYPE_TEK4010, gks::tek4010Width,
+        gks::tek4010Height, gks::openTek4010), gks::openTekStoragePreserving),
     hp2648aWorkstationType(),
     hp2393aWorkstationType(),
     hp2397aWorkstationType(),

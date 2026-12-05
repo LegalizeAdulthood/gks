@@ -2508,6 +2508,46 @@ TEST_F(TestGKSOpen, rejectsPreservingOpenForAnUnsupportedType)
     EXPECT_EQ(GERROR_ESCAPE_NOT_SUPPORTED, status);
 }
 
+class TestTekStoragePreserve : public TestTerminalCapture, public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestTekStoragePreserve() : TestTerminalCapture(GetParam(), true) {}
+};
+
+INSTANTIATE_TEST_SUITE_P(StorageTube, TestTekStoragePreserve,
+    testing::Values(GWSTYPE_TEK4010, GWSTYPE_TEK4014, GWSTYPE_TEK4014_ENHANCED));
+
+TEST_P(TestTekStoragePreserve, opensWithoutSendingPage)
+{
+    const TerminalBytes startup = readOutput();
+
+    const TerminalBytes expected{GetParam() == GWSTYPE_TEK4014_ENHANCED ? "\x1f\x1b`" : "\x1f"};
+    EXPECT_EQ(expected, startup);
+}
+
+TEST_P(TestTekStoragePreserve, startsTheFirstVectorWithTheFullAddress)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit viewport{0, 96, 0, 96};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    Gpoint points[]{{0.125f, 0.25f}, {0.5f, 0.75f}};
+    const std::string address = GetParam() == GWSTYPE_TEK4014_ENHANCED
+        ? "\x1d\x20\x60\x66\x20\x43" : "\x1d\x20\x78\x20\x4c";
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(address));
+}
+
+TEST_P(TestTekStoragePreserve, sendsPageForAnExplicitClear)
+{
+    const Gint status = gclearws(wsId, GCONDITIONALLY);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1b\x0c"));
+}
+
 class TestRegisDrawing : public TestTerminalCapture, public testing::WithParamInterface<Gwstype>
 {
 protected:
