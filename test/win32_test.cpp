@@ -263,6 +263,19 @@ TEST_F(TestWin32, doesNotNotifyRecursivelyWhenTheHandlerDraws)
     EXPECT_EQ((std::vector<Gredrawreason>{GREDRAW_EXPOSURE}), probe.reasons);
 }
 
+TEST_F(TestWin32, doesNotReportRegenerationWhenThePictureStaysCurrent)
+{
+    RedrawProbe probe;
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ASSERT_TRUE(ValidateRect(window, nullptr));
+    ASSERT_EQ(GERROR_NONE, registerWin32Redraw(wsId, {observeRedraw, &probe}));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_TRUE(probe.reasons.empty());
+}
+
 TEST_F(TestWin32, reportsRetainedRegenerationAfterAResize)
 {
     RedrawProbe probe;

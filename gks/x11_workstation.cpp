@@ -1,3 +1,4 @@
+#include <gks/display_redraw.h>
 #include <gks/marker.h>
 #include <gks/request_input.h>
 #include <gks/raster_cell.h>
@@ -163,6 +164,24 @@ public:
 
     Gx11handles handles() const { return {display.get(), window}; }
     unsigned changesForTest() const { return gcChanges; }
+
+    bool setRedraw(Gint wsId, const Gdisplayredraw &registration)
+    {
+        if (window == None)
+        {
+            return false;
+        }
+        redraw.set(wsId, registration);
+        return true;
+    }
+
+    void notifyRegeneration() const
+    {
+        if (window != None)
+        {
+            redraw.notify(*this, GREDRAW_REGENERATION);
+        }
+    }
 
     bool drawNative(const Gx11drawing &drawing)
     {
@@ -736,11 +755,16 @@ public:
             present();
         }
         XSync(connection, False);
+        if (std::exchange(exposurePending, false) && window != None)
+        {
+            redraw.notify(*this, GREDRAW_EXPOSURE);
+        }
         return true;
     }
 
     bool close() override
     {
+        redraw.set(0, {});
         // Consume a server-side destruction notification before teardown.
         return update();
     }
@@ -1168,6 +1192,7 @@ private:
             break;
         case Expose:
             dirty = true;
+            exposurePending = true;
             break;
         case ConfigureNotify:
             requestedWidth = event.xconfigure.width;
@@ -1268,6 +1293,8 @@ private:
     int requestedHeight = gks::x11Height;
     bool dirty = false;
     bool hasDrawing = false;
+    bool exposurePending = false;
+    gks::DisplayRedrawNotifier redraw;
 };
 } // namespace
 
@@ -1315,6 +1342,20 @@ Gtxfac gks::x11TextFacilities()
 Gx11handles gks::x11Handles(const Workstation &workstation)
 {
     return static_cast<const X11Workstation &>(workstation).handles();
+}
+
+bool gks::setX11Redraw(Workstation &workstation, Gint wsId, const Gdisplayredraw &registration)
+{
+    X11Workstation *target = dynamic_cast<X11Workstation *>(&workstation);
+    return target && target->setRedraw(wsId, registration);
+}
+
+void gks::notifyX11Regeneration(const Workstation &workstation)
+{
+    if (const X11Workstation *target = dynamic_cast<const X11Workstation *>(&workstation))
+    {
+        target->notifyRegeneration();
+    }
 }
 
 bool gks::drawX11Native(Workstation &workstation, const Gx11drawing &drawing)

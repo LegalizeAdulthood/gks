@@ -1880,6 +1880,10 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     {
         return drawOnWindow(inData, escOutSize, GWSTYPE_X11, gks::drawX11Native);
     }
+    if (function == GESC_X11_NOTIFY_REDRAW)
+    {
+        return setWindowRedraw(inData, escOutSize, GWSTYPE_X11, gks::setX11Redraw);
+    }
 #endif
 #if defined(GKS_WIN32)
     if (function == GESC_WIN32_INQUIRE_WINDOW)
@@ -3477,7 +3481,7 @@ void drawRetainedPrimitive(gks::Workstation &backend, const RetainedPrimitive &p
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform);
 void drawSegmentHighlights(GWSState &state, const Gtran &transform);
 
-bool regenerateWorkstation(GWSState &state, bool segmentsOnly)
+bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated)
 {
     if (recordsGksm(state) || isWiss(state))
     {
@@ -3528,26 +3532,34 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly)
         drawPictureEntry(state, *entry, state.transform.request);
     }
     drawSegmentHighlights(state, state.transform.request);
+    regenerated = true;
     return true;
 }
 
 Gint updateWorkstation(GWSState &state, bool perform, GFunction function,
     bool segmentsOnly = false)
 {
-    if ((perform && !regenerateWorkstation(state, segmentsOnly)) || !state.backend->update())
+    bool regenerated = false;
+    if ((perform && !regenerateWorkstation(state, segmentsOnly, regenerated)) || !state.backend->update())
     {
         return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
     }
     if (perform)
     {
         commitWorkstationTransform(state);
-#if defined(GKS_WIN32)
-        if (state.type == GWSTYPE_WIN32)
-        {
-            gks::notifyWin32Regeneration(*state.backend);
-        }
-#endif
     }
+#if defined(GKS_X11)
+    if (regenerated && state.type == GWSTYPE_X11)
+    {
+        gks::notifyX11Regeneration(*state.backend);
+    }
+#endif
+#if defined(GKS_WIN32)
+    if (regenerated && state.type == GWSTYPE_WIN32)
+    {
+        gks::notifyWin32Regeneration(*state.backend);
+    }
+#endif
     return GERROR_NONE;
 }
 

@@ -322,6 +322,111 @@ TEST_F(TestX11, discardsNativeDrawingWhenGksRegenerates)
     EXPECT_TRUE(waitForPixel(dot.x, dot.y, background()));
 }
 
+namespace
+{
+Gint registerX11Redraw(Gint wsId, const Gdisplayredraw &registration)
+{
+    Gescin input{};
+    input.workstation = {wsId, &registration, sizeof(registration)};
+    return gescape(GESC_X11_NOTIFY_REDRAW, &input, 0, nullptr, nullptr);
+}
+
+struct RedrawProbe
+{
+    Gint workstation = -1;
+    std::vector<Gredrawreason> reasons;
+    NativeDot *dot = nullptr;
+    Gint drawStatus = GERROR_NONE;
+};
+
+void observeRedraw(Gint workstation, Gredrawreason reason, void *context)
+{
+    RedrawProbe &probe = *static_cast<RedrawProbe *>(context);
+    probe.workstation = workstation;
+    probe.reasons.push_back(reason);
+    if (probe.dot)
+    {
+        probe.drawStatus = drawDot(workstation, *probe.dot);
+    }
+}
+}
+
+class TestX11Redraw : public TestX11
+{
+protected:
+    void exposeWindow()
+    {
+        XClearArea(observer.get(), window, 0, 0, 0, 0, True);
+        XSync(observer.get(), False);
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+    }
+};
+
+TEST_F(TestX11Redraw, reportsAnExposureAfterRepaintingTheWindow)
+{
+    RedrawProbe probe;
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+    ASSERT_EQ(GERROR_NONE, registerX11Redraw(wsId, {observeRedraw, &probe}));
+
+    ASSERT_NO_FATAL_FAILURE(exposeWindow());
+
+    EXPECT_EQ(wsId, probe.workstation);
+    EXPECT_EQ((std::vector<Gredrawreason>{GREDRAW_EXPOSURE}), probe.reasons);
+}
+
+TEST_F(TestX11Redraw, unregistersTheRedrawHandler)
+{
+    RedrawProbe probe;
+    ASSERT_EQ(GERROR_NONE, registerX11Redraw(wsId, {observeRedraw, &probe}));
+
+    ASSERT_EQ(GERROR_NONE, registerX11Redraw(wsId, {nullptr, nullptr}));
+    ASSERT_NO_FATAL_FAILURE(exposeWindow());
+
+    EXPECT_TRUE(probe.reasons.empty());
+}
+
+TEST_F(TestX11Redraw, presentsNativeDrawingFromAnExposureHandler)
+{
+    NativeDot dot{24, 32, foreground()};
+    RedrawProbe probe;
+    probe.dot = &dot;
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+    ASSERT_EQ(GERROR_NONE, registerX11Redraw(wsId, {observeRedraw, &probe}));
+
+    ASSERT_NO_FATAL_FAILURE(exposeWindow());
+
+    EXPECT_EQ(GERROR_NONE, probe.drawStatus);
+    EXPECT_TRUE(waitForPixel(dot.x, dot.y, dot.color));
+}
+
+TEST_F(TestX11Redraw, doesNotNotifyRecursivelyWhenTheHandlerDraws)
+{
+    NativeDot dot{24, 32, foreground()};
+    RedrawProbe probe;
+    probe.dot = &dot;
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+    ASSERT_EQ(GERROR_NONE, registerX11Redraw(wsId, {observeRedraw, &probe}));
+
+    ASSERT_NO_FATAL_FAILURE(exposeWindow());
+
+    EXPECT_EQ((std::vector<Gredrawreason>{GREDRAW_EXPOSURE}), probe.reasons);
+}
+
+TEST_F(TestX11Redraw, reportsRetainedRegeneration)
+{
+    RedrawProbe probe;
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    Glimit viewport{0, 200, 0, 200};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, registerX11Redraw(wsId, {observeRedraw, &probe}));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((std::vector<Gredrawreason>{GREDRAW_REGENERATION}), probe.reasons);
+}
+
 TEST_F(TestX11, reusesGcAttributesAcrossPresentedDashedLines)
 {
     std::unique_ptr<gks::Workstation> target = gks::openX11(nullptr);

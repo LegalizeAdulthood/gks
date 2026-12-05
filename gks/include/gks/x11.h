@@ -7,9 +7,13 @@
 #error The GKS X11 backend is disabled
 #endif
 
+#include <gks/display_escapes.h>
+
 // Input is Gescin.workstation with a workstation ID and no payload.
 #define GESC_X11_INQUIRE_HANDLES (-2)
 #define GESC_X11_DRAW (-4)
+// Pass a Gdisplayredraw in Gescin.workstation.
+#define GESC_X11_NOTIFY_REDRAW (-16)
 
 struct _XDisplay;
 

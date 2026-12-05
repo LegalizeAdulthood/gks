@@ -15,5 +15,7 @@ Gtxfac x11TextFacilities();
 std::unique_ptr<Workstation> openX11(const Gconn *connection);
 Gx11handles x11Handles(const Workstation &workstation);
 bool drawX11Native(Workstation &workstation, const Gx11drawing &drawing);
+bool setX11Redraw(Workstation &workstation, Gint wsId, const Gdisplayredraw &registration);
+void notifyX11Regeneration(const Workstation &workstation);
 unsigned x11GcChangesForTest(const Workstation &workstation);
 }
