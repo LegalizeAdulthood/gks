@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/file_escapes.h>
 #include <gks/file_output.h>
 #include <gks/workstation.h>
 
@@ -16,6 +17,8 @@ inline constexpr Gint postScriptColorCount = 256;
 
 std::optional<Glimit> setPostScriptPageSize(Workstation &workstation,
     const Gpagesize &size, const Glimit *viewport);
+std::optional<Glimit> setPostScriptOrientation(Workstation &workstation,
+    const Gpageorientation &orientation, const Glimit *viewport);
 
 inline constexpr Gint postScriptMargin = 18;
 inline constexpr Gint letterWidth = 612;

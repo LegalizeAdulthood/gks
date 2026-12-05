@@ -1576,10 +1576,16 @@ static const Record *escapePayload(const Gescin *input)
         ? static_cast<const Record *>(input->workstation.data) : nullptr;
 }
 
-static Gint setFilePageSize(const Gescin *input, Gint *outputSize)
+template<typename Payload>
+using FileGeometrySetter = std::optional<Glimit> (*)(gks::Workstation &workstation,
+    const Payload &value, const Glimit *viewport);
+
+template<typename Payload>
+static Gint setFileGeometry(const Gescin *input, Gint *outputSize,
+    FileGeometrySetter<Payload> postScript, FileGeometrySetter<Payload> pdf)
 {
-    const Gpagesize *size = escapePayload<Gpagesize>(input);
-    if (!size)
+    const Payload *value = escapePayload<Payload>(input);
+    if (!value)
     {
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
     }
@@ -1602,8 +1608,8 @@ static Gint setFilePageSize(const Gescin *input, Gint *outputSize)
     const Glimit *viewport =
         workstation->useDefaultViewport ? nullptr : &workstation->transform.request.v;
     const std::optional<Glimit> drawable = workstation->type == GWSTYPE_PDF
-        ? gks::setPdfPageSize(*workstation->backend, *size, viewport)
-        : gks::setPostScriptPageSize(*workstation->backend, *size, viewport);
+        ? pdf(*workstation->backend, *value, viewport)
+        : postScript(*workstation->backend, *value, viewport);
     if (!drawable)
     {
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
@@ -1729,7 +1735,12 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
 #endif
     if (function == GESC_SET_PAGE_SIZE)
     {
-        return setFilePageSize(inData, escOutSize);
+        return setFileGeometry(inData, escOutSize, gks::setPostScriptPageSize, gks::setPdfPageSize);
+    }
+    if (function == GESC_SET_PAGE_ORIENTATION)
+    {
+        return setFileGeometry(
+            inData, escOutSize, gks::setPostScriptOrientation, gks::setPdfOrientation);
     }
     if (function == GESC_IBM7371_EXCHANGE_PEN)
     {

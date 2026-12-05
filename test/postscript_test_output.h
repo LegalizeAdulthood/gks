@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/file_escapes.h>
 #include <gks/postscript.h>
 
 #include <algorithm>
@@ -11,11 +12,22 @@
 
 namespace postscript_test
 {
-inline Gint setPageSize(Gint wsId, const Gpagesize &size)
+template<typename Payload>
+Gint fileEscape(Gint wsId, Gint function, const Payload &payload)
 {
     Gescin input{};
-    input.workstation = {wsId, &size, sizeof(size)};
-    return gescape(GESC_SET_PAGE_SIZE, &input, 0, nullptr, nullptr);
+    input.workstation = {wsId, &payload, sizeof(payload)};
+    return gescape(function, &input, 0, nullptr, nullptr);
+}
+
+inline Gint setPageSize(Gint wsId, const Gpagesize &size)
+{
+    return fileEscape(wsId, GESC_SET_PAGE_SIZE, size);
+}
+
+inline Gint setOrientation(Gint wsId, Gpageorientation orientation)
+{
+    return fileEscape(wsId, GESC_SET_PAGE_ORIENTATION, orientation);
 }
 
 class OutputState : public std::streambuf

@@ -293,6 +293,16 @@ TEST_F(TestPdf, clipsInsideTheDrawableAreaOfTheSelectedMedia)
     EXPECT_NE(std::string::npos, capture().find("0 0 164 164 re W n\n"));
 }
 
+TEST_F(TestPdf, setsLandscapeThroughThePageOrientationEscape)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setOrientation(wsId, GPAGE_LANDSCAPE));
+
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_NE(std::string::npos, capture().find("/MediaBox [0 0 792 612]"));
+}
+
 TEST_F(TestPdf, usesTheLandscapeMediaBox)
 {
     ASSERT_NO_FATAL_FAILURE(open("landscape:"));

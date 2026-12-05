@@ -250,6 +250,18 @@ TEST_F(TestPostScript, rejectsChangingTheMediaAfterDrawing)
     EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
 }
 
+TEST_F(TestPostScript, setsLandscapeThroughThePageOrientationEscape)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setOrientation(wsId, GPAGE_LANDSCAPE));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_NE(std::string::npos, capture().find("<< /PageSize [792 612] >> setpagedevice\n"));
+}
+
 TEST_F(TestPostScript, setsTheLandscapePageSize)
 {
     ASSERT_NO_FATAL_FAILURE(open("landscape:"));

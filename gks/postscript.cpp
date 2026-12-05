@@ -328,15 +328,31 @@ public:
 
     std::optional<Glimit> setPageSize(const Gpagesize &size, const Glimit *viewport)
     {
-        gks::FilePageGeometry resized = geometry;
-        resized.media = size;
-        if (failed || pageBounds || !resized.valid(viewport))
+        gks::FilePageGeometry changed = geometry;
+        changed.media = size;
+        return applyGeometry(changed, viewport);
+    }
+
+    std::optional<Glimit> setOrientation(Gpageorientation orientation, const Glimit *viewport)
+    {
+        if (orientation != GPAGE_PORTRAIT && orientation != GPAGE_LANDSCAPE)
+        {
+            return std::nullopt;
+        }
+        gks::FilePageGeometry changed = geometry;
+        changed.landscape = orientation == GPAGE_LANDSCAPE;
+        return applyGeometry(changed, viewport);
+    }
+
+    std::optional<Glimit> applyGeometry(const gks::FilePageGeometry &changed, const Glimit *viewport)
+    {
+        if (failed || pageBounds || !changed.valid(viewport))
         {
             return std::nullopt;
         }
 
         resetPendingPage();
-        geometry = resized;
+        geometry = changed;
         return geometry.drawable();
     }
 
@@ -1002,6 +1018,13 @@ std::optional<Glimit> gks::setPostScriptPageSize(
 {
     PostScriptWorkstation *target = dynamic_cast<PostScriptWorkstation *>(&workstation);
     return target ? target->setPageSize(size, viewport) : std::nullopt;
+}
+
+std::optional<Glimit> gks::setPostScriptOrientation(
+    Workstation &workstation, const Gpageorientation &orientation, const Glimit *viewport)
+{
+    PostScriptWorkstation *target = dynamic_cast<PostScriptWorkstation *>(&workstation);
+    return target ? target->setOrientation(orientation, viewport) : std::nullopt;
 }
 
 const gks::IndexedPattern &gks::fileDefaultPattern()

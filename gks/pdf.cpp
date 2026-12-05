@@ -208,14 +208,30 @@ public:
 
     std::optional<Glimit> setPageSize(const Gpagesize &size, const Glimit *viewport)
     {
-        gks::FilePageGeometry resized = geometry;
-        resized.media = size;
-        if (activeClip || !writer.good() || !resized.valid(viewport))
+        gks::FilePageGeometry changed = geometry;
+        changed.media = size;
+        return applyGeometry(changed, viewport);
+    }
+
+    std::optional<Glimit> setOrientation(Gpageorientation orientation, const Glimit *viewport)
+    {
+        if (orientation != GPAGE_PORTRAIT && orientation != GPAGE_LANDSCAPE)
+        {
+            return std::nullopt;
+        }
+        gks::FilePageGeometry changed = geometry;
+        changed.landscape = orientation == GPAGE_LANDSCAPE;
+        return applyGeometry(changed, viewport);
+    }
+
+    std::optional<Glimit> applyGeometry(const gks::FilePageGeometry &changed, const Glimit *viewport)
+    {
+        if (activeClip || !writer.good() || !changed.valid(viewport))
         {
             return std::nullopt;
         }
 
-        geometry = resized;
+        geometry = changed;
         return geometry.drawable();
     }
 
@@ -772,6 +788,13 @@ std::optional<Glimit> gks::setPdfPageSize(
 {
     PdfWorkstation *target = dynamic_cast<PdfWorkstation *>(&workstation);
     return target ? target->setPageSize(size, viewport) : std::nullopt;
+}
+
+std::optional<Glimit> gks::setPdfOrientation(
+    Workstation &workstation, const Gpageorientation &orientation, const Glimit *viewport)
+{
+    PdfWorkstation *target = dynamic_cast<PdfWorkstation *>(&workstation);
+    return target ? target->setOrientation(orientation, viewport) : std::nullopt;
 }
 
 std::unique_ptr<gks::Workstation> gks::openPdf(const Gconn *connection)
