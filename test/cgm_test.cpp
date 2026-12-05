@@ -1,4 +1,5 @@
 #include <cgm/cgm.h>
+#include <cgm/reader.h>
 #include <gks/cgm.h>
 #include <gks/gks.h>
 #include <gks/gkserror.h>
@@ -12,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -320,6 +322,26 @@ protected:
         TestGKSOpen::TearDown();
     }
 
+    static Gint nameNextPicture(const Gchar *name)
+    {
+        return postscript_test::fileEscape(id, GESC_CGM_NAME_NEXT_PICTURE, Gcgmpicturename{name});
+    }
+
+    std::vector<std::string> pictureNames() const
+    {
+        std::istringstream stream(capture());
+        const std::unique_ptr<cgm::MetafileReader> reader = cgm::createReader(stream, encoding());
+        std::vector<std::string> names;
+        while (const std::optional<cgm::Element> element = reader->next())
+        {
+            if (const cgm::BeginPicture *picture = std::get_if<cgm::BeginPicture>(&*element))
+            {
+                names.push_back(picture->identifier);
+            }
+        }
+        return names;
+    }
+
     cgm::Encoding encoding() const
     {
         return GetParam() == GWSTYPE_CGM_BINARY ? cgm::Encoding::Binary : cgm::Encoding::ClearText;
@@ -334,6 +356,65 @@ protected:
 
 INSTANTIATE_TEST_SUITE_P(Encodings, TestCgm,
     testing::Values(GWSTYPE_CGM_BINARY, GWSTYPE_CGM_CLEAR_TEXT));
+
+TEST_P(TestCgm, copiesTheRequestedPictureName)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    Gchar name[] = "A named picture";
+    ASSERT_EQ(GERROR_NONE, nameNextPicture(name));
+    name[0] = 'X';
+
+    ASSERT_NO_FATAL_FAILURE(line());
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_EQ((std::vector<std::string>{"A named picture"}), pictureNames());
+}
+
+TEST_P(TestCgm, keepsTheNextPictureNameAcrossAnEmptyClear)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, nameNextPicture("After empty clear"));
+    ASSERT_EQ(GERROR_NONE, gclearws(id, GALWAYS));
+
+    ASSERT_NO_FATAL_FAILURE(line());
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_EQ((std::vector<std::string>{"After empty clear"}), pictureNames());
+}
+
+TEST_P(TestCgm, usesEachRequestedPictureNameOnce)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, nameNextPicture("First"));
+    ASSERT_NO_FATAL_FAILURE(line());
+    ASSERT_EQ(GERROR_NONE, gclearws(id, GALWAYS));
+
+    ASSERT_NO_FATAL_FAILURE(line());
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_EQ((std::vector<std::string>{"First", "Picture 2"}), pictureNames());
+}
+
+TEST_P(TestCgm, keepsAQueuedNameForTheNextPictureWhenReplayingTheCurrentOne)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, nameNextPicture("Original"));
+    ASSERT_NO_FATAL_FAILURE(line());
+    ASSERT_EQ(GERROR_NONE, nameNextPicture("Next"));
+    Glimit limits{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(id, &limits));
+    ASSERT_EQ(GERROR_NONE, gupdatews(id, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gclearws(id, GALWAYS));
+
+    ASSERT_NO_FATAL_FAILURE(line());
+    ASSERT_EQ(GERROR_NONE, close());
+
+    EXPECT_EQ((std::vector<std::string>{"Original", "Next"}), pictureNames());
+}
 
 TEST_P(TestCgm, isMetafileOutput)
 {

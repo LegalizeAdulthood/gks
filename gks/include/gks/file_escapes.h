@@ -32,4 +32,11 @@ typedef struct Gpageplacement
 
 typedef Gint Gpagebackground;
 
+// Copy a name for the next CGM picture. An empty clear does not use it.
+#define GESC_CGM_NAME_NEXT_PICTURE (-10)
+typedef struct Gcgmpicturename
+{
+    const Gchar *name;
+} Gcgmpicturename;
+
 #endif

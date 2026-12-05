@@ -1661,6 +1661,34 @@ static Gint setFileBackground(const Gescin *input, Gint *outputSize)
     return GERROR_NONE;
 }
 
+static Gint nameNextCgmPicture(const Gescin *input, Gint *outputSize)
+{
+    const Gcgmpicturename *name = escapePayload<Gcgmpicturename>(input);
+    if (!name || !name->name)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    GWSState *workstation = nullptr;
+    const GError status = findEscapeWorkstation(input->workstation.wsId, workstation);
+    if (status != GERROR_NONE)
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+    if (workstation->type != GWSTYPE_CGM_BINARY && workstation->type != GWSTYPE_CGM_CLEAR_TEXT)
+    {
+        return reportError(GERROR_ESCAPE_NOT_SUPPORTED, GFN_ESCAPE, g_errFile);
+    }
+    if (!gks::nameNextCgmPicture(*workstation->backend, name->name))
+    {
+        return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_ESCAPE, g_errFile);
+    }
+    if (outputSize)
+    {
+        *outputSize = 0;
+    }
+    return GERROR_NONE;
+}
+
 #if defined(GKS_X11) || defined(GKS_WIN32)
 namespace
 {
@@ -1784,6 +1812,10 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     if (function == GESC_SET_PAGE_BACKGROUND)
     {
         return setFileBackground(inData, escOutSize);
+    }
+    if (function == GESC_CGM_NAME_NEXT_PICTURE)
+    {
+        return nameNextCgmPicture(inData, escOutSize);
     }
     if (function == GESC_IBM7371_EXCHANGE_PEN)
     {

@@ -55,6 +55,16 @@ public:
 
     bool ready() const { return !failed; }
 
+    bool nameNextPicture(const Gchar *name)
+    {
+        if (!ready())
+        {
+            return false;
+        }
+        nextPictureName = name;
+        return true;
+    }
+
 private:
     void startMetafile()
     {
@@ -290,9 +300,11 @@ public:
         {
             writer->endPicture();
             ++pictureNumber;
+            pictureName.reset();
             resetPictureState();
             return writePending() && update();
         }
+        pictureName.reset();
         return update();
     }
 
@@ -799,7 +811,15 @@ private:
     {
         if (!pictureOpen)
         {
-            writer->beginPicture("Picture " + std::to_string(pictureNumber + 1));
+            if (!pictureName)
+            {
+                pictureName = std::exchange(nextPictureName, std::nullopt);
+                if (!pictureName)
+                {
+                    pictureName = "Picture " + std::to_string(pictureNumber + 1);
+                }
+            }
+            writer->beginPicture(*pictureName);
             writer->colorSelectionMode(cgm::ColorMode::Indexed);
             writer->lineWidthSpecificationMode(cgm::SpecificationMode::Absolute);
             writer->markerSizeSpecificationMode(cgm::SpecificationMode::Absolute);
@@ -854,6 +874,8 @@ private:
     std::vector<cgm::DirectColor> palette;
     std::vector<cgm::DirectColor> emittedPalette;
     std::array<bool, gks::cgmColorCount> dirtyColors{};
+    std::optional<std::string> pictureName;
+    std::optional<std::string> nextPictureName;
     unsigned pictureNumber = 0;
     bool pictureOpen = false;
     bool failed = false;
@@ -866,6 +888,12 @@ std::unique_ptr<gks::Workstation> openCgm(const Gconn *connection, cgm::Encoding
 }
 } // namespace
 
+
+bool gks::nameNextCgmPicture(Workstation &workstation, const Gchar *name)
+{
+    CgmWorkstation *target = dynamic_cast<CgmWorkstation *>(&workstation);
+    return target && target->nameNextPicture(name);
+}
 
 Gcobundl gks::realizeCgmColor(const Gcobundl &color)
 {
