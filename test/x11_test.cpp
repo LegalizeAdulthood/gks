@@ -427,12 +427,33 @@ TEST_F(TestX11Redraw, reportsRetainedRegeneration)
     EXPECT_EQ((std::vector<Gredrawreason>{GREDRAW_REGENERATION}), probe.reasons);
 }
 
-TEST_F(TestX11, projectsALogicalViewportIntoTheNativeDrawable)
+class TestX11LogicalExtent : public TestX11
 {
-    const Gdisplayextent extent{100, 100};
-    Gescin input{};
-    input.workstation = {wsId, &extent, sizeof(extent)};
-    ASSERT_EQ(GERROR_NONE, gescape(GESC_DISPLAY_SET_LOGICAL_EXTENT, &input, 0, nullptr, nullptr));
+protected:
+    void setExtent(Gfloat width, Gfloat height)
+    {
+        const Gdisplayextent extent{width, height};
+        Gescin input{};
+        input.workstation = {wsId, &extent, sizeof(extent)};
+        ASSERT_EQ(GERROR_NONE, gescape(GESC_DISPLAY_SET_LOGICAL_EXTENT, &input, 0, nullptr, nullptr));
+    }
+
+    void sendMotion(int x, int y)
+    {
+        XEvent motion{};
+        motion.xmotion.type = MotionNotify;
+        motion.xmotion.display = observer.get();
+        motion.xmotion.window = window;
+        motion.xmotion.x = x;
+        motion.xmotion.y = y;
+        ASSERT_NE(0, XSendEvent(observer.get(), window, False, NoEventMask, &motion));
+        XSync(observer.get(), False);
+    }
+};
+
+TEST_F(TestX11LogicalExtent, projectsALogicalViewportIntoTheNativeDrawable)
+{
+    ASSERT_NO_FATAL_FAILURE(setExtent(100, 100));
     Glimit viewport{0, 50, 0, 50};
     ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
@@ -441,6 +462,76 @@ TEST_F(TestX11, projectsALogicalViewportIntoTheNativeDrawable)
 
     EXPECT_TRUE(waitForPixel(200, lineY, foreground()));
     EXPECT_EQ(background(), pixelAt(300, lineY));
+}
+
+TEST_F(TestX11LogicalExtent, mapsNativeLocatorEventsThroughTheLogicalViewport)
+{
+    ASSERT_NO_FATAL_FAILURE(setExtent(100, 100));
+    Glimit viewport{0, 50, 0, 50};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const Gloc initial{0, {0, 0}};
+    const Gdefloc setup{1, {0, 100, 0, 100}, initial.position};
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    ASSERT_NO_FATAL_FAILURE(sendMotion(120, lineY - 120));
+    Gloc result{};
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &result));
+
+    EXPECT_NEAR(0.5f, result.position.x, 0.01f);
+    EXPECT_NEAR(0.5f, result.position.y, 0.01f);
+}
+
+TEST_F(TestX11LogicalExtent, clipsLocatorEchoInTheProjectedLogicalArea)
+{
+    ASSERT_NO_FATAL_FAILURE(setExtent(100, 100));
+    const Gloc initial{0, {0, 0}};
+    const Gdefloc setup{3, {15, 35, 15, 35}, initial.position};
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GECHO));
+    ASSERT_NO_FATAL_FAILURE(sendMotion(120, lineY - 120));
+    Gloc result{};
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &result));
+
+    EXPECT_TRUE(waitForPixel(120, lineY - 120, foreground()));
+}
+
+TEST_F(TestX11LogicalExtent, keepsPixelArrayDimensionsInNativePixels)
+{
+    ASSERT_NO_FATAL_FAILURE(setExtent(100, 100));
+    const Grect rectangle{{0, 1}, {1, 0}};
+    Gipoint size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqpixelarraydim(wsId, &rectangle, &size));
+
+    EXPECT_EQ(lineY + 1, size.x);
+    EXPECT_EQ(lineY + 1, size.y);
+}
+
+TEST_F(TestX11LogicalExtent, retainsTheLogicalExtentWhenTheBackingPixmapResizes)
+{
+    ASSERT_NO_FATAL_FAILURE(setExtent(100, 100));
+    XResizeWindow(observer.get(), window, 400, 240);
+    XSync(observer.get(), False);
+    Gwsti transform{};
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wsId, &transform));
+
+    EXPECT_FLOAT_EQ(100, transform.current.v.xmax);
+    EXPECT_FLOAT_EQ(100, transform.current.v.ymax);
+}
+
+TEST_F(TestX11LogicalExtent, restoresTheNativeExtent)
+{
+    ASSERT_NO_FATAL_FAILURE(setExtent(100, 100));
+    Gwsti transform{};
+
+    ASSERT_NO_FATAL_FAILURE(setExtent(0, 0));
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wsId, &transform));
+
+    EXPECT_FLOAT_EQ(static_cast<Gfloat>(lineY), transform.current.v.ymax);
 }
 
 TEST_F(TestX11, omitsUnretainedNonsegmentOutputFromRegeneration)
