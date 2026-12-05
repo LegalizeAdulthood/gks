@@ -16,6 +16,7 @@
 #include <gks/tek4107.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
+#include <gks/terminal_escapes.h>
 
 #include <algorithm>
 #include <deque>
@@ -1622,13 +1623,22 @@ void PrintTo(const TerminalBytes &value, std::ostream *output)
     }
 }
 
+Gint openPreserving(Gint wsId, Gwstype type, const Gconn *connection)
+{
+    const Gpreserveopen request{type, connection};
+    Gescin input{};
+    input.workstation = {wsId, &request, sizeof(request)};
+    return gescape(GESC_TERMINAL_OPEN_PRESERVING, &input, 0, nullptr, nullptr);
+}
+
 class TestTerminalCapture : public TestGKSOpen
 {
 protected:
     static constexpr Gint wsId = 17;
     std::string path;
 
-    explicit TestTerminalCapture(Gwstype type) : type(type) {}
+    explicit TestTerminalCapture(Gwstype type, bool preserve = false)
+        : type(type), preserve(preserve) {}
 
     void SetUp() override
     {
@@ -1637,7 +1647,9 @@ protected:
         std::string testName = std::string{test->test_suite_name()} + "-" + test->name();
         std::replace(testName.begin(), testName.end(), '/', '-');
         path = "terminal-capture-" + testName + ".bin";
-        ASSERT_EQ(GERROR_NONE, gopenws(wsId, path.c_str(), type));
+        const Gint status = preserve ? openPreserving(wsId, type, path.c_str())
+                                    : gopenws(wsId, path.c_str(), type);
+        ASSERT_EQ(GERROR_NONE, status);
     }
 
     void TearDown() override
@@ -1664,6 +1676,7 @@ protected:
 
 private:
     Gwstype type;
+    bool preserve;
 };
 
 class TestHp2623aCapture : public TestTerminalCapture
@@ -2442,6 +2455,57 @@ TEST_F(TestVT125, realizesAProgrammedMonochromeIntensity)
     ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &realized));
 
     EXPECT_FLOAT_EQ(2.0f / 3, realized.red);
+}
+
+class TestVT125Preserve : public TestTerminalCapture
+{
+protected:
+    TestVT125Preserve() : TestTerminalCapture(GWSTYPE_VT125, true) {}
+};
+
+TEST_F(TestVT125Preserve, opensWithoutClearingOrRewritingThePalette)
+{
+    const TerminalBytes output = readOutput();
+
+    EXPECT_EQ((TerminalBytes{"\x1bP1pS(A[0,0][767,479])W(R)\x1b\\"}), output);
+}
+
+TEST_F(TestVT125Preserve, addressesTheFirstLineInThePreservedSurface)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit viewport{0, 96, 0, 96};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("P[24,430]V[72,334]"));
+}
+
+TEST_F(TestVT125Preserve, treatsAnInheritedPixelAsUnknown)
+{
+    Gint index = -1;
+    const Gpoint point{0.5f, 0.5f};
+
+    const Gint status = ginqpixel(wsId, &point, &index);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
+}
+
+TEST_F(TestVT125Preserve, honorsAnExplicitClearAfterPreservingThePicture)
+{
+    const Gint status = gclearws(wsId, GALWAYS);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("S(E)"));
+}
+
+TEST_F(TestGKSOpen, rejectsPreservingOpenForAnUnsupportedType)
+{
+    const Gint status = openPreserving(17, GWSTYPE_WISS, nullptr);
+
+    EXPECT_EQ(GERROR_ESCAPE_NOT_SUPPORTED, status);
 }
 
 class TestRegisDrawing : public TestTerminalCapture, public testing::WithParamInterface<Gwstype>

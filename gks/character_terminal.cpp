@@ -287,9 +287,20 @@ public:
     {
     }
 
-    bool open()
+    bool open(gks::TerminalOpenMode mode)
     {
-        protocol->open(pending);
+        if (mode == gks::TerminalOpenMode::PreservePicture)
+        {
+            if (!protocol->openPreserving(pending))
+            {
+                return false;
+            }
+            hasDrawing = true;
+        }
+        else
+        {
+            protocol->open(pending);
+        }
         return update();
     }
 
@@ -996,7 +1007,7 @@ std::unique_ptr<gks::TerminalByteSink> gks::openTerminalByteStream(const Gconn *
 
 std::unique_ptr<gks::Workstation> gks::openCharacterTerminal(
     std::unique_ptr<TerminalByteSink> sink, std::unique_ptr<TerminalProtocol> protocol,
-    std::optional<Gipoint> raster)
+    std::optional<Gipoint> raster, TerminalOpenMode mode)
 {
     if (!sink)
     {
@@ -1005,7 +1016,7 @@ std::unique_ptr<gks::Workstation> gks::openCharacterTerminal(
 
     std::unique_ptr<CharacterTerminal> workstation =
         std::make_unique<CharacterTerminal>(std::move(sink), std::move(protocol), raster);
-    if (!workstation->open())
+    if (!workstation->open(mode))
     {
         return nullptr;
     }

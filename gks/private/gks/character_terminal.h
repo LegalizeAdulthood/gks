@@ -95,6 +95,7 @@ public:
     virtual void prepareUpdate([[maybe_unused]] std::string &output) {}
     virtual void outputCompleted([[maybe_unused]] bool written) {}
     virtual void open(std::string &output) = 0;
+    virtual bool openPreserving([[maybe_unused]] std::string &output) { return false; }
     virtual ColorRead readColors([[maybe_unused]] TerminalByteSink &sink,
         [[maybe_unused]] Gint first, [[maybe_unused]] std::size_t count,
         [[maybe_unused]] Gcobundl *colors) const
@@ -203,8 +204,10 @@ public:
     virtual void close(std::string &output) = 0;
 };
 
+enum class TerminalOpenMode { Standard, PreservePicture };
+
 std::unique_ptr<Workstation> openCharacterTerminal(
     std::unique_ptr<TerminalByteSink> sink, std::unique_ptr<TerminalProtocol> protocol,
-    std::optional<Gipoint> raster = std::nullopt);
+    std::optional<Gipoint> raster = std::nullopt, TerminalOpenMode mode = TerminalOpenMode::Standard);
 std::unique_ptr<TerminalByteSink> openTerminalByteStream(const Gconn *connection);
 }

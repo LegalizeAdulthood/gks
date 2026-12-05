@@ -177,6 +177,7 @@ public:
     RegisProtocol(const RegisProfile &profile, bool interactive)
         : profile(profile), interactive(interactive), raster(profile.width, profile.height),
           palette(profile.fixedColors ? 0 : profile.mapSize),
+          paletteOverrides(palette.size()),
           fixedPalette(profile.fixedColors ? profile.mapSize : 0)
     {
         for (std::size_t index = 0; index < fixedPalette.size(); ++index)
@@ -285,6 +286,13 @@ public:
         clear(output);
     }
 
+    bool openPreserving(std::string &output) override
+    {
+        preserving = true;
+        configure(output);
+        return true;
+    }
+
     void outputCompleted(bool written) override
     {
         raster.outputCompleted(written);
@@ -303,9 +311,10 @@ public:
 
         const std::string desired = profile.colorDefaults ? encodeColorMapValue(profile.realizeColor(color))
             : "L" + std::to_string(profile.lightness[profile.intensity(color)]);
-        if (palette[index] != desired)
+        if (palette[index] != desired || (preserving && !paletteOverrides[index]))
         {
             palette[index] = desired;
+            paletteOverrides[index] = true;
             output.append(profile.frame);
             appendMapEntry(index, output);
             output.append(leaveRegis);
@@ -318,6 +327,10 @@ public:
         if (profile.fixedColors)
         {
             selectBackground(output);
+        }
+        else if (preserving)
+        {
+            output.append("S(I0)");
         }
         output.append("S(E)");
         output.append(leaveRegis);
@@ -683,17 +696,23 @@ private:
         output.append(profile.frame);
         for (Gint index = 0; index < static_cast<Gint>(palette.size()); ++index)
         {
-            appendMapEntry(index, output);
+            if (!preserving || paletteOverrides[index])
+            {
+                appendMapEntry(index, output);
+            }
         }
         output.append("S(A[0,0][" + std::to_string(profile.width - 1) + ","
             + std::to_string(profile.scanLinePitch * profile.height - 1) + "])");
-        if (profile.fixedColors)
+        if (!preserving)
         {
-            selectBackground(output);
-        }
-        else
-        {
-            output.append("S(I0)");
+            if (profile.fixedColors)
+            {
+                selectBackground(output);
+            }
+            else
+            {
+                output.append("S(I0)");
+            }
         }
         output.append(profile.initialWriteOptions);
         output.append(leaveRegis);
@@ -731,11 +750,21 @@ private:
     Gpoint cursor{};
     mutable gks::TerminalRasterShadow raster;
     std::vector<std::string> palette;
+    std::vector<bool> paletteOverrides;
     std::vector<Gint> fixedPalette;
+    bool preserving = false;
     mutable gks::TerminalAttribute<Gint> background;
     mutable gks::TerminalAttribute<Gint> intensity;
     mutable gks::TerminalAttribute<std::string_view> pattern;
 };
+
+std::unique_ptr<gks::Workstation> openRegisWithMode(
+    std::unique_ptr<gks::TerminalByteSink> sink, const RegisProfile &profile, gks::TerminalOpenMode mode)
+{
+    const bool interactive = sink && sink->supportsRead();
+    return gks::openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(profile, interactive),
+        std::nullopt, mode);
+}
 }
 
 Gint gks::vt125Intensity(const Gcobundl &color)
@@ -836,11 +865,15 @@ std::unique_ptr<gks::Workstation> gks::openVT125(const Gconn *connection)
     return openVT125WithSink(openTerminalByteStream(connection));
 }
 
+std::unique_ptr<gks::Workstation> gks::openVT125Preserving(const Gconn *connection)
+{
+    return openRegisWithMode(openTerminalByteStream(connection), vt125, TerminalOpenMode::PreservePicture);
+}
+
 std::unique_ptr<gks::Workstation> gks::openVT125WithSink(
     std::unique_ptr<gks::TerminalByteSink> sink)
 {
-    const bool interactive = sink && sink->supportsRead();
-    return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(vt125, interactive));
+    return openRegisWithMode(std::move(sink), vt125, TerminalOpenMode::Standard);
 }
 
 std::unique_ptr<gks::Workstation> gks::openVT240(const Gconn *connection)

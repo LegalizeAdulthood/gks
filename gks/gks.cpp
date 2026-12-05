@@ -33,6 +33,7 @@
 #include <gks/tek4107.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
+#include <gks/terminal_escapes.h>
 #include <gks/polyline.h>
 
 #include <gks/cgm.h>
@@ -415,7 +416,14 @@ struct WorkstationType
     std::array<Guint, 6> promptEchoTypes{1, 1, 1, 1, 1, 1};
     Gcobundl (*realizeOpenColor)(const gks::Workstation &backend, Gint index,
         const Gcobundl &color) = nullptr;
+    gks::WorkstationFactory openPreserving{};
 };
+
+static WorkstationType withPreservingOpen(WorkstationType type, gks::WorkstationFactory open)
+{
+    type.openPreserving = std::move(open);
+    return type;
+}
 
 static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
     gks::WorkstationFactory open, Gcofac colors = {2, GMONOCHROME, 2},
@@ -1026,8 +1034,8 @@ static const WorkstationType g_workstationTypes[] =
     tekColorWorkstationType(GWSTYPE_TEK4237_8PLANE, gks::tek4225Width, gks::tek4225Height,
         gks::openTek4225, gks::tek4225Colors, gks::realizeTek4205Color,
         gks::tek4225MaxLineWidth),
-    regisWorkstationType(GWSTYPE_VT125, gks::vt125Width, gks::vt125Height,
-        gks::openVT125, gks::realizeVT125Color),
+    withPreservingOpen(regisWorkstationType(GWSTYPE_VT125, gks::vt125Width, gks::vt125Height,
+        gks::openVT125, gks::realizeVT125Color), gks::openVT125Preserving),
     regisWorkstationType(GWSTYPE_VT240, gks::vt240Width, gks::vt240Height,
         gks::openVT240, gks::realizeVT240Color),
     regisWorkstationType(GWSTYPE_VT241, gks::vt240Width, gks::vt240Height,
@@ -1552,6 +1560,8 @@ Gint gerrorlog(Gint errNum, Gint funcName, Gfile *errFile)
 }
 
 static GError exchangeIbm7371Pen(const Gibm7371penexchange &exchange);
+static Gint openWorkstation(Gint wsId, const Gconn *connId, Gwstype wsType,
+    bool preserve, GFunction function);
 static void commitWorkstationTransform(GWSState &state);
 
 static GError findEscapeWorkstation(Gint wsId, GWSState *&workstation,
@@ -1816,6 +1826,21 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     if (function == GESC_CGM_NAME_NEXT_PICTURE)
     {
         return nameNextCgmPicture(inData, escOutSize);
+    }
+    if (function == GESC_TERMINAL_OPEN_PRESERVING)
+    {
+        const Gpreserveopen *request = escapePayload<Gpreserveopen>(inData);
+        if (!request)
+        {
+            return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+        }
+        const Gint status = openWorkstation(inData->workstation.wsId, request->connection,
+            request->type, true, GFN_ESCAPE);
+        if (status == GERROR_NONE && escOutSize)
+        {
+            *escOutSize = 0;
+        }
+        return status;
     }
     if (function == GESC_IBM7371_EXCHANGE_PEN)
     {
@@ -2966,7 +2991,8 @@ Gint gsetwindow(Gint tranId, Glimit *value)
 
 ////////////////////////////////////////////////////////////////
 
-Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
+static Gint openWorkstation(Gint wsId, const Gconn *connId, Gwstype wsType,
+    bool preserve, GFunction function)
 {
     if (g_inErrorHandler)
     {
@@ -2974,37 +3000,42 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
     }
     if (g_opState == GGKCL)
     {
-        reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, GFN_OPEN_WORKSTATION, g_errFile);
+        reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, function, g_errFile);
         return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
     }
     const WorkstationType *type = findWorkstationType(wsType);
     if (!type)
     {
         const GError error = missingWorkstationTypeError(wsType);
-        reportError(error, GFN_OPEN_WORKSTATION, g_errFile);
+        reportError(error, function, g_errFile);
         return error;
     }
     if (wsId < 0)
     {
-        reportError(GERROR_INVALID_WSID, GFN_OPEN_WORKSTATION, g_errFile);
+        reportError(GERROR_INVALID_WSID, function, g_errFile);
         return GERROR_INVALID_WSID;
     }
     if (wsIsOpen(wsId))
     {
-        reportError(GERROR_WS_IS_OPEN, GFN_OPEN_WORKSTATION, g_errFile);
+        reportError(GERROR_WS_IS_OPEN, function, g_errFile);
         return GERROR_WS_IS_OPEN;
+    }
+
+    if (preserve && !type->openPreserving)
+    {
+        return reportError(GERROR_ESCAPE_NOT_SUPPORTED, function, g_errFile);
     }
 
     if (wsType == GWSTYPE_WISS
         && std::any_of(std::begin(g_wsState), std::end(g_wsState),
             [](const GWSState &ws) { return ws.backend && ws.type == GWSTYPE_WISS; }))
     {
-        return reportError(GERROR_WISS_ALREADY_OPEN, GFN_OPEN_WORKSTATION, g_errFile);
+        return reportError(GERROR_WISS_ALREADY_OPEN, function, g_errFile);
     }
 
     if (g_gksState.numOpenWs == g_gksDescription.wsmax.open)
     {
-        reportError(GERROR_MAX_OPEN_WS_EXCEEDED, GFN_OPEN_WORKSTATION, g_errFile);
+        reportError(GERROR_MAX_OPEN_WS_EXCEEDED, function, g_errFile);
         return GERROR_MAX_OPEN_WS_EXCEEDED;
     }
 
@@ -3039,12 +3070,12 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
         state.lineBundles[index] = lineBundle(*type, index);
     }
     const gks::WorkstationFactory &open = g_testWorkstationFactory && type->category != GWISS
-        ? g_testWorkstationFactory : type->open;
+        ? g_testWorkstationFactory : (preserve ? type->openPreserving : type->open);
     state.backend = open(state.hasConnection ? state.connection.c_str() : nullptr);
     if (!state.backend)
     {
         state = {};
-        reportError(GERROR_WS_CANT_OPEN, GFN_OPEN_WORKSTATION, g_errFile);
+        reportError(GERROR_WS_CANT_OPEN, function, g_errFile);
         return GERROR_WS_CANT_OPEN;
     }
 
@@ -3066,6 +3097,11 @@ Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
         g_opState = GWSOP;
     }
     return GERROR_NONE;
+}
+
+Gint gopenws(Gint wsId, const Gconn *connId, Gwstype wsType)
+{
+    return openWorkstation(wsId, connId, wsType, false, GFN_OPEN_WORKSTATION);
 }
 
 Gint gclosews(Gint wsId)
