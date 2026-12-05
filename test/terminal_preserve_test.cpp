@@ -244,4 +244,51 @@ TEST_P(TestHpPreserve, addressesTheFirstVectorInTheEnabledGraphicsPlane)
 
     EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1b*pfa24,24 72,72Z"));
 }
+
+class TestAedPreserve : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestAedPreserve() : TestTerminalCapture(GetParam(), true) {}
+
+    std::string startup() const
+    {
+        std::string commands = "\x1bG1888NL\xff";
+        if (GetParam() != GWSTYPE_AED512)
+        {
+            commands.append("\x82\0\"\0", 4);
+        }
+        return commands + "1\xff\xff";
+    }
+};
+
+INSTANTIATE_TEST_SUITE_P(Profiles, TestAedPreserve,
+    testing::Values(GWSTYPE_AED512, GWSTYPE_AED767, GWSTYPE_AED1024));
+
+TEST_P(TestAedPreserve, configuresCommandsWithoutReprogrammingVisibleState)
+{
+    const terminal_test::TerminalBytes commands = readOutput();
+
+    EXPECT_EQ((terminal_test::TerminalBytes{startup()}), commands);
+}
+
+TEST_P(TestAedPreserve, drawsUsingTheInheritedPalette)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(42));
+
+    ASSERT_NO_FATAL_FAILURE(drawFirstVector(wsId));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{startup() + std::string("C*Q\0\x18\x18" "A\0HH", 10)}),
+        readOutput());
+}
+
+TEST_P(TestAedPreserve, writesAnExplicitlyUpdatedPaletteEntry)
+{
+    Gcobundl color{0.25f, 0.5f, 0.75f};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 42, &color));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{startup() + "K*\x01\x40\x80\xbf"}), readOutput());
+}
 }

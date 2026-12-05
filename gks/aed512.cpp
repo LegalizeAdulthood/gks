@@ -140,7 +140,11 @@ public:
         {
             return;
         }
-        desired[static_cast<std::size_t>(index)] = encodeColor(color);
+        desired[index] = encodeColor(color);
+        if (preserving)
+        {
+            dirty[index] = true;
+        }
     }
 
     void prepareUpdate(std::string &output) override { appendPalette(output); }
@@ -173,12 +177,7 @@ public:
         gks::aed::appendPoint(output, {0, profile.raster.y - 1});
         // Set background, write mask, and the four display read masks.
         output.append("[\0L\xffM\xff\xff\xff\xff", 9);
-        if (profile.indexedExtensions)
-        {
-            // AAV 0 and SPF 0 select solid indexed graphics.
-            output.append("\x82\0", 2);
-            selectStipple(0, output);
-        }
+        selectIndexedDrawing(output);
         if (profile.model == gks::aed::Model::Aed1024)
         {
             output.append("\x83\0", 2); // BLG disables the green grid overlay.
@@ -186,10 +185,25 @@ public:
         selectLineStyle({255, 255}, output);
     }
 
+    bool openPreserving(std::string &output) override
+    {
+        preserving = true;
+        dirty.fill(false);
+        configurePreserving(output);
+        return true;
+    }
+
     void resynchronize(std::string &output) override
     {
         suspendCursor(output);
-        open(output);
+        if (preserving)
+        {
+            configurePreserving(output);
+        }
+        else
+        {
+            open(output);
+        }
     }
     void close(std::string &output) override
     {
@@ -1129,6 +1143,24 @@ private:
             std::lround(horizontal.second->x) + 1, std::lround(vertical.second->y) + 1);
     }
 
+    void selectIndexedDrawing(std::string &output)
+    {
+        if (profile.indexedExtensions)
+        {
+            // AAV 0 and SPF 0 select solid indexed graphics.
+            output.append("\x82\0", 2);
+            selectStipple(0, output);
+        }
+    }
+
+    void configurePreserving(std::string &output)
+    {
+        // Enter the interpreter, choose the wire encoding, and enable writes.
+        output.append("\x1bG1888NL\xff");
+        selectIndexedDrawing(output);
+        selectLineStyle({255, 255}, output);
+    }
+
     void appendPalette(std::string &output)
     {
         std::size_t index = 0;
@@ -1170,6 +1202,7 @@ private:
     std::array<Rgb, 256> desired{};
     std::array<Rgb, 256> sent{};
     std::array<bool, 256> dirty{};
+    bool preserving = false;
 };
 
 class AedStream : public gks::TerminalByteSink
@@ -1271,14 +1304,15 @@ bool consumeTablet(std::string_view &address, std::optional<gks::aed::TabletMapp
 }
 
 std::unique_ptr<gks::Workstation> openAed(std::unique_ptr<gks::TerminalByteSink> sink,
-    gks::aed::Profile profile, std::optional<gks::aed::TabletMapping> tablet)
+    gks::aed::Profile profile, std::optional<gks::aed::TabletMapping> tablet,
+    gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard)
 {
     if (!sink)
     {
         return nullptr;
     }
     return gks::openCharacterTerminal(std::make_unique<AedStream>(std::move(sink)),
-        std::make_unique<AedProtocol>(profile, tablet), profile.raster);
+        std::make_unique<AedProtocol>(profile, tablet), profile.raster, mode);
 }
 
 }
@@ -1289,7 +1323,9 @@ Gcobundl gks::realizeAedColor(const Gcobundl &color)
     return {rgb[0] / 255.0f, rgb[1] / 255.0f, rgb[2] / 255.0f};
 }
 
-std::unique_ptr<gks::Workstation> gks::openAed512(const Gconn *connection)
+namespace gks
+{
+static std::unique_ptr<Workstation> openAed512WithMode(const Gconn *connection, TerminalOpenMode mode)
 {
     if (!connection)
     {
@@ -1308,17 +1344,27 @@ std::unique_ptr<gks::Workstation> gks::openAed512(const Gconn *connection)
     {
         return nullptr;
     }
-    return openAed512WithSink(openTerminalByteStream(address.data()),
-        ccir ? aed512CcirHeight : aed512NtscHeight, tablet);
+    const Gint height = ccir ? aed512CcirHeight : aed512NtscHeight;
+    return openAed(openTerminalByteStream(address.data()), aed::profile512(height), tablet, mode);
 }
 
-std::unique_ptr<gks::Workstation> gks::openAed512WithSink(
+std::unique_ptr<Workstation> openAed512(const Gconn *connection)
+{
+    return openAed512WithMode(connection, TerminalOpenMode::Standard);
+}
+
+std::unique_ptr<Workstation> openAed512Preserving(const Gconn *connection)
+{
+    return openAed512WithMode(connection, TerminalOpenMode::PreservePicture);
+}
+
+std::unique_ptr<Workstation> openAed512WithSink(
     std::unique_ptr<TerminalByteSink> sink, Gint height, std::optional<aed::TabletMapping> tablet)
 {
     return openAed(std::move(sink), aed::profile512(height), tablet);
 }
 
-std::unique_ptr<gks::Workstation> gks::openAed767(const Gconn *connection)
+static std::unique_ptr<Workstation> openAed767WithMode(const Gconn *connection, TerminalOpenMode mode)
 {
     if (!connection)
     {
@@ -1338,10 +1384,20 @@ std::unique_ptr<gks::Workstation> gks::openAed767(const Gconn *connection)
     {
         return nullptr;
     }
-    return openAed767WithSink(openTerminalByteStream(address.data()), raster, legacyDfp, tablet);
+    return openAed(openTerminalByteStream(address.data()), aed::profile767(raster, legacyDfp), tablet, mode);
 }
 
-std::unique_ptr<gks::Workstation> gks::openAed767WithSink(
+std::unique_ptr<Workstation> openAed767(const Gconn *connection)
+{
+    return openAed767WithMode(connection, TerminalOpenMode::Standard);
+}
+
+std::unique_ptr<Workstation> openAed767Preserving(const Gconn *connection)
+{
+    return openAed767WithMode(connection, TerminalOpenMode::PreservePicture);
+}
+
+std::unique_ptr<Workstation> openAed767WithSink(
     std::unique_ptr<TerminalByteSink> sink, Gipoint raster, bool legacyDfp,
     std::optional<aed::TabletMapping> tablet)
 {
@@ -1349,7 +1405,7 @@ std::unique_ptr<gks::Workstation> gks::openAed767WithSink(
         ? openAed(std::move(sink), aed::profile767(raster, legacyDfp), tablet) : nullptr;
 }
 
-std::unique_ptr<gks::Workstation> gks::openAed1024(const Gconn *connection)
+static std::unique_ptr<Workstation> openAed1024WithMode(const Gconn *connection, TerminalOpenMode mode)
 {
     if (!connection)
     {
@@ -1379,15 +1435,27 @@ std::unique_ptr<gks::Workstation> gks::openAed1024(const Gconn *connection)
     {
         return nullptr;
     }
-    return openAed1024WithSink(openTerminalByteStream(address.data()), raster.y, legacyDfp,
-        tablet, aed::TabletMode{multipleHits,
-            mouse ? aed::TabletSource::Mouse : aed::TabletSource::Bitpad});
+    const aed::TabletMode tabletMode{multipleHits,
+        mouse ? aed::TabletSource::Mouse : aed::TabletSource::Bitpad};
+    return openAed(openTerminalByteStream(address.data()), aed::profile1024(raster.y, legacyDfp, tabletMode),
+        tablet, mode);
 }
 
-std::unique_ptr<gks::Workstation> gks::openAed1024WithSink(
+std::unique_ptr<Workstation> openAed1024(const Gconn *connection)
+{
+    return openAed1024WithMode(connection, TerminalOpenMode::Standard);
+}
+
+std::unique_ptr<Workstation> openAed1024Preserving(const Gconn *connection)
+{
+    return openAed1024WithMode(connection, TerminalOpenMode::PreservePicture);
+}
+
+std::unique_ptr<Workstation> openAed1024WithSink(
     std::unique_ptr<TerminalByteSink> sink, Gint height, bool legacyDfp,
     std::optional<aed::TabletMapping> tablet, aed::TabletMode mode)
 {
     return height == aed1024StandardRaster.y || height == aed1024AlternateHeight
         ? openAed(std::move(sink), aed::profile1024(height, legacyDfp, mode), tablet) : nullptr;
 }
+} // namespace gks
