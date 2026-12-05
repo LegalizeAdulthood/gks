@@ -161,6 +161,7 @@ public:
         }
     }
 
+    Gx11handles handles() const { return {display.get(), window}; }
     unsigned changesForTest() const { return gcChanges; }
 
     bool open()
@@ -1286,6 +1287,11 @@ Gtxfac gks::x11TextFacilities()
         {4, GP_STROKE}, {5, GP_STROKE}, {6, GP_STROKE}, {7, GP_STROKE},
         {8, GP_STROKE}, {9, GP_STROKE}, {1, GP_STRING}, {1, GP_CHAR}};
     return {static_cast<Gint>(std::size(fonts)), fonts, 0, 0.01f, 1024.0f, 0, 0.001f, 1024.0f, 6};
+}
+
+Gx11handles gks::x11Handles(const Workstation &workstation)
+{
+    return static_cast<const X11Workstation &>(workstation).handles();
 }
 
 unsigned gks::x11GcChangesForTest(const Workstation &workstation)

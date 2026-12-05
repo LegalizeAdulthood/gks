@@ -199,6 +199,65 @@ protected:
     }
 };
 
+namespace
+{
+Gint inquireX11Handles(Gint wsId, Gx11handles &handles)
+{
+    Gescin input{};
+    input.workstation = {wsId, nullptr, 0};
+    Gescout output{};
+    output.extension = &handles;
+    return gescape(GESC_X11_INQUIRE_HANDLES, &input, sizeof(handles), &output, nullptr);
+}
+}
+
+TEST_F(TestX11, inquiresBorrowedHandlesForTheOpenWorkstation)
+{
+    Gx11handles handles{};
+
+    const Gint status = inquireX11Handles(wsId, handles);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(window, handles.window);
+    ASSERT_NE(nullptr, handles.display);
+    XWindowAttributes attributes{};
+    EXPECT_NE(0, XGetWindowAttributes(handles.display, handles.window, &attributes));
+}
+
+TEST_F(TestGKSOpen, rejectsMissingX11EscapeInput)
+{
+    Gx11handles handles{};
+    Gescout output{};
+    output.extension = &handles;
+
+    const Gint status =
+        gescape(GESC_X11_INQUIRE_HANDLES, nullptr, sizeof(handles), &output, nullptr);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+}
+
+TEST_F(TestGKSOpen, rejectsX11HandleInquiryForAClosedWorkstation)
+{
+    Gx11handles handles{};
+
+    const Gint status = inquireX11Handles(17, handles);
+
+    EXPECT_EQ(GERROR_WS_NOT_OPEN, status);
+}
+
+TEST_F(TestGKSOpen, rejectsX11HandleInquiryForAnotherWorkstationType)
+{
+    constexpr Gint wsId = 17;
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, nullptr, GWSTYPE_WISS));
+    Gx11handles handles{};
+
+    const Gint status = inquireX11Handles(wsId, handles);
+
+    EXPECT_EQ(GERROR_ESCAPE_NOT_SUPPORTED, status);
+
+    EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+}
+
 TEST_F(TestX11, reusesGcAttributesAcrossPresentedDashedLines)
 {
     std::unique_ptr<gks::Workstation> target = gks::openX11(nullptr);

@@ -291,10 +291,20 @@ typedef struct Gibm7371penexchange
     void *context;
 } Gibm7371penexchange;
 
+// Workstation escapes take the typed payload specified by their identifier.
+// Pass null with size zero for escapes that only take a workstation ID.
+typedef struct Gwsescapein
+{
+    Gint wsId;
+    const void *data;
+    size_t size;
+} Gwsescapein;
+
 typedef union Gescin
 {
     Guesc_idatarec esc_idatarec;
     Gibm7371penexchange ibm7371PenExchange;
+    Gwsescapein workstation;
 } Gescin;
 
 typedef struct Guesc_odatarec
@@ -311,6 +321,8 @@ typedef struct Guesc_odatarec
 typedef union Gescout
 {
     Guesc_odatarec esc_odatarec;
+    // Caller-owned output record. Pass its capacity in bytes to gescape.
+    void *extension;
 } Gescout;
 
 typedef struct Gpoint

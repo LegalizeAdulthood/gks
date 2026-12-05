@@ -1553,6 +1553,49 @@ Gint gerrorlog(Gint errNum, Gint funcName, Gfile *errFile)
 
 static GError exchangeIbm7371Pen(const Gibm7371penexchange &exchange);
 
+#if defined(GKS_X11)
+template<typename Record>
+static GError validateWindowInquiry(const Gescin *input, Gint capacity, const Gescout *output,
+    Gwstype type, GWSState *&workstation)
+{
+    if (!input || input->workstation.data || input->workstation.size != 0
+        || !output || !output->extension || capacity < static_cast<Gint>(sizeof(Record)))
+    {
+        return GERROR_INVALID_ESCAPE_DATA;
+    }
+
+    if (input->workstation.wsId < 1)
+    {
+        return GERROR_INVALID_WSID;
+    }
+    workstation = findWorkstation(input->workstation.wsId);
+    if (!workstation)
+    {
+        return GERROR_WS_NOT_OPEN;
+    }
+    return workstation->type == type ? GERROR_NONE : GERROR_ESCAPE_NOT_SUPPORTED;
+}
+
+static Gint inquireX11Handles(
+    const Gescin *input, Gint capacity, Gescout *output, Gint *outputSize)
+{
+    GWSState *workstation = nullptr;
+    const GError status =
+        validateWindowInquiry<Gx11handles>(input, capacity, output, GWSTYPE_X11, workstation);
+    if (status != GERROR_NONE)
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+
+    *static_cast<Gx11handles *>(output->extension) = gks::x11Handles(*workstation->backend);
+    if (outputSize)
+    {
+        *outputSize = sizeof(Gx11handles);
+    }
+    return GERROR_NONE;
+}
+#endif
+
 Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     [[maybe_unused]] Gescout *outData, Gint *escOutSize)
 {
@@ -1574,6 +1617,12 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     {
         return reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, GFN_ESCAPE, g_errFile);
     }
+#if defined(GKS_X11)
+    if (function == GESC_X11_INQUIRE_HANDLES)
+    {
+        return inquireX11Handles(inData, bufSize, outData, escOutSize);
+    }
+#endif
     if (function == GESC_IBM7371_EXCHANGE_PEN)
     {
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
