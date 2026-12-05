@@ -97,6 +97,12 @@ INSTANTIATE_TEST_SUITE_P(Vt24x, TestRegisPreserve, testing::Values(
     RegisPreserveProfile{GWSTYPE_VT241, "\x1bP1pS(A[0,0][799,479])W(R)\x1b\\",
         "P[24,430]V[72,334]"}));
 
+INSTANTIATE_TEST_SUITE_P(Vt33x34x, TestRegisPreserve, testing::Values(
+    RegisPreserveProfile{GWSTYPE_VT330, "\x1bP1pS(A[0,0][799,479])W(R)\x1b\\",
+        "P[24,455]V[72,407]"},
+    RegisPreserveProfile{GWSTYPE_VT340, "\x1bP1pS(A[0,0][799,479])W(R)\x1b\\",
+        "P[24,455]V[72,407]"}));
+
 TEST_P(TestRegisPreserve, opensWithoutChangingTheVisiblePictureOrItsMap)
 {
     const terminal_test::TerminalBytes startup = readOutput();
