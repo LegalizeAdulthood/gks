@@ -7,9 +7,13 @@
 #error The GKS Win32 backend is disabled
 #endif
 
+#include <gks/display_escapes.h>
+
 // Input is Gescin.workstation with a workstation ID and no payload.
 #define GESC_WIN32_INQUIRE_WINDOW (-3)
 #define GESC_WIN32_DRAW (-5)
+// Pass a Gdisplayredraw in Gescin.workstation.
+#define GESC_WIN32_NOTIFY_REDRAW (-15)
 
 struct HWND__;
 

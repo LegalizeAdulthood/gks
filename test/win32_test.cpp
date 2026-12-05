@@ -184,6 +184,102 @@ TEST_F(TestWin32, discardsNativeDrawingWhenGksRegenerates)
     EXPECT_EQ(RGB(0, 0, 0), pixelAt(24, 32));
 }
 
+namespace
+{
+Gint registerWin32Redraw(Gint wsId, const Gdisplayredraw &registration)
+{
+    Gescin input{};
+    input.workstation = {wsId, &registration, sizeof(registration)};
+    return gescape(GESC_WIN32_NOTIFY_REDRAW, &input, 0, nullptr, nullptr);
+}
+
+struct RedrawProbe
+{
+    Gint workstation = -1;
+    std::vector<Gredrawreason> reasons;
+    bool paintDot = false;
+    Gint drawStatus = GERROR_NONE;
+};
+
+void observeRedraw(Gint workstation, Gredrawreason reason, void *context)
+{
+    RedrawProbe &probe = *static_cast<RedrawProbe *>(context);
+    probe.workstation = workstation;
+    probe.reasons.push_back(reason);
+    if (probe.paintDot)
+    {
+        probe.drawStatus = drawWin32(workstation, redDot);
+    }
+}
+}
+
+TEST_F(TestWin32, reportsAnExposureAfterTheNativePaint)
+{
+    RedrawProbe probe;
+    ASSERT_TRUE(ValidateRect(window, nullptr));
+    ASSERT_EQ(GERROR_NONE, registerWin32Redraw(wsId, {observeRedraw, &probe}));
+
+    ASSERT_TRUE(InvalidateRect(window, nullptr, FALSE));
+    ASSERT_TRUE(UpdateWindow(window));
+
+    EXPECT_EQ(wsId, probe.workstation);
+    EXPECT_EQ((std::vector<Gredrawreason>{GREDRAW_EXPOSURE}), probe.reasons);
+}
+
+TEST_F(TestWin32, unregistersTheRedrawHandler)
+{
+    RedrawProbe probe;
+    ASSERT_EQ(GERROR_NONE, registerWin32Redraw(wsId, {observeRedraw, &probe}));
+
+    ASSERT_EQ(GERROR_NONE, registerWin32Redraw(wsId, {nullptr, nullptr}));
+    ASSERT_TRUE(InvalidateRect(window, nullptr, FALSE));
+    ASSERT_TRUE(UpdateWindow(window));
+
+    EXPECT_TRUE(probe.reasons.empty());
+}
+
+TEST_F(TestWin32, allowsNativeDrawingFromAnExposureHandler)
+{
+    RedrawProbe probe;
+    probe.paintDot = true;
+    ASSERT_EQ(GERROR_NONE, registerWin32Redraw(wsId, {observeRedraw, &probe}));
+
+    ASSERT_TRUE(InvalidateRect(window, nullptr, FALSE));
+    ASSERT_TRUE(UpdateWindow(window));
+
+    EXPECT_EQ(GERROR_NONE, probe.drawStatus);
+    EXPECT_EQ(RGB(255, 0, 0), pixelAt(24, 32));
+}
+
+TEST_F(TestWin32, doesNotNotifyRecursivelyWhenTheHandlerDraws)
+{
+    RedrawProbe probe;
+    probe.paintDot = true;
+    ASSERT_EQ(GERROR_NONE, registerWin32Redraw(wsId, {observeRedraw, &probe}));
+
+    ASSERT_TRUE(InvalidateRect(window, nullptr, FALSE));
+    ASSERT_TRUE(UpdateWindow(window));
+
+    EXPECT_EQ((std::vector<Gredrawreason>{GREDRAW_EXPOSURE}), probe.reasons);
+}
+
+TEST_F(TestWin32, reportsRetainedRegenerationAfterAResize)
+{
+    RedrawProbe probe;
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    RECT outer{};
+    ASSERT_TRUE(GetWindowRect(window, &outer));
+    ASSERT_TRUE(SetWindowPos(window, nullptr, 0, 0, outer.right - outer.left + 64,
+        outer.bottom - outer.top + 64, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
+    ASSERT_TRUE(ValidateRect(window, nullptr));
+    ASSERT_EQ(GERROR_NONE, registerWin32Redraw(wsId, {observeRedraw, &probe}));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((std::vector<Gredrawreason>{GREDRAW_REGENERATION}), probe.reasons);
+}
+
 TEST_F(TestWin32, reusesDcAttributesForRepeatedPatternFill)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));

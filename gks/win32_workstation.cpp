@@ -1,3 +1,4 @@
+#include <gks/display_redraw.h>
 #include <gks/marker.h>
 #include <gks/polyline.h>
 #include <gks/request_input.h>
@@ -214,6 +215,24 @@ public:
     unsigned penSelectionsForTest() const { return penSelections; }
     unsigned dcChangesForTest() const { return attributes.changes; }
     unsigned brushSelectionsForTest() const { return brushSelections; }
+
+    bool setRedraw(Gint wsId, const Gdisplayredraw &registration)
+    {
+        if (!window)
+        {
+            return false;
+        }
+        redraw.set(wsId, registration);
+        return true;
+    }
+
+    void notifyRegeneration() const
+    {
+        if (window)
+        {
+            redraw.notify(*this, GREDRAW_REGENERATION);
+        }
+    }
 
     bool drawNative(const Gwin32drawing &drawing)
     {
@@ -736,7 +755,7 @@ public:
     {
         if (window && dirty)
         {
-            InvalidateRect(window, nullptr, FALSE);
+            paintQueuedByGks = InvalidateRect(window, nullptr, FALSE) != FALSE;
             dirty = false;
         }
         MSG message{};
@@ -1243,8 +1262,9 @@ private:
         RestoreDC(device, saved);
     }
 
-    void paint(HWND handle) const
+    void paint(HWND handle)
     {
+        const bool presentation = std::exchange(paintQueuedByGks, false);
         PAINTSTRUCT paintState{};
         HDC device = BeginPaint(handle, &paintState);
         if (device && originalBitmap)
@@ -1259,6 +1279,10 @@ private:
             }
         }
         EndPaint(handle, &paintState);
+        if (device && !presentation)
+        {
+            redraw.notify(*this, GREDRAW_EXPOSURE);
+        }
     }
 
     std::optional<std::wstring> savedTitle;
@@ -1301,12 +1325,28 @@ private:
     int height = gks::win32Height;
     bool hasDrawing = false;
     bool dirty = false;
+    bool paintQueuedByGks = false;
+    gks::DisplayRedrawNotifier redraw;
 };
 } // namespace
 
 Gwin32window gks::win32Window(const Workstation &workstation)
 {
     return static_cast<const Win32Workstation &>(workstation).windowHandle();
+}
+
+bool gks::setWin32Redraw(Workstation &workstation, Gint wsId, const Gdisplayredraw &registration)
+{
+    Win32Workstation *target = dynamic_cast<Win32Workstation *>(&workstation);
+    return target && target->setRedraw(wsId, registration);
+}
+
+void gks::notifyWin32Regeneration(const Workstation &workstation)
+{
+    if (const Win32Workstation *target = dynamic_cast<const Win32Workstation *>(&workstation))
+    {
+        target->notifyRegeneration();
+    }
 }
 
 bool gks::drawWin32Native(Workstation &workstation, const Gwin32drawing &drawing)

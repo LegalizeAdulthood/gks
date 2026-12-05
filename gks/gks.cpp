@@ -34,6 +34,9 @@
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
 #include <gks/terminal_escapes.h>
+#if defined(GKS_X11) || defined(GKS_WIN32)
+#include <gks/display_redraw.h>
+#endif
 #include <gks/polyline.h>
 
 #include <gks/cgm.h>
@@ -1785,6 +1788,31 @@ static Gint inquireWindowHandles(const Gescin *input, Gint capacity, Gescout *ou
     return GERROR_NONE;
 }
 
+static Gint setWindowRedraw(const Gescin *input, Gint *outputSize, Gwstype type,
+    bool (*set)(gks::Workstation &workstation, Gint wsId, const Gdisplayredraw &registration))
+{
+    const Gdisplayredraw *registration = escapePayload<Gdisplayredraw>(input);
+    if (!registration)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    GWSState *workstation = nullptr;
+    const GError status = findEscapeWorkstation(input->workstation.wsId, workstation, type);
+    if (status != GERROR_NONE)
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+    if (!set(*workstation->backend, workstation->id, *registration))
+    {
+        return reportError(GERROR_ESCAPE_NOT_SUPPORTED, GFN_ESCAPE, g_errFile);
+    }
+    if (outputSize)
+    {
+        *outputSize = 0;
+    }
+    return GERROR_NONE;
+}
+
 template<typename Drawing>
 static Gint drawOnWindow(const Gescin *input, Gint *outputSize, Gwstype type,
     bool (*draw)(gks::Workstation &workstation, const Drawing &drawing))
@@ -1801,10 +1829,13 @@ static Gint drawOnWindow(const Gescin *input, Gint *outputSize, Gwstype type,
     {
         return reportError(status, GFN_ESCAPE, g_errFile);
     }
-    const Gint pending = presentPendingOutput(*workstation, GFN_ESCAPE);
-    if (pending != GERROR_NONE)
+    if (gks::notifyingDisplay != workstation->backend.get())
     {
-        return pending;
+        const Gint pending = presentPendingOutput(*workstation, GFN_ESCAPE);
+        if (pending != GERROR_NONE)
+        {
+            return pending;
+        }
     }
     if (!draw(*workstation->backend, *drawing) || !workstation->backend->update())
     {
@@ -1859,6 +1890,10 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     if (function == GESC_WIN32_DRAW)
     {
         return drawOnWindow(inData, escOutSize, GWSTYPE_WIN32, gks::drawWin32Native);
+    }
+    if (function == GESC_WIN32_NOTIFY_REDRAW)
+    {
+        return setWindowRedraw(inData, escOutSize, GWSTYPE_WIN32, gks::setWin32Redraw);
     }
 #endif
     if (function == GESC_SET_PAGE_SIZE)
@@ -3506,6 +3541,12 @@ Gint updateWorkstation(GWSState &state, bool perform, GFunction function,
     if (perform)
     {
         commitWorkstationTransform(state);
+#if defined(GKS_WIN32)
+        if (state.type == GWSTYPE_WIN32)
+        {
+            gks::notifyWin32Regeneration(*state.backend);
+        }
+#endif
     }
     return GERROR_NONE;
 }

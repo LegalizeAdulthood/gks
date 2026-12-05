@@ -15,6 +15,8 @@ Gtxfac win32TextFacilities();
 std::unique_ptr<Workstation> openWin32(const Gconn *connection);
 Gwin32window win32Window(const Workstation &workstation);
 bool drawWin32Native(Workstation &workstation, const Gwin32drawing &drawing);
+bool setWin32Redraw(Workstation &workstation, Gint wsId, const Gdisplayredraw &registration);
+void notifyWin32Regeneration(const Workstation &workstation);
 unsigned win32PenSelectionsForTest(void *window);
 unsigned win32DcChangesForTest(void *window);
 unsigned win32BrushSelectionsForTest(void *window);
