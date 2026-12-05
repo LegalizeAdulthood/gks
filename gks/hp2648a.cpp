@@ -19,6 +19,12 @@ public:
         output.append(gks::hp::showGraphics);
     }
 
+    bool openPreserving(std::string &output) override
+    {
+        open(output);
+        return true;
+    }
+
     bool supportsRequests() const override { return true; }
     bool supportsContinuousInput() const override { return true; }
 
@@ -329,8 +335,20 @@ std::unique_ptr<gks::Workstation> gks::openHp2648a(const Gconn *connection)
     return openHp2648aWithSink(openTerminalByteStream(connection));
 }
 
+static std::unique_ptr<gks::Workstation> openHp2648aWithMode(
+    std::unique_ptr<gks::TerminalByteSink> sink, gks::TerminalOpenMode mode)
+{
+    return gks::openCharacterTerminal(std::move(sink), std::make_unique<Hp2648aProtocol>(),
+        std::nullopt, mode);
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2648aPreserving(const Gconn *connection)
+{
+    return openHp2648aWithMode(openTerminalByteStream(connection), TerminalOpenMode::PreservePicture);
+}
+
 std::unique_ptr<gks::Workstation> gks::openHp2648aWithSink(
     std::unique_ptr<TerminalByteSink> sink)
 {
-    return openCharacterTerminal(std::move(sink), std::make_unique<Hp2648aProtocol>());
+    return openHp2648aWithMode(std::move(sink), TerminalOpenMode::Standard);
 }

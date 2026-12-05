@@ -133,6 +133,12 @@ public:
     bool pollsNativeEvents() const override { return true; }
 
     void open(std::string &output) override { output.append(gks::hp::showGraphics); }
+
+    bool openPreserving(std::string &output) override
+    {
+        Hp262xProtocol::open(output);
+        return true;
+    }
     void close(std::string &output) override { output.append(gks::hp::hideGraphics); }
     void resynchronize(std::string &output) override { open(output); }
 
@@ -898,11 +904,25 @@ std::unique_ptr<gks::Workstation> gks::openHp2623a(const Gconn *connection)
     return openHp2623aWithSink(openTerminalByteStream(connection), format);
 }
 
+template<typename Protocol>
+static std::unique_ptr<gks::Workstation> openHp262xWithMode(
+    std::unique_ptr<gks::TerminalByteSink> sink, gks::hp2393a::StatusFormat format, gks::TerminalOpenMode mode)
+{
+    return gks::openCharacterTerminal(std::move(sink), std::make_unique<Protocol>(format),
+        Gipoint{gks::hp2623aWidth, gks::hp2623aHeight}, mode);
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2623aPreserving(const Gconn *connection)
+{
+    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
+    return openHp262xWithMode<Hp2623aProtocol>(
+        openTerminalByteStream(connection), format, TerminalOpenMode::PreservePicture);
+}
+
 std::unique_ptr<gks::Workstation> gks::openHp2623aWithSink(std::unique_ptr<TerminalByteSink> sink,
     hp2393a::StatusFormat format)
 {
-    return openCharacterTerminal(std::move(sink), std::make_unique<Hp2623aProtocol>(format),
-        Gipoint{hp2623aWidth, hp2623aHeight});
+    return openHp262xWithMode<Hp2623aProtocol>(std::move(sink), format, TerminalOpenMode::Standard);
 }
 
 Gint gks::hp2627a::realizePen(const Gcobundl &color)

@@ -115,7 +115,7 @@ TEST_P(TestRegisPreserve, opensWithoutChangingTheVisiblePictureOrItsMap)
     EXPECT_EQ((terminal_test::TerminalBytes{GetParam().startup}), startup);
 }
 
-void drawFirstRegisVector(Gint wsId)
+void drawFirstVector(Gint wsId)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     Glimit viewport{0, 96, 0, 96};
@@ -127,7 +127,7 @@ void drawFirstRegisVector(Gint wsId)
 
 TEST_P(TestRegisPreserve, addressesTheFirstVectorAtTheProfileScale)
 {
-    ASSERT_NO_FATAL_FAILURE(drawFirstRegisVector(wsId));
+    ASSERT_NO_FATAL_FAILURE(drawFirstVector(wsId));
 
     EXPECT_NE(std::string::npos, readOutput().bytes.find(GetParam().firstVector));
 }
@@ -140,7 +140,7 @@ protected:
 
 TEST_F(TestGigiPreserve, usesTheNativeFixedWhiteIndexForTheFirstVector)
 {
-    ASSERT_NO_FATAL_FAILURE(drawFirstRegisVector(wsId));
+    ASSERT_NO_FATAL_FAILURE(drawFirstVector(wsId));
 
     EXPECT_NE(std::string::npos, readOutput().bytes.find("W(I7)"));
 }
@@ -192,5 +192,29 @@ TEST_P(TestWhizzardTekPreserve, selectsAlphaWithoutResettingTheLocallySelectedTe
     const terminal_test::TerminalBytes startup = readOutput();
 
     EXPECT_EQ((terminal_test::TerminalBytes{"\x1f"}), startup);
+}
+
+class TestHpPreserve : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestHpPreserve() : TestTerminalCapture(GetParam(), true) {}
+};
+
+INSTANTIATE_TEST_SUITE_P(Monochrome, TestHpPreserve,
+    testing::Values(GWSTYPE_HP2648A, GWSTYPE_HP2393A, GWSTYPE_HP2623A));
+
+TEST_P(TestHpPreserve, enablesGraphicsWithoutClearingItsMemory)
+{
+    const terminal_test::TerminalBytes startup = readOutput();
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b*dC"}), startup);
+}
+
+TEST_P(TestHpPreserve, addressesTheFirstVectorInTheEnabledGraphicsPlane)
+{
+    ASSERT_NO_FATAL_FAILURE(drawFirstVector(wsId));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1b*pfa24,24 72,72Z"));
 }
 }

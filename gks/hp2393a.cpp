@@ -147,6 +147,13 @@ public:
             output.append("\x1b*j0E");
         }
     }
+
+    bool openPreserving(std::string &output) override
+    {
+        Hp239xProtocol::open(output);
+        return true;
+    }
+
     void clear(std::string &output) override
     {
         interruptCursorRead();
@@ -846,8 +853,9 @@ std::unique_ptr<gks::Workstation> gks::openHp2393a(const Gconn *connection)
     return openHp2393aWithSink(openTerminalByteStream(connection), format);
 }
 
-std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(
-    std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format)
+template<typename Protocol>
+static std::unique_ptr<gks::Workstation> openHp239xWithMode(
+    std::unique_ptr<gks::TerminalByteSink> sink, gks::hp2393a::StatusFormat format, gks::TerminalOpenMode mode)
 {
     if (!sink)
     {
@@ -855,8 +863,21 @@ std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(
     }
     const Gipoint raster = readRaster(*sink, format);
     const bool hasPositioningDevice = sink->supportsRead() && readStatus(*sink, 32, format) == "1";
-    return openCharacterTerminal(std::move(sink),
-        std::make_unique<Hp239xProtocol>(raster, format, hasPositioningDevice), raster);
+    return gks::openCharacterTerminal(std::move(sink),
+        std::make_unique<Protocol>(raster, format, hasPositioningDevice), raster, mode);
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2393aPreserving(const Gconn *connection)
+{
+    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
+    return openHp239xWithMode<Hp239xProtocol>(
+        openTerminalByteStream(connection), format, TerminalOpenMode::PreservePicture);
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(
+    std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format)
+{
+    return openHp239xWithMode<Hp239xProtocol>(std::move(sink), format, TerminalOpenMode::Standard);
 }
 
 namespace

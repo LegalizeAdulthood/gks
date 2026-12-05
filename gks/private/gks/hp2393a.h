@@ -38,6 +38,7 @@ std::optional<CursorStatus> decodeCursorStatus(std::string_view reply, bool with
 std::shared_ptr<const IndexedPattern> hp2393aDefaultPattern();
 void hp2393aPredefinedPattern(Gint index, Gint capacity, Gptbundl &value);
 std::unique_ptr<Workstation> openHp2393a(const Gconn *connection);
+std::unique_ptr<Workstation> openHp2393aPreserving(const Gconn *connection);
 std::unique_ptr<Workstation> openHp2393aWithSink(std::unique_ptr<TerminalByteSink> sink,
     hp2393a::StatusFormat format = {});
 }
