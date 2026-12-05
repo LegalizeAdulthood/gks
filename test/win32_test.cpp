@@ -287,6 +287,68 @@ TEST_F(TestWin32, inquiresAnArrayAcrossTheBackingBitmapEdge)
         (std::vector<Gint>{std::begin(colors), std::end(colors)}));
 }
 
+class TestWin32WissCopy : public TestWin32
+{
+protected:
+    static constexpr Gint wissId = 29;
+    static constexpr Gint segment = 17;
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestWin32::SetUp());
+        ASSERT_EQ(GERROR_NONE, gopenws(wissId, nullptr, GWSTYPE_WISS));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GSGOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gcloseseg());
+        }
+        Gwsstate state{};
+        if (ginqwsst(wissId, &state) == GERROR_NONE)
+        {
+            if (state == GACTIVE)
+            {
+                EXPECT_EQ(GERROR_NONE, gdeactivatews(wissId));
+            }
+            EXPECT_EQ(GERROR_NONE, gclosews(wissId));
+        }
+        TestWin32::TearDown();
+    }
+};
+
+TEST_F(TestWin32WissCopy, usesTheCurrentClipForThePolylineAfterACopy)
+{
+    Glimit device{0, 128, 0, 128};
+    Glimit storedClip{0, 0.5f, 0, 1};
+    Glimit currentClip{0.25f, 0.75f, 0, 1};
+    Gpoint storedLine[]{{-0.5f, 0.25f}, {1.5f, 0.25f}};
+    Gpoint nextLine[]{{-0.5f, 0.75f}, {1.5f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &device));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &storedClip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(5));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wissId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(segment));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(storedLine), storedLine));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wissId));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(2, &currentClip));
+    ASSERT_EQ(GERROR_NONE, gselntran(2));
+
+    ASSERT_EQ(GERROR_NONE, gcopysegws(wsId, segment));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(nextLine), nextLine));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    const int y = lineY - 96;
+    EXPECT_EQ(RGB(255, 255, 255), pixelAt(80, y));
+    EXPECT_EQ(RGB(0, 0, 0), pixelAt(16, y));
+    EXPECT_EQ(RGB(0, 0, 0), pixelAt(112, y));
+}
+
 TEST_F(TestWin32, updatePresentsLinePixels)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
