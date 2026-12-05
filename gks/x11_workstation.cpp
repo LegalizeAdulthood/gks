@@ -164,6 +164,29 @@ public:
     Gx11handles handles() const { return {display.get(), window}; }
     unsigned changesForTest() const { return gcChanges; }
 
+    bool drawNative(const Gx11drawing &drawing)
+    {
+        if (window == None)
+        {
+            return false;
+        }
+
+        Display *connection = display.get();
+        XGCValues values{};
+        values.graphics_exposures = False;
+        const auto freeGc = [connection](GC native) { XFreeGC(connection, native); };
+        const std::unique_ptr<_XGC, decltype(freeGc)> native{
+            XCreateGC(connection, backing, GCGraphicsExposures, &values), freeGc};
+        if (!native)
+        {
+            return false;
+        }
+
+        drawing.draw(connection, backing, native.get(), drawing.context);
+        markDrawn();
+        return true;
+    }
+
     bool open()
     {
         Display *connection = display.get();
@@ -1292,6 +1315,11 @@ Gtxfac gks::x11TextFacilities()
 Gx11handles gks::x11Handles(const Workstation &workstation)
 {
     return static_cast<const X11Workstation &>(workstation).handles();
+}
+
+bool gks::drawX11Native(Workstation &workstation, const Gx11drawing &drawing)
+{
+    return static_cast<X11Workstation &>(workstation).drawNative(drawing);
 }
 
 unsigned gks::x11GcChangesForTest(const Workstation &workstation)

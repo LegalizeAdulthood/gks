@@ -258,6 +258,65 @@ TEST_F(TestGKSOpen, rejectsX11HandleInquiryForAnotherWorkstationType)
     EXPECT_EQ(GERROR_NONE, gclosews(wsId));
 }
 
+namespace
+{
+struct NativeDot
+{
+    int x;
+    int y;
+    unsigned long color;
+};
+
+Gint drawDot(Gint wsId, NativeDot &dot)
+{
+    const Gx11drawing drawing{[](Display *display, Drawable target, GC graphics, void *context)
+        {
+            const NativeDot &value = *static_cast<const NativeDot *>(context);
+            XSetForeground(display, graphics, value.color);
+            XDrawPoint(display, target, graphics, value.x, value.y);
+        }, &dot};
+    Gescin input{};
+    input.workstation = {wsId, &drawing, sizeof(drawing)};
+    return gescape(GESC_X11_DRAW, &input, 0, nullptr, nullptr);
+}
+}
+
+TEST_F(TestX11, presentsDrawingMadeInTheNativeCallback)
+{
+    NativeDot dot{24, 32, foreground()};
+
+    const Gint status = drawDot(wsId, dot);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_TRUE(waitForPixel(dot.x, dot.y, dot.color));
+}
+
+TEST_F(TestX11, keepsGksDrawingAttributesAfterNativeDrawing)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    NativeDot dot{lineX, lineY, background()};
+    ASSERT_EQ(GERROR_NONE, drawDot(wsId, dot));
+    ASSERT_TRUE(waitForPixel(dot.x, dot.y, dot.color));
+
+    const Gint status = plotLine();
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_TRUE(waitForPixel(lineX, lineY, foreground()));
+}
+
+TEST_F(TestX11, discardsNativeDrawingWhenGksRegenerates)
+{
+    NativeDot dot{24, 32, foreground()};
+    ASSERT_EQ(GERROR_NONE, drawDot(wsId, dot));
+    ASSERT_TRUE(waitForPixel(dot.x, dot.y, dot.color));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_TRUE(waitForPixel(dot.x, dot.y, background()));
+}
+
 TEST_F(TestX11, reusesGcAttributesAcrossPresentedDashedLines)
 {
     std::unique_ptr<gks::Workstation> target = gks::openX11(nullptr);

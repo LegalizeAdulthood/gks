@@ -13,6 +13,10 @@
 #error The umbrella header must include gks/x11.h when enabled
 #endif
 
+#if defined(GKS_X11) != defined(GESC_X11_DRAW)
+#error Xlib drawing must only be declared when X11 is enabled
+#endif
+
 #if defined(GKS_X11) != defined(GESC_X11_INQUIRE_HANDLES)
 #error The X11 inquiry must only be declared when X11 is enabled
 #endif

@@ -14,5 +14,6 @@ void x11PredefinedPattern(Gint index, Gint buffSize, Gptbundl &value);
 Gtxfac x11TextFacilities();
 std::unique_ptr<Workstation> openX11(const Gconn *connection);
 Gx11handles x11Handles(const Workstation &workstation);
+bool drawX11Native(Workstation &workstation, const Gx11drawing &drawing);
 unsigned x11GcChangesForTest(const Workstation &workstation);
 }

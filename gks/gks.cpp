@@ -1554,6 +1554,25 @@ Gint gerrorlog(Gint errNum, Gint funcName, Gfile *errFile)
 static GError exchangeIbm7371Pen(const Gibm7371penexchange &exchange);
 
 #if defined(GKS_X11) || defined(GKS_WIN32)
+namespace
+{
+Gint presentPendingOutput(GWSState &state, GFunction function);
+}
+
+static GError findEscapeWorkstation(Gint wsId, Gwstype type, GWSState *&workstation)
+{
+    if (wsId < 1)
+    {
+        return GERROR_INVALID_WSID;
+    }
+    workstation = findWorkstation(wsId);
+    if (!workstation)
+    {
+        return GERROR_WS_NOT_OPEN;
+    }
+    return workstation->type == type ? GERROR_NONE : GERROR_ESCAPE_NOT_SUPPORTED;
+}
+
 template<typename Record>
 static Gint inquireWindowHandles(const Gescin *input, Gint capacity, Gescout *output,
     Gint *outputSize, Gwstype type, Record (*readHandles)(const gks::Workstation &workstation))
@@ -1563,25 +1582,53 @@ static Gint inquireWindowHandles(const Gescin *input, Gint capacity, Gescout *ou
     {
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
     }
-    if (input->workstation.wsId < 1)
+    GWSState *workstation = nullptr;
+    const GError status = findEscapeWorkstation(input->workstation.wsId, type, workstation);
+    if (status != GERROR_NONE)
     {
-        return reportError(GERROR_INVALID_WSID, GFN_ESCAPE, g_errFile);
-    }
-
-    const GWSState *workstation = findWorkstation(input->workstation.wsId);
-    if (!workstation)
-    {
-        return reportError(GERROR_WS_NOT_OPEN, GFN_ESCAPE, g_errFile);
-    }
-    if (workstation->type != type)
-    {
-        return reportError(GERROR_ESCAPE_NOT_SUPPORTED, GFN_ESCAPE, g_errFile);
+        return reportError(status, GFN_ESCAPE, g_errFile);
     }
 
     *static_cast<Record *>(output->extension) = readHandles(*workstation->backend);
     if (outputSize)
     {
         *outputSize = sizeof(Record);
+    }
+    return GERROR_NONE;
+}
+
+template<typename Drawing>
+static Gint drawOnWindow(const Gescin *input, Gint *outputSize, Gwstype type,
+    bool (*draw)(gks::Workstation &workstation, const Drawing &drawing))
+{
+    if (!input || !input->workstation.data || input->workstation.size != sizeof(Drawing))
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    const Drawing &drawing = *static_cast<const Drawing *>(input->workstation.data);
+    if (!drawing.draw)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+
+    GWSState *workstation = nullptr;
+    const GError status = findEscapeWorkstation(input->workstation.wsId, type, workstation);
+    if (status != GERROR_NONE)
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+    const Gint pending = presentPendingOutput(*workstation, GFN_ESCAPE);
+    if (pending != GERROR_NONE)
+    {
+        return pending;
+    }
+    if (!draw(*workstation->backend, drawing) || !workstation->backend->update())
+    {
+        return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_ESCAPE, g_errFile);
+    }
+    if (outputSize)
+    {
+        *outputSize = 0;
     }
     return GERROR_NONE;
 }
@@ -1613,6 +1660,10 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     {
         return inquireWindowHandles(
             inData, bufSize, outData, escOutSize, GWSTYPE_X11, gks::x11Handles);
+    }
+    if (function == GESC_X11_DRAW)
+    {
+        return drawOnWindow(inData, escOutSize, GWSTYPE_X11, gks::drawX11Native);
     }
 #endif
 #if defined(GKS_WIN32)
