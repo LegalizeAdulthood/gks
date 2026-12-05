@@ -1561,7 +1561,7 @@ Gint presentPendingOutput(GWSState &state, GFunction function);
 
 static GError findEscapeWorkstation(Gint wsId, Gwstype type, GWSState *&workstation)
 {
-    if (wsId < 1)
+    if (wsId < 0)
     {
         return GERROR_INVALID_WSID;
     }
@@ -1671,6 +1671,10 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     {
         return inquireWindowHandles(
             inData, bufSize, outData, escOutSize, GWSTYPE_WIN32, gks::win32Window);
+    }
+    if (function == GESC_WIN32_DRAW)
+    {
+        return drawOnWindow(inData, escOutSize, GWSTYPE_WIN32, gks::drawWin32Native);
     }
 #endif
     if (function == GESC_IBM7371_EXCHANGE_PEN)

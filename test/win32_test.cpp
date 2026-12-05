@@ -102,6 +102,20 @@ TEST_F(TestWin32, rejectsWindowInquiryAfterClosingTheWorkstation)
     EXPECT_EQ(GERROR_WS_NOT_OPEN, status);
 }
 
+TEST_F(TestGKSOpen, inquiresTheWindowOfWorkstationZero)
+{
+    constexpr Gint wsId = 0;
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, nullptr, GWSTYPE_WIN32));
+    Gwin32window result{};
+
+    const Gint status = inquireWin32Window(wsId, result);
+
+    EXPECT_EQ(GERROR_NONE, status);
+    EXPECT_NE(nullptr, result.window);
+
+    EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+}
+
 TEST_F(TestGKSOpen, rejectsWin32WindowInquiryForAnotherWorkstationType)
 {
     constexpr Gint wsId = 17;
@@ -113,6 +127,61 @@ TEST_F(TestGKSOpen, rejectsWin32WindowInquiryForAnotherWorkstationType)
     EXPECT_EQ(GERROR_ESCAPE_NOT_SUPPORTED, status);
 
     EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+}
+
+namespace
+{
+Gint drawWin32(Gint wsId, const Gwin32drawing &drawing)
+{
+    Gescin input{};
+    input.workstation = {wsId, &drawing, sizeof(drawing)};
+    return gescape(GESC_WIN32_DRAW, &input, 0, nullptr, nullptr);
+}
+
+const Gwin32drawing redDot{
+    [](HDC device, [[maybe_unused]] void *context)
+    {
+        EXPECT_TRUE(SetPixelV(device, 24, 32, RGB(255, 0, 0)));
+    }, nullptr};
+}
+
+TEST_F(TestWin32, presentsDrawingMadeInTheNativeCallback)
+{
+    const Gint status = drawWin32(wsId, redDot);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(RGB(255, 0, 0), pixelAt(24, 32));
+}
+
+TEST_F(TestWin32, restoresGdiCoordinatesAfterNativeDrawing)
+{
+    const Gwin32drawing drawing{[](HDC device, [[maybe_unused]] void *context)
+        {
+            EXPECT_TRUE(SetViewportOrgEx(device, 12, -24, nullptr));
+        }, nullptr};
+    ASSERT_EQ(GERROR_NONE, drawWin32(wsId, drawing));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+
+    const Gint status = plotLine();
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(RGB(255, 255, 255), pixelAt(lineX, lineY));
+}
+
+TEST_F(TestWin32, discardsNativeDrawingWhenGksRegenerates)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ASSERT_EQ(GERROR_NONE, drawWin32(wsId, redDot));
+    ASSERT_EQ(RGB(255, 0, 0), pixelAt(24, 32));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    Glimit viewport{0, 200, 0, 200};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(RGB(0, 0, 0), pixelAt(24, 32));
 }
 
 TEST_F(TestWin32, reusesDcAttributesForRepeatedPatternFill)

@@ -307,9 +307,14 @@ TEST_F(TestX11, keepsGksDrawingAttributesAfterNativeDrawing)
 
 TEST_F(TestX11, discardsNativeDrawingWhenGksRegenerates)
 {
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, plotLine());
     NativeDot dot{24, 32, foreground()};
     ASSERT_EQ(GERROR_NONE, drawDot(wsId, dot));
     ASSERT_TRUE(waitForPixel(dot.x, dot.y, dot.color));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    Glimit viewport{0, 200, 0, 200};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
 
     const Gint status = gupdatews(wsId, GPERFORM);
 

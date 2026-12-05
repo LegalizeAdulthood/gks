@@ -215,6 +215,31 @@ public:
     unsigned dcChangesForTest() const { return attributes.changes; }
     unsigned brushSelectionsForTest() const { return brushSelections; }
 
+    bool drawNative(const Gwin32drawing &drawing)
+    {
+        if (!window || !backing)
+        {
+            return false;
+        }
+        const int saved = SaveDC(backing);
+        if (saved == 0)
+        {
+            return false;
+        }
+        const bool ready = SelectClipRgn(backing, nullptr) != ERROR;
+        if (ready)
+        {
+            drawing.draw(backing, drawing.context);
+        }
+        if (!RestoreDC(backing, saved) || !ready)
+        {
+            return false;
+        }
+
+        markDrawn();
+        return true;
+    }
+
     bool open()
     {
         HINSTANCE instance = GetModuleHandleW(nullptr);
@@ -1282,6 +1307,11 @@ private:
 Gwin32window gks::win32Window(const Workstation &workstation)
 {
     return static_cast<const Win32Workstation &>(workstation).windowHandle();
+}
+
+bool gks::drawWin32Native(Workstation &workstation, const Gwin32drawing &drawing)
+{
+    return static_cast<Win32Workstation &>(workstation).drawNative(drawing);
 }
 
 unsigned gks::win32PenSelectionsForTest(void *window)
