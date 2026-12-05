@@ -1,5 +1,7 @@
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
+#include <gks/tek4205.h>
+#include <gks/tek4207.h>
 #include <gks/tek_coordinates.h>
 
 #include <terminal_capture.h>
@@ -15,6 +17,12 @@ struct ColorProfile
     Gipoint raster;
 };
 
+void PrintTo(const ColorProfile &profile, std::ostream *output)
+{
+    *output << "workstation " << profile.type << " (" << profile.raster.x
+        << " by " << profile.raster.y << ')';
+}
+
 class TestTekColorPreserve : public terminal_test::TestTerminalCapture,
     public testing::WithParamInterface<ColorProfile>
 {
@@ -25,6 +33,12 @@ protected:
 INSTANTIATE_TEST_SUITE_P(Tek410x, TestTekColorPreserve, testing::Values(
     ColorProfile{GWSTYPE_TEK4105, {gks::tek4105Width, gks::tek4105Height}},
     ColorProfile{GWSTYPE_TEK4107, {gks::tek4107Width, gks::tek4107Height}}));
+
+INSTANTIATE_TEST_SUITE_P(Tek420x, TestTekColorPreserve, testing::Values(
+    ColorProfile{GWSTYPE_TEK4205, {gks::tek4205Width, gks::tek4205Height}},
+    ColorProfile{GWSTYPE_TEK4207, {gks::tek4207Width, gks::tek4207Height}},
+    ColorProfile{GWSTYPE_TEK4208, {gks::tek4207Width, gks::tek4207Height}},
+    ColorProfile{GWSTYPE_TEK4209, {gks::tek4207Width, gks::tek4207Height}}));
 
 TEST_P(TestTekColorPreserve, entersTekModeWithoutResettingThePicture)
 {
@@ -46,5 +60,15 @@ TEST_P(TestTekColorPreserve, addressesTheFirstVectorAtTheProfileScale)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
 
     EXPECT_NE(std::string::npos, readOutput().bytes.find(move));
+}
+
+TEST_P(TestTekColorPreserve, reportsAnInheritedPixelAsUnknownWithoutNativeReadback)
+{
+    const Gpoint point{0.5f, 0.5f};
+    Gint color = -1;
+
+    const Gint status = ginqpixel(wsId, &point, &color);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
 }
 }

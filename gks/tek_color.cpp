@@ -1034,6 +1034,10 @@ std::unique_ptr<gks::Workstation> gks::openTekColorPreserving(const Gconn *conne
     {
     case GWSTYPE_TEK4105: profile = &tek4105; break;
     case GWSTYPE_TEK4107: profile = &tek4107; break;
+    case GWSTYPE_TEK4205: profile = &tek4205; break;
+    case GWSTYPE_TEK4207:
+    case GWSTYPE_TEK4208:
+    case GWSTYPE_TEK4209: profile = &tek4207; break;
     default: return {};
     }
     return openTekColor(openTerminalByteStream(connection), *profile, TerminalOpenMode::PreservePicture);
