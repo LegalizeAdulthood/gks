@@ -315,6 +315,20 @@ TEST_F(TestPdf, translatesThePictureToTheRequestedPlacement)
     EXPECT_NE(std::string::npos, capture().find("1 0 0 1 32 48 cm\n"));
 }
 
+TEST_F(TestPdf, leavesTheBackgroundUnpaintedWhenRequested)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setBackground(wsId, GPAGE_BACKGROUND_NONE));
+    Gcobundl color{1, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &color));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line(Gpoint{0.25f, 0.25f}, Gpoint{0.75f, 0.75f}));
+
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_EQ(std::string::npos, capture().find("1 0 0 rg\n"));
+}
+
 TEST_F(TestPdf, usesTheLandscapeMediaBox)
 {
     ASSERT_NO_FATAL_FAILURE(open("landscape:"));

@@ -1576,6 +1576,21 @@ static const Record *escapePayload(const Gescin *input)
         ? static_cast<const Record *>(input->workstation.data) : nullptr;
 }
 
+static GError findEmptyFilePicture(Gint wsId, GWSState *&workstation)
+{
+    const GError status = findEscapeWorkstation(wsId, workstation);
+    if (status != GERROR_NONE)
+    {
+        return status;
+    }
+    if (workstation->type != GWSTYPE_POSTSCRIPT && workstation->type != GWSTYPE_EPS
+        && workstation->type != GWSTYPE_PDF)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+    return workstation->primitives.empty() ? GERROR_NONE : GERROR_INVALID_ESCAPE_DATA;
+}
+
 template<typename Payload>
 using FileGeometrySetter = std::optional<Glimit> (*)(gks::Workstation &workstation,
     const Payload &value, const Glimit *viewport);
@@ -1590,19 +1605,10 @@ static Gint setFileGeometry(const Gescin *input, Gint *outputSize,
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
     }
     GWSState *workstation = nullptr;
-    const GError status = findEscapeWorkstation(input->workstation.wsId, workstation);
+    const GError status = findEmptyFilePicture(input->workstation.wsId, workstation);
     if (status != GERROR_NONE)
     {
         return reportError(status, GFN_ESCAPE, g_errFile);
-    }
-    if (workstation->type != GWSTYPE_POSTSCRIPT && workstation->type != GWSTYPE_EPS
-        && workstation->type != GWSTYPE_PDF)
-    {
-        return reportError(GERROR_ESCAPE_NOT_SUPPORTED, GFN_ESCAPE, g_errFile);
-    }
-    if (!workstation->primitives.empty())
-    {
-        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
     }
 
     const Glimit *viewport =
@@ -1620,6 +1626,34 @@ static Gint setFileGeometry(const Gescin *input, Gint *outputSize,
         workstation->transform.request.v = *drawable;
     }
     commitWorkstationTransform(*workstation);
+    if (outputSize)
+    {
+        *outputSize = 0;
+    }
+    return GERROR_NONE;
+}
+
+static Gint setFileBackground(const Gescin *input, Gint *outputSize)
+{
+    const Gpagebackground *background = escapePayload<Gpagebackground>(input);
+    if (!background || *background < GPAGE_BACKGROUND_AUTO || *background > GPAGE_BACKGROUND_FULL)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    GWSState *workstation = nullptr;
+    const GError status = findEmptyFilePicture(input->workstation.wsId, workstation);
+    if (status != GERROR_NONE)
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+
+    const bool accepted = workstation->type == GWSTYPE_PDF
+        ? gks::setPdfBackground(*workstation->backend, *background)
+        : gks::setPostScriptBackground(*workstation->backend, *background);
+    if (!accepted)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
     if (outputSize)
     {
         *outputSize = 0;
@@ -1746,6 +1780,10 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     {
         return setFileGeometry(
             inData, escOutSize, gks::setPostScriptPlacement, gks::setPdfPlacement);
+    }
+    if (function == GESC_SET_PAGE_BACKGROUND)
+    {
+        return setFileBackground(inData, escOutSize);
     }
     if (function == GESC_IBM7371_EXCHANGE_PEN)
     {

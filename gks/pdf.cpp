@@ -231,6 +231,16 @@ public:
         return applyGeometry(changed, viewport);
     }
 
+    bool setBackground(Gpagebackground background)
+    {
+        if (activeClip || !writer.good())
+        {
+            return false;
+        }
+        backgroundPolicy = background;
+        return true;
+    }
+
     std::optional<Glimit> applyGeometry(const gks::FilePageGeometry &changed, const Glimit *viewport)
     {
         if (activeClip || !writer.good() || !changed.valid(viewport))
@@ -585,10 +595,10 @@ private:
         else
         {
             const Gcobundl background = realizedColor(0);
-            if (background.red != 1 || background.green != 1 || background.blue != 1)
+            if (const std::optional<Glimit> area = geometry.backgroundBounds(backgroundPolicy, background))
             {
                 emitColor(content, background, false);
-                writeRectangle(content, canvasBounds());
+                writeRectangle(content, *area);
                 content << " f\n";
             }
         }
@@ -786,6 +796,7 @@ private:
     std::optional<Gcobundl> fillColor;
     std::vector<Gcobundl> palette;
     gks::FilePageGeometry geometry;
+    Gpagebackground backgroundPolicy = GPAGE_BACKGROUND_AUTO;
     bool grayscale;
     bool usesCourier = false;
     bool activeFont = false;
@@ -814,6 +825,12 @@ std::optional<Glimit> gks::setPdfPlacement(
 {
     PdfWorkstation *target = dynamic_cast<PdfWorkstation *>(&workstation);
     return target ? target->setPlacement(placement, viewport) : std::nullopt;
+}
+
+bool gks::setPdfBackground(Workstation &workstation, Gpagebackground background)
+{
+    PdfWorkstation *target = dynamic_cast<PdfWorkstation *>(&workstation);
+    return target && target->setBackground(background);
 }
 
 std::unique_ptr<gks::Workstation> gks::openPdf(const Gconn *connection)

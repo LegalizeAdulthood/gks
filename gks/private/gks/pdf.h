@@ -12,6 +12,7 @@ std::optional<Glimit> setPdfOrientation(Workstation &workstation,
     const Gpageorientation &orientation, const Glimit *viewport);
 std::optional<Glimit> setPdfPlacement(Workstation &workstation,
     const Gpageplacement &placement, const Glimit *viewport);
+bool setPdfBackground(Workstation &workstation, Gpagebackground background);
 std::unique_ptr<Workstation> openPdf(const Gconn *connection);
 std::unique_ptr<Workstation> openPdfOutput(std::unique_ptr<FileOutput> output,
     bool landscape = false, bool grayscale = false, bool compression = false);

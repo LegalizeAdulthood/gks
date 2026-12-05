@@ -35,6 +35,11 @@ inline Gint setPlacement(Gint wsId, const Gpageplacement &placement)
     return fileEscape(wsId, GESC_SET_PAGE_PLACEMENT, placement);
 }
 
+inline Gint setBackground(Gint wsId, Gpagebackground background)
+{
+    return fileEscape(wsId, GESC_SET_PAGE_BACKGROUND, background);
+}
+
 class OutputState : public std::streambuf
 {
 public:

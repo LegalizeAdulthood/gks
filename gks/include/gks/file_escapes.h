@@ -22,4 +22,14 @@ typedef struct Gpageplacement
     Gfloat height;
 } Gpageplacement;
 
+// Select background coverage for the next drawing on the pending page.
+// Painted backgrounds use the realized representation of color index zero.
+#define GESC_SET_PAGE_BACKGROUND (-9)
+#define GPAGE_BACKGROUND_AUTO 0
+#define GPAGE_BACKGROUND_NONE 1
+#define GPAGE_BACKGROUND_DRAWABLE 2
+#define GPAGE_BACKGROUND_FULL 3
+
+typedef Gint Gpagebackground;
+
 #endif

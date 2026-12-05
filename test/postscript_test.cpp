@@ -290,6 +290,21 @@ TEST_F(TestPostScript, usesThePlacedDrawableAreaWhenReplaying)
     EXPECT_NE(std::string::npos, capture().find("0 0 64 64 rectclip\n"));
 }
 
+TEST_F(TestPostScript, paintsTheFullMediaWithTheRealizedBackground)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setBackground(wsId, GPAGE_BACKGROUND_FULL));
+    Gcobundl color{0.25f, 0.5f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &color));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_NE(std::string::npos,
+        capture().find("0.25 0.5 0.75 setrgbcolor\n-18 -18 612 792 rectfill\n"));
+}
+
 TEST_F(TestPostScript, setsTheLandscapePageSize)
 {
     ASSERT_NO_FATAL_FAILURE(open("landscape:"));

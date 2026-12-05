@@ -351,6 +351,16 @@ public:
         return applyGeometry(changed, viewport);
     }
 
+    bool setBackground(Gpagebackground background)
+    {
+        if (failed || pageBounds)
+        {
+            return false;
+        }
+        backgroundPolicy = background;
+        return true;
+    }
+
     std::optional<Glimit> applyGeometry(const gks::FilePageGeometry &changed, const Glimit *viewport)
     {
         if (failed || pageBounds || !changed.valid(viewport))
@@ -758,10 +768,10 @@ private:
         }
     }
 
-    void writeBackground(std::ostream &out) const
+    static void writeBackground(std::ostream &out, const Glimit &bounds)
     {
-        const Glimit bounds = canvasBounds();
-        out << "0 0 " << bounds.xmax << ' ' << bounds.ymax << " rectfill\n";
+        out << bounds.xmin << ' ' << bounds.ymin << ' ' << bounds.xmax - bounds.xmin
+            << ' ' << bounds.ymax - bounds.ymin << " rectfill\n";
     }
 
     bool includeGlyphs(std::string_view text, const NativeText &layout, const Gtran &transform)
@@ -788,10 +798,10 @@ private:
         if (!pageBounds)
         {
             const Gcobundl color = realizedColor(0);
-            if (color.red != 1 || color.green != 1 || color.blue != 1)
+            if (const std::optional<Glimit> background = geometry.backgroundBounds(backgroundPolicy, color))
             {
-                epsBackground = color;
-                include(pageBounds, canvasBounds());
+                epsBackground = PaintedBackground{color, *background};
+                include(pageBounds, *background);
             }
         }
         include(pageBounds, *bounds);
@@ -812,11 +822,11 @@ private:
     void paintBackground()
     {
         const Gcobundl color = realizedColor(0);
-        if (color.red != 1 || color.green != 1 || color.blue != 1)
+        if (const std::optional<Glimit> background = geometry.backgroundBounds(backgroundPolicy, color))
         {
-            include(pageBounds, canvasBounds());
+            include(pageBounds, *background);
             selectColor(0);
-            writeBackground(body);
+            writeBackground(body, *background);
         }
     }
 
@@ -936,8 +946,8 @@ private:
                 }
                 if (epsBackground)
                 {
-                    writeColor(stream, *epsBackground);
-                    writeBackground(stream);
+                    writeColor(stream, epsBackground->color);
+                    writeBackground(stream, epsBackground->bounds);
                 }
                 writeDrawing(stream);
                 stream << "grestore\n";
@@ -1017,12 +1027,18 @@ private:
     std::optional<Glimit> activeClip;
     std::optional<Glimit> pageBounds;
     std::optional<Glimit> documentBounds;
-    std::optional<Gcobundl> epsBackground;
+    struct PaintedBackground
+    {
+        Gcobundl color;
+        Glimit bounds;
+    };
+    std::optional<PaintedBackground> epsBackground;
     std::optional<Gcobundl> activeColor;
     std::optional<Gfloat> activeWidth;
     std::optional<Gint> activeLine;
     std::vector<Gcobundl> palette;
     gks::FilePageGeometry geometry;
+    Gpagebackground backgroundPolicy = GPAGE_BACKGROUND_AUTO;
     unsigned pages = 0;
     bool grayscale;
     bool encapsulated;
@@ -1051,6 +1067,12 @@ std::optional<Glimit> gks::setPostScriptPlacement(
 {
     PostScriptWorkstation *target = dynamic_cast<PostScriptWorkstation *>(&workstation);
     return target ? target->setPlacement(placement, viewport) : std::nullopt;
+}
+
+bool gks::setPostScriptBackground(Workstation &workstation, Gpagebackground background)
+{
+    PostScriptWorkstation *target = dynamic_cast<PostScriptWorkstation *>(&workstation);
+    return target && target->setBackground(background);
 }
 
 const gks::IndexedPattern &gks::fileDefaultPattern()

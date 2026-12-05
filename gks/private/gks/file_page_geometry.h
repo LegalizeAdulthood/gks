@@ -35,6 +35,22 @@ struct FilePageGeometry
         return {0, size.width - 2 * margin, 0, size.height - 2 * margin};
     }
 
+    std::optional<Glimit> backgroundBounds(Gpagebackground policy, const Gcobundl &color) const
+    {
+        if (policy == GPAGE_BACKGROUND_NONE || (policy == GPAGE_BACKGROUND_AUTO
+                && color.red == 1 && color.green == 1 && color.blue == 1))
+        {
+            return std::nullopt;
+        }
+        if (policy == GPAGE_BACKGROUND_FULL)
+        {
+            const Gpoint offset = origin();
+            const Gpagesize size = orientedMedia();
+            return Glimit{-offset.x, size.width - offset.x, -offset.y, size.height - offset.y};
+        }
+        return drawable();
+    }
+
     Gipoint rasterSize() const
     {
         const Glimit bounds = drawable();
