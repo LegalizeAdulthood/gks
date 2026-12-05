@@ -1,6 +1,7 @@
 #if !defined(GKS_H)
 #define GKS_H
 
+#include <gks/config.h>
 #include <stdio.h>
 
 #if defined(__cplusplus)
@@ -1006,6 +1007,13 @@ Gint gtext(Gpoint *start, const Gchar *text);
 
 #if defined(__cplusplus)
 }
+#endif
+
+#if defined(GKS_X11)
+#include <gks/x11.h>
+#endif
+#if defined(GKS_WIN32)
+#include <gks/win32.h>
 #endif
 
 #endif

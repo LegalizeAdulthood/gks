@@ -1,0 +1,7 @@
+#if !defined(GKS_CONFIG_H)
+#define GKS_CONFIG_H
+
+#cmakedefine GKS_X11
+#cmakedefine GKS_WIN32
+
+#endif

@@ -85,7 +85,11 @@ add_library(gks
     private/gks/text.h
     private/gks/workstation.h
     ../doc/Level_ma.md)
-target_include_directories(gks PUBLIC include PRIVATE private)
+set(GKS_X11 ${GKS_ENABLE_X11})
+set(GKS_WIN32 ${GKS_ENABLE_WIN32})
+configure_file(include/gks/config.h.in generated/gks/config.h @ONLY NEWLINE_STYLE CRLF)
+target_include_directories(gks PUBLIC include "${CMAKE_CURRENT_BINARY_DIR}/generated"
+    PRIVATE private)
 target_folder(gks "Libraries")
 
 
