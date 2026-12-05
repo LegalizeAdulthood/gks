@@ -865,9 +865,17 @@ std::unique_ptr<gks::Workstation> gks::openVT125(const Gconn *connection)
     return openVT125WithSink(openTerminalByteStream(connection));
 }
 
-std::unique_ptr<gks::Workstation> gks::openVT125Preserving(const Gconn *connection)
+std::unique_ptr<gks::Workstation> gks::openRegisPreserving(const Gconn *connection, Gwstype type)
 {
-    return openRegisWithMode(openTerminalByteStream(connection), vt125, TerminalOpenMode::PreservePicture);
+    const RegisProfile *profile = nullptr;
+    switch (type)
+    {
+    case GWSTYPE_VT125: profile = &vt125; break;
+    case GWSTYPE_VT240: profile = &vt240; break;
+    case GWSTYPE_VT241: profile = &vt241; break;
+    default: return {};
+    }
+    return openRegisWithMode(openTerminalByteStream(connection), *profile, TerminalOpenMode::PreservePicture);
 }
 
 std::unique_ptr<gks::Workstation> gks::openVT125WithSink(

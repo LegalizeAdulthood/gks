@@ -53,6 +53,6 @@ Gint vt125Intensity(const Gcobundl &color);
 Gcobundl realizeVT125Color(const Gcobundl &color);
 Gcobundl realizeVT240Color(const Gcobundl &color);
 std::unique_ptr<Workstation> openVT125(const Gconn *connection);
-std::unique_ptr<Workstation> openVT125Preserving(const Gconn *connection);
+std::unique_ptr<Workstation> openRegisPreserving(const Gconn *connection, Gwstype type);
 std::unique_ptr<Workstation> openVT125WithSink(std::unique_ptr<TerminalByteSink> sink);
 }

@@ -71,4 +71,49 @@ TEST_P(TestTekColorPreserve, reportsAnInheritedPixelAsUnknownWithoutNativeReadba
 
     EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
 }
+
+struct RegisPreserveProfile
+{
+    Gwstype type;
+    const char *startup;
+    const char *firstVector;
+};
+
+void PrintTo(const RegisPreserveProfile &profile, std::ostream *output)
+{
+    *output << "workstation " << profile.type;
+}
+
+class TestRegisPreserve : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<RegisPreserveProfile>
+{
+protected:
+    TestRegisPreserve() : TestTerminalCapture(GetParam().type, true) {}
+};
+
+INSTANTIATE_TEST_SUITE_P(Vt24x, TestRegisPreserve, testing::Values(
+    RegisPreserveProfile{GWSTYPE_VT240, "\x1bP1pS(A[0,0][799,479])W(R)\x1b\\",
+        "P[24,430]V[72,334]"},
+    RegisPreserveProfile{GWSTYPE_VT241, "\x1bP1pS(A[0,0][799,479])W(R)\x1b\\",
+        "P[24,430]V[72,334]"}));
+
+TEST_P(TestRegisPreserve, opensWithoutChangingTheVisiblePictureOrItsMap)
+{
+    const terminal_test::TerminalBytes startup = readOutput();
+
+    EXPECT_EQ((terminal_test::TerminalBytes{GetParam().startup}), startup);
+}
+
+TEST_P(TestRegisPreserve, addressesTheFirstVectorAtTheProfileScale)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit viewport{0, 96, 0, 96};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(GetParam().firstVector));
+}
 }
