@@ -471,11 +471,18 @@ public:
         }
     }
 
+    bool openPreserving(std::string &output) override
+    {
+        preserving = true;
+        return Hp239xProtocol::openPreserving(output);
+    }
+
     void setColor(Gint index, const Gcobundl &color, std::string &output) override
     {
         if (index >= 0 && static_cast<std::size_t>(index) < palette.size())
         {
             desiredPalette[index] = color;
+            paletteOverrides[index] = true;
             appendPaletteEntry(index, hp2397aColorLevels(color), output);
         }
     }
@@ -499,10 +506,16 @@ public:
     void resynchronize(std::string &output) override
     {
         Hp239xProtocol::open(output);
-        output.append("\x1b*v0P");
+        if (!preserving)
+        {
+            output.append("\x1b*v0P");
+        }
         for (std::size_t index = 0; index < palette.size(); ++index)
         {
-            appendPaletteEntry(index, hp2397aColorLevels(desiredPalette[index]), output);
+            if (!preserving || paletteOverrides[index])
+            {
+                appendPaletteEntry(index, hp2397aColorLevels(desiredPalette[index]), output);
+            }
         }
     }
 
@@ -638,6 +651,8 @@ private:
         }
     }
 
+    bool preserving = false;
+    std::array<bool, gks::hp2397aColors.size()> paletteOverrides{};
     std::array<Gcobundl, gks::hp2397aColors.size()> desiredPalette = gks::hp2397aColors;
     std::array<gks::TerminalAttribute<ColorLevels>, gks::hp2397aColors.size()> palette;
 };
@@ -993,15 +1008,15 @@ std::unique_ptr<gks::Workstation> gks::openHp2397a(const Gconn *connection)
     return openHp2397aWithSink(openTerminalByteStream(connection), format);
 }
 
+std::unique_ptr<gks::Workstation> gks::openHp2397aPreserving(const Gconn *connection)
+{
+    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
+    return openHp239xWithMode<Hp2397aProtocol>(
+        openTerminalByteStream(connection), format, TerminalOpenMode::PreservePicture);
+}
+
 std::unique_ptr<gks::Workstation> gks::openHp2397aWithSink(
     std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format)
 {
-    if (!sink)
-    {
-        return nullptr;
-    }
-    const Gipoint raster = readRaster(*sink, format);
-    const bool hasPositioningDevice = sink->supportsRead() && readStatus(*sink, 32, format) == "1";
-    return openCharacterTerminal(std::move(sink),
-        std::make_unique<Hp2397aProtocol>(raster, format, hasPositioningDevice), raster);
+    return openHp239xWithMode<Hp2397aProtocol>(std::move(sink), format, TerminalOpenMode::Standard);
 }

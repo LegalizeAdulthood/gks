@@ -971,9 +971,15 @@ std::unique_ptr<gks::Workstation> gks::openHp2627a(const Gconn *connection)
     return openHp2627aWithSink(openTerminalByteStream(connection), format);
 }
 
+std::unique_ptr<gks::Workstation> gks::openHp2627aPreserving(const Gconn *connection)
+{
+    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
+    return openHp262xWithMode<Hp2627aProtocol>(
+        openTerminalByteStream(connection), format, TerminalOpenMode::PreservePicture);
+}
+
 std::unique_ptr<gks::Workstation> gks::openHp2627aWithSink(
     std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format)
 {
-    return openCharacterTerminal(std::move(sink), std::make_unique<Hp2627aProtocol>(format),
-        Gipoint{hp2623aWidth, hp2623aHeight});
+    return openHp262xWithMode<Hp2627aProtocol>(std::move(sink), format, TerminalOpenMode::Standard);
 }

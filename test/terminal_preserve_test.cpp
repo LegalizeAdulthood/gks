@@ -204,6 +204,33 @@ protected:
 INSTANTIATE_TEST_SUITE_P(Monochrome, TestHpPreserve,
     testing::Values(GWSTYPE_HP2648A, GWSTYPE_HP2393A, GWSTYPE_HP2623A));
 
+INSTANTIATE_TEST_SUITE_P(Color, TestHpPreserve,
+    testing::Values(GWSTYPE_HP2397A, GWSTYPE_HP2627A));
+
+class TestHpColorPreserve : public TestHpPreserve
+{};
+
+INSTANTIATE_TEST_SUITE_P(Color, TestHpColorPreserve,
+    testing::Values(GWSTYPE_HP2397A, GWSTYPE_HP2627A));
+
+TEST_P(TestHpColorPreserve, selectsTheFirstRequestedPen)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(3));
+
+    ASSERT_NO_FATAL_FAILURE(drawFirstVector(wsId));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("2a3x1B"));
+}
+
+TEST_P(TestHpColorPreserve, sendsAnEraseForAnExplicitClear)
+{
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    const char *erase = GetParam() == GWSTYPE_HP2627A ? "\x1b*e0B" : "\x1b*dA";
+    const terminal_test::TerminalBytes cleared = readOutput();
+
+    EXPECT_NE(std::string::npos, cleared.bytes.find(erase));
+}
+
 TEST_P(TestHpPreserve, enablesGraphicsWithoutClearingItsMemory)
 {
     const terminal_test::TerminalBytes startup = readOutput();
