@@ -2,6 +2,7 @@
 
 #include <gks/file_escapes.h>
 #include <gks/file_output.h>
+#include <gks/file_stroke_style.h>
 #include <gks/workstation.h>
 
 #include <array>
@@ -22,7 +23,7 @@ std::optional<Glimit> setPostScriptOrientation(Workstation &workstation,
 std::optional<Glimit> setPostScriptPlacement(Workstation &workstation,
     const Gpageplacement &placement, const Glimit *viewport);
 bool setPostScriptBackground(Workstation &workstation, Gpagebackground background);
-void selectPostScriptLineCap(Workstation &workstation, Gfilelinecap cap);
+void selectPostScriptStrokeStyle(Workstation &workstation, const FileStrokeStyle &style);
 
 inline constexpr Gint postScriptMargin = 18;
 inline constexpr Gint letterWidth = 612;

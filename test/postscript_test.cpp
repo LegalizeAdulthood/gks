@@ -136,6 +136,35 @@ TEST_F(TestPostScript, replaysTheCapSelectedWhenTheLineWasSubmitted)
     EXPECT_EQ(0, count(capture(), "2 setlinecap\n"));
 }
 
+TEST_F(TestPostScript, retainsTheMiterSettingsOfAnAlreadySubmittedPath)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    ASSERT_EQ(GERROR_NONE, postscript_test::setLineJoin(wsId, GFILE_JOIN_MITER));
+    ASSERT_EQ(GERROR_NONE, postscript_test::setMiterLimit(wsId, 3));
+    Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.5f}, {0.25f, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(3, points));
+    ASSERT_EQ(GERROR_NONE, postscript_test::setLineJoin(wsId, GFILE_JOIN_BEVEL));
+    ASSERT_EQ(GERROR_NONE, postscript_test::setMiterLimit(wsId, 2));
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_EQ(1, count(capture(), "0 setlinejoin\n3 setmiterlimit\n"));
+}
+
+TEST_F(TestPostScript, rejectsAMiterLimitBelowOne)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+
+    const Gint status = postscript_test::setMiterLimit(wsId, 0.5f);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+}
+
 TEST_F(TestPostScript, registersAsAVectorWorkstation)
 {
     Gwsclass classification{};

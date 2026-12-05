@@ -41,6 +41,18 @@ typedef Gint Gpagebackground;
 
 typedef Gint Gfilelinecap;
 
+// Select the join for subsequently submitted polylines on PostScript, EPS, or PDF.
+#define GESC_SET_LINE_JOIN (-13)
+#define GFILE_JOIN_MITER 0
+#define GFILE_JOIN_ROUND 1
+#define GFILE_JOIN_BEVEL 2
+
+typedef Gint Gfilelinejoin;
+
+// Set the miter limit to a finite ratio of at least one. The default is ten.
+#define GESC_SET_MITER_LIMIT (-14)
+typedef Gfloat Gfilemiterlimit;
+
 // Copy a name for the next CGM picture. An empty clear does not use it.
 #define GESC_CGM_NAME_NEXT_PICTURE (-10)
 typedef struct Gcgmpicturename

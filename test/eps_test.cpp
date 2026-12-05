@@ -234,6 +234,40 @@ TEST_P(TestEpsCap, derivesTheBoundsFromThePaintedCap)
     EXPECT_NE(std::string::npos, capture().find(GetParam().boundingBox));
 }
 
+struct MiterBounds
+{
+    Gfilemiterlimit limit;
+    const char *boundingBox;
+};
+
+void PrintTo(const MiterBounds &value, std::ostream *output)
+{
+    *output << "miter limit " << value.limit;
+}
+
+class TestEpsMiter : public TestEps, public testing::WithParamInterface<MiterBounds>
+{};
+
+INSTANTIATE_TEST_SUITE_P(Miters, TestEpsMiter, testing::Values(
+    MiterBounds{2, "%%BoundingBox: 20 16 80 84\n"},
+    MiterBounds{3, "%%BoundingBox: 20 16 98 84\n"}));
+
+TEST_P(TestEpsMiter, boundsTheAcuteCornerAtTheSelectedMiterLimit)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setPageSize(wsId, {100, 100}));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(20));
+    ASSERT_EQ(GERROR_NONE, postscript_test::setLineJoin(wsId, GFILE_JOIN_MITER));
+    ASSERT_EQ(GERROR_NONE, postscript_test::setMiterLimit(wsId, GetParam().limit));
+    Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.5f}, {0.25f, 0.75f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(3, points));
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_NE(std::string::npos, capture().find(GetParam().boundingBox));
+}
+
 TEST_F(TestEps, registersAsVectorOutput)
 {
     Gwsclass classification{};

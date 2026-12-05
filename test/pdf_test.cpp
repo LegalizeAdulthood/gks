@@ -149,6 +149,19 @@ TEST_F(TestPdf, emitsTheNativeProjectingLineCap)
     EXPECT_NE(std::string::npos, capture().find("2 J\n"));
 }
 
+TEST_F(TestPdf, emitsTheNativeBevelJoin)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setLineJoin(wsId, GFILE_JOIN_BEVEL));
+    Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.5f}, {0.25f, 0.75f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(3, points));
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_NE(std::string::npos, capture().find("2 j\n"));
+}
+
 TEST_F(TestPdf, registersAsVectorOutput)
 {
     Gwsclass type{};

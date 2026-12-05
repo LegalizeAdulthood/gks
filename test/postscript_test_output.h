@@ -45,6 +45,16 @@ inline Gint setLineCap(Gint wsId, Gfilelinecap cap)
     return fileEscape(wsId, GESC_SET_LINE_CAP, cap);
 }
 
+inline Gint setLineJoin(Gint wsId, Gfilelinejoin join)
+{
+    return fileEscape(wsId, GESC_SET_LINE_JOIN, join);
+}
+
+inline Gint setMiterLimit(Gint wsId, Gfilemiterlimit limit)
+{
+    return fileEscape(wsId, GESC_SET_MITER_LIMIT, limit);
+}
+
 class OutputState : public std::streambuf
 {
 public:

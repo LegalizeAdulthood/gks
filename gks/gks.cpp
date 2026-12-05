@@ -1101,7 +1101,7 @@ struct PictureEntry
     std::optional<PrimitiveBinding> binding;
     std::optional<PrimitiveTransform> placement;
     Gint pickIdentifier = 0;
-    Gfilelinecap fileLineCap = GFILE_CAP_FLAT;
+    gks::FileStrokeStyle fileStroke{};
 };
 
 struct ChoicePrompts
@@ -1208,12 +1208,12 @@ struct GWSState
     std::array<std::shared_ptr<const gks::IndexedPattern>, maxPatternIndex + 1> patterns{};
     Gint colorCount = 0;
     LogicalInput input;
-    Gfilelinecap fileLineCap = GFILE_CAP_FLAT;
+    gks::FileStrokeStyle fileStroke{};
 };
 
 static void retainPictureEntry(GWSState &state, PictureEntry entry)
 {
-    entry.fileLineCap = state.fileLineCap;
+    entry.fileStroke = state.fileStroke;
     state.primitives.push_back(std::move(entry));
 }
 
@@ -1633,10 +1633,12 @@ static GError findEmptyFilePicture(Gint wsId, GWSState *&workstation)
     return workstation->primitives.empty() ? GERROR_NONE : GERROR_INVALID_ESCAPE_DATA;
 }
 
-static Gint setFileLineCap(const Gescin *input, Gint *outputSize)
+template<typename Attribute, typename Validate>
+static Gint setFileStrokeAttribute(const Gescin *input, Gint *outputSize,
+    Attribute gks::FileStrokeStyle::*property, Validate valid)
 {
-    const Gfilelinecap *cap = escapePayload<Gfilelinecap>(input);
-    if (!cap || *cap < GFILE_CAP_FLAT || *cap > GFILE_CAP_SQUARE)
+    const Attribute *value = escapePayload<Attribute>(input);
+    if (!value || !valid(*value))
     {
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
     }
@@ -1647,7 +1649,7 @@ static Gint setFileLineCap(const Gescin *input, Gint *outputSize)
         return reportError(status, GFN_ESCAPE, g_errFile);
     }
 
-    workstation->fileLineCap = *cap;
+    workstation->fileStroke.*property = *value;
     if (outputSize)
     {
         *outputSize = 0;
@@ -1879,7 +1881,18 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     }
     if (function == GESC_SET_LINE_CAP)
     {
-        return setFileLineCap(inData, escOutSize);
+        return setFileStrokeAttribute(inData, escOutSize, &gks::FileStrokeStyle::cap,
+            [](Gfilelinecap cap) { return cap >= GFILE_CAP_FLAT && cap <= GFILE_CAP_SQUARE; });
+    }
+    if (function == GESC_SET_LINE_JOIN)
+    {
+        return setFileStrokeAttribute(inData, escOutSize, &gks::FileStrokeStyle::join,
+            [](Gfilelinejoin join) { return join >= GFILE_JOIN_MITER && join <= GFILE_JOIN_BEVEL; });
+    }
+    if (function == GESC_SET_MITER_LIMIT)
+    {
+        return setFileStrokeAttribute(inData, escOutSize, &gks::FileStrokeStyle::miterLimit,
+            [](Gfilemiterlimit limit) { return std::isfinite(limit) && limit >= 1; });
     }
     if (function == GESC_CGM_NAME_NEXT_PICTURE)
     {
@@ -6044,42 +6057,42 @@ PrimitiveTransform picturePlacement(const PictureEntry &entry)
         : *entry.placement;
 }
 
-class FileLineCapScope
+class FileStrokeScope
 {
 public:
-    FileLineCapScope(GWSState &state, const PictureEntry &entry) : state(state)
+    FileStrokeScope(GWSState &state, const PictureEntry &entry)
+        : state(state), changed(!entry.fileStroke.isDefault()
+              && std::holds_alternative<RetainedPolyline>(entry.primitive))
     {
-        changed = entry.fileLineCap != GFILE_CAP_FLAT
-            && std::holds_alternative<RetainedPolyline>(entry.primitive);
         if (changed)
         {
-            select(entry.fileLineCap);
+            select(entry.fileStroke);
         }
     }
 
-    ~FileLineCapScope()
+    ~FileStrokeScope()
     {
         if (changed)
         {
-            select(GFILE_CAP_FLAT);
+            select({});
         }
     }
 
 private:
-    void select(Gfilelinecap cap)
+    void select(const gks::FileStrokeStyle &style)
     {
         if (state.type == GWSTYPE_PDF)
         {
-            gks::selectPdfLineCap(*state.backend, cap);
+            gks::selectPdfStrokeStyle(*state.backend, style);
         }
         else
         {
-            gks::selectPostScriptLineCap(*state.backend, cap);
+            gks::selectPostScriptStrokeStyle(*state.backend, style);
         }
     }
 
     GWSState &state;
-    bool changed;
+    const bool changed;
 };
 
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform)
@@ -6090,7 +6103,7 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
             entry.pickIdentifier);
         return;
     }
-    const FileLineCapScope scope(state, entry);
+    const FileStrokeScope scope(state, entry);
     if (!entry.segment && !entry.placement)
     {
         drawRetainedPrimitive(*state.backend, entry.primitive, transform);

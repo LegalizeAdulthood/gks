@@ -172,13 +172,14 @@ Ink sectorInk(Gpoint center, Gpoint begin, Gpoint end, Gfloat radius, const Glim
 }
 
 Ink joinInk(Gpoint center, Gpoint incoming, Gpoint outgoing, Gfloat radius,
-    const Glimit &clip)
+    const Glimit &clip, const gks::FileStrokeStyle &style)
 {
     const double turn = cross(incoming, outgoing);
     if (turn == 0)
     {
         const Gfloat dot = incoming.x * outgoing.x + incoming.y * outgoing.y;
-        return dot < 0 ? circleInk(center, 0, radius, clip) : std::nullopt;
+        return dot < 0 && style.join == GFILE_JOIN_ROUND
+            ? circleInk(center, 0, radius, clip) : std::nullopt;
     }
 
     Gpoint begin = rightNormal(incoming);
@@ -189,7 +190,25 @@ Ink joinInk(Gpoint center, Gpoint incoming, Gpoint outgoing, Gfloat radius,
         begin = {-begin.x, -begin.y};
         end = {-end.x, -end.y};
     }
-    return sectorInk(center, begin, end, radius, clip);
+    if (style.join == GFILE_JOIN_ROUND)
+    {
+        return sectorInk(center, begin, end, radius, clip);
+    }
+
+    const Gpoint edge1 = offset(center, begin, radius);
+    const Gpoint edge2 = offset(center, end, radius);
+    if (style.join == GFILE_JOIN_MITER)
+    {
+        const Gpoint bisector{begin.x + end.x, begin.y + end.y};
+        const Gfloat span = std::hypot(bisector.x, bisector.y);
+        if (span > 0 && 2 / span <= style.miterLimit)
+        {
+            const Gpoint direction{bisector.x / span, bisector.y / span};
+            const Gpoint miter = offset(center, direction, radius * (2 / span));
+            return gks::epsPolygonBounds({center, edge1, miter, edge2}, clip);
+        }
+    }
+    return gks::epsPolygonBounds({center, edge1, edge2}, clip);
 }
 
 Ink capInk(Gpoint center, Gpoint outward, Gfloat radius, const Glimit &clip, Gfilelinecap cap)
@@ -207,8 +226,9 @@ Ink capInk(Gpoint center, Gpoint outward, Gfloat radius, const Glimit &clip, Gfi
 }
 
 Ink solidStroke(const std::vector<Gpoint> &path, Gfloat radius, const Glimit &clip,
-    bool closed = false, Gfilelinecap cap = GFILE_CAP_FLAT)
+    bool closed = false, const gks::FileStrokeStyle &style = {})
 {
+    const Gfilelinecap cap = style.cap;
     Ink ink;
     std::optional<Gpoint> previous;
     if (closed)
@@ -235,7 +255,7 @@ Ink solidStroke(const std::vector<Gpoint> &path, Gfloat radius, const Glimit &cl
         }, clip));
         if (previous)
         {
-            merge(ink, joinInk(first, *previous, *unit, radius, clip));
+            merge(ink, joinInk(first, *previous, *unit, radius, clip, style));
         }
         else if (!closed && cap != GFILE_CAP_FLAT)
         {
@@ -313,12 +333,12 @@ std::optional<Glimit> gks::epsPolygonBounds(const std::vector<Gpoint> &path, con
 }
 
 std::optional<Glimit> gks::epsStrokeBounds(const std::vector<Gpoint> &path, Gint lineType,
-    Gfloat width, const Glimit &clip, Gfilelinecap cap)
+    Gfloat width, const Glimit &clip, const FileStrokeStyle &style)
 {
     Ink ink;
     forEachDashedPolyline(path, lineType, [&](const std::vector<Gpoint> &run)
     {
-        merge(ink, solidStroke(run, width / 2, clip, false, cap));
+        merge(ink, solidStroke(run, width / 2, clip, false, style));
     }, width);
     return ink;
 }

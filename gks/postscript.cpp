@@ -373,7 +373,7 @@ public:
         return geometry.drawable();
     }
 
-    void setLineCap(Gfilelinecap cap) { lineCap = cap; }
+    void setStrokeStyle(const gks::FileStrokeStyle &style) { strokeStyle = style; }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
@@ -386,10 +386,10 @@ public:
         if (!path.empty() && selectClip(transform, clip))
         {
             selectColor(colorIndex);
-            selectStroke(lineType, widthScale, lineCap);
-            if (encapsulated || lineCap != GFILE_CAP_FLAT)
+            selectStroke(lineType, widthScale, strokeStyle);
+            if (encapsulated || strokeStyle.cap != GFILE_CAP_FLAT || strokeStyle.join != GFILE_JOIN_ROUND)
             {
-                if (!includeInk(gks::epsStrokeBounds(path, lineType, *activeWidth, *activeClip, lineCap)))
+                if (!includeInk(gks::epsStrokeBounds(path, lineType, *activeWidth, *activeClip, strokeStyle)))
                 {
                     return;
                 }
@@ -447,9 +447,13 @@ public:
             constexpr double degreesPerRadian = 57.29577951308232;
             body << radians * degreesPerRadian << " rotate\n";
         }
-        if (activeCap != GFILE_CAP_FLAT)
+        if (activeStroke.cap != GFILE_CAP_FLAT)
         {
             body << "0 setlinecap\n";
+        }
+        if (activeStroke.join != GFILE_JOIN_ROUND)
+        {
+            body << "1 setlinejoin\n";
         }
         body << "1 setlinewidth\n[] 0 setdash\n" << radius << ' ' << procedure << "\ngrestore\n";
         return true;
@@ -722,13 +726,28 @@ private:
         return true;
     }
 
-    void selectStroke(Gint lineType, Gfloat width, Gfilelinecap cap = GFILE_CAP_FLAT)
+    void selectStrokeStyle(const gks::FileStrokeStyle &style)
     {
-        if (activeCap != cap)
+        if (activeStroke.cap != style.cap)
         {
-            body << cap << " setlinecap\n";
-            activeCap = cap;
+            body << style.cap << " setlinecap\n";
+            activeStroke.cap = style.cap;
         }
+        if (activeStroke.join != style.join)
+        {
+            body << style.join << " setlinejoin\n";
+            activeStroke.join = style.join;
+        }
+        if (style.join == GFILE_JOIN_MITER && activeStroke.miterLimit != style.miterLimit)
+        {
+            body << style.miterLimit << " setmiterlimit\n";
+            activeStroke.miterLimit = style.miterLimit;
+        }
+    }
+
+    void selectStroke(Gint lineType, Gfloat width, const gks::FileStrokeStyle &style = {})
+    {
+        selectStrokeStyle(style);
         width = std::isfinite(width) ? std::clamp(width, 1.0f, 64.0f) : 1.0f;
         if (activeWidth != width)
         {
@@ -1029,7 +1048,7 @@ private:
         activeColor.reset();
         activeWidth.reset();
         activeLine.reset();
-        activeCap = GFILE_CAP_FLAT;
+        activeStroke = {};
         courierSelected = false;
     }
 
@@ -1048,8 +1067,8 @@ private:
     std::optional<Gcobundl> activeColor;
     std::optional<Gfloat> activeWidth;
     std::optional<Gint> activeLine;
-    Gfilelinecap activeCap = GFILE_CAP_FLAT;
-    Gfilelinecap lineCap = GFILE_CAP_FLAT;
+    gks::FileStrokeStyle activeStroke;
+    gks::FileStrokeStyle strokeStyle;
     std::vector<Gcobundl> palette;
     gks::FilePageGeometry geometry;
     Gpagebackground backgroundPolicy = GPAGE_BACKGROUND_AUTO;
@@ -1083,11 +1102,11 @@ std::optional<Glimit> gks::setPostScriptPlacement(
     return target ? target->setPlacement(placement, viewport) : std::nullopt;
 }
 
-void gks::selectPostScriptLineCap(Workstation &workstation, Gfilelinecap cap)
+void gks::selectPostScriptStrokeStyle(Workstation &workstation, const FileStrokeStyle &style)
 {
     if (PostScriptWorkstation *target = dynamic_cast<PostScriptWorkstation *>(&workstation))
     {
-        target->setLineCap(cap);
+        target->setStrokeStyle(style);
     }
 }
 

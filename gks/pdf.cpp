@@ -254,7 +254,7 @@ public:
 
     std::optional<Gipoint> rasterSize() const override { return geometry.rasterSize(); }
 
-    void setLineCap(Gfilelinecap cap) { lineCap = cap; }
+    void setStrokeStyle(const gks::FileStrokeStyle &style) { strokeStyle = style; }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
@@ -262,7 +262,7 @@ public:
         const std::optional<Glimit> bounds = clipBounds(transform, clip);
         const std::vector<Gpoint> path = mapPath(points, transform);
         const Gfloat width = std::isfinite(widthScale) ? std::clamp(widthScale, 1.0f, 64.0f) : 1.0f;
-        if (bounds && path.size() > 1 && gks::epsStrokeBounds(path, lineType, width, *bounds, lineCap))
+        if (bounds && path.size() > 1 && gks::epsStrokeBounds(path, lineType, width, *bounds, strokeStyle))
         {
             selectClip(*bounds);
             selectColor(colorIndex, true);
@@ -542,9 +542,13 @@ private:
 
     void localSolidStroke()
     {
-        if (activeCap != GFILE_CAP_FLAT)
+        if (activeStroke.cap != GFILE_CAP_FLAT)
         {
             content << "0 J\n";
+        }
+        if (activeStroke.join != GFILE_JOIN_ROUND)
+        {
+            content << "1 j\n";
         }
         if (activeWidth != 1)
         {
@@ -556,13 +560,29 @@ private:
         }
     }
 
+    void selectStrokeStyle()
+    {
+        if (activeStroke.cap != strokeStyle.cap)
+        {
+            content << strokeStyle.cap << " J\n";
+            activeStroke.cap = strokeStyle.cap;
+        }
+        if (activeStroke.join != strokeStyle.join)
+        {
+            content << strokeStyle.join << " j\n";
+            activeStroke.join = strokeStyle.join;
+        }
+        if (strokeStyle.join == GFILE_JOIN_MITER && activeStroke.miterLimit != strokeStyle.miterLimit)
+        {
+            writeNumber(content, strokeStyle.miterLimit);
+            content << " M\n";
+            activeStroke.miterLimit = strokeStyle.miterLimit;
+        }
+    }
+
     void selectStroke(Gint lineType, Gfloat width)
     {
-        if (activeCap != lineCap)
-        {
-            content << lineCap << " J\n";
-            activeCap = lineCap;
-        }
+        selectStrokeStyle();
         if (activeWidth != width)
         {
             writeNumber(content, width);
@@ -591,7 +611,7 @@ private:
         fillColor.reset();
         activeWidth.reset();
         activeLine.reset();
-        activeCap = GFILE_CAP_FLAT;
+        activeStroke = {};
     }
 
     void selectClip(const Glimit &bounds)
@@ -804,8 +824,8 @@ private:
     std::optional<Glimit> activeClip;
     std::optional<Gfloat> activeWidth;
     std::optional<Gint> activeLine;
-    Gfilelinecap activeCap = GFILE_CAP_FLAT;
-    Gfilelinecap lineCap = GFILE_CAP_FLAT;
+    gks::FileStrokeStyle activeStroke;
+    gks::FileStrokeStyle strokeStyle;
     std::optional<Gcobundl> strokeColor;
     std::optional<Gcobundl> fillColor;
     std::vector<Gcobundl> palette;
@@ -841,11 +861,11 @@ std::optional<Glimit> gks::setPdfPlacement(
     return target ? target->setPlacement(placement, viewport) : std::nullopt;
 }
 
-void gks::selectPdfLineCap(Workstation &workstation, Gfilelinecap cap)
+void gks::selectPdfStrokeStyle(Workstation &workstation, const FileStrokeStyle &style)
 {
     if (PdfWorkstation *target = dynamic_cast<PdfWorkstation *>(&workstation))
     {
-        target->setLineCap(cap);
+        target->setStrokeStyle(style);
     }
 }
 
