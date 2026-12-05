@@ -40,6 +40,11 @@ inline Gint setBackground(Gint wsId, Gpagebackground background)
     return fileEscape(wsId, GESC_SET_PAGE_BACKGROUND, background);
 }
 
+inline Gint setLineCap(Gint wsId, Gfilelinecap cap)
+{
+    return fileEscape(wsId, GESC_SET_LINE_CAP, cap);
+}
+
 class OutputState : public std::streambuf
 {
 public:

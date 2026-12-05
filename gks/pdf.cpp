@@ -254,13 +254,15 @@ public:
 
     std::optional<Gipoint> rasterSize() const override { return geometry.rasterSize(); }
 
+    void setLineCap(Gfilelinecap cap) { lineCap = cap; }
+
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
     {
         const std::optional<Glimit> bounds = clipBounds(transform, clip);
         const std::vector<Gpoint> path = mapPath(points, transform);
         const Gfloat width = std::isfinite(widthScale) ? std::clamp(widthScale, 1.0f, 64.0f) : 1.0f;
-        if (bounds && path.size() > 1 && gks::epsStrokeBounds(path, lineType, width, *bounds))
+        if (bounds && path.size() > 1 && gks::epsStrokeBounds(path, lineType, width, *bounds, lineCap))
         {
             selectClip(*bounds);
             selectColor(colorIndex, true);
@@ -540,6 +542,10 @@ private:
 
     void localSolidStroke()
     {
+        if (activeCap != GFILE_CAP_FLAT)
+        {
+            content << "0 J\n";
+        }
         if (activeWidth != 1)
         {
             content << "1 w\n";
@@ -552,6 +558,11 @@ private:
 
     void selectStroke(Gint lineType, Gfloat width)
     {
+        if (activeCap != lineCap)
+        {
+            content << lineCap << " J\n";
+            activeCap = lineCap;
+        }
         if (activeWidth != width)
         {
             writeNumber(content, width);
@@ -580,6 +591,7 @@ private:
         fillColor.reset();
         activeWidth.reset();
         activeLine.reset();
+        activeCap = GFILE_CAP_FLAT;
     }
 
     void selectClip(const Glimit &bounds)
@@ -792,6 +804,8 @@ private:
     std::optional<Glimit> activeClip;
     std::optional<Gfloat> activeWidth;
     std::optional<Gint> activeLine;
+    Gfilelinecap activeCap = GFILE_CAP_FLAT;
+    Gfilelinecap lineCap = GFILE_CAP_FLAT;
     std::optional<Gcobundl> strokeColor;
     std::optional<Gcobundl> fillColor;
     std::vector<Gcobundl> palette;
@@ -825,6 +839,14 @@ std::optional<Glimit> gks::setPdfPlacement(
 {
     PdfWorkstation *target = dynamic_cast<PdfWorkstation *>(&workstation);
     return target ? target->setPlacement(placement, viewport) : std::nullopt;
+}
+
+void gks::selectPdfLineCap(Workstation &workstation, Gfilelinecap cap)
+{
+    if (PdfWorkstation *target = dynamic_cast<PdfWorkstation *>(&workstation))
+    {
+        target->setLineCap(cap);
+    }
 }
 
 bool gks::setPdfBackground(Workstation &workstation, Gpagebackground background)

@@ -373,6 +373,8 @@ public:
         return geometry.drawable();
     }
 
+    void setLineCap(Gfilelinecap cap) { lineCap = cap; }
+
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
     {
@@ -384,10 +386,10 @@ public:
         if (!path.empty() && selectClip(transform, clip))
         {
             selectColor(colorIndex);
-            selectStroke(lineType, widthScale);
-            if (encapsulated)
+            selectStroke(lineType, widthScale, lineCap);
+            if (encapsulated || lineCap != GFILE_CAP_FLAT)
             {
-                if (!includeInk(gks::epsStrokeBounds(path, lineType, *activeWidth, *activeClip)))
+                if (!includeInk(gks::epsStrokeBounds(path, lineType, *activeWidth, *activeClip, lineCap)))
                 {
                     return;
                 }
@@ -444,6 +446,10 @@ public:
         {
             constexpr double degreesPerRadian = 57.29577951308232;
             body << radians * degreesPerRadian << " rotate\n";
+        }
+        if (activeCap != GFILE_CAP_FLAT)
+        {
+            body << "0 setlinecap\n";
         }
         body << "1 setlinewidth\n[] 0 setdash\n" << radius << ' ' << procedure << "\ngrestore\n";
         return true;
@@ -716,8 +722,13 @@ private:
         return true;
     }
 
-    void selectStroke(Gint lineType, Gfloat width)
+    void selectStroke(Gint lineType, Gfloat width, Gfilelinecap cap = GFILE_CAP_FLAT)
     {
+        if (activeCap != cap)
+        {
+            body << cap << " setlinecap\n";
+            activeCap = cap;
+        }
         width = std::isfinite(width) ? std::clamp(width, 1.0f, 64.0f) : 1.0f;
         if (activeWidth != width)
         {
@@ -1018,6 +1029,7 @@ private:
         activeColor.reset();
         activeWidth.reset();
         activeLine.reset();
+        activeCap = GFILE_CAP_FLAT;
         courierSelected = false;
     }
 
@@ -1036,6 +1048,8 @@ private:
     std::optional<Gcobundl> activeColor;
     std::optional<Gfloat> activeWidth;
     std::optional<Gint> activeLine;
+    Gfilelinecap activeCap = GFILE_CAP_FLAT;
+    Gfilelinecap lineCap = GFILE_CAP_FLAT;
     std::vector<Gcobundl> palette;
     gks::FilePageGeometry geometry;
     Gpagebackground backgroundPolicy = GPAGE_BACKGROUND_AUTO;
@@ -1067,6 +1081,14 @@ std::optional<Glimit> gks::setPostScriptPlacement(
 {
     PostScriptWorkstation *target = dynamic_cast<PostScriptWorkstation *>(&workstation);
     return target ? target->setPlacement(placement, viewport) : std::nullopt;
+}
+
+void gks::selectPostScriptLineCap(Workstation &workstation, Gfilelinecap cap)
+{
+    if (PostScriptWorkstation *target = dynamic_cast<PostScriptWorkstation *>(&workstation))
+    {
+        target->setLineCap(cap);
+    }
 }
 
 bool gks::setPostScriptBackground(Workstation &workstation, Gpagebackground background)

@@ -131,9 +131,15 @@ protected:
         TestGKSOpen::TearDown();
     }
 
+    static std::string capturePath()
+    {
+        std::string name = testing::UnitTest::GetInstance()->current_test_info()->name();
+        std::replace(name.begin(), name.end(), '/', '-');
+        return "gks-eps-" + name + ".eps";
+    }
+
     static constexpr Gint wsId = 42;
-    const std::string path = std::string("gks-eps-")
-        + testing::UnitTest::GetInstance()->current_test_info()->name() + ".eps";
+    const std::string path = capturePath();
     bool opened = false;
     bool active = false;
     OutputState outputState;
@@ -193,6 +199,39 @@ TEST_F(TestEps, derivesBoundsFromPaintedMarksAtTheRequestedSize)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 50 49 150 51\n"));
+}
+
+struct CapBounds
+{
+    Gfilelinecap cap;
+    const char *boundingBox;
+};
+
+void PrintTo(const CapBounds &value, std::ostream *output)
+{
+    *output << "cap " << value.cap;
+}
+
+class TestEpsCap : public TestEps, public testing::WithParamInterface<CapBounds>
+{};
+
+INSTANTIATE_TEST_SUITE_P(Caps, TestEpsCap, testing::Values(
+    CapBounds{GFILE_CAP_FLAT, "%%BoundingBox: 17 17 83 83\n"},
+    CapBounds{GFILE_CAP_ROUND, "%%BoundingBox: 15 15 85 85\n"},
+    CapBounds{GFILE_CAP_SQUARE, "%%BoundingBox: 10 10 90 90\n"}));
+
+TEST_P(TestEpsCap, derivesTheBoundsFromThePaintedCap)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setPageSize(wsId, {100, 100}));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(20));
+    ASSERT_EQ(GERROR_NONE, postscript_test::setLineCap(wsId, GetParam().cap));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.75f}));
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_NE(std::string::npos, capture().find(GetParam().boundingBox));
 }
 
 TEST_F(TestEps, registersAsVectorOutput)

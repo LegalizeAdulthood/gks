@@ -32,6 +32,15 @@ typedef struct Gpageplacement
 
 typedef Gint Gpagebackground;
 
+// Select the cap for subsequently submitted polylines on PostScript, EPS, or PDF.
+// Pass a Gfilelinecap in Gescin.workstation.
+#define GESC_SET_LINE_CAP (-12)
+#define GFILE_CAP_FLAT 0
+#define GFILE_CAP_ROUND 1
+#define GFILE_CAP_SQUARE 2
+
+typedef Gint Gfilelinecap;
+
 // Copy a name for the next CGM picture. An empty clear does not use it.
 #define GESC_CGM_NAME_NEXT_PICTURE (-10)
 typedef struct Gcgmpicturename

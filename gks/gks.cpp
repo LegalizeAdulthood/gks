@@ -1101,6 +1101,7 @@ struct PictureEntry
     std::optional<PrimitiveBinding> binding;
     std::optional<PrimitiveTransform> placement;
     Gint pickIdentifier = 0;
+    Gfilelinecap fileLineCap = GFILE_CAP_FLAT;
 };
 
 struct ChoicePrompts
@@ -1207,7 +1208,14 @@ struct GWSState
     std::array<std::shared_ptr<const gks::IndexedPattern>, maxPatternIndex + 1> patterns{};
     Gint colorCount = 0;
     LogicalInput input;
+    Gfilelinecap fileLineCap = GFILE_CAP_FLAT;
 };
+
+static void retainPictureEntry(GWSState &state, PictureEntry entry)
+{
+    entry.fileLineCap = state.fileLineCap;
+    state.primitives.push_back(std::move(entry));
+}
 
 static GWSState initialWsState()
 {
@@ -1600,7 +1608,7 @@ static const Record *escapePayload(const Gescin *input)
         ? static_cast<const Record *>(input->workstation.data) : nullptr;
 }
 
-static GError findEmptyFilePicture(Gint wsId, GWSState *&workstation)
+static GError findFileWorkstation(Gint wsId, GWSState *&workstation)
 {
     const GError status = findEscapeWorkstation(wsId, workstation);
     if (status != GERROR_NONE)
@@ -1612,7 +1620,39 @@ static GError findEmptyFilePicture(Gint wsId, GWSState *&workstation)
     {
         return GERROR_ESCAPE_NOT_SUPPORTED;
     }
+    return GERROR_NONE;
+}
+
+static GError findEmptyFilePicture(Gint wsId, GWSState *&workstation)
+{
+    const GError status = findFileWorkstation(wsId, workstation);
+    if (status != GERROR_NONE)
+    {
+        return status;
+    }
     return workstation->primitives.empty() ? GERROR_NONE : GERROR_INVALID_ESCAPE_DATA;
+}
+
+static Gint setFileLineCap(const Gescin *input, Gint *outputSize)
+{
+    const Gfilelinecap *cap = escapePayload<Gfilelinecap>(input);
+    if (!cap || *cap < GFILE_CAP_FLAT || *cap > GFILE_CAP_SQUARE)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    GWSState *workstation = nullptr;
+    const GError status = findFileWorkstation(input->workstation.wsId, workstation);
+    if (status != GERROR_NONE)
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+
+    workstation->fileLineCap = *cap;
+    if (outputSize)
+    {
+        *outputSize = 0;
+    }
+    return GERROR_NONE;
 }
 
 template<typename Payload>
@@ -1836,6 +1876,10 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     if (function == GESC_SET_PAGE_BACKGROUND)
     {
         return setFileBackground(inData, escOutSize);
+    }
+    if (function == GESC_SET_LINE_CAP)
+    {
+        return setFileLineCap(inData, escOutSize);
     }
     if (function == GESC_CGM_NAME_NEXT_PICTURE)
     {
@@ -6000,6 +6044,44 @@ PrimitiveTransform picturePlacement(const PictureEntry &entry)
         : *entry.placement;
 }
 
+class FileLineCapScope
+{
+public:
+    FileLineCapScope(GWSState &state, const PictureEntry &entry) : state(state)
+    {
+        changed = entry.fileLineCap != GFILE_CAP_FLAT
+            && std::holds_alternative<RetainedPolyline>(entry.primitive);
+        if (changed)
+        {
+            select(entry.fileLineCap);
+        }
+    }
+
+    ~FileLineCapScope()
+    {
+        if (changed)
+        {
+            select(GFILE_CAP_FLAT);
+        }
+    }
+
+private:
+    void select(Gfilelinecap cap)
+    {
+        if (state.type == GWSTYPE_PDF)
+        {
+            gks::selectPdfLineCap(*state.backend, cap);
+        }
+        else
+        {
+            gks::selectPostScriptLineCap(*state.backend, cap);
+        }
+    }
+
+    GWSState &state;
+    bool changed;
+};
+
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform)
 {
     if (recordsGksm(state))
@@ -6008,6 +6090,7 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
             entry.pickIdentifier);
         return;
     }
+    const FileLineCapScope scope(state, entry);
     if (!entry.segment && !entry.placement)
     {
         drawRetainedPrimitive(*state.backend, entry.primitive, transform);
@@ -6175,13 +6258,13 @@ void dispatchPrimitive(const Primitive &primitive, Gint bundleIndex,
         }
         if (g_openSegment)
         {
-            state.primitives.push_back({primitive, g_openSegment, binding, {}, g_gksState.pickIdentifier});
+            retainPictureEntry(state, {primitive, g_openSegment, binding, {}, g_gksState.pickIdentifier});
         }
         else if (!isWiss(state))
         {
             Primitive realized = primitive;
             realizePrimitive(realized, state, binding);
-            state.primitives.push_back({std::move(realized), {}, {}});
+            retainPictureEntry(state, {std::move(realized), {}, {}});
         }
         else
         {
@@ -6305,7 +6388,7 @@ Gint gassocsegws(Gint wsId, Gint name)
         segment.workstations.push_back(wsId);
         for (PictureEntry &entry : entries)
         {
-            destination->primitives.push_back(std::move(entry));
+            retainPictureEntry(*destination, std::move(entry));
             drawSubmittedEntry(*destination);
         }
     }
@@ -6362,7 +6445,7 @@ Gint gcopysegws(Gint wsId, Gint name)
     }
     for (PictureEntry &entry : entries)
     {
-        destination->primitives.push_back(std::move(entry));
+        retainPictureEntry(*destination, std::move(entry));
         drawSubmittedEntry(*destination);
     }
     return presentWorkstationOutput(*destination, function);
@@ -6449,7 +6532,7 @@ Gint ginsertseg(Gint name, const Gfloat matrix[2][3])
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
         for (PictureEntry &entry : staged[i])
         {
-            state.primitives.push_back(std::move(entry));
+            retainPictureEntry(state, std::move(entry));
             drawSubmittedEntry(state);
         }
     }
@@ -9025,7 +9108,7 @@ Gint interpretPrimitive(MetafileItem type, std::string_view payload)
                     return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_INTERPRET_METAFILE_ITEM, g_errFile);
                 }
             }
-            state.primitives.push_back(std::move(copies[i]));
+            retainPictureEntry(state, std::move(copies[i]));
             drawSubmittedEntry(state);
         }
     }

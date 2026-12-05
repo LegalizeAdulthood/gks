@@ -22,6 +22,7 @@ std::optional<Glimit> setPostScriptOrientation(Workstation &workstation,
 std::optional<Glimit> setPostScriptPlacement(Workstation &workstation,
     const Gpageplacement &placement, const Glimit *viewport);
 bool setPostScriptBackground(Workstation &workstation, Gpagebackground background);
+void selectPostScriptLineCap(Workstation &workstation, Gfilelinecap cap);
 
 inline constexpr Gint postScriptMargin = 18;
 inline constexpr Gint letterWidth = 612;

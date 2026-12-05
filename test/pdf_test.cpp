@@ -137,6 +137,18 @@ protected:
     postscript_test::OutputState outputState;
 };
 
+TEST_F(TestPdf, emitsTheNativeProjectingLineCap)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setLineCap(wsId, GFILE_CAP_SQUARE));
+
+    ASSERT_NO_FATAL_FAILURE(line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_NE(std::string::npos, capture().find("2 J\n"));
+}
+
 TEST_F(TestPdf, registersAsVectorOutput)
 {
     Gwsclass type{};

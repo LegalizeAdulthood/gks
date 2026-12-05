@@ -118,6 +118,24 @@ protected:
     OutputState outputState;
 };
 
+TEST_F(TestPostScript, replaysTheCapSelectedWhenTheLineWasSubmitted)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    ASSERT_EQ(GERROR_NONE, postscript_test::setLineCap(wsId, GFILE_CAP_ROUND));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setLineCap(wsId, GFILE_CAP_SQUARE));
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_EQ(1, count(capture(), "1 setlinecap\n"));
+    EXPECT_EQ(0, count(capture(), "2 setlinecap\n"));
+}
+
 TEST_F(TestPostScript, registersAsAVectorWorkstation)
 {
     Gwsclass classification{};
