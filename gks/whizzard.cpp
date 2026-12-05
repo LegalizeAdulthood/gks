@@ -564,6 +564,12 @@ public:
         clear(output);
     }
 
+    bool openPreserving(std::string &output) override
+    {
+        resynchronize(output);
+        return true;
+    }
+
     void resynchronize(std::string &output) override
     {
         output += terminalMode;
@@ -1071,8 +1077,16 @@ Gipoint gks::WhizzardGeometry::vectorAddress(Gpoint point) const
         (static_cast<Gint>(std::lround(point.y)) - height / 2) * pitch};
 }
 
+static std::unique_ptr<gks::Workstation> openWhizzardWithMode(
+    std::unique_ptr<gks::TerminalByteSink> sink, gks::WhizzardGeometry geometry,
+    gks::whizzard::ReplyTerminator terminator, gks::TerminalOpenMode mode)
+{
+    return gks::openCharacterTerminal(std::move(sink), std::make_unique<WhizzardProtocol>(geometry, terminator),
+        std::nullopt, mode);
+}
+
 static std::unique_ptr<gks::Workstation> openNativeWhizzard(const Gconn *connection,
-    gks::WhizzardGeometry geometry)
+    gks::WhizzardGeometry geometry, gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard)
 {
     constexpr std::array<std::pair<std::string_view, ReplyTerminator>, 3> options{{
         {"crlf:", ReplyTerminator::CrLf},
@@ -1085,12 +1099,12 @@ static std::unique_ptr<gks::Workstation> openNativeWhizzard(const Gconn *connect
         {
             if (std::string_view(connection).substr(0, option.first.size()) == option.first)
             {
-                return gks::openWhizzardWithSink(gks::openTerminalByteStream(connection + option.first.size()),
-                    geometry, option.second);
+                return openWhizzardWithMode(gks::openTerminalByteStream(connection + option.first.size()),
+                    geometry, option.second, mode);
             }
         }
     }
-    return gks::openWhizzardWithSink(gks::openTerminalByteStream(connection), geometry);
+    return openWhizzardWithMode(gks::openTerminalByteStream(connection), geometry, ReplyTerminator::Cr, mode);
 }
 
 std::unique_ptr<gks::Workstation> gks::openWhizzard(const Gconn *connection)
@@ -1103,9 +1117,15 @@ std::unique_ptr<gks::Workstation> gks::openWhizzard1280(const Gconn *connection)
     return openNativeWhizzard(connection, whizzard1280);
 }
 
+std::unique_ptr<gks::Workstation> gks::openWhizzardPreserving(const Gconn *connection, Gwstype type)
+{
+    const WhizzardGeometry geometry = type == GWSTYPE_WHIZZARD1645_1280 ? whizzard1280 : whizzard1024;
+    return openNativeWhizzard(connection, geometry, TerminalOpenMode::PreservePicture);
+}
+
 std::unique_ptr<gks::Workstation> gks::openWhizzardWithSink(
     std::unique_ptr<gks::TerminalByteSink> sink, WhizzardGeometry geometry,
     whizzard::ReplyTerminator terminator)
 {
-    return openCharacterTerminal(std::move(sink), std::make_unique<WhizzardProtocol>(geometry, terminator));
+    return openWhizzardWithMode(std::move(sink), geometry, terminator, TerminalOpenMode::Standard);
 }

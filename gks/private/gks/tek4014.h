@@ -22,6 +22,7 @@ std::unique_ptr<Workstation> openTek4014Enhanced(const Gconn *connection);
 std::unique_ptr<Workstation> openTekStoragePreserving(const Gconn *connection, Gwstype type);
 std::unique_ptr<Workstation> openWhizzardTek4014(const Gconn *connection);
 std::unique_ptr<Workstation> openWhizzardTek4014Enhanced(const Gconn *connection);
+std::unique_ptr<Workstation> openWhizzardTekPreserving(const Gconn *connection, Gwstype type);
 std::unique_ptr<Workstation> openTek4014WithSink(std::unique_ptr<TerminalByteSink> sink,
     Gwstype type = GWSTYPE_TEK4014, TekGinTerminator terminator = TekGinTerminator::Optional);
 }

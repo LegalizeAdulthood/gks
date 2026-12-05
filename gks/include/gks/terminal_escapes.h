@@ -7,6 +7,7 @@
 // GKS regeneration can erase inherited marks because they cannot be replayed.
 // For a Tektronix color terminal, configure the view and surface to match the
 // workstation profile before opening it through this escape.
+// For Whizzard Tektronix compatibility, select the emulation at the terminal.
 #define GESC_TERMINAL_OPEN_PRESERVING (-11)
 typedef struct Gpreserveopen
 {

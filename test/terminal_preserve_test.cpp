@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 
 namespace
 {
@@ -142,5 +143,54 @@ TEST_F(TestGigiPreserve, usesTheNativeFixedWhiteIndexForTheFirstVector)
     ASSERT_NO_FATAL_FAILURE(drawFirstRegisVector(wsId));
 
     EXPECT_NE(std::string::npos, readOutput().bytes.find("W(I7)"));
+}
+
+class TestWhizzardPreserve : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestWhizzardPreserve() : TestTerminalCapture(GetParam(), true) {}
+};
+
+INSTANTIATE_TEST_SUITE_P(Native, TestWhizzardPreserve,
+    testing::Values(GWSTYPE_WHIZZARD1645, GWSTYPE_WHIZZARD1645_1280));
+
+TEST_P(TestWhizzardPreserve, setsUpNativeDrawingWithoutDeletingTheDisplayList)
+{
+    const terminal_test::TerminalBytes startup = readOutput();
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1f\x1d" "D~_B~AA~]@\x1f"}), startup);
+}
+
+TEST_P(TestWhizzardPreserve, usesTheNativeAddressingForTheSelectedResolution)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    Gpoint points[]{{0, 0.5f}, {1, 0.5f}};
+    const std::string_view vector = GetParam() == GWSTYPE_WHIZZARD1645
+        ? "P`@eHQfPeH" : "Pl@rdQoHrd";
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(vector));
+}
+
+class TestWhizzardTekPreserve : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestWhizzardTekPreserve() : TestTerminalCapture(GetParam(), true) {}
+};
+
+INSTANTIATE_TEST_SUITE_P(Compatibility, TestWhizzardTekPreserve,
+    testing::Values(GWSTYPE_WHIZZARD1645_TEK4014, GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED));
+
+TEST_P(TestWhizzardTekPreserve, selectsAlphaWithoutResettingTheLocallySelectedTekMode)
+{
+    const terminal_test::TerminalBytes startup = readOutput();
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1f"}), startup);
 }
 }

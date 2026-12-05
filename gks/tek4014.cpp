@@ -598,20 +598,25 @@ std::unique_ptr<gks::Workstation> gks::openTek4014Enhanced(const Gconn *connecti
     return openTek4014WithSink(openTerminalByteStream(connection), GWSTYPE_TEK4014_ENHANCED);
 }
 
-static std::unique_ptr<gks::Workstation> openWhizzardEmulation(const Gconn *connection, Gwstype type)
+static std::unique_ptr<gks::Workstation> openTekStorageWithMode(
+    std::unique_ptr<gks::TerminalByteSink> sink, Gwstype type, gks::TekGinTerminator terminator,
+    gks::TerminalOpenMode mode);
+
+static std::unique_ptr<gks::Workstation> openWhizzardEmulation(const Gconn *connection, Gwstype type,
+    gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard)
 {
+    gks::TekGinTerminator terminator = gks::TekGinTerminator::None;
     if (connection && std::string_view(connection).substr(0, 6) == "eotcr:")
     {
-        return gks::openTek4014WithSink(gks::openTerminalByteStream(connection + 6), type,
-            gks::TekGinTerminator::EotCr);
+        connection += 6;
+        terminator = gks::TekGinTerminator::EotCr;
     }
-    if (connection && std::string_view(connection).substr(0, 3) == "cr:")
+    else if (connection && std::string_view(connection).substr(0, 3) == "cr:")
     {
-        return gks::openTek4014WithSink(gks::openTerminalByteStream(connection + 3), type,
-            gks::TekGinTerminator::Cr);
+        connection += 3;
+        terminator = gks::TekGinTerminator::Cr;
     }
-    return gks::openTek4014WithSink(gks::openTerminalByteStream(connection), type,
-        gks::TekGinTerminator::None);
+    return openTekStorageWithMode(gks::openTerminalByteStream(connection), type, terminator, mode);
 }
 
 std::unique_ptr<gks::Workstation> gks::openWhizzardTek4014(const Gconn *connection)
@@ -631,6 +636,11 @@ static std::unique_ptr<gks::Workstation> openTekStorageWithMode(
     return gks::openCharacterTerminal(std::move(sink),
         std::make_unique<TekStorageProtocol>(gks::tek::storageProfile(type), terminator),
         std::nullopt, mode);
+}
+
+std::unique_ptr<gks::Workstation> gks::openWhizzardTekPreserving(const Gconn *connection, Gwstype type)
+{
+    return openWhizzardEmulation(connection, type, TerminalOpenMode::PreservePicture);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTekStoragePreserving(const Gconn *connection, Gwstype type)
