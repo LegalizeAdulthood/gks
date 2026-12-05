@@ -28,6 +28,7 @@ add_library(gks
     postscript.cpp
     file_output.cpp
     private/gks/file_output.h
+    private/gks/file_page_geometry.h
     pdf.cpp
     svg.cpp
     svg_png.cpp

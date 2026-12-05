@@ -1589,7 +1589,8 @@ static Gint setFilePageSize(const Gescin *input, Gint *outputSize)
     {
         return reportError(status, GFN_ESCAPE, g_errFile);
     }
-    if (workstation->type != GWSTYPE_POSTSCRIPT && workstation->type != GWSTYPE_EPS)
+    if (workstation->type != GWSTYPE_POSTSCRIPT && workstation->type != GWSTYPE_EPS
+        && workstation->type != GWSTYPE_PDF)
     {
         return reportError(GERROR_ESCAPE_NOT_SUPPORTED, GFN_ESCAPE, g_errFile);
     }
@@ -1600,8 +1601,9 @@ static Gint setFilePageSize(const Gescin *input, Gint *outputSize)
 
     const Glimit *viewport =
         workstation->useDefaultViewport ? nullptr : &workstation->transform.request.v;
-    const std::optional<Glimit> drawable =
-        gks::setPostScriptPageSize(*workstation->backend, *size, viewport);
+    const std::optional<Glimit> drawable = workstation->type == GWSTYPE_PDF
+        ? gks::setPdfPageSize(*workstation->backend, *size, viewport)
+        : gks::setPostScriptPageSize(*workstation->backend, *size, viewport);
     if (!drawable)
     {
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);

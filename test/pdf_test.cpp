@@ -262,6 +262,37 @@ TEST_F(TestPdf, closesAnUnusedConnectionWithOneBlankPage)
     EXPECT_NE(std::string::npos, file.find("/Type /Pages /Count 1"));
     EXPECT_NE(std::string::npos, file.find("/Length 0"));
 }
+TEST_F(TestPdf, assignsIndependentMediaBoxesToSuccessivePages)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setPageSize(wsId, {400.5f, 600}));
+    ASSERT_NO_FATAL_FAILURE(line(Gpoint{0.25f, 0.25f}, Gpoint{0.75f, 0.75f}));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    ASSERT_EQ(GERROR_NONE, postscript_test::setPageSize(wsId, {300, 450}));
+    ASSERT_NO_FATAL_FAILURE(line(Gpoint{0.25f, 0.25f}, Gpoint{0.75f, 0.75f}));
+
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    const std::string document = capture();
+    const std::size_t first = document.find("/MediaBox [0 0 400.5 600]");
+    const std::size_t second = document.find("/MediaBox [0 0 300 450]");
+    ASSERT_NE(std::string::npos, second);
+    EXPECT_LT(first, second);
+}
+
+TEST_F(TestPdf, clipsInsideTheDrawableAreaOfTheSelectedMedia)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setPageSize(wsId, {200, 200}));
+    ASSERT_NO_FATAL_FAILURE(line(Gpoint{0.25f, 0.25f}, Gpoint{0.75f, 0.75f}));
+
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_NE(std::string::npos, capture().find("0 0 164 164 re W n\n"));
+}
+
 TEST_F(TestPdf, usesTheLandscapeMediaBox)
 {
     ASSERT_NO_FATAL_FAILURE(open("landscape:"));

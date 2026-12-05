@@ -1,5 +1,6 @@
 #include <gks/courier_layout.h>
 #include <gks/file_samples.h>
+#include <gks/file_page_geometry.h>
 #include <gks/pdf.h>
 #include <gks/pdf_writer.h>
 #include <gks/polyline.h>
@@ -200,11 +201,25 @@ public:
         : output(std::move(output)), writer(this->output->stream(), compression),
           palette(gks::makeWorkstationColorTable(gks::postScriptColorCount,
               gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()))),
-          landscape(landscape), grayscale(grayscale) {}
+          geometry{{gks::letterWidth, gks::letterHeight}, landscape, gks::postScriptMargin},
+          grayscale(grayscale) {}
 
     bool ready() const { return writer.good(); }
 
-    std::optional<Gipoint> rasterSize() const override { return gks::postScriptRaster(landscape); }
+    std::optional<Glimit> setPageSize(const Gpagesize &size, const Glimit *viewport)
+    {
+        gks::FilePageGeometry resized = geometry;
+        resized.media = size;
+        if (activeClip || !writer.good() || !resized.valid(viewport))
+        {
+            return std::nullopt;
+        }
+
+        geometry = resized;
+        return geometry.drawable();
+    }
+
+    std::optional<Gipoint> rasterSize() const override { return geometry.rasterSize(); }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
@@ -435,11 +450,7 @@ private:
         return std::to_string(object) + " 0 R";
     }
 
-    Glimit canvasBounds() const
-    {
-        const Gipoint canvas = gks::postScriptRaster(landscape);
-        return {0, static_cast<Gfloat>(canvas.x - 1), 0, static_cast<Gfloat>(canvas.y - 1)};
-    }
+    Glimit canvasBounds() const { return geometry.drawable(); }
 
     std::optional<Glimit> clipBounds(const Gtran &transform, const Glimit *clip) const
     {
@@ -686,8 +697,11 @@ private:
         {
             return true;
         }
-        const Gint width = landscape ? gks::letterHeight : gks::letterWidth;
-        const Gint height = landscape ? gks::letterWidth : gks::letterHeight;
+        const Gpagesize size = geometry.orientedMedia();
+        std::ostringstream mediaBox;
+        writeNumber(mediaBox, size.width);
+        mediaBox << ' ';
+        writeNumber(mediaBox, size.height);
         if (!commands.empty())
         {
             const std::string margin = std::to_string(gks::postScriptMargin);
@@ -698,7 +712,7 @@ private:
         const gks::PdfObject stream = writer.reserveObject();
         if (!writer.streamObject(stream, {}, commands)
             || !writer.object(page, "<< /Type /Page /Parent " + reference(pagesObject)
-                + " /MediaBox [0 0 " + std::to_string(width) + ' ' + std::to_string(height)
+                + " /MediaBox [0 0 " + mediaBox.str()
                 + "] /Resources " + resources() + " /Contents " + reference(stream) + " >>"))
         {
             return false;
@@ -743,7 +757,7 @@ private:
     std::optional<Gcobundl> strokeColor;
     std::optional<Gcobundl> fillColor;
     std::vector<Gcobundl> palette;
-    bool landscape;
+    gks::FilePageGeometry geometry;
     bool grayscale;
     bool usesCourier = false;
     bool activeFont = false;
@@ -752,6 +766,13 @@ private:
     std::vector<StreamResource> images;
 };
 } // namespace
+
+std::optional<Glimit> gks::setPdfPageSize(
+    Workstation &workstation, const Gpagesize &size, const Glimit *viewport)
+{
+    PdfWorkstation *target = dynamic_cast<PdfWorkstation *>(&workstation);
+    return target ? target->setPageSize(size, viewport) : std::nullopt;
+}
 
 std::unique_ptr<gks::Workstation> gks::openPdf(const Gconn *connection)
 {
