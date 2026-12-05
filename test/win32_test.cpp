@@ -388,6 +388,126 @@ TEST_F(TestWin32, restoresTheNativeExtent)
     EXPECT_FLOAT_EQ(static_cast<Gfloat>(lineY), transform.current.v.ymax);
 }
 
+namespace
+{
+Gint setRetention(Gint wsId, Gdisplayretention retention)
+{
+    Gescin input{};
+    input.workstation = {wsId, &retention, sizeof(retention)};
+    return gescape(GESC_DISPLAY_SET_NONSEGMENT_RETENTION, &input, 0, nullptr, nullptr);
+}
+
+Gint lineColorAt(Gint wsId)
+{
+    const Gpoint point{0.25f, 0};
+    Gint color = -1;
+    EXPECT_EQ(GERROR_NONE, ginqpixel(wsId, &point, &color));
+    return color;
+}
+
+void requestSmallerViewport(Gint wsId)
+{
+    Glimit viewport{0, 200, 0, 200};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+}
+}
+
+TEST_F(TestWin32, removesUnretainedNonsegmentLinesWhenThePictureRegenerates)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, setRetention(wsId, GDISPLAY_DISCARD_NONSEGMENT));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ASSERT_EQ(1, lineColorAt(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    ASSERT_NO_FATAL_FAILURE(requestSmallerViewport(wsId));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(0, lineColorAt(wsId));
+}
+
+TEST_F(TestWin32, preservesQueuedLinesUntilTheirFirstPresentation)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, setRetention(wsId, GDISPLAY_DISCARD_NONSEGMENT));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ASSERT_NO_FATAL_FAILURE(requestSmallerViewport(wsId));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(1, lineColorAt(wsId));
+}
+
+TEST_F(TestWin32, reportsAnUnretainedPictureAsNonemptyUntilRegeneration)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, setRetention(wsId, GDISPLAY_DISCARD_NONSEGMENT));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    Gwsdus status{};
+
+    ASSERT_EQ(GERROR_NONE, ginqwsdeferupdatest(wsId, &status));
+
+    EXPECT_EQ(GNOTEMPTY, status.dspsurf);
+}
+
+TEST_F(TestWin32, keepsSegmentStorageWhenNonsegmentRetentionIsDisabled)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, setRetention(wsId, GDISPLAY_DISCARD_NONSEGMENT));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(8));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    ASSERT_NO_FATAL_FAILURE(requestSmallerViewport(wsId));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(1, lineColorAt(wsId));
+}
+
+class TestWin32RetentionPair : public TestWin32
+{
+protected:
+    static constexpr Gint other = 18;
+    bool otherOpened = false;
+    bool otherActive = false;
+
+    void TearDown() override
+    {
+        if (otherActive)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(other));
+        }
+        if (otherOpened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(other));
+        }
+        TestWin32::TearDown();
+    }
+};
+
+TEST_F(TestWin32RetentionPair, selectsRetentionIndependentlyOnTwoDisplays)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(other, nullptr, GWSTYPE_WIN32));
+    otherOpened = true;
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gactivatews(other));
+    otherActive = true;
+    ASSERT_EQ(GERROR_NONE, setRetention(wsId, GDISPLAY_DISCARD_NONSEGMENT));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(other, GASTI, GSUPPRESSED));
+    ASSERT_NO_FATAL_FAILURE(requestSmallerViewport(wsId));
+    ASSERT_NO_FATAL_FAILURE(requestSmallerViewport(other));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gupdatews(other, GPERFORM));
+
+    EXPECT_EQ(0, lineColorAt(wsId));
+    EXPECT_EQ(1, lineColorAt(other));
+}
+
 TEST_F(TestWin32, reusesDcAttributesForRepeatedPatternFill)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));

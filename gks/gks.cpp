@@ -1106,6 +1106,7 @@ struct PictureEntry
     std::optional<PrimitiveTransform> placement;
     Gint pickIdentifier = 0;
     gks::FileStrokeStyle fileStroke{};
+    bool discardAfterPresentation = false;
 };
 
 struct ChoicePrompts
@@ -1215,11 +1216,21 @@ struct GWSState
     gks::FileStrokeStyle fileStroke{};
     Glimit nativeDisplayViewport{};
     std::optional<Gpoint> logicalDisplayExtent;
+    bool retainNonsegment = true;
+    bool pendingUnretainedOutput = false;
+    bool presentedUnretainedOutput = false;
 };
+
+static bool pictureIsEmpty(const GWSState &state)
+{
+    return state.primitives.empty() && !state.presentedUnretainedOutput;
+}
 
 static void retainPictureEntry(GWSState &state, PictureEntry entry)
 {
     entry.fileStroke = state.fileStroke;
+    entry.discardAfterPresentation = !state.retainNonsegment && !entry.segment;
+    state.pendingUnretainedOutput = state.pendingUnretainedOutput || entry.discardAfterPresentation;
     state.primitives.push_back(std::move(entry));
 }
 
@@ -1835,6 +1846,40 @@ static Gint inquireWindowHandles(const Gescin *input, Gint capacity, Gescout *ou
     return GERROR_NONE;
 }
 
+static GError findEscapeDisplay(Gint wsId, GWSState *&workstation)
+{
+    const GError status = findEscapeWorkstation(wsId, workstation);
+    if (status != GERROR_NONE)
+    {
+        return status;
+    }
+    return workstation->type == GWSTYPE_X11 || workstation->type == GWSTYPE_WIN32
+        ? GERROR_NONE : GERROR_ESCAPE_NOT_SUPPORTED;
+}
+
+static Gint setDisplayRetention(const Gescin *input, Gint *outputSize)
+{
+    const Gdisplayretention *retention = escapePayload<Gdisplayretention>(input);
+    if (!retention || (*retention != GDISPLAY_RETAIN_NONSEGMENT
+            && *retention != GDISPLAY_DISCARD_NONSEGMENT))
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+
+    GWSState *workstation = nullptr;
+    const GError status = findEscapeDisplay(input->workstation.wsId, workstation);
+    if (status != GERROR_NONE)
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+    workstation->retainNonsegment = *retention == GDISPLAY_RETAIN_NONSEGMENT;
+    if (outputSize)
+    {
+        *outputSize = 0;
+    }
+    return GERROR_NONE;
+}
+
 static Gint setDisplayExtent(const Gescin *input, Gint *outputSize)
 {
     const Gdisplayextent *extent = escapePayload<Gdisplayextent>(input);
@@ -1850,14 +1895,10 @@ static Gint setDisplayExtent(const Gescin *input, Gint *outputSize)
     }
 
     GWSState *workstation = nullptr;
-    const GError status = findEscapeWorkstation(input->workstation.wsId, workstation);
+    const GError status = findEscapeDisplay(input->workstation.wsId, workstation);
     if (status != GERROR_NONE)
     {
         return reportError(status, GFN_ESCAPE, g_errFile);
-    }
-    if (workstation->type != GWSTYPE_X11 && workstation->type != GWSTYPE_WIN32)
-    {
-        return reportError(GERROR_ESCAPE_NOT_SUPPORTED, GFN_ESCAPE, g_errFile);
     }
 
     const std::optional<Gpoint> previousExtent = workstation->logicalDisplayExtent;
@@ -1985,6 +2026,10 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     if (function == GESC_DISPLAY_SET_LOGICAL_EXTENT)
     {
         return setDisplayExtent(inData, escOutSize);
+    }
+    if (function == GESC_DISPLAY_SET_NONSEGMENT_RETENTION)
+    {
+        return setDisplayRetention(inData, escOutSize);
     }
 #endif
 #if defined(GKS_X11)
@@ -3476,6 +3521,8 @@ Gint gclearws(Gint wsId, Gclrflag flag)
         return GERROR_IO_ERROR_WHILE_WRITING_WS;
     }
     state->primitives.clear();
+    state->pendingUnretainedOutput = false;
+    state->presentedUnretainedOutput = false;
     removeWorkstationSegments(wsId);
     commitWorkstationTransform(*state);
     return GERROR_NONE;
@@ -3662,6 +3709,28 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
     return true;
 }
 
+void discardPresentedOutput(GWSState &state, bool regenerated, bool segmentsOnly)
+{
+    if (regenerated)
+    {
+        state.presentedUnretainedOutput = false;
+    }
+    if (!std::exchange(state.pendingUnretainedOutput, false))
+    {
+        return;
+    }
+    const std::vector<PictureEntry>::iterator retained = std::remove_if(
+        state.primitives.begin(), state.primitives.end(), [](const PictureEntry &entry)
+        {
+            return entry.discardAfterPresentation;
+        });
+    if (retained != state.primitives.end())
+    {
+        state.primitives.erase(retained, state.primitives.end());
+        state.presentedUnretainedOutput = !regenerated || !segmentsOnly;
+    }
+}
+
 Gint updateWorkstation(GWSState &state, bool perform, GFunction function,
     bool segmentsOnly = false)
 {
@@ -3674,6 +3743,7 @@ Gint updateWorkstation(GWSState &state, bool perform, GFunction function,
     {
         commitWorkstationTransform(state);
     }
+    discardPresentedOutput(state, regenerated, segmentsOnly);
 #if defined(GKS_X11)
     if (regenerated && state.type == GWSTYPE_X11)
     {
@@ -5270,7 +5340,7 @@ Gint ginqwsdeferupdatest(Gint wsId, Gwsdus *value)
     Gwsdus state{};
     return getWorkstationValue<Gwsdus>(value, [&]() -> const Gwsdus & {
         const GWSState &ws = *findWorkstation(wsId);
-        state = {ws.deferral.defmode, ws.primitives.empty() ? GEMPTY : GNOTEMPTY,
+        state = {ws.deferral.defmode, pictureIsEmpty(ws) ? GEMPTY : GNOTEMPTY,
             ws.deferral.irgmode, workstationNeedsRegeneration(ws) ? GYES : GNO};
         return state;
     },
@@ -5791,7 +5861,7 @@ Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
         GWSState &state = *findWorkstation(wsId);
         state.backend->setColor(index, *value);
         const WorkstationType &type = *findWorkstationType(state.type);
-        if (type.redrawOnColorChange && (index == 0 || !state.primitives.empty()))
+        if (type.redrawOnColorChange && (index == 0 || !pictureIsEmpty(state)))
         {
             const auto realize = [&](const Gcobundl &color)
             {
@@ -5817,7 +5887,7 @@ Gint gsetcolorrep(Gint wsId, Gint index, Gcobundl *value)
 
 static Gint requestTransform(GWSState &state, GFunction function)
 {
-    if (state.primitives.empty() && !state.redrawNeeded)
+    if (pictureIsEmpty(state) && !state.redrawNeeded)
     {
         commitWorkstationTransform(state);
         return GERROR_NONE;
@@ -8746,7 +8816,7 @@ Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors)
                     color = realizeColorIndex(color, state.colorCount);
                 }
             }
-            state.primitives.push_back({std::move(realized), g_openSegment, {}, {},
+            retainPictureEntry(state, {std::move(realized), g_openSegment, {}, {},
                 g_openSegment ? g_gksState.pickIdentifier : 0});
         }
     }

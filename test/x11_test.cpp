@@ -443,6 +443,24 @@ TEST_F(TestX11, projectsALogicalViewportIntoTheNativeDrawable)
     EXPECT_EQ(background(), pixelAt(300, lineY));
 }
 
+TEST_F(TestX11, omitsUnretainedNonsegmentOutputFromRegeneration)
+{
+    const Gdisplayretention retention = GDISPLAY_DISCARD_NONSEGMENT;
+    Gescin input{};
+    input.workstation = {wsId, &retention, sizeof(retention)};
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_DISPLAY_SET_NONSEGMENT_RETENTION, &input, 0, nullptr, nullptr));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    ASSERT_TRUE(waitForPixel(lineX, lineY, foreground()));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    Glimit viewport{0, 200, 0, 200};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_TRUE(waitForPixel(lineX, lineY, background()));
+}
+
 TEST_F(TestX11, reusesGcAttributesAcrossPresentedDashedLines)
 {
     std::unique_ptr<gks::Workstation> target = gks::openX11(nullptr);

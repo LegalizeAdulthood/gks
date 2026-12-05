@@ -30,4 +30,13 @@ typedef struct Gdisplayextent
     Gfloat height;
 } Gdisplayextent;
 
+// Pass a Gdisplayretention in Gescin.workstation. The setting applies
+// to subsequent nonsegment output. Discarded primitives remain available
+// through their first successful presentation. Segment storage is retained.
+#define GESC_DISPLAY_SET_NONSEGMENT_RETENTION (-18)
+#define GDISPLAY_RETAIN_NONSEGMENT 0
+#define GDISPLAY_DISCARD_NONSEGMENT 1
+
+typedef Gint Gdisplayretention;
+
 #endif
