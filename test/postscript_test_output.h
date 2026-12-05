@@ -11,6 +11,13 @@
 
 namespace postscript_test
 {
+inline Gint setPageSize(Gint wsId, const Gpagesize &size)
+{
+    Gescin input{};
+    input.workstation = {wsId, &size, sizeof(size)};
+    return gescape(GESC_SET_PAGE_SIZE, &input, 0, nullptr, nullptr);
+}
+
 class OutputState : public std::streambuf
 {
 public:

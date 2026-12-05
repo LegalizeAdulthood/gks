@@ -307,6 +307,8 @@ public:
         : output(std::move(output)), nextFrame(std::move(nextFrame)),
           palette(gks::makeWorkstationColorTable(gks::postScriptColorCount,
               gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()))),
+          mediaSize(encapsulated ? Gpagesize{gks::epsShortExtent, gks::epsLongExtent}
+                                 : Gpagesize{gks::letterWidth, gks::letterHeight}),
           landscape(landscape), grayscale(grayscale), encapsulated(encapsulated)
     {
         this->output->stream().imbue(std::locale::classic());
@@ -321,6 +323,22 @@ public:
     }
 
     bool ready() const { return static_cast<bool>(output->stream()); }
+
+    std::optional<Glimit> setPageSize(const Gpagesize &size, const Glimit *viewport)
+    {
+        const Glimit bounds = canvasBounds(size);
+        const double maxDimension = std::numeric_limits<Gint>::max();
+        if (failed || pageBounds || !nonempty(bounds)
+            || size.width >= maxDimension || size.height >= maxDimension
+            || (viewport && !equalLimits(intersect(bounds, *viewport), *viewport)))
+        {
+            return std::nullopt;
+        }
+
+        resetPendingPage();
+        mediaSize = size;
+        return bounds;
+    }
 
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
@@ -571,7 +589,8 @@ public:
 
     std::optional<Gipoint> rasterSize() const override
     {
-        return canvasSize();
+        const Glimit bounds = canvasBounds();
+        return Gipoint{static_cast<Gint>(bounds.xmax) + 1, static_cast<Gint>(bounds.ymax) + 1};
     }
 
     bool clear([[maybe_unused]] Gclrflag flag) override
@@ -719,8 +738,8 @@ private:
 
     void writeBackground(std::ostream &out) const
     {
-        const Gipoint canvas = canvasSize();
-        out << "0 0 " << canvas.x - 1 << ' ' << canvas.y - 1 << " rectfill\n";
+        const Glimit bounds = canvasBounds();
+        out << "0 0 " << bounds.xmax << ' ' << bounds.ymax << " rectfill\n";
     }
 
     bool includeGlyphs(std::string_view text, const NativeText &layout, const Gtran &transform)
@@ -766,16 +785,15 @@ private:
         }
     }
 
-    Gipoint canvasSize() const
+    Glimit canvasBounds(const Gpagesize &size) const
     {
-        return encapsulated ? gks::epsRaster(landscape) : gks::postScriptRaster(landscape);
+        const Gfloat margin = encapsulated ? 0.0f : gks::postScriptMargin;
+        const Gfloat width = landscape ? size.height : size.width;
+        const Gfloat height = landscape ? size.width : size.height;
+        return {0, width - 2 * margin, 0, height - 2 * margin};
     }
 
-    Glimit canvasBounds() const
-    {
-        const Gipoint canvas = canvasSize();
-        return {0, static_cast<Gfloat>(canvas.x - 1), 0, static_cast<Gfloat>(canvas.y - 1)};
-    }
+    Glimit canvasBounds() const { return canvasBounds(mediaSize); }
 
     void paintBackground()
     {
@@ -838,7 +856,7 @@ private:
         {
             return bounds;
         }
-        return {gks::epsShortExtent - bounds.ymax, gks::epsShortExtent - bounds.ymin,
+        return {mediaSize.width - bounds.ymax, mediaSize.width - bounds.ymin,
             bounds.xmin, bounds.xmax};
     }
 
@@ -888,7 +906,7 @@ private:
                 stream << "gsave\n0 setlinecap\n1 setlinejoin\n";
                 if (landscape)
                 {
-                    stream << gks::epsShortExtent << " 0 translate\n90 rotate\n";
+                    stream << mediaSize.width << " 0 translate\n90 rotate\n";
                 }
                 if (epsBackground)
                 {
@@ -930,12 +948,14 @@ private:
             pageBounds->ymin + margin, pageBounds->ymax + margin};
         include(documentBounds, bounds);
         ++pages;
-        const Gint width = landscape ? gks::letterHeight : gks::letterWidth;
-        const Gint height = landscape ? gks::letterWidth : gks::letterHeight;
+        const Gfloat width = landscape ? mediaSize.height : mediaSize.width;
+        const Gfloat height = landscape ? mediaSize.width : mediaSize.height;
         stream << "%%Page: " << pages << ' ' << pages << "\n%%PageBoundingBox: ";
         writeBounds(stream, bounds);
         stream << "\n%%PageOrientation: " << (landscape ? "Landscape" : "Portrait")
-            << "\n%%BeginPageSetup\n<< /PageSize [" << width << ' ' << height
+            << "\n%%BeginPageSetup\n<< /PageSize ["
+            << std::setprecision(std::numeric_limits<Gfloat>::max_digits10)
+            << width << ' ' << height
             << "] >> setpagedevice\ngsave\n" << gks::postScriptMargin << ' '
             << gks::postScriptMargin << " translate\n0 setlinecap\n1 setlinejoin\n%%EndPageSetup\n";
         writeDrawing(stream);
@@ -977,6 +997,7 @@ private:
     std::optional<Gfloat> activeWidth;
     std::optional<Gint> activeLine;
     std::vector<Gcobundl> palette;
+    Gpagesize mediaSize;
     unsigned pages = 0;
     bool landscape;
     bool grayscale;
@@ -986,6 +1007,13 @@ private:
     bool failed = false;
 };
 } // namespace
+
+std::optional<Glimit> gks::setPostScriptPageSize(
+    Workstation &workstation, const Gpagesize &size, const Glimit *viewport)
+{
+    PostScriptWorkstation *target = dynamic_cast<PostScriptWorkstation *>(&workstation);
+    return target ? target->setPageSize(size, viewport) : std::nullopt;
+}
 
 const gks::IndexedPattern &gks::fileDefaultPattern()
 {

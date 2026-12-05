@@ -273,6 +273,7 @@ typedef struct Guesc_idatarec
 
 // Implementation-specific escape identifiers.
 #define GESC_IBM7371_EXCHANGE_PEN (-1)
+#define GESC_SET_PAGE_SIZE (-6)
 
 typedef enum Gibm7371penstage
 {
@@ -290,6 +291,14 @@ typedef struct Gibm7371penexchange
     Gibm7371penhandler handler;
     void *context;
 } Gibm7371penexchange;
+
+// Page dimensions in points, before workstation orientation is applied.
+// Set on an empty picture. A custom viewport must fit the new drawable area.
+typedef struct Gpagesize
+{
+    Gfloat width;
+    Gfloat height;
+} Gpagesize;
 
 // Workstation escapes take the typed payload specified by their identifier.
 // Pass null with size zero for escapes that only take a workstation ID.

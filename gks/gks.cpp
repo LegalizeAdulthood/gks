@@ -1552,14 +1552,10 @@ Gint gerrorlog(Gint errNum, Gint funcName, Gfile *errFile)
 }
 
 static GError exchangeIbm7371Pen(const Gibm7371penexchange &exchange);
+static void commitWorkstationTransform(GWSState &state);
 
-#if defined(GKS_X11) || defined(GKS_WIN32)
-namespace
-{
-Gint presentPendingOutput(GWSState &state, GFunction function);
-}
-
-static GError findEscapeWorkstation(Gint wsId, Gwstype type, GWSState *&workstation)
+static GError findEscapeWorkstation(Gint wsId, GWSState *&workstation,
+    std::optional<Gwstype> type = std::nullopt)
 {
     if (wsId < 0)
     {
@@ -1570,7 +1566,63 @@ static GError findEscapeWorkstation(Gint wsId, Gwstype type, GWSState *&workstat
     {
         return GERROR_WS_NOT_OPEN;
     }
-    return workstation->type == type ? GERROR_NONE : GERROR_ESCAPE_NOT_SUPPORTED;
+    return !type || workstation->type == *type ? GERROR_NONE : GERROR_ESCAPE_NOT_SUPPORTED;
+}
+
+template<typename Record>
+static const Record *escapePayload(const Gescin *input)
+{
+    return input && input->workstation.size == sizeof(Record)
+        ? static_cast<const Record *>(input->workstation.data) : nullptr;
+}
+
+static Gint setFilePageSize(const Gescin *input, Gint *outputSize)
+{
+    const Gpagesize *size = escapePayload<Gpagesize>(input);
+    if (!size)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    GWSState *workstation = nullptr;
+    const GError status = findEscapeWorkstation(input->workstation.wsId, workstation);
+    if (status != GERROR_NONE)
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+    if (workstation->type != GWSTYPE_POSTSCRIPT && workstation->type != GWSTYPE_EPS)
+    {
+        return reportError(GERROR_ESCAPE_NOT_SUPPORTED, GFN_ESCAPE, g_errFile);
+    }
+    if (!workstation->primitives.empty())
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+
+    const Glimit *viewport =
+        workstation->useDefaultViewport ? nullptr : &workstation->transform.request.v;
+    const std::optional<Glimit> drawable =
+        gks::setPostScriptPageSize(*workstation->backend, *size, viewport);
+    if (!drawable)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    workstation->deviceViewport = *drawable;
+    if (workstation->useDefaultViewport)
+    {
+        workstation->transform.request.v = *drawable;
+    }
+    commitWorkstationTransform(*workstation);
+    if (outputSize)
+    {
+        *outputSize = 0;
+    }
+    return GERROR_NONE;
+}
+
+#if defined(GKS_X11) || defined(GKS_WIN32)
+namespace
+{
+Gint presentPendingOutput(GWSState &state, GFunction function);
 }
 
 template<typename Record>
@@ -1583,7 +1635,7 @@ static Gint inquireWindowHandles(const Gescin *input, Gint capacity, Gescout *ou
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
     }
     GWSState *workstation = nullptr;
-    const GError status = findEscapeWorkstation(input->workstation.wsId, type, workstation);
+    const GError status = findEscapeWorkstation(input->workstation.wsId, workstation, type);
     if (status != GERROR_NONE)
     {
         return reportError(status, GFN_ESCAPE, g_errFile);
@@ -1601,18 +1653,14 @@ template<typename Drawing>
 static Gint drawOnWindow(const Gescin *input, Gint *outputSize, Gwstype type,
     bool (*draw)(gks::Workstation &workstation, const Drawing &drawing))
 {
-    if (!input || !input->workstation.data || input->workstation.size != sizeof(Drawing))
-    {
-        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
-    }
-    const Drawing &drawing = *static_cast<const Drawing *>(input->workstation.data);
-    if (!drawing.draw)
+    const Drawing *drawing = escapePayload<Drawing>(input);
+    if (!drawing || !drawing->draw)
     {
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
     }
 
     GWSState *workstation = nullptr;
-    const GError status = findEscapeWorkstation(input->workstation.wsId, type, workstation);
+    const GError status = findEscapeWorkstation(input->workstation.wsId, workstation, type);
     if (status != GERROR_NONE)
     {
         return reportError(status, GFN_ESCAPE, g_errFile);
@@ -1622,7 +1670,7 @@ static Gint drawOnWindow(const Gescin *input, Gint *outputSize, Gwstype type,
     {
         return pending;
     }
-    if (!draw(*workstation->backend, drawing) || !workstation->backend->update())
+    if (!draw(*workstation->backend, *drawing) || !workstation->backend->update())
     {
         return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_ESCAPE, g_errFile);
     }
@@ -1677,6 +1725,10 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
         return drawOnWindow(inData, escOutSize, GWSTYPE_WIN32, gks::drawWin32Native);
     }
 #endif
+    if (function == GESC_SET_PAGE_SIZE)
+    {
+        return setFilePageSize(inData, escOutSize);
+    }
     if (function == GESC_IBM7371_EXCHANGE_PEN)
     {
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);

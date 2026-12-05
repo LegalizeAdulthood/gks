@@ -14,6 +14,9 @@ inline constexpr std::array<Gcobundl, 8> postScriptColors{{
 }};
 inline constexpr Gint postScriptColorCount = 256;
 
+std::optional<Glimit> setPostScriptPageSize(Workstation &workstation,
+    const Gpagesize &size, const Glimit *viewport);
+
 inline constexpr Gint postScriptMargin = 18;
 inline constexpr Gint letterWidth = 612;
 inline constexpr Gint letterHeight = 792;

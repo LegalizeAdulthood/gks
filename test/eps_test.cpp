@@ -141,6 +141,19 @@ protected:
     unsigned rollovers = 0;
 };
 
+TEST_F(TestEps, derivesBoundsFromPaintedMarksAtTheRequestedSize)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setPageSize(wsId, {200, 300}));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line(Gpoint{0.25f, 0.25f}, Gpoint{0.75f, 0.25f}));
+
+    const Gint status = closeResult();
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 50 49 150 51\n"));
+}
+
 TEST_F(TestEps, registersAsVectorOutput)
 {
     Gwsclass classification{};

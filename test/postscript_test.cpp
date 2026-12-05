@@ -205,6 +205,51 @@ TEST_F(TestPostScript, reportsTheDefaultDrawableArea)
     EXPECT_FLOAT_EQ(0.2667f, size.device.y);
 }
 
+TEST_F(TestPostScript, writesTheRequestedMediaSize)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setPageSize(wsId, {400.5f, 600}));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_NE(std::string::npos, capture().find("<< /PageSize [400.5 600] >> setpagedevice\n"));
+}
+
+TEST_F(TestPostScript, mapsTheDefaultViewportIntoTheNewDrawableArea)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setPageSize(wsId, {400.5f, 600}));
+    Gwsti transform{};
+
+    const Gint status = ginqwstran(wsId, &transform);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(364.5f, transform.current.v.xmax);
+    EXPECT_EQ(564.0f, transform.current.v.ymax);
+}
+
+TEST_F(TestPostScript, rejectsMediaThatLeavesNoDrawableWidth)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+
+    const Gint status = postscript_test::setPageSize(wsId, {36, 600});
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+}
+
+TEST_F(TestPostScript, rejectsChangingTheMediaAfterDrawing)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    const Gint status = postscript_test::setPageSize(wsId, {400, 600});
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+}
+
 TEST_F(TestPostScript, setsTheLandscapePageSize)
 {
     ASSERT_NO_FATAL_FAILURE(open("landscape:"));
