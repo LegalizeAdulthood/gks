@@ -155,6 +155,19 @@ TEST_F(TestEps, rotatesTheIllustrationThroughThePageOrientationEscape)
     EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 50 49 150 51\n"));
 }
 
+TEST_F(TestEps, translatesThePaintedBoundsOfThePlacedIllustration)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setPlacement(wsId, {15, 20, 100, 80}));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line(Gpoint{0.25f, 0.5f}, Gpoint{0.75f, 0.5f}));
+
+    const Gint status = closeResult();
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, capture().find("%%BoundingBox: 35 59 75 61\n"));
+}
+
 TEST_F(TestEps, derivesBoundsFromPaintedMarksAtTheRequestedSize)
 {
     ASSERT_NO_FATAL_FAILURE(open());

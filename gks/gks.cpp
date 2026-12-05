@@ -1742,6 +1742,11 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
         return setFileGeometry(
             inData, escOutSize, gks::setPostScriptOrientation, gks::setPdfOrientation);
     }
+    if (function == GESC_SET_PAGE_PLACEMENT)
+    {
+        return setFileGeometry(
+            inData, escOutSize, gks::setPostScriptPlacement, gks::setPdfPlacement);
+    }
     if (function == GESC_IBM7371_EXCHANGE_PEN)
     {
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);

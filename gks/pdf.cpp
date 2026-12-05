@@ -224,6 +224,13 @@ public:
         return applyGeometry(changed, viewport);
     }
 
+    std::optional<Glimit> setPlacement(const Gpageplacement &placement, const Glimit *viewport)
+    {
+        gks::FilePageGeometry changed = geometry;
+        changed.placement = placement;
+        return applyGeometry(changed, viewport);
+    }
+
     std::optional<Glimit> applyGeometry(const gks::FilePageGeometry &changed, const Glimit *viewport)
     {
         if (activeClip || !writer.good() || !changed.valid(viewport))
@@ -720,9 +727,14 @@ private:
         writeNumber(mediaBox, size.height);
         if (!commands.empty())
         {
-            const std::string margin = std::to_string(gks::postScriptMargin);
-            commands = "q\n1 0 0 1 " + margin + ' ' + margin + " cm\n0 J\n1 j\n" + commands
-                + (activeClip ? "Q\nQ\n" : "Q\n");
+            const Gpoint origin = geometry.origin();
+            std::ostringstream setup;
+            setup << "q\n1 0 0 1 ";
+            writeNumber(setup, origin.x);
+            setup << ' ';
+            writeNumber(setup, origin.y);
+            setup << " cm\n0 J\n1 j\n";
+            commands = setup.str() + commands + (activeClip ? "Q\nQ\n" : "Q\n");
         }
         const gks::PdfObject page = writer.reserveObject();
         const gks::PdfObject stream = writer.reserveObject();
@@ -795,6 +807,13 @@ std::optional<Glimit> gks::setPdfOrientation(
 {
     PdfWorkstation *target = dynamic_cast<PdfWorkstation *>(&workstation);
     return target ? target->setOrientation(orientation, viewport) : std::nullopt;
+}
+
+std::optional<Glimit> gks::setPdfPlacement(
+    Workstation &workstation, const Gpageplacement &placement, const Glimit *viewport)
+{
+    PdfWorkstation *target = dynamic_cast<PdfWorkstation *>(&workstation);
+    return target ? target->setPlacement(placement, viewport) : std::nullopt;
 }
 
 std::unique_ptr<gks::Workstation> gks::openPdf(const Gconn *connection)

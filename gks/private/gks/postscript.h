@@ -19,6 +19,8 @@ std::optional<Glimit> setPostScriptPageSize(Workstation &workstation,
     const Gpagesize &size, const Glimit *viewport);
 std::optional<Glimit> setPostScriptOrientation(Workstation &workstation,
     const Gpageorientation &orientation, const Glimit *viewport);
+std::optional<Glimit> setPostScriptPlacement(Workstation &workstation,
+    const Gpageplacement &placement, const Glimit *viewport);
 
 inline constexpr Gint postScriptMargin = 18;
 inline constexpr Gint letterWidth = 612;

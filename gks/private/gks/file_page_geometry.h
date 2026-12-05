@@ -1,9 +1,10 @@
 #pragma once
 
-#include <gks/gks.h>
+#include <gks/file_escapes.h>
 
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace gks
 {
@@ -12,14 +13,24 @@ struct FilePageGeometry
     Gpagesize media;
     bool landscape;
     Gfloat margin;
+    std::optional<Gpageplacement> placement = std::nullopt;
 
     Gpagesize orientedMedia() const
     {
         return landscape ? Gpagesize{media.height, media.width} : media;
     }
 
+    Gpoint origin() const
+    {
+        return placement ? Gpoint{placement->left, placement->bottom} : Gpoint{margin, margin};
+    }
+
     Glimit drawable() const
     {
+        if (placement)
+        {
+            return {0, placement->width, 0, placement->height};
+        }
         const Gpagesize size = orientedMedia();
         return {0, size.width - 2 * margin, 0, size.height - 2 * margin};
     }
@@ -36,9 +47,22 @@ struct FilePageGeometry
         const double maxDimension = std::numeric_limits<Gint>::max();
         return std::isfinite(media.width) && std::isfinite(media.height)
             && media.width < maxDimension && media.height < maxDimension
-            && bounds.xmax > 0 && bounds.ymax > 0
+            && bounds.xmax > 0 && bounds.ymax > 0 && placementFits()
             && (!viewport || (viewport->xmin >= bounds.xmin && viewport->xmax <= bounds.xmax
                 && viewport->ymin >= bounds.ymin && viewport->ymax <= bounds.ymax));
+    }
+
+private:
+    bool placementFits() const
+    {
+        if (!placement)
+        {
+            return true;
+        }
+        const Gpagesize size = orientedMedia();
+        return placement->left >= 0 && placement->bottom >= 0
+            && placement->width <= size.width - placement->left
+            && placement->height <= size.height - placement->bottom;
     }
 };
 }

@@ -30,6 +30,11 @@ inline Gint setOrientation(Gint wsId, Gpageorientation orientation)
     return fileEscape(wsId, GESC_SET_PAGE_ORIENTATION, orientation);
 }
 
+inline Gint setPlacement(Gint wsId, const Gpageplacement &placement)
+{
+    return fileEscape(wsId, GESC_SET_PAGE_PLACEMENT, placement);
+}
+
 class OutputState : public std::streambuf
 {
 public:

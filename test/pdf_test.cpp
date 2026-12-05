@@ -303,6 +303,18 @@ TEST_F(TestPdf, setsLandscapeThroughThePageOrientationEscape)
     EXPECT_NE(std::string::npos, capture().find("/MediaBox [0 0 792 612]"));
 }
 
+TEST_F(TestPdf, translatesThePictureToTheRequestedPlacement)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setPlacement(wsId, {32, 48, 150, 130}));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(line(Gpoint{0.25f, 0.25f}, Gpoint{0.75f, 0.75f}));
+
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_NE(std::string::npos, capture().find("1 0 0 1 32 48 cm\n"));
+}
+
 TEST_F(TestPdf, usesTheLandscapeMediaBox)
 {
     ASSERT_NO_FATAL_FAILURE(open("landscape:"));

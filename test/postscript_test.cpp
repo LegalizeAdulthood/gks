@@ -262,6 +262,34 @@ TEST_F(TestPostScript, setsLandscapeThroughThePageOrientationEscape)
     EXPECT_NE(std::string::npos, capture().find("<< /PageSize [792 612] >> setpagedevice\n"));
 }
 
+TEST_F(TestPostScript, translatesThePictureToTheRequestedPlacement)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setPlacement(wsId, {32, 48, 150, 130}));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_NE(std::string::npos, capture().find("32 48 translate\n"));
+}
+
+TEST_F(TestPostScript, usesThePlacedDrawableAreaWhenReplaying)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_EQ(GERROR_NONE, postscript_test::setPlacement(wsId, {32, 48, 150, 128}));
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    EXPECT_NE(std::string::npos, capture().find("0 0 64 64 rectclip\n"));
+}
+
 TEST_F(TestPostScript, setsTheLandscapePageSize)
 {
     ASSERT_NO_FATAL_FAILURE(open("landscape:"));

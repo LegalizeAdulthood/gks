@@ -11,4 +11,15 @@
 
 typedef Gint Gpageorientation;
 
+// Place the drawable area in points from the oriented page's lower left.
+// Coordinates within GKS continue to be relative to the drawable area.
+#define GESC_SET_PAGE_PLACEMENT (-8)
+typedef struct Gpageplacement
+{
+    Gfloat left;
+    Gfloat bottom;
+    Gfloat width;
+    Gfloat height;
+} Gpageplacement;
+
 #endif

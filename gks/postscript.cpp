@@ -344,6 +344,13 @@ public:
         return applyGeometry(changed, viewport);
     }
 
+    std::optional<Glimit> setPlacement(const Gpageplacement &placement, const Glimit *viewport)
+    {
+        gks::FilePageGeometry changed = geometry;
+        changed.placement = placement;
+        return applyGeometry(changed, viewport);
+    }
+
     std::optional<Glimit> applyGeometry(const gks::FilePageGeometry &changed, const Glimit *viewport)
     {
         if (failed || pageBounds || !changed.valid(viewport))
@@ -858,8 +865,14 @@ private:
 
     Glimit illustrationBounds() const
     {
-        const Glimit bounds = pageBounds.value_or(Glimit{});
-        if (!geometry.landscape || !pageBounds)
+        if (!pageBounds)
+        {
+            return {};
+        }
+        const Gpoint origin = geometry.origin();
+        const Glimit bounds{pageBounds->xmin + origin.x, pageBounds->xmax + origin.x,
+            pageBounds->ymin + origin.y, pageBounds->ymax + origin.y};
+        if (!geometry.landscape)
         {
             return bounds;
         }
@@ -915,6 +928,12 @@ private:
                 {
                     stream << geometry.media.width << " 0 translate\n90 rotate\n";
                 }
+                const Gpoint origin = geometry.origin();
+                if (origin.x != 0 || origin.y != 0)
+                {
+                    writePoint(stream, origin);
+                    stream << " translate\n";
+                }
                 if (epsBackground)
                 {
                     writeColor(stream, *epsBackground);
@@ -950,9 +969,9 @@ private:
             resetPendingPage();
             return static_cast<bool>(stream);
         }
-        constexpr Gfloat margin = gks::postScriptMargin;
-        const Glimit bounds{pageBounds->xmin + margin, pageBounds->xmax + margin,
-            pageBounds->ymin + margin, pageBounds->ymax + margin};
+        const Gpoint origin = geometry.origin();
+        const Glimit bounds{pageBounds->xmin + origin.x, pageBounds->xmax + origin.x,
+            pageBounds->ymin + origin.y, pageBounds->ymax + origin.y};
         include(documentBounds, bounds);
         ++pages;
         const Gpagesize size = geometry.orientedMedia();
@@ -962,8 +981,8 @@ private:
             << "\n%%BeginPageSetup\n<< /PageSize ["
             << std::setprecision(std::numeric_limits<Gfloat>::max_digits10)
             << size.width << ' ' << size.height
-            << "] >> setpagedevice\ngsave\n" << gks::postScriptMargin << ' '
-            << gks::postScriptMargin << " translate\n0 setlinecap\n1 setlinejoin\n%%EndPageSetup\n";
+            << "] >> setpagedevice\ngsave\n" << origin.x << ' ' << origin.y
+            << " translate\n0 setlinecap\n1 setlinejoin\n%%EndPageSetup\n";
         writeDrawing(stream);
         stream << "grestore\nshowpage\n";
         if (!update())
@@ -1025,6 +1044,13 @@ std::optional<Glimit> gks::setPostScriptOrientation(
 {
     PostScriptWorkstation *target = dynamic_cast<PostScriptWorkstation *>(&workstation);
     return target ? target->setOrientation(orientation, viewport) : std::nullopt;
+}
+
+std::optional<Glimit> gks::setPostScriptPlacement(
+    Workstation &workstation, const Gpageplacement &placement, const Glimit *viewport)
+{
+    PostScriptWorkstation *target = dynamic_cast<PostScriptWorkstation *>(&workstation);
+    return target ? target->setPlacement(placement, viewport) : std::nullopt;
 }
 
 const gks::IndexedPattern &gks::fileDefaultPattern()
