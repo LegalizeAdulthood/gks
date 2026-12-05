@@ -291,4 +291,51 @@ TEST_P(TestAedPreserve, writesAnExplicitlyUpdatedPaletteEntry)
 
     EXPECT_EQ((terminal_test::TerminalBytes{startup() + "K*\x01\x40\x80\xbf"}), readOutput());
 }
+
+class TestWy370Preserve : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestWy370Preserve() : TestTerminalCapture(GWSTYPE_WY370, true) {}
+};
+
+TEST_F(TestWy370Preserve, selectsAlphaAndSolidVectorsInTheAlreadySelectedTekPersonality)
+{
+    const terminal_test::TerminalBytes startup = readOutput();
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1f\x1b`"}), startup);
+}
+
+TEST_F(TestWy370Preserve, addressesTheFirstColorVectorInTekMode)
+{
+    ASSERT_NO_FATAL_FAILURE(drawFirstVector(wsId));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1f\x1b`"
+        "\x1b[64;1x\x1d\x21\x67\x21\x46\x23\x75\x23\x53"}), readOutput());
+}
+
+class TestWy370PreserveTransition : public TestGKSOpen,
+    public testing::WithParamInterface<const char *>
+{};
+
+INSTANTIATE_TEST_SUITE_P(NonTek, TestWy370PreserveTransition,
+    testing::Values("ansi:", "ascii:"));
+
+TEST_P(TestWy370PreserveTransition, rejectsEnteringTekModeBeforeWritingToTheConnection)
+{
+    std::string prefix = GetParam();
+    const std::string path = "wy370-preserve-transition-" + prefix.substr(0, prefix.size() - 1) + ".bin";
+    const std::string connection = prefix + path;
+
+    const Gint result = terminal_test::openPreserving(17, GWSTYPE_WY370, connection.c_str());
+    const bool written = std::filesystem::exists(path);
+
+    EXPECT_EQ(GERROR_WS_CANT_OPEN, result);
+    EXPECT_FALSE(written);
+
+    if (result == GERROR_NONE)
+    {
+        EXPECT_EQ(GERROR_NONE, gclosews(17));
+    }
+    std::filesystem::remove(path);
+}
 }

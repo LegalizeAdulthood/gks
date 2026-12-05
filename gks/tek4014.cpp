@@ -120,7 +120,7 @@ public:
 
     bool openPreserving(std::string &output) override
     {
-        if (wyse)
+        if (wyse && wyse->personality != gks::Wy370Personality::Tek)
         {
             return false;
         }
@@ -655,7 +655,19 @@ std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
     return openTekStorageWithMode(std::move(sink), type, terminator, TerminalOpenMode::Standard);
 }
 
-std::unique_ptr<gks::Workstation> gks::openWy370(const Gconn *connection)
+namespace gks
+{
+static std::unique_ptr<Workstation> openWy370WithMode(
+    std::unique_ptr<TerminalByteSink> sink, Wy370Options options, TerminalOpenMode mode)
+{
+    const tek::Profile profile = wy370Profile(options.twelveBit);
+    return openCharacterTerminal(std::move(sink),
+        std::make_unique<TekStorageProtocol>(profile, options.terminator, options),
+        profile.raster, mode);
+}
+
+static std::unique_ptr<Workstation> openWy370WithMode(
+    const Gconn *connection, TerminalOpenMode mode)
 {
     Wy370Options options;
     while (connection)
@@ -696,13 +708,26 @@ std::unique_ptr<gks::Workstation> gks::openWy370(const Gconn *connection)
             break;
         }
     }
-    return openWy370WithSink(openTerminalByteStream(connection), options);
+    if (mode == TerminalOpenMode::PreservePicture && options.personality != Wy370Personality::Tek)
+    {
+        return nullptr;
+    }
+    return openWy370WithMode(openTerminalByteStream(connection), options, mode);
 }
 
-std::unique_ptr<gks::Workstation> gks::openWy370WithSink(
+std::unique_ptr<Workstation> openWy370(const Gconn *connection)
+{
+    return openWy370WithMode(connection, TerminalOpenMode::Standard);
+}
+
+std::unique_ptr<Workstation> openWy370Preserving(const Gconn *connection)
+{
+    return openWy370WithMode(connection, TerminalOpenMode::PreservePicture);
+}
+
+std::unique_ptr<Workstation> openWy370WithSink(
     std::unique_ptr<TerminalByteSink> sink, Wy370Options options)
 {
-    const tek::Profile profile = wy370Profile(options.twelveBit);
-    return openCharacterTerminal(std::move(sink),
-        std::make_unique<TekStorageProtocol>(profile, options.terminator, options), profile.raster);
+    return openWy370WithMode(std::move(sink), options, TerminalOpenMode::Standard);
 }
+} // namespace gks

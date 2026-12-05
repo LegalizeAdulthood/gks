@@ -24,6 +24,7 @@ constexpr tek::Profile wy370Profile(bool twelveBit)
 }
 
 std::unique_ptr<Workstation> openWy370(const Gconn *connection);
+std::unique_ptr<Workstation> openWy370Preserving(const Gconn *connection);
 std::unique_ptr<Workstation> openWy370WithSink(
     std::unique_ptr<TerminalByteSink> sink, Wy370Options options = {});
 } // namespace gks

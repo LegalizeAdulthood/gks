@@ -991,7 +991,7 @@ static const WorkstationType g_workstationTypes[] =
         gks::openAed767Preserving),
     withPreservingOpen(aedWorkstationType(GWSTYPE_AED1024, gks::aed1024StandardRaster, gks::openAed1024),
         gks::openAed1024Preserving),
-    wy370WorkstationType(),
+    withPreservingOpen(wy370WorkstationType(), gks::openWy370Preserving),
     hpglWorkstationType(),
     calcomp81WorkstationType(),
     calcomp1043gtWorkstationType(),
