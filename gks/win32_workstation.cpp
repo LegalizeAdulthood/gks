@@ -210,6 +210,7 @@ public:
         }
     }
 
+    Gwin32window windowHandle() const { return {window}; }
     unsigned penSelectionsForTest() const { return penSelections; }
     unsigned dcChangesForTest() const { return attributes.changes; }
     unsigned brushSelectionsForTest() const { return brushSelections; }
@@ -1277,6 +1278,11 @@ private:
     bool dirty = false;
 };
 } // namespace
+
+Gwin32window gks::win32Window(const Workstation &workstation)
+{
+    return static_cast<const Win32Workstation &>(workstation).windowHandle();
+}
 
 unsigned gks::win32PenSelectionsForTest(void *window)
 {

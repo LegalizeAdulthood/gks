@@ -20,3 +20,7 @@
 #if defined(GKS_WIN32) != defined(GKS_WIN32_H)
 #error The umbrella header must include gks/win32.h when enabled
 #endif
+
+#if defined(GKS_WIN32) != defined(GESC_WIN32_INQUIRE_WINDOW)
+#error The Win32 inquiry must only be declared when Win32 is enabled
+#endif

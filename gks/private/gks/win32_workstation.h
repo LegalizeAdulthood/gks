@@ -13,6 +13,7 @@ Gint win32PredefinedPatterns();
 void win32PredefinedPattern(Gint index, Gint buffSize, Gptbundl &value);
 Gtxfac win32TextFacilities();
 std::unique_ptr<Workstation> openWin32(const Gconn *connection);
+Gwin32window win32Window(const Workstation &workstation);
 unsigned win32PenSelectionsForTest(void *window);
 unsigned win32DcChangesForTest(void *window);
 unsigned win32BrushSelectionsForTest(void *window);

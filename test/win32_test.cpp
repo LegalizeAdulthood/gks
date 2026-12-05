@@ -70,6 +70,51 @@ protected:
     }
 };
 
+namespace
+{
+Gint inquireWin32Window(Gint wsId, Gwin32window &window)
+{
+    Gescin input{};
+    input.workstation = {wsId, nullptr, 0};
+    Gescout output{};
+    output.extension = &window;
+    return gescape(GESC_WIN32_INQUIRE_WINDOW, &input, sizeof(window), &output, nullptr);
+}
+}
+
+TEST_F(TestWin32, inquiresTheBorrowedWindowOfTheOpenWorkstation)
+{
+    Gwin32window result{};
+
+    const Gint status = inquireWin32Window(wsId, result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(window, result.window);
+}
+
+TEST_F(TestWin32, rejectsWindowInquiryAfterClosingTheWorkstation)
+{
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+    Gwin32window result{};
+
+    const Gint status = inquireWin32Window(wsId, result);
+
+    EXPECT_EQ(GERROR_WS_NOT_OPEN, status);
+}
+
+TEST_F(TestGKSOpen, rejectsWin32WindowInquiryForAnotherWorkstationType)
+{
+    constexpr Gint wsId = 17;
+    ASSERT_EQ(GERROR_NONE, gopenws(wsId, nullptr, GWSTYPE_WISS));
+    Gwin32window result{};
+
+    const Gint status = inquireWin32Window(wsId, result);
+
+    EXPECT_EQ(GERROR_ESCAPE_NOT_SUPPORTED, status);
+
+    EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+}
+
 TEST_F(TestWin32, reusesDcAttributesForRepeatedPatternFill)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));

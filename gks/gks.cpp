@@ -1553,44 +1553,35 @@ Gint gerrorlog(Gint errNum, Gint funcName, Gfile *errFile)
 
 static GError exchangeIbm7371Pen(const Gibm7371penexchange &exchange);
 
-#if defined(GKS_X11)
+#if defined(GKS_X11) || defined(GKS_WIN32)
 template<typename Record>
-static GError validateWindowInquiry(const Gescin *input, Gint capacity, const Gescout *output,
-    Gwstype type, GWSState *&workstation)
+static Gint inquireWindowHandles(const Gescin *input, Gint capacity, Gescout *output,
+    Gint *outputSize, Gwstype type, Record (*readHandles)(const gks::Workstation &workstation))
 {
     if (!input || input->workstation.data || input->workstation.size != 0
         || !output || !output->extension || capacity < static_cast<Gint>(sizeof(Record)))
     {
-        return GERROR_INVALID_ESCAPE_DATA;
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
     }
-
     if (input->workstation.wsId < 1)
     {
-        return GERROR_INVALID_WSID;
+        return reportError(GERROR_INVALID_WSID, GFN_ESCAPE, g_errFile);
     }
-    workstation = findWorkstation(input->workstation.wsId);
+
+    const GWSState *workstation = findWorkstation(input->workstation.wsId);
     if (!workstation)
     {
-        return GERROR_WS_NOT_OPEN;
+        return reportError(GERROR_WS_NOT_OPEN, GFN_ESCAPE, g_errFile);
     }
-    return workstation->type == type ? GERROR_NONE : GERROR_ESCAPE_NOT_SUPPORTED;
-}
-
-static Gint inquireX11Handles(
-    const Gescin *input, Gint capacity, Gescout *output, Gint *outputSize)
-{
-    GWSState *workstation = nullptr;
-    const GError status =
-        validateWindowInquiry<Gx11handles>(input, capacity, output, GWSTYPE_X11, workstation);
-    if (status != GERROR_NONE)
+    if (workstation->type != type)
     {
-        return reportError(status, GFN_ESCAPE, g_errFile);
+        return reportError(GERROR_ESCAPE_NOT_SUPPORTED, GFN_ESCAPE, g_errFile);
     }
 
-    *static_cast<Gx11handles *>(output->extension) = gks::x11Handles(*workstation->backend);
+    *static_cast<Record *>(output->extension) = readHandles(*workstation->backend);
     if (outputSize)
     {
-        *outputSize = sizeof(Gx11handles);
+        *outputSize = sizeof(Record);
     }
     return GERROR_NONE;
 }
@@ -1620,7 +1611,15 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
 #if defined(GKS_X11)
     if (function == GESC_X11_INQUIRE_HANDLES)
     {
-        return inquireX11Handles(inData, bufSize, outData, escOutSize);
+        return inquireWindowHandles(
+            inData, bufSize, outData, escOutSize, GWSTYPE_X11, gks::x11Handles);
+    }
+#endif
+#if defined(GKS_WIN32)
+    if (function == GESC_WIN32_INQUIRE_WINDOW)
+    {
+        return inquireWindowHandles(
+            inData, bufSize, outData, escOutSize, GWSTYPE_WIN32, gks::win32Window);
     }
 #endif
     if (function == GESC_IBM7371_EXCHANGE_PEN)
