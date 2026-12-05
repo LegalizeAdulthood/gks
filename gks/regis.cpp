@@ -875,6 +875,7 @@ std::unique_ptr<gks::Workstation> gks::openRegisPreserving(const Gconn *connecti
     case GWSTYPE_VT241: profile = &vt241; break;
     case GWSTYPE_VT330: profile = &vt330; break;
     case GWSTYPE_VT340: profile = &vt340; break;
+    case GWSTYPE_GIGI: profile = &gigi; break;
     default: return {};
     }
     return openRegisWithMode(openTerminalByteStream(connection), *profile, TerminalOpenMode::PreservePicture);

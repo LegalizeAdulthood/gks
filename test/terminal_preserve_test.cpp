@@ -103,6 +103,10 @@ INSTANTIATE_TEST_SUITE_P(Vt33x34x, TestRegisPreserve, testing::Values(
     RegisPreserveProfile{GWSTYPE_VT340, "\x1bP1pS(A[0,0][799,479])W(R)\x1b\\",
         "P[24,455]V[72,407]"}));
 
+INSTANTIATE_TEST_SUITE_P(Gigi, TestRegisPreserve, testing::Values(
+    RegisPreserveProfile{GWSTYPE_GIGI, "\x1bPp;S(A[0,0][767,479])W(V,A0,S0,N0)\x1b\\",
+        "P[24,430]V[72,334]"}));
+
 TEST_P(TestRegisPreserve, opensWithoutChangingTheVisiblePictureOrItsMap)
 {
     const terminal_test::TerminalBytes startup = readOutput();
@@ -110,16 +114,33 @@ TEST_P(TestRegisPreserve, opensWithoutChangingTheVisiblePictureOrItsMap)
     EXPECT_EQ((terminal_test::TerminalBytes{GetParam().startup}), startup);
 }
 
-TEST_P(TestRegisPreserve, addressesTheFirstVectorAtTheProfileScale)
+void drawFirstRegisVector(Gint wsId)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     Glimit viewport{0, 96, 0, 96};
     ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
     Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
-
     ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+}
+
+TEST_P(TestRegisPreserve, addressesTheFirstVectorAtTheProfileScale)
+{
+    ASSERT_NO_FATAL_FAILURE(drawFirstRegisVector(wsId));
 
     EXPECT_NE(std::string::npos, readOutput().bytes.find(GetParam().firstVector));
+}
+
+class TestGigiPreserve : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestGigiPreserve() : TestTerminalCapture(GWSTYPE_GIGI, true) {}
+};
+
+TEST_F(TestGigiPreserve, usesTheNativeFixedWhiteIndexForTheFirstVector)
+{
+    ASSERT_NO_FATAL_FAILURE(drawFirstRegisVector(wsId));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("W(I7)"));
 }
 }
