@@ -7,6 +7,7 @@
 #include <gks/tek4107.h>
 #include <gks/tek4111.h>
 #include <gks/tek4112.h>
+#include <gks/tek4113.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
@@ -340,6 +341,30 @@ constexpr TekColorProfile tek4112 = [] {
     profile.panelSetup = "\x1bMS013";
     return profile;
 }();
+
+template<std::size_t Count>
+constexpr TekColorProfile makeTek4113Profile(const std::array<Gcobundl, Count> &palette,
+    Gint installedPlanes)
+{
+    TekColorProfile profile = tek4112;
+    profile.width = gks::tek4113Width;
+    profile.height = gks::tek4113Height;
+    profile.initialPalette = palette.data();
+    profile.colorCount = static_cast<Gint>(Count);
+    profile.setup = "\x1bTM111\x1bRC1";
+    profile.encodeColor = toTektronixRgb;
+    profile.grayPalette = false;
+    profile.dialogPlanes = gks::tek4113DialogPlanes;
+    profile.graphicsPlanes = installedPlanes - profile.dialogPlanes;
+    profile.nativeRasterCells = false;
+    profile.savePixelRuns = false;
+    profile.segmentMemoryBytes = 0;
+    return profile;
+}
+
+constexpr TekColorProfile tek4113 = makeTek4113Profile(gks::tek4113Colors, gks::tek4113InstalledPlanes);
+constexpr TekColorProfile tek4113Option21 = makeTek4113Profile(gks::tek4113Option21Colors,
+    gks::tek4113Option21InstalledPlanes);
 
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
@@ -1852,6 +1877,8 @@ const TekColorProfile *colorProfileForModel(Gwstype type)
     case GWSTYPE_TEK4107: return &tek4107;
     case GWSTYPE_TEK4111: return &tek4111;
     case GWSTYPE_TEK4112: return &tek4112;
+    case GWSTYPE_TEK4113: return &tek4113;
+    case GWSTYPE_TEK4113_OPTION21: return &tek4113Option21;
     case GWSTYPE_TEK4205: return &tek4205;
     case GWSTYPE_TEK4207: return &tek4207;
     case GWSTYPE_TEK4208: return &tek4208;

@@ -66,6 +66,62 @@ TEST(Tek4110Encoding, keepsPackedCommandBytesTogetherAcrossShortWrites)
         (terminal_test::TerminalBytes{sink.received}));
 }
 
+class TestTek4113 : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestTek4113() : TestTerminalCapture(GetParam()) {}
+};
+
+TEST_P(TestTek4113, mapsTheNormalizedViewportToItsPhysicalRasterWindow)
+{
+    const std::string output = readOutput().bytes;
+
+    const std::size_t viewport = output.find("\x1bRV");
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bRV\x20\x60\x60\x20\x40\x37\x6f\x1b?\x3f\x5f"
+        "\x1bRW\x20\x60\x60\x20\x40\x23\x6f\x77\x24\x5f"};
+    ASSERT_NE(std::string::npos, viewport);
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{output.substr(viewport, expected.bytes.size())}));
+}
+
+TEST_P(TestTek4113, reservesADialogPlaneWithinTheInstalledPlaneCount)
+{
+    const std::string startup = readOutput().bytes;
+    const std::string_view expected = GetParam() == GWSTYPE_TEK4113
+        ? "\x1bRD221\x1bLS2\x1bRN42112" : "\x1bRD231\x1bLS2\x1bRN42112";
+
+    const std::size_t at = startup.find("\x1bRD");
+
+    ASSERT_NE(std::string::npos, at);
+    EXPECT_EQ((terminal_test::TerminalBytes{std::string{expected}}),
+        (terminal_test::TerminalBytes{startup.substr(at, expected.size())}));
+}
+
+TEST_P(TestTek4113, reportsTheColorIndicesOnTheGraphicsSurface)
+{
+    Gcofac facilities{};
+    Gint predefined = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorfacil(GetParam(), 0, &predefined, &facilities));
+
+    EXPECT_EQ(GetParam() == GWSTYPE_TEK4113 ? 4 : 8, facilities.colors);
+}
+
+TEST_P(TestTek4113, reportsThePhysicalRasterSize)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GetParam(), &size));
+
+    EXPECT_EQ(640, size.raster.x);
+    EXPECT_EQ(480, size.raster.y);
+}
+
+INSTANTIATE_TEST_SUITE_P(Profiles, TestTek4113,
+    testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
+
 class TestTek4112 : public terminal_test::TestTerminalCapture
 {
 protected:
