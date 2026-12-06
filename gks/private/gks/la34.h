@@ -2,6 +2,9 @@
 
 #include <gks/character_terminal.h>
 
+#include <string>
+#include <string_view>
+
 namespace gks
 {
 inline constexpr Gint la34HorizontalDpi = 132;
@@ -11,4 +14,5 @@ inline constexpr Gipoint la34DrawingRaster{8 * la34HorizontalDpi, 11 * la34Horiz
 inline constexpr Gpoint la34PageMeters{0.2032f, 0.2794f};
 
 std::unique_ptr<Workstation> openLa34(const Gconn *connection);
+std::optional<std::string> encodeLa34Band(Gint columns, Gint rows, std::string_view ink);
 }

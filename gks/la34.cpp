@@ -1,9 +1,56 @@
 #include <gks/la34.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <utility>
 
 namespace
 {
+constexpr std::string_view graphicsStart = "\x1bP1q";
+constexpr std::string_view graphicsEnd = "\x1b\\";
+constexpr Gint bandHeight = 6;
+
+void appendBand(std::string &bytes, Gint columns, Gint rows, std::string_view ink)
+{
+    std::string sixels;
+    sixels.reserve(columns);
+    for (Gint x = 0; x < columns; ++x)
+    {
+        unsigned int dots = 0;
+        for (Gint y = 0; y < rows; ++y)
+        {
+            if (ink[static_cast<std::size_t>(y) * columns + x] != '\0')
+            {
+                dots |= 1u << y;
+            }
+        }
+        sixels.push_back(static_cast<char>('?' + dots));
+    }
+
+    std::string::const_iterator start = sixels.cbegin();
+    while (start != sixels.cend())
+    {
+        const char sixel = *start;
+        // Bound the decimal repeat field to three digits.
+        const std::string::const_iterator limit = start
+            + std::min<std::ptrdiff_t>(255, sixels.cend() - start);
+        const std::string::const_iterator end = std::find_if(start, limit,
+            [sixel](char next) { return next != sixel; });
+        const std::size_t count = end - start;
+        if (count >= 4)
+        {
+            bytes.push_back('!');
+            bytes.append(std::to_string(count));
+            bytes.push_back(sixel);
+        }
+        else
+        {
+            bytes.append(count, sixel);
+        }
+        start = end;
+    }
+}
+
 class La34Workstation : public gks::Workstation
 {
 public:
@@ -23,6 +70,19 @@ public:
 private:
     std::unique_ptr<gks::TerminalByteSink> sink;
 };
+}
+
+std::optional<std::string> gks::encodeLa34Band(Gint columns, Gint rows, std::string_view ink)
+{
+    if (columns <= 0 || columns > la34Dots.x || rows <= 0 || rows > bandHeight
+        || ink.size() != static_cast<std::size_t>(columns) * rows)
+    {
+        return std::nullopt;
+    }
+    std::string bytes(graphicsStart);
+    appendBand(bytes, columns, rows, ink);
+    bytes.append(graphicsEnd);
+    return bytes;
 }
 
 std::unique_ptr<gks::Workstation> gks::openLa34(const Gconn *connection)

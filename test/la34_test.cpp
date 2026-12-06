@@ -81,4 +81,41 @@ TEST(TestLa34Connection, rejectsAMissingOutputPath)
 
     EXPECT_FALSE(printer);
 }
+
+TEST(TestLa34Graphics, packsTopAndBottomDotsWithABlankColumn)
+{
+    std::string ink(18, '\0');
+    ink[0] = 1;
+    ink[17] = 1;
+
+    const std::optional<std::string> band = gks::encodeLa34Band(3, 6, ink);
+
+    ASSERT_TRUE(band);
+    EXPECT_EQ("\x1bP1q@?_\x1b\\", *band);
+}
+
+TEST(TestLa34Graphics, compressesRepeatedColumns)
+{
+    const std::string ink(12, 1);
+
+    const std::optional<std::string> band = gks::encodeLa34Band(12, 1, ink);
+
+    ASSERT_TRUE(band);
+    EXPECT_EQ("\x1bP1q!12@\x1b\\", *band);
+}
+
+TEST(TestLa34Graphics, boundsRepeatCountsForLongRuns)
+{
+    const std::string ink(260, '\0');
+
+    const std::optional<std::string> band = gks::encodeLa34Band(260, 1, ink);
+
+    ASSERT_TRUE(band);
+    EXPECT_EQ("\x1bP1q!255?!5?\x1b\\", *band);
+}
+
+TEST(TestLa34Graphics, rejectsIncompleteBands)
+{
+    EXPECT_FALSE(gks::encodeLa34Band(3, 2, "12345"));
+}
 }
