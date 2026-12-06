@@ -20,6 +20,7 @@ add_executable(test-gks
     eps_test.cpp
     pdf_test.cpp
     svg_test.cpp
+    png_test.cpp
     wmf_test.cpp
     postscript_test_output.h
     calcomp81_test.cpp
@@ -53,7 +54,7 @@ if(GKS_ENABLE_PDF_FLATE)
 endif()
 
 if(GKS_ENABLE_SVG_PNG)
-    set_source_files_properties(svg_test.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_SVG_PNG)
+    set_source_files_properties(test.cpp svg_test.cpp png_test.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_SVG_PNG)
     target_link_libraries(test-gks PRIVATE PNG::PNG)
 endif()
 

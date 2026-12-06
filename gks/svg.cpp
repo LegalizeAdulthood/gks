@@ -195,7 +195,7 @@ class SvgWorkstation : public gks::Workstation
 {
 public:
     SvgWorkstation(std::unique_ptr<gks::FileOutput> output, gks::FileFrameFactory nextFrame,
-        bool grayscale, gks::SvgPngEncoder encoder)
+        bool grayscale, gks::PngEncoder encoder)
         : output(std::move(output)), nextFrame(std::move(nextFrame)), grayscale(grayscale), encoder(encoder)
     {
         svgNumbers(body);
@@ -686,7 +686,7 @@ private:
     std::vector<Gcobundl> palette = gks::makeWorkstationColorTable(gks::postScriptColorCount,
         gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()));
     bool grayscale;
-    gks::SvgPngEncoder encoder;
+    gks::PngEncoder encoder;
     unsigned frame = 1;
     bool failed = false;
 };
@@ -699,22 +699,22 @@ std::unique_ptr<gks::Workstation> gks::openSvg(const Gconn *connection)
     {
         return {};
     }
-    SvgPngEncoder encoder = nullptr;
+    PngEncoder encoder = nullptr;
     constexpr std::string_view pngPrefix = "png:";
     if (file->path.compare(0, pngPrefix.size(), pngPrefix) == 0)
     {
         file->path.erase(0, pngPrefix.size());
-        if (file->path.empty() || !svgSupportsPng())
+        if (file->path.empty() || !supportsPng())
         {
             return {};
         }
-        encoder = encodeSvgPng;
+        encoder = encodePng;
     }
     return openSvgOutput(openBinaryFile(file->path), numberedFileFrames(file->path), file->grayscale, encoder);
 }
 
 std::unique_ptr<gks::Workstation> gks::openSvgOutput(std::unique_ptr<FileOutput> output,
-    FileFrameFactory nextFrame, bool grayscale, SvgPngEncoder encoder)
+    FileFrameFactory nextFrame, bool grayscale, PngEncoder encoder)
 {
     if (!output || !output->stream())
     {

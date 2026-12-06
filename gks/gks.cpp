@@ -14,6 +14,7 @@
 #include <gks/postscript.h>
 #include <gks/pdf.h>
 #include <gks/svg.h>
+#include <gks/png_workstation.h>
 #include <gks/wy370_palette.h>
 #include <gks/aed512.h>
 #include <gks/aed_color.h>
@@ -801,6 +802,19 @@ WorkstationType svgWorkstationType()
     return type;
 }
 
+#ifdef GKS_HAVE_SVG_PNG
+WorkstationType pngWorkstationType()
+{
+    const Gipoint size = gks::pngDefaultRaster;
+    WorkstationType type = polylineWorkstation(GWSTYPE_PNG, size.x, size.y, gks::openPng,
+        {gks::postScriptColorCount, GCOLOR, static_cast<Gint>(gks::postScriptColors.size())},
+        gks::postScriptColors.data());
+    type.category = GOUTPUT;
+    type.inputDevices = {};
+    return type;
+}
+#endif
+
 #ifdef GKS_HAVE_WIN32
 WorkstationType wmfWorkstationType()
 {
@@ -1017,6 +1031,9 @@ static const WorkstationType g_workstationTypes[] =
     postScriptWorkstationType(GWSTYPE_EPS, gks::openEps),
     postScriptWorkstationType(GWSTYPE_PDF, gks::openPdf),
     svgWorkstationType(),
+#ifdef GKS_HAVE_SVG_PNG
+    pngWorkstationType(),
+#endif
     hpVectorWorkstationType(GWSTYPE_HP1350A, gks::hp1350aRaster, gks::openHp1350a),
     hpVectorWorkstationType(GWSTYPE_HP1351A, gks::hp1351aRaster, gks::openHp1351a),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
@@ -1604,7 +1621,7 @@ const WorkstationType *findWorkstationType(Gwstype wsType)
 GError missingWorkstationTypeError(Gwstype wsType)
 {
     // These public workstation types can be omitted by the build.
-    return wsType == GWSTYPE_X11 || wsType == GWSTYPE_WIN32
+    return wsType == GWSTYPE_X11 || wsType == GWSTYPE_WIN32 || wsType == GWSTYPE_PNG
         ? GERROR_WSTYPE_DOES_NOT_EXIST : GERROR_INVALID_WSTYPE;
 }
 

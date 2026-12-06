@@ -1,10 +1,10 @@
-#include <gks/svg_png.h>
+#include <gks/png_codec.h>
 
 #ifdef GKS_HAVE_SVG_PNG
 #include <png.h>
 #endif
 
-bool gks::svgSupportsPng()
+bool gks::supportsPng()
 {
 #ifdef GKS_HAVE_SVG_PNG
     return true;
@@ -13,7 +13,7 @@ bool gks::svgSupportsPng()
 #endif
 }
 
-std::optional<std::string> gks::encodeSvgPng([[maybe_unused]] Guint width, [[maybe_unused]] Guint height,
+std::optional<std::string> gks::encodePng([[maybe_unused]] Guint width, [[maybe_unused]] Guint height,
     [[maybe_unused]] bool grayscale, [[maybe_unused]] std::string_view samples)
 {
 #ifdef GKS_HAVE_SVG_PNG

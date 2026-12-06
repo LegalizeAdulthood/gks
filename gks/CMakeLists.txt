@@ -31,8 +31,10 @@ add_library(gks
     private/gks/file_page_geometry.h
     pdf.cpp
     svg.cpp
-    svg_png.cpp
-    private/gks/svg_png.h
+    png_codec.cpp
+    png_workstation.cpp
+    private/gks/png_codec.h
+    private/gks/png_workstation.h
     private/gks/svg.h
     pdf_writer.cpp
     private/gks/pdf_writer.h
@@ -121,7 +123,7 @@ if(GKS_ENABLE_PDF_FLATE)
 endif()
 
 if(GKS_ENABLE_SVG_PNG)
-    set_source_files_properties(svg_png.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_SVG_PNG)
+    set_source_files_properties(gks.cpp png_codec.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_SVG_PNG)
     target_link_libraries(gks PRIVATE PNG::PNG)
 endif()
 

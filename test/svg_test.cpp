@@ -748,7 +748,7 @@ TEST_F(TestSvg, skipsPaddedCellsInGrayscale)
 }
 TEST(TestSvgPng, reportsEncoderAvailability)
 {
-    const bool available = gks::svgSupportsPng();
+    const bool available = gks::supportsPng();
 
 #ifdef GKS_HAVE_SVG_PNG
     EXPECT_TRUE(available);
@@ -783,7 +783,7 @@ TEST(TestSvgPng, preservesSamplesAndGridSizeInTheEncodedPng)
 {
     const std::string samples("\377\0\0\0\0\377", 6);
 
-    const std::optional<std::string> encoded = gks::encodeSvgPng(2, 1, false, samples);
+    const std::optional<std::string> encoded = gks::encodePng(2, 1, false, samples);
 
     ASSERT_TRUE(encoded);
     png_image image{};

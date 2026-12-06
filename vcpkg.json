@@ -11,7 +11,7 @@
       "dependencies": ["libx11"]
     },
     "svg-png": {
-      "description": "Embed PNG cell images in the SVG file workstation",
+      "description": "Build the PNG workstation and embed PNG cell images in SVG",
       "dependencies": ["libpng"]
     },
     "win32": {
