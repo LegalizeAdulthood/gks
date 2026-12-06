@@ -60,6 +60,13 @@ command reference gives those pixel bounds explicitly for the 4111.
 The Tektronix product chart and the Galadriel implementation report
 agree. A November 1985 service note lists a height of 780.
 
+The driver uses the documented 12-bit compatibility format and escapes
+DEL coordinate bytes. The command reference lists other models for the
+extended coordinate mode switch. A 4111 firmware trace is needed before
+enabling it.
+
+[Tektronix coordinate modes](https://w140.com/tekwiki/images/d/d7/070-5141-01.pdf#page=240)
+
 [Tektronix 4110/4120 command reference, 070-5141-01](https://w140.com/tekwiki/images/d/d7/070-5141-01.pdf#page=177)
 [Tektronix product chart](https://w140.com/tekwiki/images/9/9e/Tektronix_4100_graphics_terminals_and_workstations.pdf)
 [Tektronix service note](https://www.manualslib.com/manual/4101372/Tektronix-4100-Series.html)

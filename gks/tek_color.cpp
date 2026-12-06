@@ -6,6 +6,7 @@
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
 #include <gks/tek4111.h>
+#include <gks/tek_coordinates.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
 #include <gks/tek_color_open.h>
@@ -179,19 +180,6 @@ void appendSegmentReal(double value, std::string &output)
     appendInteger(exponent, output);
 }
 
-void appendAddress(const Gpoint &point, std::string &output)
-{
-    const int x = static_cast<int>(std::lround(point.x));
-    const int y = static_cast<int>(std::lround(point.y));
-
-    // Full XY address: high Y, extra precision bits, low Y, high X, low X.
-    output.push_back(static_cast<char>(0x20 | (y >> 7)));
-    output.push_back(static_cast<char>(0x60 | ((y & 3) << 2) | (x & 3)));
-    output.push_back(static_cast<char>(0x60 | ((y >> 2) & 0x1f)));
-    output.push_back(static_cast<char>(0x20 | (x >> 7)));
-    output.push_back(static_cast<char>(0x40 | ((x >> 2) & 0x1f)));
-}
-
 struct ColorCoordinates
 {
     int first;
@@ -263,6 +251,7 @@ struct TekColorProfile
     bool nativeCurvePatterns = false;
     Gpoint normalizedViewport{};
     bool input = true;
+    bool escapeCoordinateDel = false;
 };
 
 constexpr TekColorProfile tek4105{
@@ -286,6 +275,7 @@ constexpr TekColorProfile tek4111 = [] {
     // SET VIEWPORT scales normalized screen coordinates by 5/16.
     profile.normalizedViewport = {3274.0f, 2455.0f};
     profile.input = false;
+    profile.escapeCoordinateDel = true;
     return profile;
 }();
 
@@ -1269,7 +1259,14 @@ private:
         usedPanel = true;
     }
 
-    static void appendDrawCommands(const std::vector<Gpoint> &devicePoints, std::string &output)
+    void appendAddress(const Gpoint &point, std::string &output) const
+    {
+        const int x = static_cast<int>(std::lround(point.x));
+        const int y = static_cast<int>(std::lround(point.y));
+        gks::appendTekCoordinate(x, y, true, profile.escapeCoordinateDel, output);
+    }
+
+    void appendDrawCommands(const std::vector<Gpoint> &devicePoints, std::string &output) const
     {
         for (std::size_t i = 1; i < devicePoints.size(); ++i)
         {

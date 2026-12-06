@@ -24,7 +24,7 @@ TEST_F(TestTek4111Vectors, configuresOneRasterSizedView)
     const terminal_test::TerminalBytes expected{
         "\x1b%!0\x1bLV0\x1bRD14\x1bTM111\x1bRC1"
         "\x1bRV\x20\x60\x60\x20\x40\x33\x6e\x65\x39\x52"
-        "\x1bRW\x20\x60\x60\x20\x40\x25\x6f\x7f\x27\x5f"
+        "\x1bRW\x20\x60\x60\x20\x40\x25\x6f\x1b?\x27\x5f"
         "\x1bMV0\x1bRA100"};
 
     EXPECT_EQ(expected, (terminal_test::TerminalBytes{startup.bytes.substr(0, expected.bytes.size())}));
