@@ -8,9 +8,8 @@
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 #include <gks/win32_workstation.h>
+#include <gks/win32_window.h>
 
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
 #include <gks/win32_text.h>
 #include <windowsx.h>
 
@@ -265,22 +264,8 @@ public:
 
     bool open()
     {
-        HINSTANCE instance = GetModuleHandleW(nullptr);
-        if (!registerWindowClass(instance))
-        {
-            return false;
-        }
-
-        constexpr DWORD style = WS_OVERLAPPEDWINDOW;
-        RECT bounds{0, 0, gks::win32Width, gks::win32Height};
-        if (!AdjustWindowRect(&bounds, style, FALSE))
-        {
-            return false;
-        }
-
-        window = CreateWindowExW(0, windowClass, L"GKS", style,
-            CW_USEDEFAULT, CW_USEDEFAULT, bounds.right - bounds.left,
-            bounds.bottom - bounds.top, nullptr, nullptr, instance, this);
+        window = gks::createDisplayWindow(windowClass, windowProc, this,
+            gks::win32Width, gks::win32Height);
         if (!window || !createBacking())
         {
             return false;
@@ -1268,19 +1253,6 @@ private:
     {
         dirty = true;
         hasDrawing = true;
-    }
-
-    static bool registerWindowClass(HINSTANCE instance)
-    {
-        static const ATOM registered = [instance]
-        {
-            WNDCLASSW definition{};
-            definition.lpfnWndProc = windowProc;
-            definition.hInstance = instance;
-            definition.lpszClassName = windowClass;
-            return RegisterClassW(&definition);
-        }();
-        return registered != 0;
     }
 
     bool createBacking()
