@@ -104,9 +104,6 @@ constexpr RegisProfile vt330 = [] {
 
 constexpr RegisProfile vt340 = [] {
     RegisProfile profile = vt330;
-    profile.nativeCurves = false;
-    profile.curvedFills = false;
-    profile.arcFills = false;
     profile.colorDefaults = gks::vt340Colors.data();
     profile.realizeColor = gks::realizeVT340Color;
     profile.mapSize = gks::vt340Colors.size();
