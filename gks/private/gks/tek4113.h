@@ -23,4 +23,5 @@ inline constexpr std::array<Gcobundl, 1 << (tek4113Option21InstalledPlanes - tek
     }};
 
 Gcobundl realizeTek4113Color(const Gcobundl &color);
+std::unique_ptr<Workstation> openTek4113WithSink(std::unique_ptr<TerminalByteSink> sink, Gwstype type);
 }

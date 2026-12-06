@@ -16,6 +16,7 @@
 #include <gks/tek4107.h>
 #include <gks/tek4111.h>
 #include <gks/tek4112.h>
+#include <gks/tek4113.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
 #include <terminal_capture.h>
@@ -155,49 +156,60 @@ public:
     }
 };
 
-class TestTek4112PixelTransfer : public testing::Test
+class TestTekRunlengthPixelTransfer : public testing::Test,
+    public testing::WithParamInterface<Gwstype>
 {
 protected:
     RequestByteStream *terminal = nullptr;
     std::unique_ptr<gks::Workstation> workstation;
+    const bool threeGraphicsPlanes = GetParam() == GWSTYPE_TEK4113_OPTION21;
 
     void SetUp() override
     {
         std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
         terminal = sink.get();
-        workstation = gks::openTek4112WithSink(std::move(sink));
+        if (GetParam() == GWSTYPE_TEK4112)
+        {
+            workstation = gks::openTek4112WithSink(std::move(sink));
+        }
+        else
+        {
+            workstation = gks::openTek4113WithSink(std::move(sink), GetParam());
+        }
         ASSERT_NE(nullptr, workstation);
         terminal->output.clear();
     }
 };
 
-TEST_F(TestTek4112PixelTransfer, decodesFragmentedRunlengthRowsInRasterOrder)
+TEST_P(TestTekRunlengthPixelTransfer, decodesFragmentedRunlengthRowsInRasterOrder)
 {
-    terminal->reads = {"\x1bR", "", "L19\x1bRL2", "67\x1e"};
+    terminal->reads = {"\x1bR", "", threeGraphicsPlanes ? "L1A7\x1bRL2" : "L1;\x1bRL2",
+        threeGraphicsPlanes ? ":8\x1e" : "64\x1e"};
+    const Gint highest = threeGraphicsPlanes ? 7 : 3;
     std::array<Gint, 6> pixels{-1, -1, -1, -1, -1, -1};
 
     ASSERT_TRUE(workstation->readPixels({10, 21}, {2, 2}, pixels.data(), 3));
 
-    EXPECT_EQ((std::array<Gint, 6>{1, 1, -1, 2, 3, -1}), pixels);
+    EXPECT_EQ((std::array<Gint, 6>{highest, highest, -1, 2, 0, -1}), pixels);
 }
 
-TEST_F(TestTek4112PixelTransfer, requestsRunlengthPixelsOnTheGraphicsSurface)
+TEST_P(TestTekRunlengthPixelTransfer, requestsRunlengthPixelsOnTheGraphicsSurface)
 {
-    terminal->reads = {"\x1bRL17\x1e"};
+    terminal->reads = {threeGraphicsPlanes ? "\x1bRL1?\x1e" : "\x1bRL17\x1e"};
+    const std::string operations = threeGraphicsPlanes ? "\x1bRU1;3" : "\x1bRU1;2";
     Gint pixel = -1;
 
     ASSERT_TRUE(workstation->readPixels({10, 21}, {1, 1}, &pixel, 1));
 
-    const terminal_test::TerminalBytes expected{
-        "\x1bRU1;2\x1bNT0\x1bNU0"
+    const terminal_test::TerminalBytes expected{operations + "\x1bNT0\x1bNU0"
         "\x1bRS\x20\x66\x65\x20\x42\x20\x66\x65\x20\x42"
         "\x1bNE1A>\x1bJV3RUN!03H0:\x1bNE0"};
     EXPECT_EQ(expected, (terminal_test::TerminalBytes{terminal->output}));
 }
 
-TEST_F(TestTek4112PixelTransfer, leavesSamplesUnchangedForAnOverlongRun)
+TEST_P(TestTekRunlengthPixelTransfer, leavesSamplesUnchangedForAnOverlongRun)
 {
-    terminal->reads = {"\x1bRL19\x1e"};
+    terminal->reads = {threeGraphicsPlanes ? "\x1bRL1A7\x1e" : "\x1bRL1;\x1e"};
     Gint pixel = -1;
 
     const bool read = workstation->readPixels({10, 21}, {1, 1}, &pixel, 1);
@@ -205,6 +217,9 @@ TEST_F(TestTek4112PixelTransfer, leavesSamplesUnchangedForAnOverlongRun)
     ASSERT_FALSE(read);
     EXPECT_EQ(-1, pixel);
 }
+
+INSTANTIATE_TEST_SUITE_P(Profiles, TestTekRunlengthPixelTransfer,
+    testing::Values(GWSTYPE_TEK4112, GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
 
 class TestTek4111PixelTransfer : public testing::Test
 {

@@ -332,6 +332,63 @@ TEST_P(TestTek4113ColorPreserve, selectsRgbWithoutChangingTheInheritedOverlayOrD
 INSTANTIATE_TEST_SUITE_P(Profiles, TestTek4113ColorPreserve,
     testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
 
+class TestTek4113Cells : public TestTek4113Drawing
+{
+protected:
+    const Gint highestColor = GetParam() == GWSTYPE_TEK4113 ? 3 : 7;
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4113Drawing::SetUp());
+        Glimit clip{11.5f / 479, 13.5f / 479, 19.5f / 479, 21.5f / 479};
+        ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+        ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+        ASSERT_EQ(GERROR_NONE, gselntran(1));
+        ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    }
+
+    void drawCells()
+    {
+        Grect rectangle{{10.25f / 479, 22.25f / 479}, {14.25f / 479, 18.25f / 479}};
+        Gidim dimensions{2, 2};
+        Gint colors[]{highestColor, 1, 2, 0};
+        ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_P(TestTek4113Cells, writesClippedRasterCellsInRowOrder)
+{
+    const std::size_t before = readOutput().bytes.size();
+    const std::string operations = highestColor == 3 ? "\x1bRU1;2" : "\x1bRU1;3";
+    const char firstColor = static_cast<char>('0' + highestColor);
+
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+
+    const terminal_test::TerminalBytes expected{operations
+        + "\x1bRR\x20\x64\x65\x20\x43\x20\x64\x65\x20\x43" + firstColor
+        + "\x1bRR\x20\x65\x65\x20\x43\x20\x65\x65\x20\x43" "1"
+        "\x1bRR\x20\x60\x65\x20\x43\x20\x60\x65\x20\x43" "2"
+        "\x1bRR\x20\x61\x65\x20\x43\x20\x61\x65\x20\x43" "0"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestTek4113Cells, readsTheKnownColorIndicesFromTheRasterShadow)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCells());
+    const Gpoint upperLeft{12.0f / 479, 21.0f / 479};
+    const Gipoint dimensions{2, 2};
+    std::array<Gint, 4> colors{-1, -1, -1, -1};
+    Gpxarray pixels{GABSENT, colors.data()};
+
+    ASSERT_EQ(GERROR_NONE, ginqpixelarray(wsId, &upperLeft, &dimensions, colors.size(), &pixels));
+
+    EXPECT_EQ((std::array<Gint, 4>{highestColor, 1, 2, 0}), colors);
+}
+
+INSTANTIATE_TEST_SUITE_P(Profiles, TestTek4113Cells,
+    testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
+
 class TestTek4112 : public terminal_test::TestTerminalCapture
 {
 protected:

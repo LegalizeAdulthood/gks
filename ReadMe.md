@@ -79,6 +79,10 @@ exposes four indices on the base terminal and eight with Option 21.
 Realized color inquiries report nominal 4-bit primary levels. Index zero
 sets the background behind the graphics surface.
 
+Raster writes select the graphics planes. Standard duplex connections
+read unknown pixels with SAVE RUN. Write-only connections can return
+pixels already recorded by the driver.
+
 [Tektronix 4113 host programmer manual](https://bitsavers.org/pdf/tektronix/411x/061-2616-01_4113_Host_Programmers_Manual_Oct_1982.pdf)
 
 ## Tektronix 4112 workstation

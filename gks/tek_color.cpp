@@ -369,8 +369,6 @@ constexpr TekColorProfile makeTek4113Profile(const std::array<Gcobundl, Count> &
     profile.backgroundColorCommand = "\x1bTB";
     profile.dialogPlanes = gks::tek4113DialogPlanes;
     profile.graphicsPlanes = installedPlanes - profile.dialogPlanes;
-    profile.nativeRasterCells = false;
-    profile.savePixelRuns = false;
     profile.segmentMemoryBytes = 0;
     return profile;
 }
@@ -1931,6 +1929,12 @@ std::unique_ptr<gks::Workstation> gks::openTekColorForModel(const Gconn *connect
 std::unique_ptr<gks::Workstation> gks::openTekColorPreserving(const Gconn *connection, Gwstype type)
 {
     return openColorModel(connection, type, TerminalOpenMode::PreservePicture);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4113WithSink(
+    std::unique_ptr<TerminalByteSink> sink, Gwstype type)
+{
+    return openTekColor(std::move(sink), type == GWSTYPE_TEK4113_OPTION21 ? tek4113Option21 : tek4113);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4105(const Gconn *connection)
