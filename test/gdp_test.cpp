@@ -162,6 +162,39 @@ TEST_F(TestCurveGdp, replaysACircleWithNonuniformSegmentScaling)
     }));
 }
 
+TEST_F(TestCurveGdp, mapsRotatedUnequalEllipseAxesAsVectorsDuringReplay)
+{
+    const Gpoint center{0.5f, 0.5f};
+    const Gpoint axisX{0.7f, 0.6f};
+    const Gpoint axisY{0.45f, 0.6f};
+    ASSERT_EQ(GERROR_NONE, gcreateseg(17));
+    ASSERT_EQ(GERROR_NONE, gellipse(&center, &axisX, &axisY));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const Gfloat shear[2][3]{{1, 0, 0}, {0.25f, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(17, shear));
+    output->regions.clear();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(ws));
+
+    ASSERT_EQ(1u, output->regions.size());
+    const std::vector<Gpoint> &boundary = output->regions[0].points;
+    EXPECT_NEAR(0.85f, boundary.front().x, 1e-6f);
+    EXPECT_TRUE(std::all_of(boundary.begin(), boundary.end(), [](Gpoint point) {
+        const double x = point.x - 0.25 * point.y - 0.5;
+        const double y = point.y - 0.5;
+        return std::abs(std::hypot(4 * x + 2 * y, -4 * x + 8 * y) - 1) < 1e-5;
+    }));
+}
+
+TEST_F(TestCurveGdp, rejectsNonperpendicularEllipseAxes)
+{
+    const Gpoint center{0.5f, 0.5f};
+
+    const Gint status = gellipse(&center, &start, &left);
+
+    EXPECT_EQ(GERROR_INVALID_GDP_DATA, status);
+}
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)

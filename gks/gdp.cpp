@@ -48,6 +48,21 @@ void appendArcSpan(std::vector<Gpoint> &points, const gks::GdpPath &path,
 }
 }
 
+std::optional<gks::GdpPath> gks::ellipseGdp(const Gpoint *points)
+{
+    const Gpoint x{points[1].x - points[0].x, points[1].y - points[0].y};
+    const Gpoint y{points[2].x - points[0].x, points[2].y - points[0].y};
+    const double lengthProduct = std::hypot(static_cast<double>(x.x), x.y)
+        * std::hypot(static_cast<double>(y.x), y.y);
+    const double dot = static_cast<double>(x.x) * y.x + static_cast<double>(x.y) * y.y;
+    if (!(lengthProduct > 0) || std::abs(dot) > 8 * std::numeric_limits<Gfloat>::epsilon() * lengthProduct)
+    {
+        return std::nullopt;
+    }
+    const GdpPath path = fullConic(GGDP_ELLIPSE, points[0], x, y, points[1]);
+    return finiteGdp(path) ? std::optional<GdpPath>(path) : std::nullopt;
+}
+
 std::optional<gks::GdpPath> gks::circleGdp(const Gpoint *points)
 {
     const Gpoint axis{points[1].x - points[0].x, points[1].y - points[0].y};

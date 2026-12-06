@@ -2275,7 +2275,8 @@ Gint gemergencyclosegks(void)
 
 namespace
 {
-constexpr std::array<Gint, 4> supportedGdps{GGDP_ARC, GGDP_CHORD, GGDP_SECTOR, GGDP_CIRCLE};
+constexpr std::array<Gint, 5> supportedGdps{
+    GGDP_ARC, GGDP_CHORD, GGDP_SECTOR, GGDP_CIRCLE, GGDP_ELLIPSE};
 
 GError inquireGdpWorkstation(Gwstype wsType)
 {
@@ -7038,8 +7039,13 @@ Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
         return reportError(GERROR_INVALID_GDP_DATA, function, g_errFile);
     }
 
-    std::optional<gks::GdpPath> curve = gdpId == GGDP_CIRCLE
-        ? gks::circleGdp(points) : gks::circularGdp(gdpId, points);
+    std::optional<gks::GdpPath> curve;
+    switch (gdpId)
+    {
+    case GGDP_CIRCLE: curve = gks::circleGdp(points); break;
+    case GGDP_ELLIPSE: curve = gks::ellipseGdp(points); break;
+    default: curve = gks::circularGdp(gdpId, points); break;
+    }
     if (curve)
     {
         const Gtran &transform = currentNormalization();
@@ -7106,6 +7112,16 @@ Gint gcircle(const Gpoint *center, const Gpoint *circumference)
     }
     Gpoint points[]{*center, *circumference};
     return ggdp(2, points, GGDP_CIRCLE, nullptr);
+}
+
+Gint gellipse(const Gpoint *center, const Gpoint *axisXTip, const Gpoint *axisYTip)
+{
+    if (!center || !axisXTip || !axisYTip)
+    {
+        return ggdp(3, nullptr, GGDP_ELLIPSE, nullptr);
+    }
+    Gpoint points[]{*center, *axisXTip, *axisYTip};
+    return ggdp(3, points, GGDP_ELLIPSE, nullptr);
 }
 
 namespace
