@@ -673,6 +673,8 @@ TEST_P(TestTekResidentProfile, rebuildsTheSegmentFromTheHostWhenTheClipChanges)
 
 INSTANTIATE_TEST_SUITE_P(Tek4107, TestTekResidentProfile, testing::Values(GWSTYPE_TEK4107));
 
+INSTANTIATE_TEST_SUITE_P(Tek4111, TestTekResidentProfile, testing::Values(GWSTYPE_TEK4111));
+
 INSTANTIATE_TEST_SUITE_P(Tek4207, TestTekResidentProfile,
     testing::Values(GWSTYPE_TEK4207));
 

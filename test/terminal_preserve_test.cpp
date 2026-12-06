@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string_view>
+#include <vector>
 
 namespace
 {
@@ -207,6 +208,113 @@ TEST_F(TestTek4111Cells, readsBackATransmittedIndexedCell)
     ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &point, &color));
 
     EXPECT_EQ(15, color);
+}
+
+TEST_F(TestTek4111Vectors, replaysRasterCellsFromTheHostInsteadOfAResidentSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Grect rectangle{{0.25f, 0.5f}, {0.5f, 0.25f}};
+    Gidim dimensions{1, 1};
+    Gint color = 15;
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, &color));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string commands = readOutput().bytes.substr(offset);
+    EXPECT_NE(std::string::npos, commands.find("\x1bRR"));
+    EXPECT_EQ(std::string::npos, commands.find("\x1bSO"));
+}
+
+TEST_F(TestTek4111Vectors, replaysAVectorSegmentThatExceedsTheResidentBudget)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(2));
+    std::vector<Gpoint> points(40000, {0.25f, 0.25f});
+    for (std::size_t point = 1; point < points.size(); point += 2)
+    {
+        points[point] = {0.5f, 0.5f};
+    }
+    ASSERT_EQ(GERROR_NONE, gpolyline(static_cast<Gint>(points.size()), points.data()));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string commands = readOutput().bytes.substr(offset);
+    EXPECT_GT(commands.size(), 256u * 1024);
+    EXPECT_EQ(std::string::npos, commands.find("\x1bSO"));
+}
+
+class TestTek4111Replay : public TestTek4111Vectors
+{
+protected:
+    static constexpr Gint recorder = 2;
+    std::string metafile;
+    bool metafileOpen = false;
+    bool metafileActive = false;
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4111Vectors::SetUp());
+        metafile = path + ".gksm";
+    }
+
+    void TearDown() override
+    {
+        if (metafileActive)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(recorder));
+        }
+        if (metafileOpen)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(recorder));
+        }
+        std::filesystem::remove(metafile);
+        TestTek4111Vectors::TearDown();
+    }
+};
+
+TEST_F(TestTek4111Replay, replaysTheSameVectorsFromGksm)
+{
+    const std::size_t directStart = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_OUTPUT));
+    metafileOpen = true;
+    ASSERT_EQ(GERROR_NONE, gactivatews(recorder));
+    metafileActive = true;
+    Gpoint points[]{{0.125f, 0.25f}, {0.75f, 0.625f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(recorder));
+    metafileActive = false;
+    ASSERT_EQ(GERROR_NONE, gclosews(recorder));
+    metafileOpen = false;
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const terminal_test::TerminalBytes direct{readOutput().bytes.substr(directStart)};
+    ASSERT_FALSE(direct.bytes.empty());
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t replayStart = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_INPUT));
+    metafileOpen = true;
+
+    Ggksmit item{};
+    ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
+    while (item.type != 0)
+    {
+        std::vector<Gchar> record(item.length);
+        ASSERT_EQ(GERROR_NONE, greadgksm(recorder, item.length, record.data()));
+        ASSERT_EQ(GERROR_NONE, ginterpret(&item, record.data()));
+        ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
+    }
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(direct, (terminal_test::TerminalBytes{readOutput().bytes.substr(replayStart)}));
+
+    ASSERT_EQ(GERROR_NONE, gclosews(recorder));
+    metafileOpen = false;
 }
 
 struct ColorProfile

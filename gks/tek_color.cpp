@@ -288,7 +288,8 @@ constexpr TekColorProfile tek4111 = [] {
     profile.sizedGraphicText = true;
     profile.nativeRasterCells = true;
     profile.paletteSurface = 1;
-    profile.segmentMemoryBytes = 0;
+    // Keep the smaller color-family wire budget within the 4111 display list.
+    profile.segmentMemoryBytes = 256 * 1024;
     profile.nativeCurves = false;
     // SET VIEWPORT scales normalized screen coordinates by 5/16.
     profile.normalizedViewport = {3274.0f, 2455.0f};
@@ -643,6 +644,7 @@ public:
         output.append("\x1bSO");
         appendInteger(attributes.seg, output);
         activeResidentId = attributes.seg;
+        residentUsesRasterCells = false;
         activeResidentDetectability = attributes.det;
         lineColor = {};
         lineStyle = {};
@@ -663,7 +665,7 @@ public:
         residentSegments.emplace(activeResidentId, priority);
         appendResidentDetectability(activeResidentId, activeResidentDetectability, output);
         activeResidentId = 0;
-        if (output.size() - *residentOutputOffset <= profile.segmentMemoryBytes)
+        if (!residentUsesRasterCells && output.size() - *residentOutputOffset <= profile.segmentMemoryBytes)
         {
             return true;
         }
@@ -926,7 +928,7 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
-        if (profile.nativeRasterCells && !activeResidentId)
+        if (profile.nativeRasterCells)
         {
             appendRasterCells(array, transform, output);
             return;
@@ -1353,6 +1355,12 @@ private:
         gks::forEachRasterCell(array, transform, {profile.width, profile.height},
             [&](const gks::CellPixelRect &cell, Gint color)
             {
+                if (activeResidentId)
+                {
+                    // Pixel operations bypass the display list.
+                    residentUsesRasterCells = true;
+                    return;
+                }
                 appendPixelOperations(output);
                 const Gint bottom = profile.height - cell.bottom;
                 const Gint top = profile.height - cell.top;
@@ -1557,6 +1565,7 @@ private:
     bool residentMemoryOwned = false;
     std::map<Gint, Gint> residentSegments;
     Gint activeResidentId = 0;
+    bool residentUsesRasterCells = false;
     Gsegdet activeResidentDetectability = GUNDETECTABLE;
     std::optional<std::size_t> residentOutputOffset;
     mutable gks::TerminalRasterShadow raster;

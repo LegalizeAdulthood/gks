@@ -381,7 +381,7 @@ TEST_F(TestGKSOpen, registersTheTektronix4111Workstation)
     const Gint status = ginqwscategory(GWSTYPE_TEK4111, &category);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ(GOUTPUT, category);
+    EXPECT_EQ(GOUTIN, category);
 }
 
 TEST_F(TestGKSOpen, reportsTheTektronix4111RasterAddressability)
