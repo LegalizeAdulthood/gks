@@ -61,8 +61,9 @@ class PngWorkstation : public gks::Workstation
 {
 public:
     PngWorkstation(gks::RasterPicture picture, std::unique_ptr<gks::FileOutput> output,
-        gks::FileFrameFactory nextFrame)
-        : picture(std::move(picture)), output(std::move(output)), nextFrame(std::move(nextFrame))
+        gks::FileFrameFactory nextFrame, gks::PngEncoder encoder)
+        : picture(std::move(picture)), output(std::move(output)), nextFrame(std::move(nextFrame)),
+          encoder(encoder)
     {
     }
 
@@ -148,9 +149,17 @@ public:
 private:
     bool commit()
     {
-        if (!output)
+        if (!output && nextFrame)
         {
-            output = nextFrame(frame);
+            try
+            {
+                output = nextFrame(frame);
+            }
+            catch (const std::bad_alloc &)
+            {
+                failed = true;
+                return false;
+            }
         }
         if (!output)
         {
@@ -176,7 +185,7 @@ private:
         {
             const Gipoint size = picture.size();
             const std::optional<std::string> encoded =
-                gks::encodePng(size.x, size.y, false, picture.rgbSamples(palette));
+                encoder(size.x, size.y, false, picture.rgbSamples(palette));
             if (encoded)
             {
                 return static_cast<bool>(output->stream().write(encoded->data(), encoded->size()));
@@ -192,11 +201,23 @@ private:
     gks::RasterPicture picture;
     std::unique_ptr<gks::FileOutput> output;
     gks::FileFrameFactory nextFrame;
+    gks::PngEncoder encoder;
     unsigned frame = 1;
     bool failed = false;
     std::vector<Gcobundl> palette = gks::makeWorkstationColorTable(gks::postScriptColorCount,
         gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()));
 };
+
+std::unique_ptr<gks::Workstation> openPicture(gks::RasterPicture picture,
+    std::unique_ptr<gks::FileOutput> output, gks::FileFrameFactory nextFrame, gks::PngEncoder encoder)
+{
+    if (!output || !output->stream() || !encoder)
+    {
+        return {};
+    }
+    return std::make_unique<PngWorkstation>(std::move(picture), std::move(output),
+        std::move(nextFrame), encoder);
+}
 }
 
 std::unique_ptr<gks::Workstation> gks::openPng(const Gconn *connection)
@@ -210,16 +231,21 @@ std::unique_ptr<gks::Workstation> gks::openPng(const Gconn *connection)
     {
         RasterPicture picture(file->size);
         const std::string path(file->path);
-        std::unique_ptr<FileOutput> output = openBinaryFile(path);
-        if (output && output->stream())
-        {
-            return std::make_unique<PngWorkstation>(std::move(picture), std::move(output),
-                numberedFileFrames(path));
-        }
+        FileFrameFactory nextFrame = numberedFileFrames(path);
+        return openPicture(std::move(picture), openBinaryFile(path), std::move(nextFrame), encodePng);
     }
     catch (const std::bad_alloc &)
     {
         return {};
     }
-    return {};
+}
+
+std::unique_ptr<gks::Workstation> gks::openPngOutput(Gipoint size, std::unique_ptr<FileOutput> output,
+    FileFrameFactory nextFrame, PngEncoder encoder)
+{
+    if (!RasterPicture::supportsSize(size))
+    {
+        return {};
+    }
+    return openPicture(RasterPicture(size), std::move(output), std::move(nextFrame), encoder);
 }

@@ -1,5 +1,7 @@
 #include <gks/png_codec.h>
 
+#include <memory>
+
 #ifdef GKS_HAVE_SVG_PNG
 #include <png.h>
 #endif
@@ -26,6 +28,7 @@ std::optional<std::string> gks::encodePng([[maybe_unused]] Guint width, [[maybe_
     }
 
     png_image image{};
+    const std::unique_ptr<png_image, decltype(&png_image_free)> cleanup(&image, png_image_free);
     image.version = PNG_IMAGE_VERSION;
     image.width = width;
     image.height = height;
@@ -34,13 +37,11 @@ std::optional<std::string> gks::encodePng([[maybe_unused]] Guint width, [[maybe_
     if (!png_image_write_to_memory(&image, nullptr, &size, 0, samples.data(), 0, nullptr)
         || size > std::string{}.max_size())
     {
-        png_image_free(&image);
         return std::nullopt;
     }
     std::string bytes(size, '\0');
     const bool encoded = png_image_write_to_memory(&image, bytes.data(), &size, 0,
         samples.data(), 0, nullptr) != 0;
-    png_image_free(&image);
     if (encoded)
     {
         bytes.resize(size);

@@ -1,7 +1,10 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
+#include <gks/png_codec.h>
+#include <gks/png_workstation.h>
 
 #include <TestGKSOpen.h>
+#include <postscript_test_output.h>
 
 #ifdef GKS_HAVE_SVG_PNG
 #include <png.h>
@@ -32,6 +35,7 @@ protected:
         }
         std::filesystem::remove(path);
         std::filesystem::remove(nextPath());
+        std::filesystem::remove(path + ".gksm");
         TestGKSOpen::TearDown();
     }
 
@@ -557,6 +561,130 @@ TEST_F(TestPng, closesWithoutAnExtraEmptyFrameAfterClear)
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_TRUE(readImage(path));
     EXPECT_FALSE(std::filesystem::exists(nextPath()));
+}
+
+class TestPngFailure : public TestPng
+{
+protected:
+    void openWithOutput(gks::PngEncoder encoder = gks::encodePng)
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection)
+        {
+            return gks::openPngOutput({33, 33},
+                std::make_unique<postscript_test::ScriptedOutput>(output),
+                [&](unsigned number)
+                {
+                    requestedFrames.push_back(number);
+                    return std::make_unique<postscript_test::ScriptedOutput>(successor);
+                }, encoder);
+        });
+        const Gint status = open();
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        activate();
+        line({0.25f, 0.25f}, {0.75f, 0.25f});
+    }
+
+    postscript_test::OutputState output;
+    postscript_test::OutputState successor;
+    std::vector<unsigned> requestedFrames;
+};
+
+TEST_F(TestPngFailure, reportsAnEncoderFailure)
+{
+    const gks::PngEncoder fail = []([[maybe_unused]] Guint width, [[maybe_unused]] Guint height,
+        [[maybe_unused]] bool grayscale, [[maybe_unused]] std::string_view samples)
+        -> std::optional<std::string> { return std::nullopt; };
+    openWithOutput(fail);
+    deactivate();
+
+    const Gint status = close();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+    EXPECT_TRUE(output.closed);
+    EXPECT_TRUE(output.bytes.empty());
+}
+
+TEST_F(TestPngFailure, doesNotStartAnotherFrameAfterAPartialWrite)
+{
+    output.remaining = 5;
+    openWithOutput();
+
+    const Gint first = gclearws(wsId, GALWAYS);
+    const Gint retry = gclearws(wsId, GALWAYS);
+    deactivate();
+    const Gint last = close();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, first);
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, retry);
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, last);
+    EXPECT_EQ(5u, output.bytes.size());
+    EXPECT_TRUE(requestedFrames.empty());
+}
+
+TEST_F(TestPngFailure, reportsAFileCloseFailure)
+{
+    output.failClose = true;
+    openWithOutput();
+    deactivate();
+
+    const Gint status = close();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+    EXPECT_TRUE(output.closed);
+}
+
+TEST_F(TestPng, matchesDirectDrawingAndGksmReplay)
+{
+    const std::string metafile = path + ".gksm";
+    constexpr Gint recorder = 2;
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_OUTPUT));
+    activate();
+    ASSERT_EQ(GERROR_NONE, gactivatews(recorder));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    line({0.25f, 0.25f}, {0.75f, 0.75f});
+    Grect rectangle{{0.125f, 0.75f}, {0.375f, 0.375f}};
+    Gidim dimensions{1, 2};
+    Gint indices[]{4, 5};
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, indices));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(recorder));
+    ASSERT_EQ(GERROR_NONE, gclosews(recorder));
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::string replay = "size=33x33:" + nextPath();
+    const Gint pngStatus = gopenws(wsId, replay.c_str(), GWSTYPE_PNG);
+    opened = pngStatus == GERROR_NONE;
+    ASSERT_EQ(GERROR_NONE, pngStatus);
+    ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_INPUT));
+    activate();
+    Ggksmit item{};
+    ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
+    while (item.type != 0)
+    {
+        std::vector<Gchar> payload(item.length);
+        ASSERT_EQ(GERROR_NONE, greadgksm(recorder, item.length, payload.data()));
+        ASSERT_EQ(GERROR_NONE, ginterpret(&item, payload.data()));
+        ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
+    }
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, gclosews(recorder));
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> direct = readImage(path);
+    const std::optional<PngImage> played = readImage(nextPath());
+    ASSERT_TRUE(direct);
+    ASSERT_TRUE(played);
+    ASSERT_EQ(direct->width, played->width);
+    ASSERT_EQ(direct->height, played->height);
+    for (Guint y = 0; y < direct->height; ++y)
+    {
+        for (Guint x = 0; x < direct->width; ++x)
+        {
+            ASSERT_EQ(direct->pixel(x, y), played->pixel(x, y)) << "Pixel (" << x << ", " << y << ")";
+        }
+    }
 }
 
 class TestInvalidPngSize : public TestPng, public testing::WithParamInterface<std::string>
