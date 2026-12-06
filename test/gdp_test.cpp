@@ -868,6 +868,101 @@ TEST_P(TestAedGdp, keepsOutOfRangeRadiiOnTheSharedPath)
 }
 
 INSTANTIATE_TEST_SUITE_P(Aed512, TestAedGdp, testing::Values(GWSTYPE_AED512));
+INSTANTIATE_TEST_SUITE_P(Aed767, TestAedGdp, testing::Values(GWSTYPE_AED767));
+
+class TestAedEllipse : public TestAedGdp {};
+
+TEST_P(TestAedEllipse, encodesTheSemiaxesAndTheCalculatedShapeConstant)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    const Gpoint secondAxis{0.5f, 0.625f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gellipse(&center, &radius, &secondAxis));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    ASSERT_GE(commands.size(), 5u);
+    EXPECT_EQ("+\"d2@", commands.substr(commands.size() - 5));
+}
+
+TEST_P(TestAedEllipse, repositionsTheNextPrimitiveAfterAnEllipse)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    const Gpoint secondAxis{0.5f, 0.625f};
+    ASSERT_EQ(GERROR_NONE, gellipse(&center, &radius, &secondAxis));
+    const std::string initial = readOutput().bytes;
+    ASSERT_NE(std::string::npos, initial.find("+\"d2@"));
+    const std::size_t before = initial.size();
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &radius));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    ASSERT_FALSE(commands.empty());
+    EXPECT_EQ('Q', commands.front());
+}
+
+TEST_P(TestAedEllipse, rasterizesRotatedEllipsesThroughTheSharedPath)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    const Gpoint firstAxis{0.7f, 0.6f};
+    const Gpoint secondAxis{0.45f, 0.6f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gellipse(&center, &firstAxis, &secondAxis));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, commands.find("+\""));
+    EXPECT_FALSE(commands.empty());
+}
+
+TEST_P(TestAedEllipse, rasterizesFilledEllipsesThroughTheSharedPath)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    const Gpoint firstAxis{0.575f, 0.5f};
+    const Gpoint secondAxis{0.5f, 0.5375f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gellipse(&center, &firstAxis, &secondAxis));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, commands.find("+\""));
+    EXPECT_FALSE(commands.empty());
+}
+
+TEST_P(TestAedEllipse, clipsTheEllipseThroughTheSharedPath)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    const Gpoint adjacentCenter{0.05f, 0.5f};
+    const Gpoint firstAxis{0.125f, 0.5f};
+    const Gpoint secondAxis{0.05f, 0.5375f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gellipse(&adjacentCenter, &firstAxis, &secondAxis));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, commands.find("+\""));
+    EXPECT_FALSE(commands.empty());
+}
+
+TEST_P(TestAedEllipse, fallsBackWhenTheEllipseIsTooWideForTheCommand)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    Glimit window{0, 1, 0.25f, 0.75f};
+    Glimit viewport{0, 700, 0, 400};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const Gpoint firstAxis{0.9f, 0.5f};
+    const Gpoint secondAxis{0.5f, 0.7f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gellipse(&center, &firstAxis, &secondAxis));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, commands.find("+\""));
+    EXPECT_FALSE(commands.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(Aed767, TestAedEllipse, testing::Values(GWSTYPE_AED767));
 
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 

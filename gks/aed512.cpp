@@ -268,26 +268,69 @@ public:
     bool nativeGdpFill(const gks::GdpPath &curve, const Gtran &transform, const gks::FillArea &area,
         std::string &output) override
     {
-        if (profile.model != gks::aed::Model::Aed512 || curve.identifier != GGDP_CIRCLE
+        if ((profile.model != gks::aed::Model::Aed512 && profile.model != gks::aed::Model::Aed767)
             || area.interior != GHOLLOW || !gks::gdpBoundsWithin(curve, transform.w)
             || (area.clip && !gks::gdpBoundsWithin(curve, *area.clip)))
         {
             return false;
         }
         const std::optional<gks::AxisAlignedGdp> ellipse = gks::axisAlignedGdp(curve);
-        if (!ellipse || std::abs(ellipse->radiusX - ellipse->radiusY)
-            > 8 * std::numeric_limits<Gfloat>::epsilon() * ellipse->radiusX)
+        if (!ellipse)
         {
             return false;
         }
         const Gfloat scale = gks::workstationScale(transform);
-        const double radius = std::round(ellipse->radiusX * scale);
-        if (radius < 1 || radius > 127)
+        const Gpoint center = gks::mapWorkstationPoint(curve.center, transform, scale);
+        const double xRadius = std::round(ellipse->radiusX * scale);
+        const double yRadius = std::round(ellipse->radiusY * scale);
+        if (curve.identifier == GGDP_ELLIPSE && profile.model == gks::aed::Model::Aed767)
+        {
+            // The AED 1024 manual's radius example uses semiaxes for ELP.
+            return drawNativeEllipse(center, xRadius, yRadius, area.colorIndex, output);
+        }
+        if (curve.identifier != GGDP_CIRCLE || std::abs(ellipse->radiusX - ellipse->radiusY)
+            > 8 * std::numeric_limits<Gfloat>::epsilon() * ellipse->radiusX
+            || xRadius < 1 || xRadius > 127)
         {
             return false;
         }
-        return drawNativeMarker(gks::mapWorkstationPoint(curve.center, transform, scale),
-            area.colorIndex, static_cast<Gint>(radius), output);
+        return drawNativeMarker(center, area.colorIndex, static_cast<Gint>(xRadius), output);
+    }
+
+    bool drawNativeEllipse(const Gpoint &center, double xRadius, double yRadius,
+        Gint color, std::string &output)
+    {
+        if (xRadius < 1 || xRadius > 255 || yRadius < 1 || yRadius > 255)
+        {
+            return false;
+        }
+        const double ratio = std::min(xRadius, yRadius) / std::max(xRadius, yRadius);
+        const Gint shape = static_cast<Gint>(std::lround(255 * ratio * ratio));
+        if (shape < 1 || shape > 128)
+        {
+            return false;
+        }
+        const Gint x = static_cast<Gint>(xRadius);
+        const Gint y = static_cast<Gint>(yRadius);
+        const Position position = point(center);
+        if (position[0] < x || position[0] >= profile.raster.x - x
+            || position[1] < y || position[1] >= profile.raster.y - y)
+        {
+            return false;
+        }
+        suspendCursor(output);
+        move(position, output);
+        selectColor(color, output);
+        selectLineStyle({255, 255}, output);
+        output.append("+\"");
+        gks::aed::appendByte(output, x);
+        gks::aed::appendByte(output, y);
+        gks::aed::appendByte(output, shape);
+        // Require an explicit current access position on the next draw.
+        cap = {};
+        shadow.forget(position[0] - x, position[1] - y,
+            position[0] + x + 1, position[1] + y + 1);
+        return true;
     }
 
     bool drawNativeMarker(const Gpoint &center, Gint color, Gint radius, std::string &output)
