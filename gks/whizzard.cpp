@@ -562,7 +562,7 @@ public:
 
     std::optional<gks::ResidentSegmentIdRange> residentSegmentIds() const override
     {
-        if (preserving || geometry.width != gks::whizzard1024.width)
+        if (preserving)
         {
             return std::nullopt;
         }

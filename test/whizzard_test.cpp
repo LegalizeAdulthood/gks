@@ -118,7 +118,8 @@ protected:
 class TestWhizzardResident : public terminal_test::TestTerminalCapture
 {
 protected:
-    TestWhizzardResident() : TestTerminalCapture(GWSTYPE_WHIZZARD1645) {}
+    explicit TestWhizzardResident(Gwstype type = GWSTYPE_WHIZZARD1645)
+        : TestTerminalCapture(type) {}
 
     void SetUp() override
     {
@@ -216,6 +217,43 @@ TEST_F(TestWhizzardResident, abandonsAResidentBuildThatExceedsTheDefinitionBudge
 
     const std::string commands = readOutput().bytes.substr(before);
     EXPECT_EQ(std::string::npos, commands.find("\x1d@A@"));
+}
+
+class TestWhizzard1280Resident : public TestWhizzardResident
+{
+protected:
+    TestWhizzard1280Resident() : TestWhizzardResident(GWSTYPE_WHIZZARD1645_1280) {}
+};
+
+TEST_F(TestWhizzard1280Resident, usesThe1280PitchAndRepaintViewportForTranslation)
+{
+    Glimit viewport{0, 512, 0, 512};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const Gfloat translate[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(segment, translate));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1dJ@A@B@@@\x1f\x1d~Y`l@q@S~N~\x1f\x1d~YI@@\x1f\x1d~YI@A\x1f"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestWhizzard1280Resident, replaysTheHostVectorsWhenTranslationChangesTheClip)
+{
+    Glimit viewport{0, 512, 0, 512};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const Gfloat translate[2][3]{{1, 0, 0.5f}, {0, 1, 0}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(segment, translate));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, commands.find("\x1d@A@A\x1f"));
+    EXPECT_EQ(std::string::npos, commands.find("\x1dJ@A@"));
 }
 
 TEST_F(TestWhizzard, acceptsTheLargestResidentName)
@@ -870,6 +908,13 @@ TEST_P(TestWhizzardTek, leavesUnsupportedBackgroundVectorsOutOfTheStream)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_P(TestWhizzardTek, leavesSegmentReplayOnTheHost)
+{
+    const bool usesNativeSegments = workstation->supportsResidentSegments();
+
+    EXPECT_FALSE(usesNativeSegments);
 }
 
 INSTANTIATE_TEST_SUITE_P(Compatibility, TestWhizzardTek,
