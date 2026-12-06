@@ -3103,6 +3103,22 @@ public:
     int updates = 0;
     bool failUpdate = false;
     bool readablePixels = false;
+    bool residentSegments = false;
+    std::vector<std::string> segmentOutput;
+
+    bool supportsResidentSegments() const override { return residentSegments; }
+
+    bool beginResidentSegment(const Gsegattr &attributes) override
+    {
+        segmentOutput.push_back("begin " + std::to_string(attributes.seg));
+        return true;
+    }
+
+    bool endResidentSegment() override
+    {
+        segmentOutput.emplace_back("end");
+        return true;
+    }
 
     bool supportsInteractiveInput() const override
     {
@@ -3158,6 +3174,10 @@ public:
     {
         lines.push_back({points, type, colorIndex, widthScale, transform});
         drawOrder.push_back(GFN_POLYLINE);
+        if (residentSegments)
+        {
+            segmentOutput.emplace_back("polyline");
+        }
     }
 
     void cellArray(const gks::CellArray &array, const Gtran &transform) override
@@ -5547,6 +5567,40 @@ class TestSegments : public TestMultipleWorkstations
         TestMultipleWorkstations::TearDown();
     }
 };
+
+class TestResidentSegments : public TestSegments
+{
+protected:
+    void SetUp() override
+    {
+        TestMultipleWorkstations::SetUp();
+        ASSERT_NO_FATAL_FAILURE(activateBoth());
+        second->residentSegments = true;
+        ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+        first->lines.clear();
+        second->segmentOutput.clear();
+    }
+};
+
+TEST_F(TestResidentSegments, definesAndPresentsSegmentOnCapableWorkstation)
+{
+    const Gint status = gredrawsegws(secondId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::vector<std::string>{"begin 9", "polyline", "end"}), second->segmentOutput);
+}
+
+TEST_F(TestResidentSegments, replaysOnWorkstationWithoutResidentSegments)
+{
+    const Gint status = gredrawsegws(firstId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1u, first->lines.size());
+    EXPECT_TRUE(first->segmentOutput.empty());
+}
 
 TEST_F(TestSegments, inquiresSegmentDetectability)
 {

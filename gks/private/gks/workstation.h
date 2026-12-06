@@ -127,6 +127,9 @@ public:
     virtual bool readPixels([[maybe_unused]] Gipoint upperLeft,
         [[maybe_unused]] Gipoint dimensions, [[maybe_unused]] Gint *colors,
         [[maybe_unused]] std::size_t stride) const { return false; }
+    virtual bool supportsResidentSegments() const { return false; }
+    virtual bool beginResidentSegment([[maybe_unused]] const Gsegattr &attributes) { return false; }
+    virtual bool endResidentSegment() { return false; }
     virtual void setViewport([[maybe_unused]] const Glimit &viewport) {}
     virtual bool clear(Gclrflag flag) { return true; }
     virtual bool clearForRegeneration() { return clear(GALWAYS); }

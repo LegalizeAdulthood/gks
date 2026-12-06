@@ -3646,6 +3646,31 @@ void drawRetainedPrimitive(gks::Workstation &backend, const RetainedPrimitive &p
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform);
 void drawSegmentHighlights(GWSState &state, const Gtran &transform);
 
+bool drawResidentSegments(GWSState &state, const std::vector<const PictureEntry *> &ordered,
+    const Gtran &transform)
+{
+    const Segment *active = nullptr;
+    for (const PictureEntry *entry : ordered)
+    {
+        const Segment *segment = entry->segment.get();
+        if (segment->attributes.vis == GINVISIBLE)
+        {
+            continue;
+        }
+        if (segment != active)
+        {
+            if ((active && !state.backend->endResidentSegment())
+                || !state.backend->beginResidentSegment(segment->attributes))
+            {
+                return false;
+            }
+            active = segment;
+        }
+        drawPictureEntry(state, *entry, transform);
+    }
+    return !active || state.backend->endResidentSegment();
+}
+
 bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated)
 {
     if (recordsGksm(state) || isWiss(state))
@@ -3700,9 +3725,19 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
         [](const PictureEntry *left, const PictureEntry *right) {
             return left->segment->attributes.pri < right->segment->attributes.pri;
         });
-    for (const PictureEntry *entry : ordered)
+    if (state.backend->supportsResidentSegments())
     {
-        drawPictureEntry(state, *entry, transform);
+        if (!drawResidentSegments(state, ordered, transform))
+        {
+            return false;
+        }
+    }
+    else
+    {
+        for (const PictureEntry *entry : ordered)
+        {
+            drawPictureEntry(state, *entry, transform);
+        }
     }
     drawSegmentHighlights(state, transform);
     regenerated = true;
