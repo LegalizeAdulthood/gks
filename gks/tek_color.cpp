@@ -284,6 +284,7 @@ struct TekColorProfile
     std::string_view panelSetup{};
     bool savePixelRuns = false;
     Gint renewView = -1;
+    std::string_view recoveryPrefix = "\x1f\x1f";
 };
 
 constexpr TekColorProfile tek4105{
@@ -333,6 +334,7 @@ constexpr TekColorProfile tek4112 = [] {
     // Leave room for compiled definitions and other uses of the base 32 KiB RAM.
     profile.segmentMemoryBytes = 8 * 1024;
     profile.renewView = 1;
+    profile.recoveryPrefix = "\x1bKC\x1bNE0";
     profile.graphicTextSetup = "\x1bMQ2\x1bMF0";
     profile.sizedGraphicText = true;
     profile.panelSetup = "\x1bMS013";
@@ -773,7 +775,7 @@ public:
 
     void resynchronize(std::string &output) override
     {
-        output.append("\x1f\x1f");
+        output.append(preserving ? "\x1f\x1f" : profile.recoveryPrefix);
         if (residentMemoryOwned)
         {
             deleteResidentSegments(output);

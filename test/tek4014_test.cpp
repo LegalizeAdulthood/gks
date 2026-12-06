@@ -110,11 +110,18 @@ class RequestByteStream : public gks::TerminalByteSink
 public:
     std::deque<std::string> reads;
     std::string output;
+    bool failNextWrite = false;
 
     bool supportsRead() const override { return true; }
 
     gks::TerminalWriteResult writeSome(std::string_view bytes) override
     {
+        if (std::exchange(failNextWrite, false))
+        {
+            const std::size_t prefix = std::min<std::size_t>(2, bytes.size());
+            output.append(bytes.substr(0, prefix));
+            return {prefix, true};
+        }
         output.append(bytes);
         return {bytes.size(), false};
     }
@@ -1591,6 +1598,45 @@ TEST_P(TestTek4112Input, cancelsAnArmedGinRequestWithTheTerminalCancelCommand)
     const terminal_test::TerminalBytes expected{"\x1bNU0\x1b\x1a\x1bKC"};
     EXPECT_EQ(expected, (terminal_test::TerminalBytes{terminal->output}));
 }
+
+class TestTek4112Stream : public TestNativeTerminalRequests
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestNativeTerminalRequests::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    Gint failVectorWrite()
+    {
+        terminal->failNextWrite = true;
+        Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+        return gpolyline(2, points);
+    }
+};
+
+TEST_P(TestTek4112Stream, reportsAShortWriteThroughGks)
+{
+    const Gint status = failVectorWrite();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+}
+
+TEST_P(TestTek4112Stream, cancelsTheInterruptedCommandBeforeRegenerating)
+{
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, failVectorWrite());
+    terminal->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const terminal_test::TerminalBytes expected{"\x1bKC\x1bNE0\x1b%!0"};
+    EXPECT_EQ(expected,
+        (terminal_test::TerminalBytes{terminal->output.substr(0, expected.bytes.size())}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4112, TestTek4112Stream,
+    testing::Values(GWSTYPE_TEK4112));
 
 INSTANTIATE_TEST_SUITE_P(Tek4112, TestTek4112Input,
     testing::Values(GWSTYPE_TEK4112));

@@ -327,6 +327,35 @@ TEST_F(TestTek4112, replaysVectorDefinitionsBeyondTheResidentWireBudget)
     EXPECT_EQ(std::string::npos, added.find("\x1bSO"));
 }
 
+TEST_F(TestTek4112, realizesRgbUsingTheOriginalGrayInkBands)
+{
+    Gcobundl green{0, 1, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &green));
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(0.57f, realized.red);
+    EXPECT_FLOAT_EQ(0.57f, realized.green);
+    EXPECT_FLOAT_EQ(0.57f, realized.blue);
+}
+
+TEST_F(TestTek4112, mapsTheGksViewportWithThePhysicalRasterWindow)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit viewport{100, 300, 20, 220};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const std::size_t before = readOutput().bytes.size();
+    Gpoint points[]{{0, 0}, {1, 1}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bML1\x1bLF\x20\x60\x65\x20\x59\x1bLG\x21\x60\x77\x22\x4b"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
 class TestTek4111Vectors : public terminal_test::TestTerminalCapture
 {
 protected:
@@ -562,9 +591,11 @@ TEST_F(TestTek4111Vectors, replaysAVectorSegmentThatExceedsTheResidentBudget)
     EXPECT_EQ(std::string::npos, commands.find("\x1bSO"));
 }
 
-class TestTek4111Replay : public TestTek4111Vectors
+class TestTekRasterReplay : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
 {
 protected:
+    TestTekRasterReplay() : TestTerminalCapture(GetParam()) {}
     static constexpr Gint recorder = 2;
     std::string metafile;
     bool metafileOpen = false;
@@ -572,7 +603,7 @@ protected:
 
     void SetUp() override
     {
-        ASSERT_NO_FATAL_FAILURE(TestTek4111Vectors::SetUp());
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
         metafile = path + ".gksm";
     }
 
@@ -587,11 +618,11 @@ protected:
             EXPECT_EQ(GERROR_NONE, gclosews(recorder));
         }
         std::filesystem::remove(metafile);
-        TestTek4111Vectors::TearDown();
+        TestTerminalCapture::TearDown();
     }
 };
 
-TEST_F(TestTek4111Replay, replaysTheSameVectorsFromGksm)
+TEST_P(TestTekRasterReplay, replaysTheSameVectorsFromGksm)
 {
     const std::size_t directStart = readOutput().bytes.size();
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
@@ -631,6 +662,9 @@ TEST_F(TestTek4111Replay, replaysTheSameVectorsFromGksm)
     metafileOpen = false;
 }
 
+INSTANTIATE_TEST_SUITE_P(Tek4111, TestTekRasterReplay, testing::Values(GWSTYPE_TEK4111));
+INSTANTIATE_TEST_SUITE_P(Tek4112, TestTekRasterReplay, testing::Values(GWSTYPE_TEK4112));
+
 struct ColorProfile
 {
     Gwstype type;
@@ -656,6 +690,9 @@ INSTANTIATE_TEST_SUITE_P(Tek410x, TestTekColorPreserve, testing::Values(
 
 INSTANTIATE_TEST_SUITE_P(Tek4111, TestTekColorPreserve, testing::Values(
     ColorProfile{GWSTYPE_TEK4111, {1024, 768}}));
+
+INSTANTIATE_TEST_SUITE_P(Tek4112, TestTekColorPreserve, testing::Values(
+    ColorProfile{GWSTYPE_TEK4112, {640, 480}}));
 
 INSTANTIATE_TEST_SUITE_P(Tek420x, TestTekColorPreserve, testing::Values(
     ColorProfile{GWSTYPE_TEK4205, {gks::tek4205Width, gks::tek4205Height}},

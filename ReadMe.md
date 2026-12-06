@@ -76,6 +76,11 @@ terminal addresses. Standard open gives two of the three bit planes to
 graphics and one to a dialog overlay. The graphics surface exposes four
 indices. The driver maps RGB requests to the original 4112 gray levels.
 
+For standard duplex connections the driver reads unknown pixels using
+SAVE RUN and the graphics surface's pixel viewport. The workstation uses
+a conservative resident display-list budget for base-memory terminals.
+Raster cells and operations outside that budget use host replay.
+
 [4112 raster and address space](https://w140.com/tekwiki/images/2/20/061-2566-03.pdf#page=643)
 [4112 gray-level bands](https://w140.com/tekwiki/images/2/20/061-2566-03.pdf#page=614)
 
