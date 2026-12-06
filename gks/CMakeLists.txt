@@ -33,6 +33,8 @@ add_library(gks
     svg.cpp
     png_codec.cpp
     png_workstation.cpp
+    raster_picture.cpp
+    private/gks/raster_picture.h
     private/gks/png_codec.h
     private/gks/png_workstation.h
     private/gks/svg.h

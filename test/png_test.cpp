@@ -3,8 +3,17 @@
 
 #include <TestGKSOpen.h>
 
+#ifdef GKS_HAVE_SVG_PNG
+#include <png.h>
+#endif
+
+#include <algorithm>
 #include <filesystem>
+#include <optional>
+#include <ostream>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -13,13 +22,39 @@ class TestPng : public TestGKSOpen
 protected:
     void TearDown() override
     {
+        if (opened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
         std::filesystem::remove(path);
         TestGKSOpen::TearDown();
     }
 
-    const std::string path =
-        std::string(testing::UnitTest::GetInstance()->current_test_info()->name()) + ".png";
+    Gint open(const std::string &options = {})
+    {
+        const std::string connection = options + path;
+        const Gint status = gopenws(wsId, connection.c_str(), GWSTYPE_PNG);
+        opened = status == GERROR_NONE;
+        return status;
+    }
+
+    Gint close()
+    {
+        const Gint status = gclosews(wsId);
+        opened = false;
+        return status;
+    }
+
+    static std::string testPath()
+    {
+        std::string name = testing::UnitTest::GetInstance()->current_test_info()->name();
+        std::replace(name.begin(), name.end(), '/', '_');
+        return name + ".png";
+    }
+
+    const std::string path = testPath();
     static constexpr Gint wsId = 1;
+    bool opened = false;
 };
 
 TEST_F(TestPng, lookupReflectsEncoderAvailability)
@@ -38,17 +73,126 @@ TEST_F(TestPng, lookupReflectsEncoderAvailability)
 
 TEST_F(TestPng, openReflectsEncoderAvailability)
 {
-    const Gint status = gopenws(wsId, path.c_str(), GWSTYPE_PNG);
+    const Gint status = open();
 
 #ifdef GKS_HAVE_SVG_PNG
     EXPECT_EQ(GERROR_NONE, status);
-
-    if (status == GERROR_NONE)
-    {
-        EXPECT_EQ(GERROR_NONE, gclosews(wsId));
-    }
 #else
     EXPECT_EQ(GERROR_WSTYPE_DOES_NOT_EXIST, status);
 #endif
 }
+
+#ifdef GKS_HAVE_SVG_PNG
+struct Rgb
+{
+    unsigned char red;
+    unsigned char green;
+    unsigned char blue;
+
+    bool operator==(const Rgb &other) const
+    {
+        return red == other.red && green == other.green && blue == other.blue;
+    }
+};
+
+void PrintTo(const Rgb &color, std::ostream *output)
+{
+    *output << "RGB(" << static_cast<int>(color.red) << ", "
+            << static_cast<int>(color.green) << ", " << static_cast<int>(color.blue) << ")";
+}
+
+struct PngImage
+{
+    Guint width;
+    Guint height;
+    bool opaqueRgb;
+    std::vector<unsigned char> samples;
+
+    Rgb pixel(Guint x, Guint row) const
+    {
+        const std::size_t offset = (static_cast<std::size_t>(row) * width + x) * 3;
+        return {samples.at(offset), samples.at(offset + 1), samples.at(offset + 2)};
+    }
+};
+
+std::optional<PngImage> readImage(const std::string &path)
+{
+    png_image image{};
+    image.version = PNG_IMAGE_VERSION;
+    if (!png_image_begin_read_from_file(&image, path.c_str()))
+    {
+        png_image_free(&image);
+        return std::nullopt;
+    }
+    const bool opaqueRgb = image.format == PNG_FORMAT_RGB;
+    image.format = PNG_FORMAT_RGB;
+    PngImage result{image.width, image.height, opaqueRgb,
+        std::vector<unsigned char>(PNG_IMAGE_SIZE(image))};
+    const bool decoded = png_image_finish_read(&image, nullptr, result.samples.data(), 0, nullptr) != 0;
+    png_image_free(&image);
+    return decoded ? std::optional<PngImage>(std::move(result)) : std::nullopt;
+}
+
+TEST_F(TestPng, advertisesTheDefaultRaster)
+{
+    Gdspsize size{};
+
+    const Gint status = ginqdisplaysize(GWSTYPE_PNG, &size);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1024, size.raster.x);
+    EXPECT_EQ(768, size.raster.y);
+}
+
+TEST_F(TestPng, appliesTheRequestedRasterToTheViewport)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=32x24:"));
+    Gwsti transform{};
+
+    const Gint status = ginqwstran(wsId, &transform);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(31, transform.current.v.xmax);
+    EXPECT_EQ(23, transform.current.v.ymax);
+}
+
+TEST_F(TestPng, writesTheRealizedBackgroundAsOpaqueRgb)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=3x2:"));
+    Gcobundl background{0.25f, 0.5f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &background));
+
+    const Gint status = close();
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_TRUE(image->opaqueRgb);
+    EXPECT_EQ(3u, image->width);
+    EXPECT_EQ(2u, image->height);
+    for (Guint y = 0; y < image->height; ++y)
+    {
+        for (Guint x = 0; x < image->width; ++x)
+        {
+            EXPECT_EQ((Rgb{64, 128, 191}), image->pixel(x, y));
+        }
+    }
+}
+
+class TestInvalidPngSize : public TestPng, public testing::WithParamInterface<std::string>
+{
+};
+
+TEST_P(TestInvalidPngSize, rejectsUnsupportedDimensions)
+{
+    const std::string options = "size=" + GetParam() + ":";
+
+    const Gint status = open(options);
+
+    EXPECT_EQ(GERROR_WS_CANT_OPEN, status);
+}
+
+INSTANTIATE_TEST_SUITE_P(InvalidSizes, TestInvalidPngSize,
+    testing::Values("0x8", "8x0", "2147483648x8", "8x2147483648", "16384x16384", "8", "8x4junk"));
+#endif
 }

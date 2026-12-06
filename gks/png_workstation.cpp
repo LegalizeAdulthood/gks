@@ -2,34 +2,130 @@
 
 #include <gks/file_output.h>
 #include <gks/png_codec.h>
+#include <gks/postscript.h>
+#include <gks/raster_picture.h>
 
+#include <algorithm>
+#include <charconv>
+#include <new>
 #include <ostream>
 #include <utility>
 
 namespace
 {
+struct PngConnection
+{
+    std::string_view path;
+    Gipoint size = gks::pngDefaultRaster;
+};
+
+bool parseDimension(std::string_view text, Gint &value)
+{
+    const std::from_chars_result result = std::from_chars(text.data(), text.data() + text.size(), value);
+    return result.ec == std::errc{} && result.ptr == text.data() + text.size();
+}
+
+std::optional<PngConnection> pngConnection(const Gconn *connection)
+{
+    if (!connection || !*connection)
+    {
+        return std::nullopt;
+    }
+    PngConnection result{connection};
+    constexpr std::string_view prefix = "size=";
+    if (result.path.substr(0, prefix.size()) == prefix)
+    {
+        const std::size_t separator = result.path.find(':', prefix.size());
+        if (separator == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+        const std::string_view size = result.path.substr(prefix.size(), separator - prefix.size());
+        const std::size_t middle = size.find('x');
+        if (middle == std::string_view::npos || !parseDimension(size.substr(0, middle), result.size.x)
+            || !parseDimension(size.substr(middle + 1), result.size.y))
+        {
+            return std::nullopt;
+        }
+        result.path.remove_prefix(separator + 1);
+    }
+    if (result.path.empty() || !gks::RasterPicture::supportsSize(result.size))
+    {
+        return std::nullopt;
+    }
+    return result;
+}
+
 class PngWorkstation : public gks::Workstation
 {
 public:
-    explicit PngWorkstation(std::unique_ptr<gks::FileOutput> output) : output(std::move(output)) {}
+    PngWorkstation(gks::RasterPicture picture, std::unique_ptr<gks::FileOutput> output)
+        : picture(std::move(picture)), output(std::move(output))
+    {
+    }
 
-    bool close() override { return output->close(); }
+    std::optional<Gipoint> rasterSize() const override { return picture.size(); }
+
+    void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
+
+    gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
+    {
+        std::copy_n(palette.begin() + first, count, colors);
+        return gks::ColorRead::Complete;
+    }
+
+    bool close() override
+    {
+        const bool written = writePicture();
+        return output->close() && written;
+    }
 
 private:
+    bool writePicture()
+    {
+        try
+        {
+            const Gipoint size = picture.size();
+            const std::optional<std::string> encoded =
+                gks::encodePng(size.x, size.y, false, picture.rgbSamples(palette));
+            if (encoded)
+            {
+                return static_cast<bool>(output->stream().write(encoded->data(), encoded->size()));
+            }
+        }
+        catch (const std::bad_alloc &)
+        {
+            return false;
+        }
+        return false;
+    }
+
+    gks::RasterPicture picture;
     std::unique_ptr<gks::FileOutput> output;
+    std::vector<Gcobundl> palette = gks::makeWorkstationColorTable(gks::postScriptColorCount,
+        gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()));
 };
 }
 
 std::unique_ptr<gks::Workstation> gks::openPng(const Gconn *connection)
 {
-    if (!supportsPng() || !connection || !*connection)
+    const std::optional<PngConnection> file = pngConnection(connection);
+    if (!supportsPng() || !file)
     {
         return {};
     }
-    std::unique_ptr<FileOutput> output = openBinaryFile(connection);
-    if (!output || !output->stream())
+    try
+    {
+        RasterPicture picture(file->size);
+        std::unique_ptr<FileOutput> output = openBinaryFile(std::string(file->path));
+        if (output && output->stream())
+        {
+            return std::make_unique<PngWorkstation>(std::move(picture), std::move(output));
+        }
+    }
+    catch (const std::bad_alloc &)
     {
         return {};
     }
-    return std::make_unique<PngWorkstation>(std::move(output));
+    return {};
 }

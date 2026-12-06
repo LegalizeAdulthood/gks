@@ -6,6 +6,11 @@
 
 namespace gks
 {
+inline unsigned char colorSample(Gfloat value)
+{
+    return static_cast<unsigned char>(std::lround(value * 255.0f));
+}
+
 template<typename Realize, typename Visit>
 void forEachCellColorInRow(const CellArray &array, Guint row, const Realize &realize, const Visit &visit)
 {
@@ -19,19 +24,15 @@ template<typename Realize, typename Write>
 void forEachCellSample(const CellArray &array, bool grayscale, const Realize &realize,
     const Write &write)
 {
-    const auto sample = [](Gfloat value)
-    {
-        return static_cast<unsigned char>(std::lround(value * 255.0f));
-    };
     for (Guint row = 0; row < array.dimensions.y_dim; ++row)
     {
         forEachCellColorInRow(array, row, realize, [&]([[maybe_unused]] Guint column, const Gcobundl &color)
         {
-            write(sample(color.red));
+            write(colorSample(color.red));
             if (!grayscale)
             {
-                write(sample(color.green));
-                write(sample(color.blue));
+                write(colorSample(color.green));
+                write(colorSample(color.blue));
             }
         });
     }
