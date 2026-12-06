@@ -290,7 +290,8 @@ constexpr TekColorProfile tek4207 = [] {
 }();
 
 constexpr TekColorProfile tek4208 = withSegmentMemory(tek4207, 512 * 1024);
-constexpr TekColorProfile tek4209 = withSegmentMemory(tek4207, 0);
+// The 4209 shares Starlink's 4207/4208 command profile. Use the 4207 budget.
+constexpr TekColorProfile tek4209 = withSegmentMemory(tek4207, 256 * 1024);
 
 constexpr TekColorProfile tek4224 = [] {
     TekColorProfile profile = withSegmentMemory(tek4207, 0);
