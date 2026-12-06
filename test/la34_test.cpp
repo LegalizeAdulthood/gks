@@ -5,8 +5,13 @@
 #include <TestGKSOpen.h>
 
 #include <algorithm>
+#include <charconv>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <ostream>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -23,23 +28,64 @@ protected:
 
     void TearDown() override
     {
+        if (active)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
         if (opened)
         {
             EXPECT_EQ(GERROR_NONE, gclosews(wsId));
         }
         std::filesystem::remove(path);
+        std::filesystem::remove(path + ".gksm");
+        std::filesystem::remove(path + ".replay");
 
         TestGKSOpen::TearDown();
     }
 
-    Gint open()
+    Gint open(std::string output = {})
     {
-        const Gint status = gopenws(wsId, path.c_str(), GWSTYPE_LA34);
+        if (output.empty())
+        {
+            output = path;
+        }
+        const Gint status = gopenws(wsId, output.c_str(), GWSTYPE_LA34);
         opened = status == GERROR_NONE;
         return status;
     }
 
+    void activate()
+    {
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        active = true;
+    }
+
+    void close()
+    {
+        if (active)
+        {
+            ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+            active = false;
+        }
+        const Gint status = gclosews(wsId);
+        opened = false;
+        ASSERT_EQ(GERROR_NONE, status);
+    }
+
+    static Gint line(Gpoint from, Gpoint to)
+    {
+        Gpoint points[]{from, to};
+        return gpolyline(2, points);
+    }
+
+    static std::string readOutput(const std::string &file)
+    {
+        std::ifstream input(file, std::ios::binary);
+        return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    }
+
     static constexpr Gint wsId = 17;
+    bool active = false;
     std::string path;
     bool opened = false;
 };
@@ -145,5 +191,209 @@ TEST(TestLa34Pages, rejectsPagesOutsideThePrintableArea)
     const std::string ink(size.y, '\0');
 
     EXPECT_FALSE(gks::encodeLa34Page(size, ink));
+}
+
+struct InkBounds
+{
+    Gint left = gks::la34Dots.x;
+    Gint top = gks::la34Dots.y;
+    Gint right = -1;
+    Gint bottom = -1;
+};
+
+void PrintTo(const InkBounds &bounds, std::ostream *output)
+{
+    *output << "left " << bounds.left << ", top " << bounds.top << ", right " << bounds.right
+            << ", bottom " << bounds.bottom;
+}
+
+struct La34Capture
+{
+    std::string ink;
+    InkBounds bounds;
+
+    bool printed(Gint x, Gint y) const
+    {
+        return ink.at(static_cast<std::size_t>(y) * gks::la34Dots.x + x) != '\0';
+    }
+
+    void mark(Gint x, Gint y)
+    {
+        ink[static_cast<std::size_t>(y) * gks::la34Dots.x + x] = 1;
+        bounds.left = std::min(bounds.left, x);
+        bounds.top = std::min(bounds.top, y);
+        bounds.right = std::max(bounds.right, x);
+        bounds.bottom = std::max(bounds.bottom, y);
+    }
+};
+
+std::optional<La34Capture> decodePage(std::string_view bytes)
+{
+    constexpr std::string_view start = "\r\x1bP1q";
+    constexpr std::string_view end = "$\x1b\\\f";
+    constexpr Gipoint size = gks::la34Dots;
+    if (bytes.size() < start.size() + end.size() || bytes.substr(0, start.size()) != start
+        || bytes.substr(bytes.size() - end.size()) != end)
+    {
+        return std::nullopt;
+    }
+    bytes.remove_prefix(start.size());
+    bytes.remove_suffix(end.size());
+    La34Capture page{std::string(static_cast<std::size_t>(size.x) * size.y, '\0'), {}};
+    Gint x = 0;
+    Gint y = 0;
+    while (!bytes.empty())
+    {
+        if (bytes.front() == '-')
+        {
+            if (x != size.x || y + 6 >= size.y)
+            {
+                return std::nullopt;
+            }
+            x = 0;
+            y += 6;
+            bytes.remove_prefix(1);
+            continue;
+        }
+
+        Gint count = 1;
+        if (bytes.front() == '!')
+        {
+            bytes.remove_prefix(1);
+            const std::from_chars_result repeat = std::from_chars(bytes.data(),
+                bytes.data() + bytes.size(), count);
+            if (repeat.ec != std::errc{} || count <= 0)
+            {
+                return std::nullopt;
+            }
+            bytes.remove_prefix(static_cast<std::size_t>(repeat.ptr - bytes.data()));
+        }
+        if (bytes.empty() || bytes.front() < '?' || bytes.front() > '~' || count > size.x - x)
+        {
+            return std::nullopt;
+        }
+        const Gint dots = bytes.front() - '?';
+        for (Gint column = x; column < x + count; ++column)
+        {
+            for (Gint row = 0; row < 6 && y + row < size.y; ++row)
+            {
+                if (dots & (1 << row))
+                {
+                    page.mark(column, y + row);
+                }
+            }
+        }
+        x += count;
+        bytes.remove_prefix(1);
+    }
+    if (x != size.x || y != size.y - 6)
+    {
+        return std::nullopt;
+    }
+    return page;
+}
+
+class TestLa34Drawing : public TestLa34
+{
+protected:
+    void openPrinter()
+    {
+        ASSERT_EQ(GERROR_NONE, open());
+        activate();
+    }
+
+    std::optional<La34Capture> capture() const { return decodePage(readOutput(path)); }
+};
+
+TEST_F(TestLa34Drawing, drawsCirclesAtThePhysicalAspectRatio)
+{
+    openPrinter();
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Gpoint circle[]{{0.5f, 0.5f}, {0.75f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, ggdp(2, circle, GGDP_CIRCLE, nullptr));
+    close();
+
+    const std::optional<La34Capture> page = capture();
+    ASSERT_TRUE(page);
+    const InkBounds &bounds = page->bounds;
+    SCOPED_TRACE(testing::PrintToString(bounds));
+    const Gint widthDots = bounds.right - bounds.left + 1;
+    const Gint heightDots = bounds.bottom - bounds.top + 1;
+    const double width = static_cast<double>(widthDots) / gks::la34HorizontalDpi;
+    const double height = static_cast<double>(heightDots) / gks::la34VerticalDpi;
+    EXPECT_GT(widthDots, heightDots);
+    EXPECT_NEAR(4.0, width, 0.05);
+    EXPECT_NEAR(width, height, 0.05);
+}
+
+TEST_F(TestLa34Drawing, clipsMarksToThePage)
+{
+    openPrinter();
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(64));
+
+    ASSERT_EQ(GERROR_NONE, line({0, 0}, {1, 0}));
+    close();
+
+    const std::optional<La34Capture> page = capture();
+    ASSERT_TRUE(page);
+    EXPECT_TRUE(page->printed(gks::la34Dots.x / 2, gks::la34Dots.y - 1));
+}
+
+TEST_F(TestLa34Drawing, convertsOnlyDarkColorsToInk)
+{
+    openPrinter();
+    Gcobundl light{0.9f, 0.9f, 0.9f};
+    Gcobundl dark{0.1f, 0.1f, 0.1f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &light));
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &dark));
+    Grect area{{0, 1}, {1, 0}};
+    Gidim size{2, 1};
+    Gint colors[]{2, 3};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&area, &size, colors));
+    close();
+
+    const std::optional<La34Capture> page = capture();
+    ASSERT_TRUE(page);
+    EXPECT_FALSE(page->printed(gks::la34Dots.x / 4, 500));
+    EXPECT_TRUE(page->printed(3 * gks::la34Dots.x / 4, 500));
+}
+
+TEST_F(TestLa34Drawing, matchesDirectAndReplayedPages)
+{
+    const std::string metafile = path + ".gksm";
+    const std::string replay = path + ".replay";
+    openPrinter();
+    constexpr Gint recorder = 2;
+    ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_OUTPUT));
+    ASSERT_EQ(GERROR_NONE, gactivatews(recorder));
+    ASSERT_EQ(GERROR_NONE, line({0.1f, 0.1f}, {0.9f, 0.85f}));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(recorder));
+    ASSERT_EQ(GERROR_NONE, gclosews(recorder));
+    close();
+    ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_INPUT));
+    ASSERT_EQ(GERROR_NONE, open(replay));
+    activate();
+
+    Ggksmit item{};
+    ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
+    while (item.type != 0)
+    {
+        std::vector<Gchar> record(item.length);
+        ASSERT_EQ(GERROR_NONE, greadgksm(recorder, item.length, record.data()));
+        ASSERT_EQ(GERROR_NONE, ginterpret(&item, record.data()));
+        ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
+    }
+    close();
+    ASSERT_EQ(GERROR_NONE, gclosews(recorder));
+
+    const std::string direct = readOutput(path);
+    const std::string played = readOutput(replay);
+    ASSERT_FALSE(direct.empty());
+    ASSERT_EQ(direct.size(), played.size());
+    const std::pair<std::string::const_iterator, std::string::const_iterator> different =
+        std::mismatch(direct.begin(), direct.end(), played.begin());
+    EXPECT_EQ(direct.size(), static_cast<std::size_t>(different.first - direct.begin()));
 }
 }

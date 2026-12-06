@@ -1,6 +1,6 @@
 #include <gks/mx80.h>
 
-#include <gks/raster_workstation.h>
+#include <gks/raster_printer_workstation.h>
 
 #include <algorithm>
 #include <new>
@@ -8,79 +8,24 @@
 
 namespace
 {
-class Mx80Workstation : public gks::RasterWorkstation
+class Mx80Workstation : public gks::RasterPrinterWorkstation
 {
 public:
     Mx80Workstation(gks::RasterPicture raster, std::unique_ptr<gks::TerminalByteSink> sink,
         gks::Mx80Density density)
-        : RasterWorkstation(std::move(raster)), sink(std::move(sink)), density(density)
+        : RasterPrinterWorkstation(std::move(raster), std::move(sink), gks::mx80Profile(density).dots),
+          density(density)
     {
-    }
-
-    gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
-    {
-        std::transform(palette.begin() + first, palette.begin() + first + count, colors,
-            gks::realizeRasterMonochrome);
-        return gks::ColorRead::Complete;
-    }
-
-    bool clear([[maybe_unused]] Gclrflag flag) override { return printPending(); }
-
-    bool clearForRegeneration() override
-    {
-        if (failed)
-        {
-            return false;
-        }
-        picture.clear();
-        return true;
-    }
-
-    bool update() override { return !failed; }
-
-    bool close() override
-    {
-        const bool written = printPending();
-        sink.reset();
-        return written;
     }
 
 private:
-    bool printPending()
+    std::optional<std::string> encodePage(Gipoint size, std::string_view ink,
+        bool firstPage) const override
     {
-        if (failed || picture.empty())
-        {
-            return !failed;
-        }
-        if (!writePage())
-        {
-            failed = true;
-            return false;
-        }
-        started = true;
-        picture.clear();
-        return true;
+        return gks::encodeMx80Page(density, size, ink, firstPage);
     }
 
-    bool writePage()
-    {
-        try
-        {
-            const Gipoint size = gks::mx80Profile(density).dots;
-            const std::optional<std::string> page =
-                gks::encodeMx80Page(density, size, picture.monochromeSamples(size, palette), !started);
-            return page && gks::writeTerminalBytes(*sink, *page);
-        }
-        catch (const std::bad_alloc &)
-        {
-            return false;
-        }
-    }
-
-    std::unique_ptr<gks::TerminalByteSink> sink;
     gks::Mx80Density density;
-    bool started = false;
-    bool failed = false;
 };
 }
 

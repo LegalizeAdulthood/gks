@@ -1,7 +1,10 @@
 #include <gks/la34.h>
 
+#include <gks/raster_printer_workstation.h>
+
 #include <algorithm>
 #include <cstddef>
+#include <new>
 #include <utility>
 
 namespace
@@ -51,24 +54,20 @@ void appendBand(std::string &bytes, Gint columns, Gint rows, std::string_view in
     }
 }
 
-class La34Workstation : public gks::Workstation
+class La34Workstation : public gks::RasterPrinterWorkstation
 {
 public:
-    explicit La34Workstation(std::unique_ptr<gks::TerminalByteSink> sink)
-        : sink(std::move(sink))
+    La34Workstation(gks::RasterPicture raster, std::unique_ptr<gks::TerminalByteSink> sink)
+        : RasterPrinterWorkstation(std::move(raster), std::move(sink), gks::la34Dots)
     {
-    }
-
-    std::optional<Gipoint> rasterSize() const override { return gks::la34DrawingRaster; }
-
-    bool close() override
-    {
-        sink.reset();
-        return true;
     }
 
 private:
-    std::unique_ptr<gks::TerminalByteSink> sink;
+    std::optional<std::string> encodePage(Gipoint size, std::string_view ink,
+        [[maybe_unused]] bool firstPage) const override
+    {
+        return gks::encodeLa34Page(size, ink);
+    }
 };
 }
 
@@ -109,6 +108,15 @@ std::optional<std::string> gks::encodeLa34Page(Gipoint size, std::string_view in
 
 std::unique_ptr<gks::Workstation> gks::openLa34(const Gconn *connection)
 {
-    std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(connection);
-    return sink ? std::make_unique<La34Workstation>(std::move(sink)) : nullptr;
+    try
+    {
+        RasterPicture raster(la34DrawingRaster);
+        std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(connection);
+        return sink ? std::make_unique<La34Workstation>(std::move(raster), std::move(sink))
+                    : nullptr;
+    }
+    catch (const std::bad_alloc &)
+    {
+        return {};
+    }
 }

@@ -832,10 +832,11 @@ WorkstationType mx80WorkstationType()
 WorkstationType la34WorkstationType()
 {
     const Gipoint drawing = gks::la34DrawingRaster;
-    WorkstationType type = polylineWorkstation(GWSTYPE_LA34, drawing.x, drawing.y, gks::openLa34);
+    WorkstationType type = postScriptWorkstationType(GWSTYPE_LA34, gks::openLa34);
+    type.defaultViewport = {0, drawing.x - 1.0f, 0, drawing.y - 1.0f};
     type.description.displaySpaceSize = {GDC_METERS, gks::la34PageMeters, gks::la34Dots};
-    type.category = GOUTPUT;
-    type.inputDevices = {};
+    type.description.colorFacilities.coavail = GMONOCHROME;
+    type.classification = GRASTER;
     return type;
 }
 
