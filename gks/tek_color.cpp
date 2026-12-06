@@ -281,6 +281,7 @@ struct TekColorProfile
     Gint dialogPlanes = 0;
     bool input = true;
     bool markerNeedsOverstrike = false;
+    std::string_view panelSetup{};
 };
 
 constexpr TekColorProfile tek4105{
@@ -325,6 +326,9 @@ constexpr TekColorProfile tek4112 = [] {
     profile.input = false;
     profile.dashedLineStyle = 4;
     profile.markerNeedsOverstrike = true;
+    profile.graphicTextSetup = "\x1bMQ2\x1bMF0";
+    profile.sizedGraphicText = true;
+    profile.panelSetup = "\x1bMS013";
     return profile;
 }();
 
@@ -628,6 +632,7 @@ public:
         markerSymbol.outputCompleted(written);
         graphicsOverstrike.outputCompleted(written);
         panelPattern.outputCompleted(written);
+        panelMode.outputCompleted(written);
         curveSmoothness.outputCompleted(written);
         machineRgb.outputCompleted(written);
         completePixelTransferState(written);
@@ -1453,6 +1458,10 @@ private:
     void appendPanel(const std::vector<Gpoint> &devicePoints, Gint pattern,
         Gint colorIndex, std::string &output)
     {
+        if (!profile.panelSetup.empty() && panelMode.select(true))
+        {
+            output.append(profile.panelSetup);
+        }
         appendLineWidth(1.0f, output);
         appendLineStyle(0, output);
         appendLineColor(colorIndex, output);
@@ -1647,6 +1656,7 @@ private:
     gks::TerminalAttribute<Gint> markerSymbol;
     gks::TerminalAttribute<bool> graphicsOverstrike;
     gks::TerminalAttribute<Gint> panelPattern;
+    gks::TerminalAttribute<bool> panelMode;
     gks::TerminalAttribute<bool> curveSmoothness;
     gks::TerminalAttribute<bool> machineRgb;
     mutable gks::TerminalAttribute<bool> pixelOperations;

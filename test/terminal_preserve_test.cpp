@@ -172,6 +172,99 @@ TEST_F(TestTek4112Markers, drawsScaledMarkersWithVectors)
     EXPECT_EQ(std::string::npos, added.find("\x1bLH"));
 }
 
+class TestTek4112GraphicText : public TestTek4112
+{
+protected:
+    Gpoint origin{120.0f / 479, 120.0f / 479};
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4112::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(9.0f / 479));
+        Gtxfp font{1, GP_STRING};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    }
+
+    void draw(const char *text)
+    {
+        ASSERT_EQ(GERROR_NONE, gtext(&origin, text));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_F(TestTek4112GraphicText, sendsSizedNativeGraphtext)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(draw("A"));
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bMQ2\x1bMF0\x1bMN0\x1bMR00\x1bMC791\x1bMT1"
+        "\x1bLF\x20\x60\x7e\x20\x5e\x1bLT1A"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4112GraphicText, reportsTheNativeTextExtent)
+{
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &origin, "A", &extent));
+
+    EXPECT_FLOAT_EQ(127.0f / 479, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(129.0f / 479, extent.corner_3.y);
+}
+
+TEST_F(TestTek4112GraphicText, fallsBackToVectorsForUnmappedGlyphs)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(draw("a"));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("\x1bLT"));
+    EXPECT_NE(std::string::npos, output.find("\x1bLG"));
+}
+
+class TestTek4112Panels : public TestTek4112
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4112::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+        ASSERT_EQ(GERROR_NONE, gsetfillcolorind(3));
+    }
+};
+
+TEST_F(TestTek4112Panels, drawsTheFillIndexWithANativePanel)
+{
+    Gpoint points[]{{0.25f, 0.25f}, {0.5f, 0.25f}, {0.5f, 0.5f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(3, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(0u, output.find("\x1bMS013\x1bML3\x1bMP#\x1bLP"));
+}
+
+TEST_F(TestTek4112Panels, fillsClippedSolidPanelsWithTheSharedFallback)
+{
+    Glimit window{0.25f, 0.75f, 0.0f, 1.0f};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    Gpoint points[]{{0.0f, 0.25f}, {0.5f, 0.25f}, {0.5f, 0.5f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(3, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("\x1bLP"));
+    EXPECT_NE(std::string::npos, output.find("\x1bLG"));
+}
+
 class TestTek4111Vectors : public terminal_test::TestTerminalCapture
 {
 protected:
