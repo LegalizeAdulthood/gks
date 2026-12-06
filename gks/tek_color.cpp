@@ -280,7 +280,6 @@ struct TekColorProfile
     bool grayPalette = false;
     Gint graphicsPlanes = 0;
     Gint dialogPlanes = 0;
-    bool input = true;
     bool markerNeedsOverstrike = false;
     std::string_view panelSetup{};
     bool savePixelRuns = false;
@@ -325,7 +324,7 @@ constexpr TekColorProfile tek4112 = [] {
     profile.grayPalette = true;
     profile.graphicsPlanes = gks::tek4112GraphicsPlanes;
     profile.dialogPlanes = gks::tek4112DialogPlanes;
-    profile.input = false;
+    profile.ginBypassConfigurable = true;
     profile.dashedLineStyle = 4;
     profile.markerNeedsOverstrike = true;
     profile.nativeRasterCells = true;
@@ -1792,7 +1791,7 @@ std::unique_ptr<gks::Workstation> openTekColor(
     std::unique_ptr<gks::TerminalByteSink> sink, const TekColorProfile &profile,
     gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard)
 {
-    const bool interactive = profile.input && sink && sink->supportsRead();
+    const bool interactive = sink && sink->supportsRead();
     return gks::openCharacterTerminal(std::move(sink),
         std::make_unique<TekColorProtocol>(profile, interactive), std::nullopt, mode);
 }

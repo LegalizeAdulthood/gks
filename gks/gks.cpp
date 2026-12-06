@@ -618,8 +618,6 @@ WorkstationType tek4112WorkstationType()
         gks::tek4112Height, [](const Gconn *connection) {
             return gks::openTekColorForModel(connection, GWSTYPE_TEK4112);
         }, {colors, GMONOCHROME, colors}, gks::tek4112Colors.data());
-    type.category = GOUTPUT;
-    type.inputDevices = {};
     type.realizeColor = gks::realizeTek4112Color;
     type.description.textFacilities = gks::terminalTextFacilities();
     describeFill(type, tekColorFillFacilities());

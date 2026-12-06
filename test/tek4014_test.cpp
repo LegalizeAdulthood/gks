@@ -823,6 +823,7 @@ protected:
             case GWSTYPE_TEK4105: return gks::openTek4105WithSink(std::move(sink));
             case GWSTYPE_TEK4107: return gks::openTek4107WithSink(std::move(sink));
             case GWSTYPE_TEK4111: return gks::openTek4111WithSink(std::move(sink));
+            case GWSTYPE_TEK4112: return gks::openTek4112WithSink(std::move(sink));
             case GWSTYPE_TEK4205: return gks::openTek4205WithSink(std::move(sink));
             case GWSTYPE_TEK4207:
             case GWSTYPE_TEK4208:
@@ -1553,6 +1554,46 @@ TEST_P(TestTek4111Input, finishesACompletedReportWithoutFlushingTerminalQueues)
 
 INSTANTIATE_TEST_SUITE_P(Tek4111, TestTek4111Input,
     testing::Values(GWSTYPE_TEK4111));
+
+INSTANTIATE_TEST_SUITE_P(Tek4112, TestNativeTerminalRequests,
+    testing::Values(GWSTYPE_TEK4112));
+
+INSTANTIATE_TEST_SUITE_P(Tek4112, TestNativeTerminalContinuousInput,
+    testing::Values(GWSTYPE_TEK4112));
+
+INSTANTIATE_TEST_SUITE_P(Tek4112, TestColorTerminalContinuousInput,
+    testing::Values(GWSTYPE_TEK4112));
+
+class TestTek4112Input : public TestNativeTerminalRequests {};
+
+TEST_P(TestTek4112Input, keepsAPartialGinReportAcrossAnIdlePoll)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    const std::string report = cursorReport('a');
+    terminal->reads = {report.substr(0, 3)};
+    Gloc sampled{};
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &sampled));
+    terminal->reads = {report.substr(3)};
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &sampled));
+
+    EXPECT_FLOAT_EQ(0.5f, sampled.position.x);
+}
+
+TEST_P(TestTek4112Input, cancelsAnArmedGinRequestWithTheTerminalCancelCommand)
+{
+    terminal->output.clear();
+    terminal->reads = {"\x1b"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    const terminal_test::TerminalBytes expected{"\x1bNU0\x1b\x1a\x1bKC"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{terminal->output}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4112, TestTek4112Input,
+    testing::Values(GWSTYPE_TEK4112));
 
 INSTANTIATE_TEST_SUITE_P(Tek4205, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_TEK4205));
