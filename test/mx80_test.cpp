@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <ostream>
 #include <string>
 
 namespace
@@ -116,6 +117,89 @@ INSTANTIATE_TEST_SUITE_P(TypeII, TestMx80Density, testing::Values(
     DensityCase{"Normal", "density=normal:", gks::Mx80Density::Normal, 480, 60},
     DensityCase{"Double", "density=double:", gks::Mx80Density::Double, 960, 120}),
     [](const testing::TestParamInfo<DensityCase> &info) { return info.param.name; });
+
+struct BandCase
+{
+    const char *name;
+    gks::Mx80Density density;
+    Gint columns;
+    char command;
+    unsigned low;
+    unsigned high;
+};
+
+constexpr BandCase normalBand{"Normal", gks::Mx80Density::Normal, 480, 'K', 0xe0, 0x01};
+constexpr BandCase doubleBand{"Double", gks::Mx80Density::Double, 960, 'L', 0xc0, 0x03};
+
+void PrintTo(const BandCase &profile, std::ostream *output)
+{
+    *output << profile.name << " density, " << profile.columns << " columns";
+}
+
+class TestMx80Band : public testing::TestWithParam<BandCase>
+{
+protected:
+    static unsigned byte(const std::string &stream, std::size_t index)
+    {
+        return static_cast<unsigned char>(stream.at(index));
+    }
+};
+
+TEST_P(TestMx80Band, encodesTheMaximumWidthInLittleEndianOrder)
+{
+    const BandCase &profile = GetParam();
+    const std::string ink(profile.columns, '\1');
+
+    const std::optional<std::string> band = gks::encodeMx80Band(profile.density,
+        profile.columns, 1, ink);
+
+    ASSERT_TRUE(band);
+    ASSERT_EQ(static_cast<std::size_t>(profile.columns) + 4, band->size());
+    EXPECT_EQ(0x1bu, byte(*band, 0));
+    EXPECT_EQ(profile.command, (*band)[1]);
+    EXPECT_EQ(profile.low, byte(*band, 2));
+    EXPECT_EQ(profile.high, byte(*band, 3));
+    EXPECT_EQ(0x80u, byte(*band, band->size() - 1));
+}
+
+TEST_P(TestMx80Band, rejectsABandPastTheDensityLimit)
+{
+    const BandCase &profile = GetParam();
+    const std::string ink(profile.columns + 1, '\1');
+
+    const std::optional<std::string> band = gks::encodeMx80Band(profile.density,
+        profile.columns + 1, 1, ink);
+
+    EXPECT_FALSE(band);
+}
+
+TEST_P(TestMx80Band, packsAnAsymmetricPartialBandFromTheTop)
+{
+    const BandCase &profile = GetParam();
+    const std::string ink{"\0\0\1"
+                          "\1\0\0"
+                          "\0\1\0"
+                          "\1\0\1"
+                          "\0\0\0", 15};
+
+    const std::optional<std::string> band = gks::encodeMx80Band(profile.density, 3, 5, ink);
+
+    ASSERT_TRUE(band);
+    EXPECT_EQ(0x50u, byte(*band, 4));
+    EXPECT_EQ(0x20u, byte(*band, 5));
+    EXPECT_EQ(0x90u, byte(*band, 6));
+}
+
+INSTANTIATE_TEST_SUITE_P(BitImage, TestMx80Band, testing::Values(
+    normalBand, doubleBand),
+    [](const testing::TestParamInfo<BandCase> &info) { return info.param.name; });
+
+TEST(TestMx80BandValidation, rejectsAnIncompleteRaster)
+{
+    const std::optional<std::string> band = gks::encodeMx80Band(gks::Mx80Density::Normal, 2, 2, "ijk");
+
+    EXPECT_FALSE(band);
+}
 
 TEST_F(TestMx80, rejectsAnUnsupportedDensity)
 {

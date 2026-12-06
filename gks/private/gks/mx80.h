@@ -29,5 +29,7 @@ struct Mx80Connection
 };
 
 std::optional<Mx80Connection> parseMx80Connection(std::string_view connection);
+std::optional<std::string> encodeMx80Band(Mx80Density density, Gint columns,
+    Gint rows, std::string_view ink);
 std::unique_ptr<Workstation> openMx80(const Gconn *connection);
 }

@@ -54,6 +54,36 @@ std::optional<gks::Mx80Connection> gks::parseMx80Connection(std::string_view con
     return Mx80Connection{density, connection};
 }
 
+std::optional<std::string> gks::encodeMx80Band(Mx80Density density, Gint columns,
+    Gint rows, std::string_view ink)
+{
+    if (columns <= 0 || columns > mx80Profile(density).dots.x || rows <= 0 || rows > 8
+        || ink.size() != static_cast<std::size_t>(columns) * rows)
+    {
+        return std::nullopt;
+    }
+
+    std::string bytes;
+    bytes.reserve(4 + columns);
+    bytes.push_back('\x1b');
+    bytes.push_back(density == Mx80Density::Double ? 'L' : 'K');
+    bytes.push_back(static_cast<char>(columns & 0xff));
+    bytes.push_back(static_cast<char>(columns >> 8));
+    for (Gint column = 0; column < columns; ++column)
+    {
+        unsigned char pins = 0;
+        for (Gint row = 0; row < rows; ++row)
+        {
+            if (ink[static_cast<std::size_t>(row) * columns + column] != '\0')
+            {
+                pins |= static_cast<unsigned char>(0x80 >> row);
+            }
+        }
+        bytes.push_back(static_cast<char>(pins));
+    }
+    return bytes;
+}
+
 std::unique_ptr<gks::Workstation> gks::openMx80(const Gconn *connection)
 {
     const std::optional<Mx80Connection> printer = parseMx80Connection(connection ? connection : "");
