@@ -5,6 +5,7 @@
 
 #include <TestGKSOpen.h>
 #include <error.h>
+#include <terminal_capture.h>
 
 #include <gtest/gtest.h>
 
@@ -113,6 +114,90 @@ protected:
         ASSERT_TRUE(workstation);
     }
 };
+
+class TestWhizzardResident : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestWhizzardResident() : TestTerminalCapture(GWSTYPE_WHIZZARD1645) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gcreateseg(segment));
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+    }
+
+    static constexpr Gint segment = 1000000;
+};
+
+TEST_F(TestWhizzardResident, definesTheSegmentWithALocalName)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    const std::size_t open = commands.find("\x1d@A@A\x1f");
+    ASSERT_NE(std::string::npos, open);
+    EXPECT_NE(std::string::npos, commands.find("\x1d" "D\x1f", open));
+}
+
+TEST_F(TestWhizzardResident, repaintsTheSegmentByName)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1d~YI@A\x1f"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestWhizzard, acceptsTheLargestResidentName)
+{
+    Gsegattr attributes{};
+    attributes.seg = 2047;
+    attributes.vis = GVISIBLE;
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->beginResidentSegment(attributes));
+    ASSERT_TRUE(workstation->endResidentSegment());
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1d@A_?\x1f"));
+}
+
+TEST_F(TestWhizzard, reservesNameZeroForNonsegmentOutput)
+{
+    Gsegattr attributes{};
+    attributes.vis = GVISIBLE;
+
+    const bool opened = workstation->beginResidentSegment(attributes);
+
+    EXPECT_FALSE(opened);
+}
+
+TEST_F(TestWhizzard, resumesNonsegmentOutputAfterClosingAResidentSegment)
+{
+    Gsegattr attributes{};
+    attributes.seg = 1;
+    attributes.vis = GVISIBLE;
+    ASSERT_TRUE(workstation->beginResidentSegment(attributes));
+    const std::vector<Gpoint> points{{0, 0.5f}, {1, 0.5f}};
+    workstation->polyline(points, transform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->endResidentSegment());
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    workstation->polyline(points, transform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1dKAKhP`@eHQfPeH\x1f"}),
+        (terminal_test::TerminalBytes{stream->output}));
+}
 
 TEST_F(TestWhizzard, startsWithAnEmptyNativeDisplayList)
 {

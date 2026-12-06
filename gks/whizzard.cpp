@@ -558,6 +558,70 @@ public:
         input.end(output);
     }
 
+    std::optional<gks::ResidentSegmentIdRange> residentSegmentIds() const override
+    {
+        if (preserving || geometry.width != gks::whizzard1024.width)
+        {
+            return std::nullopt;
+        }
+        return gks::ResidentSegmentIdRange{1, 2047};
+    }
+
+    bool beginResidentSegment(const Gsegattr &attributes, std::string &output) override
+    {
+        const std::optional<gks::ResidentSegmentIdRange> range = residentSegmentIds();
+        const Gint id = attributes.seg;
+        if (!range || activeResidentId || id < range->first || id > range->last
+            || (!residentIds.empty() && id <= residentIds.back()) || hasImmediatePixels)
+        {
+            return false;
+        }
+        if (!residentOutputOffset)
+        {
+            residentOutputOffset = output.size();
+        }
+        std::string payload;
+        appendGroups(payload, {0, attributes.vis == GVISIBLE ? 1u : 0u});
+        appendCoordinate(payload, static_cast<unsigned>(id));
+        appendCommand(output, payload);
+        activeResidentId = id;
+        resetSegmentAttributes();
+        return true;
+    }
+
+    bool endResidentSegment(std::string &output) override
+    {
+        if (!activeResidentId || hasImmediatePixels)
+        {
+            return false;
+        }
+        command(output, {4});
+        residentIds.push_back(activeResidentId);
+        activeResidentId = 0;
+        resetSegmentAttributes();
+        return true;
+    }
+
+    bool redisplayResidentSegments(std::string &output) override
+    {
+        if (residentIds.empty() || hasImmediatePixels)
+        {
+            return false;
+        }
+        if (residentIds.size() == 1)
+        {
+            std::string payload;
+            appendGroups(payload, {0x3e, 0x19, 0x09});
+            appendCoordinate(payload, static_cast<unsigned>(residentIds.front()));
+            appendCommand(output, payload);
+        }
+        else
+        {
+            command(output, {0x3e, 0x18});
+        }
+        return true;
+    }
+
     void open(std::string &output) override
     {
         resynchronize(output);
@@ -566,6 +630,7 @@ public:
 
     bool openPreserving(std::string &output) override
     {
+        preserving = true;
         resynchronize(output);
         return true;
     }
@@ -579,11 +644,15 @@ public:
     void clear(std::string &output) override
     {
         raster.clear();
-        // Deleting the display list also discards inserted drawing attributes.
-        drawColor = {};
-        dashEnabled = {};
-        pattern = {};
-        markerGlyph = {};
+        if (residentOutputOffset)
+        {
+            output.resize(*residentOutputOffset);
+            residentOutputOffset.reset();
+        }
+        residentIds.clear();
+        activeResidentId = 0;
+        hasImmediatePixels = false;
+        resetSegmentAttributes();
         std::string payload;
         appendGroup(payload, 7);
         if (background.select(colors[0]))
@@ -601,6 +670,12 @@ public:
 
     void outputCompleted(bool written) override
     {
+        residentOutputOffset.reset();
+        if (!written)
+        {
+            residentIds.clear();
+            activeResidentId = 0;
+        }
         raster.outputCompleted(written);
         drawColor.outputCompleted(written);
         dashEnabled.outputCompleted(written);
@@ -658,6 +733,12 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
+        // Direct pixel writes are outside the vector display list.
+        hasImmediatePixels = true;
+        if (activeResidentId)
+        {
+            return;
+        }
         const Gfloat scale = gks::workstationScale(transform);
         if (!(scale > 0) || !std::isfinite(scale))
         {
@@ -828,6 +909,14 @@ public:
     }
 
 private:
+    void resetSegmentAttributes()
+    {
+        drawColor = {};
+        dashEnabled = {};
+        pattern = {};
+        markerGlyph = {};
+    }
+
     static constexpr std::array<Gpoint, 4> textAxes{{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
 
     static unsigned textRotation(const gks::Text &text, Gfloat length)
@@ -1061,6 +1150,11 @@ private:
     gks::TerminalAttribute<Gint> background;
     gks::TerminalAttribute<char> markerGlyph;
     gks::TerminalAttribute<bool> replacePixels;
+    std::vector<Gint> residentIds;
+    std::optional<std::size_t> residentOutputOffset;
+    Gint activeResidentId = 0;
+    bool hasImmediatePixels = false;
+    bool preserving = false;
 };
 }
 
