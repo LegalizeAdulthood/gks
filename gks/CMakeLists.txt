@@ -96,6 +96,7 @@ add_library(gks
     private/gks/tek_coordinates.h
     private/gks/tek_gin.h
     private/gks/tek4105.h
+    private/gks/tek4111.h
     private/gks/tek4205.h
     private/gks/text.h
     private/gks/workstation.h

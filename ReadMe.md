@@ -53,6 +53,18 @@ Update leaves the current picture pending.
 
 [Epson MX-80 Type II operation manual](https://files.support.epson.com/pdf/mx802_/mx802_u1.pdf)
 
+## Tektronix 4111 workstation
+
+The 4111 profile uses a 1024 by 768 raster with 16 indexed colors. The
+command reference gives those pixel bounds explicitly for the 4111.
+The Tektronix product chart and the Galadriel implementation report
+agree. A November 1985 service note lists a height of 780.
+
+[Tektronix 4110/4120 command reference, 070-5141-01](https://w140.com/tekwiki/images/d/d7/070-5141-01.pdf#page=177)
+[Tektronix product chart](https://w140.com/tekwiki/images/9/9e/Tektronix_4100_graphics_terminals_and_workstations.pdf)
+[Tektronix service note](https://www.manualslib.com/manual/4101372/Tektronix-4100-Series.html)
+[Galadriel display characteristics](https://bitsavers.org/pdf/usenix/USENIX_1986_Winter_Technical_Conference_Proceedings_198601.pdf#page=16)
+
 ## Windows Direct2D workstation
 
 Select the optional `direct2d` vcpkg feature to build `GWSTYPE_DIRECT2D`

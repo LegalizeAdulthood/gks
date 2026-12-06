@@ -35,6 +35,7 @@
 #include <gks/tek4014.h>
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
+#include <gks/tek4111.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
 #include <gks/tek_color_open.h>
@@ -574,6 +575,18 @@ WorkstationType tekStorageWorkstationType(Gwstype id, Gint width, Gint height,
     return type;
 }
 
+WorkstationType tek4111WorkstationType()
+{
+    WorkstationType type = polylineWorkstation(GWSTYPE_TEK4111, gks::tek4111Width,
+        gks::tek4111Height, [](const Gconn *connection) {
+            return gks::openTekColorForModel(connection, GWSTYPE_TEK4111);
+        },
+        {gks::tek4111ColorCount, GCOLOR, gks::tek4111ColorCount}, gks::tek4107Colors.data());
+    type.category = GOUTPUT;
+    type.inputDevices = {};
+    return type;
+}
+
 gks::FillFacilities tekColorFillFacilities()
 {
     static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
@@ -1094,6 +1107,7 @@ static const WorkstationType g_workstationTypes[] =
     hpVectorWorkstationType(GWSTYPE_HP1351A, gks::hp1351aRaster, gks::openHp1351a),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
+    tek4111WorkstationType(),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
         gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4208, gks::tek4207Width, gks::tek4207Height,
