@@ -262,7 +262,7 @@ struct TekColorProfile
     bool nativeCurves = false;
     bool nativeCurvePatterns = false;
     Gpoint normalizedViewport{};
-    bool input = true;
+    bool ginBypassConfigurable = false;
     bool escapeCoordinateDel = false;
     bool sizedGraphicText = false;
     bool nativeRasterCells = false;
@@ -292,7 +292,7 @@ constexpr TekColorProfile tek4111 = [] {
     profile.nativeCurves = false;
     // SET VIEWPORT scales normalized screen coordinates by 5/16.
     profile.normalizedViewport = {3274.0f, 2455.0f};
-    profile.input = false;
+    profile.ginBypassConfigurable = true;
     profile.escapeCoordinateDel = true;
     return profile;
 }();
@@ -1035,6 +1035,12 @@ public:
         dialogEcho = dialogActive && prompt.echo == GECHO;
         dialogLabel = {};
         echoedLength = 0;
+        if (graphics && profile.ginBypassConfigurable)
+        {
+            // Disable the report bypass in a host connection that does not echo.
+            disableReportBypass(output);
+        }
+        graphicsInputArmed = graphics;
         gin.begin(prompt.function, {4.0f, 4.0f}, output, false);
         if (!dialogActive)
         {
@@ -1058,7 +1064,13 @@ public:
 
     std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
     {
-        return gin.decode(bytes, output);
+        std::optional<gks::InputEvent> event = gin.decode(bytes, output);
+        if (graphicsInputArmed && event && event->kind == gks::InputEventKind::Position)
+        {
+            // A stroke point may already have armed the next 4010 GIN report.
+            graphicsInputArmed = !gin.hasPendingTrigger();
+        }
+        return event;
     }
 
     void echoInput(std::string_view text, std::size_t cursor, std::string &output) override
@@ -1080,9 +1092,17 @@ public:
     {
         if (dialogActive)
         {
-            output.append("\x1bLV0\x1bKA0");
+            output.append("\x1bLV0\x1bKA0\x1f");
         }
-        output.push_back('\x1f');
+        else if (profile.ginBypassConfigurable && graphicsInputArmed)
+        {
+            output.append("\x1bKC");
+        }
+        else
+        {
+            output.push_back('\x1f');
+        }
+        graphicsInputArmed = false;
         dialogActive = false;
         dialogEcho = false;
     }
@@ -1561,6 +1581,7 @@ private:
     };
     mutable GraphicTextState textState;
     gks::TekGin gin;
+    bool graphicsInputArmed = false;
     bool dialogActive = false;
     bool dialogEcho = false;
     std::string_view dialogLabel;
@@ -1570,7 +1591,7 @@ std::unique_ptr<gks::Workstation> openTekColor(
     std::unique_ptr<gks::TerminalByteSink> sink, const TekColorProfile &profile,
     gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard)
 {
-    const bool interactive = profile.input && sink && sink->supportsRead();
+    const bool interactive = sink && sink->supportsRead();
     return gks::openCharacterTerminal(std::move(sink),
         std::make_unique<TekColorProtocol>(profile, interactive), std::nullopt, mode);
 }

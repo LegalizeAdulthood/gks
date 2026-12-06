@@ -603,14 +603,11 @@ WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
 
 WorkstationType tek4111WorkstationType()
 {
-    WorkstationType type = tekColorWorkstationType(GWSTYPE_TEK4111, gks::tek4111Width,
+    return tekColorWorkstationType(GWSTYPE_TEK4111, gks::tek4111Width,
         gks::tek4111Height, [](const Gconn *connection) {
             return gks::openTekColorForModel(connection, GWSTYPE_TEK4111);
         },
         gks::tek4107Colors, gks::realizeTek4111Color);
-    type.category = GOUTPUT;
-    type.inputDevices = {};
-    return type;
 }
 
 WorkstationType hp2393aWorkstationType()
