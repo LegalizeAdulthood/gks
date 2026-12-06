@@ -369,6 +369,35 @@ TEST_F(TestTek4205ResidentSegments, defersVisibilityChangesWhenRegenerationIsSup
     EXPECT_EQ(before, readOutput().bytes.size());
 }
 
+TEST_F(TestTek4205ResidentSegments, reordersResidentSegmentsByGksPriority)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(3));
+    Gpoint points[]{{0.25f, 0.75f}, {0.75f, 0.25f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsetsegpri(1000000, 0.75f);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bSS<0\x1bSS;1\x1bKN!"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4205ResidentSegments, skipsPriorityCommandsWhenTheDisplayOrderStaysTheSame)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsetsegpri(1000000, 0.75f);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
 class TestTek4205PreservedSegments : public TestTek4205ResidentSegments
 {
 protected:

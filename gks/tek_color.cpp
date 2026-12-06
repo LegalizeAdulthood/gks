@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <optional>
 
 // WDT 252 defaults in index order. Its second entry labeled 62 is 63.
@@ -525,8 +526,9 @@ public:
         // Set a distinct priority in the same order as the host replay.
         output.append("\x1bSS");
         appendInteger(activeResidentId, output);
-        appendInteger(static_cast<Gint>(residentSegments.size()), output);
-        residentSegments.push_back(activeResidentId);
+        const Gint priority = static_cast<Gint>(residentSegments.size());
+        appendInteger(priority, output);
+        residentSegments.emplace(activeResidentId, priority);
         activeResidentId = 0;
         constexpr std::size_t standardSegmentMemory = 128 * 1024;
         if (output.size() - *residentOutputOffset <= standardSegmentMemory)
@@ -549,8 +551,7 @@ public:
 
     bool editResidentSegment(const gks::ResidentSegmentEdit &edit, std::string &output) override
     {
-        const std::vector<Gint>::iterator segment =
-            std::find(residentSegments.begin(), residentSegments.end(), edit.id);
+        const std::map<Gint, Gint>::iterator segment = residentSegments.find(edit.id);
         if (segment == residentSegments.end())
         {
             return false;
@@ -567,6 +568,8 @@ public:
             appendInteger(edit.id, output);
             appendInteger(edit.visibility == GVISIBLE ? 1 : 0, output);
             break;
+        case gks::ResidentSegmentEditKind::Priority:
+            return setResidentPriorities(edit.priorityOrder, output);
         }
         output.append("\x1bKN!");
         raster.invalidate();
@@ -904,6 +907,40 @@ public:
     }
 
 private:
+    bool setResidentPriorities(const std::vector<Gint> &order, std::string &output)
+    {
+        const bool complete = order.size() == residentSegments.size()
+            && std::all_of(order.begin(), order.end(), [this](Gint id)
+            {
+                return residentSegments.find(id) != residentSegments.end();
+            });
+        if (!complete)
+        {
+            return false;
+        }
+
+        const std::size_t previousSize = output.size();
+        for (std::size_t index = 0; index < order.size(); ++index)
+        {
+            const Gint id = order[index];
+            const Gint priority = static_cast<Gint>(index);
+            Gint &current = residentSegments.at(id);
+            if (current != priority)
+            {
+                output.append("\x1bSS");
+                appendInteger(id, output);
+                appendInteger(priority, output);
+                current = priority;
+            }
+        }
+        if (output.size() != previousSize)
+        {
+            output.append("\x1bKN!");
+            raster.invalidate();
+        }
+        return true;
+    }
+
     void deleteResidentSegments(std::string &output)
     {
         output.append("\x1bSK!");
@@ -1081,7 +1118,7 @@ private:
     std::vector<bool> paletteOverrides;
     bool preserving = false;
     bool residentMemoryOwned = false;
-    std::vector<Gint> residentSegments;
+    std::map<Gint, Gint> residentSegments;
     Gint activeResidentId = 0;
     std::optional<std::size_t> residentOutputOffset;
     mutable gks::TerminalRasterShadow raster;

@@ -67,6 +67,7 @@
 #include <new>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <variant>
 #include <charconv>
 #include <string>
@@ -4071,6 +4072,35 @@ static bool segmentOnWorkstation(const Segment &segment, Gint wsId)
         != segment.workstations.end();
 }
 
+static std::vector<Gint> residentPriorityOrder(const GWSState &state)
+{
+    std::set<const Segment *> seen;
+    std::vector<const Segment *> ordered;
+    for (const PictureEntry &entry : state.primitives)
+    {
+        if (entry.segment && seen.insert(entry.segment.get()).second)
+        {
+            ordered.push_back(entry.segment.get());
+        }
+    }
+    std::stable_sort(ordered.begin(), ordered.end(), [](const Segment *left, const Segment *right)
+    {
+        return left->attributes.pri < right->attributes.pri;
+    });
+    std::vector<Gint> identifiers;
+    identifiers.reserve(ordered.size());
+    for (const Segment *segment : ordered)
+    {
+        const std::optional<Gint> id = state.residentSegmentIds.find(segment->attributes.seg);
+        if (!id)
+        {
+            return {};
+        }
+        identifiers.push_back(*id);
+    }
+    return identifiers;
+}
+
 static bool editResidentPicture(GWSState &state, const Segment &segment,
     gks::ResidentSegmentEditKind kind)
 {
@@ -4081,7 +4111,20 @@ static bool editResidentPicture(GWSState &state, const Segment &segment,
     }
     const Gsegattr &attributes = segment.attributes;
     const std::optional<Gint> id = state.residentSegmentIds.find(attributes.seg);
-    return id && state.backend->editResidentSegment({kind, *id, attributes.vis});
+    if (!id)
+    {
+        return false;
+    }
+    gks::ResidentSegmentEdit edit{kind, *id, attributes.vis, {}};
+    if (kind == gks::ResidentSegmentEditKind::Priority)
+    {
+        edit.priorityOrder = residentPriorityOrder(state);
+        if (edit.priorityOrder.empty())
+        {
+            return false;
+        }
+    }
+    return state.backend->editResidentSegment(edit);
 }
 
 static bool removeSegmentEntries(GWSState &state, const Segment &segment)
@@ -4230,11 +4273,11 @@ static Gint regenerateAssociatedWorkstations(const Segment &segment, GFunction f
     for (Gint wsId : segment.workstations)
     {
         GWSState &state = *findWorkstation(wsId);
-        if (function != GFN_SET_SEGMENT_VISIBILITY
-            || !editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Visibility))
-        {
-            state.redrawNeeded = true;
-        }
+        const bool edited = (function == GFN_SET_SEGMENT_VISIBILITY
+                && editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Visibility))
+            || (function == GFN_SET_SEGMENT_PRIORITY
+                && editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Priority));
+        state.redrawNeeded = state.redrawNeeded || !edited;
     }
     for (Gint wsId : segment.workstations)
     {
