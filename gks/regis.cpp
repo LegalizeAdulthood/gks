@@ -86,8 +86,6 @@ constexpr RegisProfile vt240 = [] {
 
 constexpr RegisProfile vt241 = [] {
     RegisProfile profile = vt240;
-    profile.nativeCurves = false;
-    profile.curvedFills = false;
     profile.colorDefaults = gks::vt241Colors.data();
     profile.realizeColor = gks::realizeVT241Color;
     return profile;

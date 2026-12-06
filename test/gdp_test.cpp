@@ -784,6 +784,9 @@ TEST_P(TestRegisCurvedFill, fillsAnInterpolatedBoundaryWithTheSelectedColor)
 INSTANTIATE_TEST_SUITE_P(Vt240, TestRegisGdp, testing::Values(GWSTYPE_VT240));
 INSTANTIATE_TEST_SUITE_P(Vt240, TestRegisCurvedFill, testing::Values(GWSTYPE_VT240));
 
+INSTANTIATE_TEST_SUITE_P(Vt241, TestRegisGdp, testing::Values(GWSTYPE_VT241));
+INSTANTIATE_TEST_SUITE_P(Vt241, TestRegisCurvedFill, testing::Values(GWSTYPE_VT241));
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)
