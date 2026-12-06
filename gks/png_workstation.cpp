@@ -60,8 +60,9 @@ std::optional<PngConnection> pngConnection(const Gconn *connection)
 class PngWorkstation : public gks::Workstation
 {
 public:
-    PngWorkstation(gks::RasterPicture picture, std::unique_ptr<gks::FileOutput> output)
-        : picture(std::move(picture)), output(std::move(output))
+    PngWorkstation(gks::RasterPicture picture, std::unique_ptr<gks::FileOutput> output,
+        gks::FileFrameFactory nextFrame)
+        : picture(std::move(picture)), output(std::move(output)), nextFrame(std::move(nextFrame))
     {
     }
 
@@ -122,13 +123,53 @@ public:
         return gks::ColorRead::Complete;
     }
 
+    bool clear([[maybe_unused]] Gclrflag flag) override
+    {
+        return !failed && (picture.empty() || commit());
+    }
+
+    bool clearForRegeneration() override
+    {
+        if (failed)
+        {
+            return false;
+        }
+        picture.clear();
+        return true;
+    }
+
+    bool update() override { return !failed; }
+
     bool close() override
     {
-        const bool written = writePicture();
-        return output->close() && written;
+        return !failed && ((!output && picture.empty()) || commit());
     }
 
 private:
+    bool commit()
+    {
+        if (!output)
+        {
+            output = nextFrame(frame);
+        }
+        if (!output)
+        {
+            failed = true;
+            return false;
+        }
+        const bool written = output->stream() && writePicture();
+        const bool closed = output->close();
+        output.reset();
+        if (!written || !closed)
+        {
+            failed = true;
+            return false;
+        }
+        ++frame;
+        picture.clear();
+        return true;
+    }
+
     bool writePicture()
     {
         try
@@ -150,6 +191,9 @@ private:
 
     gks::RasterPicture picture;
     std::unique_ptr<gks::FileOutput> output;
+    gks::FileFrameFactory nextFrame;
+    unsigned frame = 1;
+    bool failed = false;
     std::vector<Gcobundl> palette = gks::makeWorkstationColorTable(gks::postScriptColorCount,
         gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()));
 };
@@ -165,10 +209,12 @@ std::unique_ptr<gks::Workstation> gks::openPng(const Gconn *connection)
     try
     {
         RasterPicture picture(file->size);
-        std::unique_ptr<FileOutput> output = openBinaryFile(std::string(file->path));
+        const std::string path(file->path);
+        std::unique_ptr<FileOutput> output = openBinaryFile(path);
         if (output && output->stream())
         {
-            return std::make_unique<PngWorkstation>(std::move(picture), std::move(output));
+            return std::make_unique<PngWorkstation>(std::move(picture), std::move(output),
+                numberedFileFrames(path));
         }
     }
     catch (const std::bad_alloc &)

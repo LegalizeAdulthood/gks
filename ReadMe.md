@@ -24,6 +24,18 @@ directory, configure, build, and test:
 cmake --workflow --preset win32
 ```
 
+## PNG file workstation
+
+Enable the vcpkg `svg-png` feature and open `GWSTYPE_PNG` with an output
+path. The default image is 1024 by 768 pixels. Prefix the path with
+`size=WIDTHxHEIGHT:` to select a different size, up to 16,777,216 pixels.
+The picture is opaque RGB with its background set by color index zero.
+
+Clear writes a nonempty picture and starts a fresh one. Update keeps the
+picture open. Close writes any remaining picture, or a blank image if
+no picture was written. The first frame uses the connection path.
+Subsequent frames use numbered names such as `drawing-2.png`.
+
 ## IBM 7371 two-pen plotter workstation
 
 Open `GWSTYPE_IBM7371` with a filename for a classic HP-GL capture.

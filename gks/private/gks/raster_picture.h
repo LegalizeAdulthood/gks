@@ -14,6 +14,8 @@ public:
 
     static bool supportsSize(Gipoint size);
     Gipoint size() const { return dimensions; }
+    bool empty() const { return !drawn; }
+    void clear();
     void paint(CellPixelRect area, Gint color);
     void stroke(const std::vector<Gpoint> &points, const Gtran &transform, Gint lineType,
         Gint color, Gfloat width, const Glimit *clip);
@@ -28,5 +30,6 @@ private:
 
     Gipoint dimensions;
     std::vector<Gint> pixels;
+    bool drawn = false;
 };
 }

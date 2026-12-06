@@ -21,16 +21,23 @@ bool gks::RasterPicture::supportsSize(Gipoint size)
     return size.x > 0 && size.y > 0 && size.x <= maxPixels / size.y;
 }
 
+void gks::RasterPicture::clear()
+{
+    std::fill(pixels.begin(), pixels.end(), 0);
+    drawn = false;
+}
+
 void gks::RasterPicture::paint(CellPixelRect area, Gint color)
 {
     const Gint left = std::clamp(area.left, 0, dimensions.x);
     const Gint right = std::clamp(area.right, 0, dimensions.x);
     const Gint top = std::clamp(area.top, 0, dimensions.y);
     const Gint bottom = std::clamp(area.bottom, 0, dimensions.y);
-    if (left >= right)
+    if (left >= right || top >= bottom)
     {
         return;
     }
+    drawn = true;
     for (Gint y = top; y < bottom; ++y)
     {
         const std::size_t start = static_cast<std::size_t>(y) * dimensions.x + left;

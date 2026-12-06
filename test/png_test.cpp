@@ -31,6 +31,7 @@ protected:
             EXPECT_EQ(GERROR_NONE, gclosews(wsId));
         }
         std::filesystem::remove(path);
+        std::filesystem::remove(nextPath());
         TestGKSOpen::TearDown();
     }
 
@@ -47,6 +48,11 @@ protected:
         const Gint status = gclosews(wsId);
         opened = false;
         return status;
+    }
+
+    std::string nextPath() const
+    {
+        return path.substr(0, path.size() - 4) + "-2.png";
     }
 
     static std::string testPath()
@@ -481,6 +487,76 @@ TEST_F(TestPng, rasterizesAnOpenGdpThroughTheStrokeFallback)
     ASSERT_TRUE(image);
     EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(32, 16));
     EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(32, 32));
+}
+
+TEST_F(TestPng, keepsThePictureOpenDuringUpdate)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+    line({0.25f, 0.25f}, {0.75f, 0.25f});
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(0u, std::filesystem::file_size(path));
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(16, 24));
+}
+
+TEST_F(TestPng, clearsIntoAFrameAndStartsAFreshPicture)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+    line({0.25f, 0.25f}, {0.75f, 0.25f});
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    line({0.25f, 0.75f}, {0.75f, 0.75f});
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> first = readImage(path);
+    const std::optional<PngImage> second = readImage(nextPath());
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    EXPECT_EQ((Rgb{0, 0, 0}), first->pixel(16, 24));
+    EXPECT_EQ((Rgb{255, 255, 255}), first->pixel(16, 8));
+    EXPECT_EQ((Rgb{255, 255, 255}), second->pixel(16, 24));
+    EXPECT_EQ((Rgb{0, 0, 0}), second->pixel(16, 8));
+}
+
+class TestEmptyPngClear : public TestPng, public testing::WithParamInterface<Gclrflag>
+{
+};
+
+TEST_P(TestEmptyPngClear, keepsTheFirstFilePendingOnAnEmptyClear)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+
+    const Gint status = gclearws(wsId, GetParam());
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(0u, std::filesystem::file_size(path));
+}
+
+INSTANTIATE_TEST_SUITE_P(ClearFlags, TestEmptyPngClear,
+    testing::Values(GALWAYS, GCONDITIONALLY));
+
+TEST_F(TestPng, closesWithoutAnExtraEmptyFrameAfterClear)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+    line({0.25f, 0.25f}, {0.75f, 0.25f});
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    deactivate();
+
+    const Gint status = close();
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_TRUE(readImage(path));
+    EXPECT_FALSE(std::filesystem::exists(nextPath()));
 }
 
 class TestInvalidPngSize : public TestPng, public testing::WithParamInterface<std::string>
