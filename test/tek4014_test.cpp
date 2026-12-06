@@ -1763,6 +1763,30 @@ INSTANTIATE_TEST_SUITE_P(OriginalRaster4110, TestTek4112Input,
 
 INSTANTIATE_TEST_SUITE_P(Tek4114, TestTek4112Input, testing::Values(GWSTYPE_TEK4114));
 
+class TestTek4114Stream : public TestTek4112Stream {};
+
+TEST_P(TestTek4114Stream, reportsTheInterruptedVectorWriteThroughGks)
+{
+    const Gint status = failVectorWrite();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+}
+
+TEST_P(TestTek4114Stream, restoresTheRetainedPictureAfterAnInterruptedVectorWrite)
+{
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, failVectorWrite());
+    terminal->output.clear();
+    terminal->reads = {"%  7?"};
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::size_t page = terminal->output.find("\x1b\x0c");
+    ASSERT_NE(std::string::npos, page);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1bLG", page));
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4114, TestTek4114Stream, testing::Values(GWSTYPE_TEK4114));
+
 INSTANTIATE_TEST_SUITE_P(Tek4205, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_TEK4205));
 

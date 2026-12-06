@@ -489,19 +489,34 @@ bool inside(const Gpoint &point, const Glimit &bounds)
 constexpr Gpoint graphicTextDirections[]{{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
 constexpr Gfloat graphicTextTolerance = 0.0001f;
 
-std::optional<Gint> graphicTextQuarterTurn(const gks::Text &text, Gfloat scale, Gint height)
+struct GraphicTextDirection
 {
-    for (Gint turn = 0; turn < 4; ++turn)
+    Gpoint base;
+    Gint degrees;
+};
+
+std::optional<GraphicTextDirection> graphicTextDirection(const gks::Text &text, Gfloat scale,
+    Gint height, Gint angleStep)
+{
+    if (!std::isfinite(text.base.x) || !std::isfinite(text.base.y))
     {
-        const Gpoint base = graphicTextDirections[turn];
-        const Gpoint up{-base.y, base.x};
-        if (std::abs(text.base.x * scale - base.x * height) <= graphicTextTolerance
-            && std::abs(text.base.y * scale - base.y * height) <= graphicTextTolerance
-            && std::abs(text.up.x * scale - up.x * height) <= graphicTextTolerance
-            && std::abs(text.up.y * scale - up.y * height) <= graphicTextTolerance)
-        {
-            return turn;
-        }
+        return std::nullopt;
+    }
+
+    const double radiansPerDegree = std::acos(-1.0) / 180.0;
+    const Gint steps = static_cast<Gint>(std::lround(
+        std::atan2(text.base.y, text.base.x) / (angleStep * radiansPerDegree)));
+    const Gint degrees = (steps * angleStep + 360) % 360;
+    const double radians = degrees * radiansPerDegree;
+    const Gpoint base = degrees % 90 == 0 ? graphicTextDirections[degrees / 90]
+        : Gpoint{static_cast<Gfloat>(std::cos(radians)), static_cast<Gfloat>(std::sin(radians))};
+    const Gpoint up{-base.y, base.x};
+    if (std::abs(text.base.x * scale - base.x * height) <= graphicTextTolerance
+        && std::abs(text.base.y * scale - base.y * height) <= graphicTextTolerance
+        && std::abs(text.up.x * scale - up.x * height) <= graphicTextTolerance
+        && std::abs(text.up.y * scale - up.y * height) <= graphicTextTolerance)
+    {
+        return GraphicTextDirection{base, degrees};
     }
     return std::nullopt;
 }
@@ -543,13 +558,14 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
         return std::nullopt;
     }
 
-    const std::optional<Gint> turn = graphicTextQuarterTurn(text, scale, height);
-    if (!turn)
+    const std::optional<GraphicTextDirection> direction =
+        graphicTextDirection(text, scale, height, profile.storageDisplay ? 1 : 90);
+    if (!direction)
     {
         return std::nullopt;
     }
 
-    const Gpoint base = graphicTextDirections[*turn];
+    const Gpoint base = direction->base;
     const Gpoint up{-base.y, base.x};
     const Gint width = profile.storageDisplay ? std::max(1, static_cast<Gint>(
         std::lround(static_cast<double>(height) * profile.graphicGlyphWidth / unitHeight)))
@@ -574,7 +590,7 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
         std::round(anchor.x - base.x * shiftX - up.x * shiftY),
         std::round(anchor.y - base.y * shiftX - up.y * shiftY)
     };
-    GraphicTextLayout layout{origin, base, up, height, pitch, spacing, 90 * *turn, {}};
+    GraphicTextLayout layout{origin, base, up, height, pitch, spacing, direction->degrees, {}};
     const Gpoint corners[]{origin, layout.at(static_cast<Gfloat>(right), 0),
         layout.at(static_cast<Gfloat>(right), static_cast<Gfloat>(height)),
         layout.at(0, static_cast<Gfloat>(height))};

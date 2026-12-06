@@ -101,6 +101,29 @@ TEST_F(TestTek4114, doesNotAdvertisePixelReadback)
     EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, status);
 }
 
+TEST_F(TestTek4114, describesBothBeamWidths)
+{
+    Glnfac facilities{};
+    Gint types = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqlinefacil(GWSTYPE_TEK4114, 0, &types, &facilities));
+
+    EXPECT_EQ(2, facilities.widths);
+}
+
+TEST_F(TestTek4114, reportsTheFixedForegroundForARequestedColorMix)
+{
+    Gcobundl requested{1, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &requested));
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 1, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(1.0f, realized.red);
+    EXPECT_FLOAT_EQ(1.0f, realized.green);
+    EXPECT_FLOAT_EQ(1.0f, realized.blue);
+}
+
 class TestTek4114Drawing : public TestTek4114
 {
 protected:
@@ -197,6 +220,20 @@ TEST_F(TestTek4114Drawing, drawsNativeAsciiGraphtextAtTheRequestedSize)
     EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
+TEST_F(TestTek4114Drawing, rotatesNativeGraphtextAtANonCardinalAngle)
+{
+    Gpoint up{-1, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawLabel("A"));
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bMQ2\x1bMF0\x1bMRB=0\x1bMCB8C<A0"
+        "\x1bLF\x20\x60\x7e\x20\x59\x1bLT1A"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
 TEST_F(TestTek4114Drawing, usesTheSharedStrokeRendererForCustomTextSpacing)
 {
     ASSERT_EQ(GERROR_NONE, gsetcharspace(0.1f));
@@ -236,6 +273,30 @@ TEST_F(TestTek4114Drawing, drawsIndexedCellsAsStoredScanlines)
     const terminal_test::TerminalBytes expected{
         "\x1bLF\x20\x6e\x60\x20\x40\x1bLG\x20\x6c\x60\x20\x41"};
     EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4114Drawing, replaysOnTheHostWhenTheCombinedRefreshPictureExceedsTheBudget)
+{
+    std::vector<Gpoint> points(640, {0.25f, 0.25f});
+    for (std::size_t vertex = 1; vertex < points.size(); vertex += 2)
+    {
+        points[vertex] = {0.5f, 0.5f};
+    }
+    for (const Gint id : {1, 2})
+    {
+        ASSERT_EQ(GERROR_NONE, gcreateseg(id));
+        ASSERT_EQ(GERROR_NONE, gpolyline(static_cast<Gint>(points.size()), points.data()));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+    }
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string output = readOutput().bytes.substr(before);
+    const std::size_t page = output.rfind("\x1b\x0c");
+    ASSERT_NE(std::string::npos, page);
+    EXPECT_EQ(std::string::npos, output.find("\x1bSO", page));
+    EXPECT_NE(std::string::npos, output.find("\x1bLG", page));
 }
 
 class TestTek4114Preserve : public terminal_test::TestTerminalCapture
@@ -1138,6 +1199,42 @@ protected:
         metafile = path + ".gksm";
     }
 
+    void beginRecording()
+    {
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_OUTPUT));
+        metafileOpen = true;
+        ASSERT_EQ(GERROR_NONE, gactivatews(recorder));
+        metafileActive = true;
+    }
+
+    void finishRecording()
+    {
+        ASSERT_EQ(GERROR_NONE, gdeactivatews(recorder));
+        metafileActive = false;
+        ASSERT_EQ(GERROR_NONE, gclosews(recorder));
+        metafileOpen = false;
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    void replay()
+    {
+        ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_INPUT));
+        metafileOpen = true;
+        Ggksmit item{};
+        ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
+        while (item.type != 0)
+        {
+            std::vector<Gchar> record(item.length);
+            ASSERT_EQ(GERROR_NONE, greadgksm(recorder, item.length, record.data()));
+            ASSERT_EQ(GERROR_NONE, ginterpret(&item, record.data()));
+            ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
+        }
+        ASSERT_EQ(GERROR_NONE, gclosews(recorder));
+        metafileOpen = false;
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
     void TearDown() override
     {
         if (metafileActive)
@@ -1156,43 +1253,21 @@ protected:
 TEST_P(TestTekRasterReplay, replaysTheSameVectorsFromGksm)
 {
     const std::size_t directStart = readOutput().bytes.size();
-    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
-    ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_OUTPUT));
-    metafileOpen = true;
-    ASSERT_EQ(GERROR_NONE, gactivatews(recorder));
-    metafileActive = true;
+    ASSERT_NO_FATAL_FAILURE(beginRecording());
     ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
     Gpoint points[]{{0.125f, 0.25f}, {0.75f, 0.625f}};
     ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
-    ASSERT_EQ(GERROR_NONE, gdeactivatews(recorder));
-    metafileActive = false;
-    ASSERT_EQ(GERROR_NONE, gclosews(recorder));
-    metafileOpen = false;
-    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(finishRecording());
     const terminal_test::TerminalBytes direct{readOutput().bytes.substr(directStart)};
     ASSERT_FALSE(direct.bytes.empty());
     ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
     const std::size_t replayStart = readOutput().bytes.size();
     ASSERT_EQ(GERROR_NONE, gsetlinecolorind(1));
-    ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_INPUT));
-    metafileOpen = true;
 
-    Ggksmit item{};
-    ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
-    while (item.type != 0)
-    {
-        std::vector<Gchar> record(item.length);
-        ASSERT_EQ(GERROR_NONE, greadgksm(recorder, item.length, record.data()));
-        ASSERT_EQ(GERROR_NONE, ginterpret(&item, record.data()));
-        ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
-    }
-    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(replay());
 
     EXPECT_EQ(direct, (terminal_test::TerminalBytes{readOutput().bytes.substr(replayStart)}));
-
-    ASSERT_EQ(GERROR_NONE, gclosews(recorder));
-    metafileOpen = false;
 }
 
 INSTANTIATE_TEST_SUITE_P(Tek4111, TestTekRasterReplay, testing::Values(GWSTYPE_TEK4111));
@@ -1200,6 +1275,40 @@ INSTANTIATE_TEST_SUITE_P(Tek4112, TestTekRasterReplay, testing::Values(GWSTYPE_T
 
 INSTANTIATE_TEST_SUITE_P(Tek4113, TestTekRasterReplay,
     testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
+
+class TestTek4114Replay : public TestTekRasterReplay {};
+
+TEST_P(TestTek4114Replay, replaysClippedVectorsAndNativeGraphtextInTheSameOrder)
+{
+    const std::size_t directStart = readOutput().bytes.size();
+    ASSERT_NO_FATAL_FAILURE(beginRecording());
+    Glimit clip{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    Gpoint points[]{{0.0f, 0.5f}, {1.0f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(60.0f / 3127));
+    Gpoint up{-1, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+    Gpoint label{0.5f, 0.625f};
+    ASSERT_EQ(GERROR_NONE, gtext(&label, "GKS"));
+    ASSERT_NO_FATAL_FAILURE(finishRecording());
+    const terminal_test::TerminalBytes direct{readOutput().bytes.substr(directStart)};
+    ASSERT_NE(std::string::npos, direct.bytes.find("\x1bLG"));
+    ASSERT_NE(std::string::npos, direct.bytes.find("\x1bLT"));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    const std::size_t replayStart = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(replay());
+
+    EXPECT_EQ(direct, (terminal_test::TerminalBytes{readOutput().bytes.substr(replayStart)}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4114, TestTek4114Replay, testing::Values(GWSTYPE_TEK4114));
 
 TEST_P(TestTek4113Drawing, replaysRasterCellsOnTheHostWhenASegmentContainsPixelOperations)
 {
