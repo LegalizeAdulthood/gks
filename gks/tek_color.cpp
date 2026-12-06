@@ -280,6 +280,7 @@ struct TekColorProfile
     Gint graphicsPlanes = 0;
     Gint dialogPlanes = 0;
     bool input = true;
+    bool markerNeedsOverstrike = false;
 };
 
 constexpr TekColorProfile tek4105{
@@ -322,6 +323,8 @@ constexpr TekColorProfile tek4112 = [] {
     profile.graphicsPlanes = gks::tek4112GraphicsPlanes;
     profile.dialogPlanes = gks::tek4112DialogPlanes;
     profile.input = false;
+    profile.dashedLineStyle = 4;
+    profile.markerNeedsOverstrike = true;
     return profile;
 }();
 
@@ -623,6 +626,7 @@ public:
         lineStyle.outputCompleted(written);
         lineWidth.outputCompleted(written);
         markerSymbol.outputCompleted(written);
+        graphicsOverstrike.outputCompleted(written);
         panelPattern.outputCompleted(written);
         curveSmoothness.outputCompleted(written);
         machineRgb.outputCompleted(written);
@@ -838,6 +842,10 @@ public:
         case GMK_CIRCLE: markerNumber = 4; break;
         case GMK_DIAGONAL_CROSS: markerNumber = 5; break;
         default: return false;
+        }
+        if (profile.markerNeedsOverstrike && graphicsOverstrike.select(true))
+        {
+            output.append("\x1bMG1");
         }
         appendLineWidth(1.0f, output);
         appendLineColor(colorIndex, output);
@@ -1637,6 +1645,7 @@ private:
     gks::TerminalAttribute<Gint> lineStyle;
     mutable gks::TerminalAttribute<Gint> lineWidth;
     gks::TerminalAttribute<Gint> markerSymbol;
+    gks::TerminalAttribute<bool> graphicsOverstrike;
     gks::TerminalAttribute<Gint> panelPattern;
     gks::TerminalAttribute<bool> curveSmoothness;
     gks::TerminalAttribute<bool> machineRgb;

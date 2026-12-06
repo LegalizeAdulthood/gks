@@ -621,6 +621,7 @@ WorkstationType tek4112WorkstationType()
     type.category = GOUTPUT;
     type.inputDevices = {};
     type.realizeColor = gks::realizeTek4112Color;
+    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     return type;
 }
 

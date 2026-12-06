@@ -106,6 +106,72 @@ TEST_F(TestTek4112, clearsTheViewWithPage)
         (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
+TEST_F(TestTek4112, usesTheOriginalNativeDashPattern)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bMV4\x1bML1\x1bLF\x20\x60\x60\x20\x40\x1bLG\x23\x6f\x77\x23\x57"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+class TestTek4112Markers : public TestTek4112
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4112::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    }
+
+    void drawMarker()
+    {
+        Gpoint point{0.25f, 0.25f};
+        ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_F(TestTek4112Markers, selectsOverstrikeBeforeDrawingANativeMarker)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawMarker());
+
+    const terminal_test::TerminalBytes expected{"\x1bMG1\x1bML1\x1bMM2\x1bLH\x20\x60\x7e\x20\x5e"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4112Markers, reusesTheMarkerAttributesAcrossUpdates)
+{
+    ASSERT_NO_FATAL_FAILURE(drawMarker());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawMarker());
+
+    const terminal_test::TerminalBytes expected{"\x1bLH\x20\x60\x7e\x20\x5e"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4112Markers, drawsScaledMarkersWithVectors)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2.0f));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawMarker());
+
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bLG"));
+    EXPECT_EQ(std::string::npos, added.find("\x1bLH"));
+}
+
 class TestTek4111Vectors : public terminal_test::TestTerminalCapture
 {
 protected:
