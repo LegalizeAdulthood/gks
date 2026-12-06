@@ -17,6 +17,7 @@
 #include <gks/tek4111.h>
 #include <gks/tek4112.h>
 #include <gks/tek4113.h>
+#include <gks/tek4114.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
 #include <terminal_capture.h>
@@ -155,6 +156,54 @@ public:
         return {gks::TerminalReadStatus::Data, count};
     }
 };
+
+class TestTek4114Transport : public testing::Test
+{
+protected:
+    RequestByteStream *terminal = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+
+    void SetUp() override
+    {
+        std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+        terminal = sink.get();
+        workstation = gks::openTek4114WithSink(std::move(sink));
+        ASSERT_NE(nullptr, workstation);
+        terminal->output.clear();
+    }
+};
+
+TEST_F(TestTek4114Transport, waitsForAFragmentedStatusReportAfterPage)
+{
+    terminal->reads = {"%", "", "  ", "7?"};
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_TRUE(terminal->reads.empty());
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bKC\x1b\x0c\x1bNT0\x1bNU0\x1b\x05"}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_F(TestTek4114Transport, reportsAFailedPageWhenTheStatusReportIsTruncated)
+{
+    terminal->reads = {"%  "};
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
+}
+
+TEST_F(TestTek4114Transport, resynchronizesBeforeRetryingAnUnacknowledgedPage)
+{
+    terminal->reads = {"%  "};
+    ASSERT_FALSE(workstation->clear(GALWAYS));
+    terminal->output.clear();
+    terminal->reads = {"%  7?"};
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ(0u, terminal->output.find("\x1bKC\x1b%!0"));
+}
 
 class TestTekRunlengthPixelTransfer : public testing::Test,
     public testing::WithParamInterface<Gwstype>

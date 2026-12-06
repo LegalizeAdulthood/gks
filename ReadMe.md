@@ -74,7 +74,8 @@ framing, acknowledgments and retransmission and is not enabled.
 Select `GWSTYPE_TEK4114` for the 19-inch direct-view storage terminal.
 The protocol accepts 12-bit addresses in both axes. GKS uses the
 guaranteed visible rectangle from (0, 0) to (4095, 3127), with monochrome
-vector facilities.
+vector facilities. A picture-preserving open enters Tek mode. On duplex
+connections, PAGE waits for a status report before drawing can resume.
 
 [Tektronix 4114 host programmer manual](https://bitsavers.org/pdf/tektronix/411x/4114/061-2564-01_4114_HostPgmg_Feb83.pdf)
 

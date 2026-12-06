@@ -238,6 +238,33 @@ TEST_F(TestTek4114Drawing, drawsIndexedCellsAsStoredScanlines)
     EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
+class TestTek4114Preserve : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4114Preserve() : TestTerminalCapture(GWSTYPE_TEK4114, true) {}
+};
+
+TEST_F(TestTek4114Preserve, entersTekModeWithoutErasingStoredGraphics)
+{
+    const terminal_test::TerminalBytes output = readOutput();
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b%!0"}), output);
+}
+
+TEST_F(TestTek4114Drawing, resendsWideBeamSelectionAfterPage)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(2));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    const terminal_test::TerminalBytes expected{
+        "\x1b\x0c\x1bMW1\x1bLF\x20\x60\x60\x20\x40\x1bLG\x38\x6f\x6d\x38\x4d"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
 class TestTek4113 : public terminal_test::TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {

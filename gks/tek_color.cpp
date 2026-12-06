@@ -391,6 +391,7 @@ constexpr TekColorProfile tek4114 = [] {
     profile.sizedGraphicText = true;
     profile.printableAsciiGraphtext = true;
     profile.escapeCoordinateDel = true;
+    profile.recoveryPrefix = "\x1bKC";
     return profile;
 }();
 
@@ -704,9 +705,30 @@ public:
         return true;
     }
 
+    bool writeOutput(gks::TerminalByteSink &sink, std::string_view bytes) override
+    {
+        if (!pageBoundary)
+        {
+            return gks::writeTerminalBytes(sink, bytes);
+        }
+
+        const std::size_t boundary = *pageBoundary;
+        std::string query;
+        if (pixelTransferFraming.select(true))
+        {
+            query.append("\x1bNT0");
+        }
+        disableReportBypass(query);
+        query.append("\x1b\x05");
+        return gks::writeTerminalBytes(sink, bytes.substr(0, boundary))
+            && gks::writeTerminalBytes(sink, query) && readPageStatus(sink)
+            && gks::writeTerminalBytes(sink, bytes.substr(boundary));
+    }
+
     void outputCompleted(bool written) override
     {
         residentOutputOffset.reset();
+        pageBoundary.reset();
         raster.outputCompleted(written);
         lineColor.outputCompleted(written);
         lineStyle.outputCompleted(written);
@@ -1158,7 +1180,23 @@ public:
         {
             lineStyle = {};
         }
+        if (profile.storageDisplay)
+        {
+            if (lineWidth.current() != 0)
+            {
+                lineWidth = {};
+            }
+            if (interactive)
+            {
+                // Cancel GIN so the readiness query returns the non-GIN report.
+                output.append("\x1bKC");
+            }
+        }
         output.append("\x1b\x0c");
+        if (profile.storageDisplay && interactive)
+        {
+            pageBoundary = output.size();
+        }
     }
 
     bool supportsRequests() const override { return interactive; }
@@ -1472,6 +1510,30 @@ private:
             // COPY PX:1 returns one normalized byte per pixel to H0:.
             output.append("\x1bNE1G>\x1bJC4PX:103H0:");
         }
+    }
+
+    bool readPageStatus(gks::TerminalByteSink &sink) const
+    {
+        std::array<char, 5> report{};
+        std::size_t used = 0;
+        const std::chrono::steady_clock::time_point deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds{5};
+        while (used < report.size() && std::chrono::steady_clock::now() < deadline)
+        {
+            const std::size_t remaining = report.size() - used;
+            const gks::TerminalReadResult read = sink.readSome(report.data() + used, remaining);
+            if (read.status == gks::TerminalReadStatus::Timeout)
+            {
+                continue;
+            }
+            if (read.status != gks::TerminalReadStatus::Data || !read.count || read.count > remaining)
+            {
+                return false;
+            }
+            used += read.count;
+        }
+        return used == report.size() && report.front() >= ' ' && report.front() <= '?'
+            && gin.decodePosition(std::string_view{report.data() + 1, 4}).has_value();
     }
 
     static bool readSavedPixelRuns(gks::TerminalByteSink &sink, std::size_t pixels,
@@ -1913,6 +1975,7 @@ private:
     bool residentUsesRasterCells = false;
     Gsegdet activeResidentDetectability = GUNDETECTABLE;
     std::optional<std::size_t> residentOutputOffset;
+    std::optional<std::size_t> pageBoundary;
     mutable gks::TerminalRasterShadow raster;
     bool usedPanel = false;
     gks::TerminalAttribute<Gint> lineColor;
@@ -2038,6 +2101,11 @@ std::unique_ptr<gks::Workstation> gks::openTek4113WithSink(
     std::unique_ptr<TerminalByteSink> sink, Gwstype type)
 {
     return openTekColor(std::move(sink), type == GWSTYPE_TEK4113_OPTION21 ? tek4113Option21 : tek4113);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4114WithSink(std::unique_ptr<TerminalByteSink> sink)
+{
+    return openTekColor(std::move(sink), tek4114);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4105(const Gconn *connection)
