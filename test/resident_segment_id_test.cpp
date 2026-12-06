@@ -398,6 +398,85 @@ TEST_F(TestTek4205ResidentSegments, skipsPriorityCommandsWhenTheDisplayOrderStay
     EXPECT_EQ(before, readOutput().bytes.size());
 }
 
+TEST_F(TestTek4205ResidentSegments, positionsTheOriginalPivotOnSuccessiveTranslations)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const Gfloat first[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(1000000, first));
+    const Gfloat second[2][3]{{1, 0, 0.25f}, {0, 1, 0}};
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsetsegtran(1000000, second);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bSI;101000\x21\x62\x6d\x22\x52\x1bKN!"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+struct ResidentTransformCase
+{
+    Gfloat matrix[2][3];
+    const char *commandPrefix;
+};
+
+void PrintTo(const ResidentTransformCase &value, std::ostream *output)
+{
+    *output << '[' << value.matrix[0][0] << ',' << value.matrix[0][1] << ','
+        << value.matrix[0][2] << "; " << value.matrix[1][0] << ','
+        << value.matrix[1][1] << ',' << value.matrix[1][2] << ']';
+}
+
+class TestTek4205NativeTransform : public TestTek4205ResidentSegments,
+    public testing::WithParamInterface<ResidentTransformCase>
+{
+};
+
+TEST_P(TestTek4205NativeTransform, transformsTheResidentSegmentWithoutSendingItsVectors)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsetsegtran(1000000, GetParam().matrix);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    const std::string prefix = GetParam().commandPrefix;
+    EXPECT_EQ((terminal_test::TerminalBytes{prefix}),
+        (terminal_test::TerminalBytes{added.substr(0, prefix.size())}));
+    EXPECT_EQ(std::string::npos, added.find("\x1bLG"));
+}
+
+INSTANTIATE_TEST_SUITE_P(ResidentTransforms, TestTek4205NativeTransform, testing::Values(
+    ResidentTransformCase{{{1, 0, 0.125f}, {0, 1, 0}}, "\x1bSI;101000"},
+    ResidentTransformCase{{{0, 1, 1}, {-1, 0, 0}}, "\x1bSI;1010E:0"},
+    ResidentTransformCase{{{0, -1, 0}, {1, 0, 1}}, "\x1bSI;1010E*0"},
+    ResidentTransformCase{{{0.5f, 0, 0.25f}, {0, 0.5f, 0.25f}}, "\x1bSI;1!1!00"}));
+
+class TestTek4205TransformReplay : public TestTek4205ResidentSegments,
+    public testing::WithParamInterface<ResidentTransformCase>
+{
+};
+
+TEST_P(TestTek4205TransformReplay, replaysGeometryForAnUnrepresentableDeviceTransform)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsetsegtran(1000000, GetParam().matrix);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bLG"));
+    EXPECT_EQ(std::string::npos, added.find("\x1bSI"));
+}
+
+INSTANTIATE_TEST_SUITE_P(HostTransforms, TestTek4205TransformReplay, testing::Values(
+    ResidentTransformCase{{{1, 0, 0}, {0.25f, 1, 0}}, ""},
+    ResidentTransformCase{{{1, 0, 0.5f}, {0, 1, 0}}, ""}));
+
 class TestTek4205PreservedSegments : public TestTek4205ResidentSegments
 {
 protected:

@@ -153,6 +153,29 @@ void appendInteger(int value, std::string &output)
     output.push_back(static_cast<char>((value < 0 ? 0x20 : 0x30) | (magnitude & 0x0f)));
 }
 
+void appendSegmentReal(double value, std::string &output)
+{
+    const double integer = std::round(value);
+    if (std::abs(value - integer) < 1e-10)
+    {
+        appendInteger(static_cast<int>(integer), output);
+        appendInteger(0, output);
+        return;
+    }
+
+    int exponent = 0;
+    const double fraction = std::frexp(value, &exponent);
+    int mantissa = static_cast<int>(std::lround(std::ldexp(fraction, 15)));
+    exponent -= 15;
+    while (mantissa % 2 == 0)
+    {
+        mantissa /= 2;
+        ++exponent;
+    }
+    appendInteger(mantissa, output);
+    appendInteger(exponent, output);
+}
+
 void appendAddress(const Gpoint &point, std::string &output)
 {
     const int x = static_cast<int>(std::lround(point.x));
@@ -508,7 +531,7 @@ public:
             residentMemoryOwned = true;
         }
         output.append("\x1bSP");
-        appendAddress({2047, 2047}, output);
+        appendAddress(residentPivot(), output);
         output.append("\x1bSO");
         appendInteger(attributes.seg, output);
         activeResidentId = attributes.seg;
@@ -570,6 +593,12 @@ public:
             break;
         case gks::ResidentSegmentEditKind::Priority:
             return setResidentPriorities(edit.priorityOrder, output);
+        case gks::ResidentSegmentEditKind::Transform:
+            if (!setResidentImageTransform(edit, output))
+            {
+                return false;
+            }
+            break;
         }
         output.append("\x1bKN!");
         raster.invalidate();
@@ -907,6 +936,43 @@ public:
     }
 
 private:
+    Gpoint residentPivot() const
+    {
+        return {static_cast<Gfloat>(profile.width / 2), static_cast<Gfloat>(profile.height / 2)};
+    }
+
+    bool setResidentImageTransform(const gks::ResidentSegmentEdit &edit, std::string &output) const
+    {
+        const gks::ResidentImageTransform &matrix = edit.imageTransform;
+        const double scaleX = std::hypot(matrix.xx, matrix.yx);
+        const double scaleY = std::hypot(matrix.xy, matrix.yy);
+        const double determinant = matrix.xx * matrix.yy - matrix.xy * matrix.yx;
+        const double dot = matrix.xx * matrix.xy + matrix.yx * matrix.yy;
+        if (!(determinant > 0 && std::abs(dot) <= 1e-6 * scaleX * scaleY
+                && scaleX >= 1.0 / 32768 && scaleX <= 32767
+                && scaleY >= 1.0 / 32768 && scaleY <= 32767))
+        {
+            return false;
+        }
+
+        const Gpoint pivot = residentPivot();
+        const double x = matrix.xx * pivot.x + matrix.xy * pivot.y + matrix.tx;
+        const double y = matrix.yx * pivot.x + matrix.yy * pivot.y + matrix.ty;
+        if (!(x >= 0 && x <= 4095 && y >= 0 && y <= 4095))
+        {
+            return false;
+        }
+
+        const double angle = std::atan2(matrix.yx, matrix.xx) * 180 / std::acos(-1.0);
+        output.append("\x1bSI");
+        appendInteger(edit.id, output);
+        appendSegmentReal(scaleX, output);
+        appendSegmentReal(scaleY, output);
+        appendSegmentReal(angle, output);
+        appendAddress({static_cast<Gfloat>(x), static_cast<Gfloat>(y)}, output);
+        return true;
+    }
+
     bool setResidentPriorities(const std::vector<Gint> &order, std::string &output)
     {
         const bool complete = order.size() == residentSegments.size()

@@ -1269,6 +1269,7 @@ struct GWSState
     std::unique_ptr<gks::Workstation> backend;
     std::vector<PictureEntry> primitives;
     ResidentSegmentIds residentSegmentIds;
+    std::map<Gint, PrimitiveTransform> residentDefinitions;
     bool residentSegmentRecovery = false;
     bool residentPictureCurrent = false;
     Glimit deviceViewport{};
@@ -3564,6 +3565,7 @@ static void markResidentPictureUnknown(GWSState &state)
     if (state.backend->supportsResidentSegments())
     {
         state.residentSegmentIds = {};
+        state.residentDefinitions.clear();
         state.residentSegmentRecovery = true;
         state.residentPictureCurrent = false;
         state.redrawNeeded = true;
@@ -3604,6 +3606,7 @@ Gint gclearws(Gint wsId, Gclrflag flag)
     }
     state->primitives.clear();
     state->residentSegmentIds = {};
+    state->residentDefinitions.clear();
     state->residentSegmentRecovery = false;
     state->residentPictureCurrent = false;
     state->pendingUnretainedOutput = false;
@@ -3771,6 +3774,10 @@ bool drawResidentSegments(GWSState &state, const std::vector<const PictureEntry 
             {
                 return false;
             }
+            PrimitiveTransform basis{};
+            std::copy_n(native.segtran[0], 3, basis.matrix[0]);
+            std::copy_n(native.segtran[1], 3, basis.matrix[1]);
+            state.residentDefinitions.emplace(native.seg, basis);
             active = segment;
         }
         drawPictureEntry(state, *entry, transform);
@@ -3843,6 +3850,7 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
         [](const PictureEntry *left, const PictureEntry *right) {
             return left->segment->attributes.pri < right->segment->attributes.pri;
         });
+    state.residentDefinitions.clear();
     drawNonsegmentPicture(state, transform, segmentsOnly);
     const bool attemptResident = reserveResidentSegmentIds(state, ordered);
     const bool usedResident = attemptResident && drawResidentSegments(state, ordered, transform);
@@ -3852,6 +3860,7 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
         {
             return false;
         }
+        state.residentDefinitions.clear();
         drawNonsegmentPicture(state, transform, segmentsOnly);
     }
     if (!usedResident)
@@ -4101,6 +4110,12 @@ static std::vector<Gint> residentPriorityOrder(const GWSState &state)
     return identifiers;
 }
 
+namespace
+{
+std::optional<gks::ResidentImageTransform> residentImageTransform(
+    const GWSState &state, const Segment &segment, Gint nativeId);
+}
+
 static bool editResidentPicture(GWSState &state, const Segment &segment,
     gks::ResidentSegmentEditKind kind)
 {
@@ -4123,6 +4138,16 @@ static bool editResidentPicture(GWSState &state, const Segment &segment,
         {
             return false;
         }
+    }
+    if (kind == gks::ResidentSegmentEditKind::Transform)
+    {
+        const std::optional<gks::ResidentImageTransform> transform =
+            residentImageTransform(state, segment, *id);
+        if (!transform)
+        {
+            return false;
+        }
+        edit.imageTransform = *transform;
     }
     return state.backend->editResidentSegment(edit);
 }
@@ -4276,7 +4301,9 @@ static Gint regenerateAssociatedWorkstations(const Segment &segment, GFunction f
         const bool edited = (function == GFN_SET_SEGMENT_VISIBILITY
                 && editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Visibility))
             || (function == GFN_SET_SEGMENT_PRIORITY
-                && editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Priority));
+                && editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Priority))
+            || (function == GFN_SET_SEGMENT_TRANSFORMATION
+                && editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Transform));
         state.redrawNeeded = state.redrawNeeded || !edited;
     }
     for (Gint wsId : segment.workstations)
@@ -6549,6 +6576,86 @@ PrimitiveTransform picturePlacement(const PictureEntry &entry)
 {
     return entry.segment ? composeTransform(entry.segment->attributes.segtran, entry.placement)
         : *entry.placement;
+}
+
+bool residentPolylineFits(const GWSState &state, const PictureEntry &entry,
+    const PrimitiveTransform &basis, const Glimit &window)
+{
+    const RetainedPolyline *line = std::get_if<RetainedPolyline>(&entry.primitive);
+    if (!line)
+    {
+        return false;
+    }
+    RetainedPolyline realized{{}, line->lineType, line->colorIndex, line->widthScale,
+        line->clip, line->widthInNdc};
+    if (entry.binding)
+    {
+        realizePrimitive(realized, state, *entry.binding);
+    }
+    if (realized.lineType != GLN_SOLID || realized.widthScale > 1)
+    {
+        return false;
+    }
+
+    const PrimitiveTransform original = composeTransform(basis.matrix, entry.placement);
+    const PrimitiveTransform requested = picturePlacement(entry);
+    const auto inside = [](const Gpoint &point, const Glimit &limits) {
+        return point.x >= limits.xmin && point.x <= limits.xmax
+            && point.y >= limits.ymin && point.y <= limits.ymax;
+    };
+    return std::all_of(line->points.begin(), line->points.end(), [&](const Gpoint &point)
+    {
+        const Gpoint before = applySegmentPoint(point, original.matrix);
+        const Gpoint after = applySegmentPoint(point, requested.matrix);
+        return inside(before, window) && inside(after, window)
+            && (!line->clip || (inside(before, *line->clip) && inside(after, *line->clip)));
+    });
+}
+
+std::optional<gks::ResidentImageTransform> residentImageTransform(
+    const GWSState &state, const Segment &segment, Gint nativeId)
+{
+    const std::map<Gint, PrimitiveTransform>::const_iterator basis =
+        state.residentDefinitions.find(nativeId);
+    if (basis == state.residentDefinitions.end())
+    {
+        return std::nullopt;
+    }
+    const Gtran mapping = nativeWorkstationTransform(state, state.transform.current);
+    for (const PictureEntry &entry : state.primitives)
+    {
+        if (entry.segment.get() == &segment
+            && !residentPolylineFits(state, entry, basis->second, mapping.w))
+        {
+            return std::nullopt;
+        }
+    }
+
+    const Gfloat (&old)[2][3] = basis->second.matrix;
+    const Gfloat (&now)[2][3] = segment.attributes.segtran;
+    const double a = old[0][0];
+    const double b = old[1][0];
+    const double c = old[0][1];
+    const double d = old[1][1];
+    const double determinant = a * d - b * c;
+    if (determinant == 0 || !std::isfinite(determinant))
+    {
+        return std::nullopt;
+    }
+    const double xx = (now[0][0] * d - now[1][0] * c) / determinant;
+    const double xy = (now[1][0] * a - now[0][0] * b) / determinant;
+    const double yx = (now[0][1] * d - now[1][1] * c) / determinant;
+    const double yy = (now[1][1] * a - now[0][1] * b) / determinant;
+
+    const double scale = gks::workstationScale(mapping);
+    const double originX = mapping.v.xmin - mapping.w.xmin * scale;
+    const double originY = mapping.v.ymin - mapping.w.ymin * scale;
+    const double oldX = originX + old[0][2] * scale;
+    const double oldY = originY + old[1][2] * scale;
+    const double newX = originX + now[0][2] * scale;
+    const double newY = originY + now[1][2] * scale;
+    return gks::ResidentImageTransform{
+        xx, xy, yx, yy, newX - xx * oldX - xy * oldY, newY - yx * oldX - yy * oldY};
 }
 
 class FileStrokeScope

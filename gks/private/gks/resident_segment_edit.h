@@ -6,7 +6,17 @@
 
 namespace gks
 {
-enum class ResidentSegmentEditKind { Delete, Visibility, Priority };
+enum class ResidentSegmentEditKind { Delete, Visibility, Priority, Transform };
+
+struct ResidentImageTransform
+{
+    double xx;
+    double xy;
+    double yx;
+    double yy;
+    double tx;
+    double ty;
+};
 
 struct ResidentSegmentEdit
 {
@@ -14,5 +24,6 @@ struct ResidentSegmentEdit
     Gint id;
     Gsegvis visibility;
     std::vector<Gint> priorityOrder;
+    ResidentImageTransform imageTransform{};
 };
 }
