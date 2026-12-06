@@ -669,6 +669,8 @@ INSTANTIATE_TEST_SUITE_P(Tek4235EightPlane, TestTekGdp, testing::Values(GWSTYPE_
 
 INSTANTIATE_TEST_SUITE_P(Tek4236, TestTekGdp, testing::Values(GWSTYPE_TEK4236));
 
+INSTANTIATE_TEST_SUITE_P(Tek4237, TestTekGdp, testing::Values(GWSTYPE_TEK4237));
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)
