@@ -291,6 +291,8 @@ constexpr TekColorProfile tek4207 = [] {
     TekColorProfile profile = withSegmentMemory(tek4205, 256 * 1024);
     profile.width = gks::tek4207Width;
     profile.height = gks::tek4207Height;
+    profile.nativeCurves = true;
+    profile.nativeCurvePatterns = true;
     return profile;
 }();
 
