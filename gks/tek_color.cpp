@@ -255,6 +255,7 @@ struct TekColorProfile
     Gint paletteSurface = 1;
     Gint dashedLineStyle = 3;
     Gint maxLineWidth = 1;
+    std::size_t segmentMemoryBytes = 0;
 };
 
 constexpr TekColorProfile tek4105{
@@ -264,17 +265,19 @@ constexpr TekColorProfile tek4105{
 
 constexpr TekColorProfile tek4107{
     gks::tek4107Width, gks::tek4107Height, gks::tek4107Colors.data(), gks::tek4107ColorCount,
-    "\x1bRD14", "\x1bTM111", "", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", -1, 7
+    "\x1bRD14", "\x1bTM111", "", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", -1, 7, 1, 256 * 1024
 };
 
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
     // Give view 1 a four-bit surface and select RGB with opaque overlay.
-    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1"
+    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9,
+    "\x1bMQ1\x1bMG1", 1, 3, 1, 128 * 1024
 };
 
 constexpr TekColorProfile tek4207 = [] {
     TekColorProfile profile = tek4205;
+    profile.segmentMemoryBytes = 0;
     profile.width = gks::tek4207Width;
     profile.height = gks::tek4207Height;
     return profile;
@@ -512,7 +515,7 @@ public:
 
     std::optional<gks::ResidentSegmentIdRange> residentSegmentIds() const override
     {
-        if (&profile != &tek4205 || preserving)
+        if (profile.segmentMemoryBytes == 0 || preserving)
         {
             return std::nullopt;
         }
@@ -555,8 +558,7 @@ public:
         residentSegments.emplace(activeResidentId, priority);
         appendResidentDetectability(activeResidentId, activeResidentDetectability, output);
         activeResidentId = 0;
-        constexpr std::size_t standardSegmentMemory = 128 * 1024;
-        if (output.size() - *residentOutputOffset <= standardSegmentMemory)
+        if (output.size() - *residentOutputOffset <= profile.segmentMemoryBytes)
         {
             return true;
         }

@@ -620,6 +620,59 @@ TEST_F(TestTek4205ResidentWiss, insertsTheSourceFromHostStorage)
     EXPECT_NE(std::string::npos, added.find("\x1bLG"));
 }
 
+class TestTekResidentProfile : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestTekResidentProfile() : TestTerminalCapture(GetParam()) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gcreateseg(1000000));
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+    }
+};
+
+TEST_P(TestTekResidentProfile, definesAndRenewsTheSegmentOnThisModel)
+{
+    const std::size_t before = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    const std::string definition = readOutput().bytes.substr(before);
+    const std::size_t begin = definition.find("\x1bSO;");
+    ASSERT_NE(std::string::npos, begin);
+    const std::size_t draw = definition.find("\x1bLG", begin);
+    ASSERT_NE(std::string::npos, draw);
+    ASSERT_NE(std::string::npos, definition.find("\x1bSC", draw));
+    const std::size_t after = readOutput().bytes.size();
+
+    const Gint status = gredrawsegws(wsId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bKN!"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(after)}));
+}
+
+TEST_P(TestTekResidentProfile, rebuildsTheSegmentFromTheHostWhenTheClipChanges)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const Gfloat translation[2][3]{{1, 0, 0.5f}, {0, 1, 0}};
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsetsegtran(1000000, translation);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bLG"));
+    EXPECT_EQ(std::string::npos, added.find("\x1bSI"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4107, TestTekResidentProfile, testing::Values(GWSTYPE_TEK4107));
+
 class TestTek4205PreservedSegments : public TestTek4205ResidentSegments
 {
 protected:
