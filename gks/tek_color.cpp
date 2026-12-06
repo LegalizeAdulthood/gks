@@ -306,7 +306,7 @@ constexpr TekColorProfile tek4224 = [] {
 }();
 
 constexpr TekColorProfile tek4225 = [] {
-    TekColorProfile profile = withSegmentMemory(tek4224, 0);
+    TekColorProfile profile = tek4224;
     profile.width = gks::tek4225Width;
     profile.height = gks::tek4225Height;
     profile.initialPalette = gks::tek4225Colors.data();

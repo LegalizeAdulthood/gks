@@ -685,6 +685,9 @@ INSTANTIATE_TEST_SUITE_P(Tek4209, TestTekResidentProfile,
 INSTANTIATE_TEST_SUITE_P(Tek4224, TestTekResidentProfile,
     testing::Values(GWSTYPE_TEK4224));
 
+INSTANTIATE_TEST_SUITE_P(Tek4225, TestTekResidentProfile,
+    testing::Values(GWSTYPE_TEK4225));
+
 class TestTek4205PreservedSegments : public TestTek4205ResidentSegments
 {
 protected:
