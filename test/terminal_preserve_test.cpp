@@ -101,6 +101,143 @@ TEST_F(TestTek4114, doesNotAdvertisePixelReadback)
     EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, status);
 }
 
+class TestTek4114Drawing : public TestTek4114
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4114::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void drawLine()
+    {
+        Gpoint point[]{{0, 0}, {1, 1}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, point));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    void drawLabel(const char *text)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(60.0f / 3127));
+        Gtxfp font{1, GP_STRING};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        Gpoint origin{100.0f / 3127, 120.0f / 3127};
+        ASSERT_EQ(GERROR_NONE, gtext(&origin, text));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_F(TestTek4114, selectsTheStoredBeamForOrdinaryDrawing)
+{
+    const terminal_test::TerminalBytes startup = readOutput();
+
+    EXPECT_NE(std::string::npos, startup.bytes.find("\x1bSM\"1"));
+}
+
+TEST_F(TestTek4114Drawing, drawsTheDocumentedWideDashedVector)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(2));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bMW1\x1bMV4\x1bLF\x20\x60\x60\x20\x40\x1bLG\x38\x6f\x6d\x38\x4d"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4114Drawing, keepsTheActiveBeamWidthAndLineStyle)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(2));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bLF\x20\x60\x60\x20\x40\x1bLG\x38\x6f\x6d\x38\x4d"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4114Drawing, skipsLinesInTheBackgroundColor)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(0));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
+TEST_F(TestTek4114Drawing, selectsAndDrawsANativeMarker)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    Gpoint point{100.0f / 3127, 120.0f / 3127};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const terminal_test::TerminalBytes expected{"\x1bMM2\x1bLH\x20\x60\x7e\x20\x59"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4114Drawing, drawsNativeAsciiGraphtextAtTheRequestedSize)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawLabel("a"));
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bMQ2\x1bMF0\x1bMR00\x1bMCB8C<A0"
+        "\x1bLF\x20\x60\x7e\x20\x59\x1bLT1a"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4114Drawing, usesTheSharedStrokeRendererForCustomTextSpacing)
+{
+    ASSERT_EQ(GERROR_NONE, gsetcharspace(0.1f));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawLabel("Ab"));
+
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bLG"));
+    EXPECT_EQ(std::string::npos, added.find("\x1bLT"));
+}
+
+TEST_F(TestTek4114Drawing, fillsAnAreaWithForegroundVectors)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Gpoint points[]{{0, 0}, {0.01f, 0}, {0.01f, 0.01f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(3, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bLG"));
+    EXPECT_EQ(std::string::npos, added.find("\x1bLP"));
+}
+
+TEST_F(TestTek4114Drawing, drawsIndexedCellsAsStoredScanlines)
+{
+    Grect rectangle{{1.25f / 3127, 3.25f / 3127}, {4.25f / 3127, 2.25f / 3127}};
+    Gidim dimensions{1, 1};
+    Gint index = 1;
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, &index));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bLF\x20\x6e\x60\x20\x40\x1bLG\x20\x6c\x60\x20\x41"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
 class TestTek4113 : public terminal_test::TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {

@@ -584,6 +584,8 @@ WorkstationType tek4114WorkstationType()
         gks::tek4114Width, gks::tek4114Height, [](const Gconn *connection) {
             return gks::openTekColorForModel(connection, GWSTYPE_TEK4114);
         });
+    type.description.lineFacilities.widths = 2;
+    type.description.lineFacilities.max_width = 2.0f;
     type.category = GOUTPUT;
     type.inputDevices = {};
     return type;

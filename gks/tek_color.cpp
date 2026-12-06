@@ -384,9 +384,12 @@ constexpr std::array<Gcobundl, 2> tek4114Colors{{{0, 0, 0}, {1, 1, 1}}};
 
 constexpr TekColorProfile tek4114 = [] {
     TekColorProfile profile{gks::tek4114Width, gks::tek4114Height, tek4114Colors.data(),
-        static_cast<Gint>(tek4114Colors.size()), "", "", "", nullptr, 7, 9, {}};
+        static_cast<Gint>(tek4114Colors.size()), "", "", "", nullptr, 40, 60, "\x1bMQ2\x1bMF0"};
     profile.storageDisplay = true;
     profile.dashedLineStyle = 4;
+    profile.maxLineWidth = 2;
+    profile.sizedGraphicText = true;
+    profile.printableAsciiGraphtext = true;
     profile.escapeCoordinateDel = true;
     return profile;
 }();
@@ -463,6 +466,7 @@ struct GraphicTextLayout
     Gpoint up;
     Gint height;
     Gint pitch;
+    Gint spacing;
     Gint rotation;
     Gextent extent;
 
@@ -521,13 +525,15 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
     const Gfloat scale = gks::workstationScale(transform);
     const Gfloat requested = std::hypot(text.up.x, text.up.y) * scale;
     const Gint unitHeight = profile.graphicGlyphHeight;
-    if (!(requested >= unitHeight - graphicTextTolerance
-        && requested <= 3 * unitHeight + graphicTextTolerance))
+    const Gint heightStep = profile.storageDisplay ? 1 : unitHeight;
+    const Gint maxHeight = profile.storageDisplay ? profile.height - 1 : 3 * unitHeight;
+    if (!(requested >= heightStep - graphicTextTolerance
+        && requested <= maxHeight + graphicTextTolerance))
     {
         return std::nullopt;
     }
-    const Gint multiple = static_cast<Gint>(std::lround(requested / unitHeight));
-    const Gint height = multiple * unitHeight;
+    const Gint multiple = static_cast<Gint>(std::lround(requested / heightStep));
+    const Gint height = multiple * heightStep;
     if (std::abs(requested - height) > graphicTextTolerance)
     {
         return std::nullopt;
@@ -541,9 +547,14 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
 
     const Gpoint base = graphicTextDirections[*turn];
     const Gpoint up{-base.y, base.x};
-    const Gint pitch = (profile.graphicGlyphWidth + 1) * multiple;
+    const Gint width = profile.storageDisplay ? std::max(1, static_cast<Gint>(
+        std::lround(static_cast<double>(height) * profile.graphicGlyphWidth / unitHeight)))
+        : profile.graphicGlyphWidth * multiple;
+    const Gint spacing = profile.storageDisplay
+        ? static_cast<Gint>(std::lround(16.0 * height / unitHeight)) : multiple;
+    const Gint pitch = width + spacing;
     const Gint advance = pitch * static_cast<Gint>(text.string.size());
-    const Gint right = advance - multiple;
+    const Gint right = advance - spacing;
     const Gfloat shiftX = text.alignment.hor == GAH_CENTER ? advance / 2.0f
         : text.alignment.hor == GAH_RIGHT ? static_cast<Gfloat>(advance) : 0.0f;
     Gfloat shiftY = 0;
@@ -559,7 +570,7 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
         std::round(anchor.x - base.x * shiftX - up.x * shiftY),
         std::round(anchor.y - base.y * shiftX - up.y * shiftY)
     };
-    GraphicTextLayout layout{origin, base, up, height, pitch, 90 * *turn, {}};
+    GraphicTextLayout layout{origin, base, up, height, pitch, spacing, 90 * *turn, {}};
     const Gpoint corners[]{origin, layout.at(static_cast<Gfloat>(right), 0),
         layout.at(static_cast<Gfloat>(right), static_cast<Gfloat>(height)),
         layout.at(0, static_cast<Gfloat>(height))};
@@ -700,6 +711,7 @@ public:
         lineColor.outputCompleted(written);
         lineStyle.outputCompleted(written);
         lineWidth.outputCompleted(written);
+        storageWritingMode.outputCompleted(written);
         markerSymbol.outputCompleted(written);
         graphicsOverstrike.outputCompleted(written);
         panelPattern.outputCompleted(written);
@@ -851,6 +863,10 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output, Gfloat widthScale) override
     {
+        if (!prepareDisplayPrimitive(colorIndex, output))
+        {
+            return;
+        }
         raster.invalidate();
         appendLineWidth(widthScale, output);
         appendLineStyle(tekLineStyle(lineType, profile.dashedLineStyle), output);
@@ -908,7 +924,7 @@ public:
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
         std::string &output) override
     {
-        // The color terminals share these fixed-size marker definitions.
+        // These models share the fixed-size marker definitions.
         Gint markerNumber;
         switch (type)
         {
@@ -918,6 +934,10 @@ public:
         case GMK_CIRCLE: markerNumber = 4; break;
         case GMK_DIAGONAL_CROSS: markerNumber = 5; break;
         default: return false;
+        }
+        if (!prepareDisplayPrimitive(colorIndex, output))
+        {
+            return true;
         }
         if (profile.markerNeedsOverstrike && graphicsOverstrike.select(true))
         {
@@ -939,17 +959,13 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        if (profile.storageDisplay && !profile.sizedGraphicText)
-        {
-            return false;
-        }
         const std::optional<GraphicTextLayout> layout = realizeGraphicText(text, transform, profile);
         if (!layout)
         {
             return false;
         }
         extent = layout->extent;
-        if (output)
+        if (output && prepareDisplayPrimitive(text.colorIndex, *output))
         {
             appendLineWidth(1.0f, *output);
             raster.invalidate();
@@ -959,7 +975,10 @@ public:
             if (textState.initialized.select(true))
             {
                 output->append(profile.graphicTextSetup);
-                output->append("\x1bMN0");
+                if (!profile.storageDisplay)
+                {
+                    output->append("\x1bMN0");
+                }
             }
             if (textState.rotation.select(layout->rotation))
             {
@@ -969,15 +988,14 @@ public:
             }
             if (textState.height.select(layout->height))
             {
-                const Gint spacing = profile.sizedGraphicText
-                    ? layout->height / profile.graphicGlyphHeight : 0;
+                const Gint spacing = profile.sizedGraphicText ? layout->spacing : 0;
                 const Gint width = profile.sizedGraphicText ? layout->pitch - spacing : 0;
                 output->append("\x1bMC");
                 appendTekInteger(width, *output);
                 appendTekInteger(layout->height, *output);
                 appendTekInteger(spacing, *output);
             }
-            if (textState.color.select(text.colorIndex))
+            if (!profile.storageDisplay && textState.color.select(text.colorIndex))
             {
                 output->append("\x1bMT");
                 appendTekInteger(text.colorIndex, *output);
@@ -1045,6 +1063,7 @@ public:
     {
         if (profile.storageDisplay)
         {
+            appendStorageCells(array, transform, output);
             return;
         }
         if (profile.nativeRasterCells)
@@ -1575,6 +1594,28 @@ private:
         ginBypassDisabled.outputCompleted(written);
     }
 
+    void appendStorageCells(const gks::CellArray &array, const Gtran &transform,
+        std::string &output)
+    {
+        gks::forEachRasterCell(array, transform, {profile.width, profile.height},
+            [&](const gks::CellPixelRect &cell, Gint color) {
+                if (!prepareDisplayPrimitive(color, output))
+                {
+                    return;
+                }
+                appendLineWidth(1.0f, output);
+                appendLineStyle(0, output);
+                for (Gint row = cell.top; row < cell.bottom; ++row)
+                {
+                    const Gfloat y = static_cast<Gfloat>(profile.height - 1 - row);
+                    output.append("\x1bLF");
+                    appendAddress({static_cast<Gfloat>(cell.left), y}, output);
+                    output.append("\x1bLG");
+                    appendAddress({static_cast<Gfloat>(cell.right - 1), y}, output);
+                }
+            });
+    }
+
     void appendRasterCells(const gks::CellArray &array, const Gtran &transform,
         std::string &output)
     {
@@ -1681,6 +1722,30 @@ private:
         }
     }
 
+    void selectStorageWritingMode(bool refresh, std::string &output) const
+    {
+        if (storageWritingMode.select(refresh))
+        {
+            // Segment -2 sets the mode for newly defined segments.
+            output.append("\x1bSM\"");
+            appendTekInteger(refresh ? 2 : 1, output);
+        }
+    }
+
+    bool prepareDisplayPrimitive(Gint colorIndex, std::string &output) const
+    {
+        if (!profile.storageDisplay)
+        {
+            return true;
+        }
+        if (colorIndex == 0)
+        {
+            return false;
+        }
+        selectStorageWritingMode(activeResidentId != 0, output);
+        return true;
+    }
+
     void appendLineWidth(Gfloat width, std::string &output) const
     {
         if (profile.maxLineWidth == 1)
@@ -1690,10 +1755,11 @@ private:
 
         const Gint pixels = static_cast<Gint>(std::clamp(std::round(width),
             1.0f, static_cast<Gfloat>(profile.maxLineWidth)));
-        if (lineWidth.select(pixels))
+        const Gint nativeWidth = profile.storageDisplay ? pixels - 1 : pixels;
+        if (lineWidth.select(nativeWidth))
         {
             output.append("\x1bMW");
-            appendTekInteger(pixels, output);
+            appendTekInteger(nativeWidth, output);
         }
     }
 
@@ -1763,6 +1829,8 @@ private:
         if (profile.storageDisplay)
         {
             output.append("\x1bKA0");
+            selectStorageWritingMode(false, output);
+            appendLineWidth(1.0f, output);
             appendLineStyle(0, output);
             return;
         }
@@ -1850,6 +1918,7 @@ private:
     gks::TerminalAttribute<Gint> lineColor;
     gks::TerminalAttribute<Gint> lineStyle;
     mutable gks::TerminalAttribute<Gint> lineWidth;
+    mutable gks::TerminalAttribute<bool> storageWritingMode;
     gks::TerminalAttribute<Gint> markerSymbol;
     gks::TerminalAttribute<bool> graphicsOverstrike;
     gks::TerminalAttribute<Gint> panelPattern;
