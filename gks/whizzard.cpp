@@ -1,6 +1,7 @@
 #include <gks/character_terminal.h>
 #include <gks/marker.h>
 #include <gks/raster_cell.h>
+#include <gks/resident_segment_edit.h>
 #include <gks/whizzard.h>
 #include <gks/whizzard_wire.h>
 
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <deque>
 #include <initializer_list>
+#include <map>
 
 namespace
 {
@@ -572,7 +574,7 @@ public:
         const std::optional<gks::ResidentSegmentIdRange> range = residentSegmentIds();
         const Gint id = attributes.seg;
         if (!range || activeResidentId || id < range->first || id > range->last
-            || (!residentIds.empty() && id <= residentIds.back()) || hasImmediatePixels)
+            || (!residentIds.empty() && id <= residentIds.rbegin()->first) || hasImmediatePixels)
         {
             return false;
         }
@@ -585,6 +587,7 @@ public:
         appendCoordinate(payload, static_cast<unsigned>(id));
         appendCommand(output, payload);
         activeResidentId = id;
+        activeResidentVisible = attributes.vis == GVISIBLE;
         resetSegmentAttributes();
         return true;
     }
@@ -595,8 +598,16 @@ public:
         {
             return false;
         }
+        // Bound the candidate below stock display-list capacity. Count each
+        // transmitted byte as a word and leave room for firmware headers.
+        constexpr std::size_t residentWordBudget = 16 * 1024;
+        constexpr std::size_t headerWords = 32;
+        if (output.size() + (residentIds.size() + 1) * headerWords > residentWordBudget)
+        {
+            return false;
+        }
         command(output, {4});
-        residentIds.push_back(activeResidentId);
+        residentIds.emplace(activeResidentId, activeResidentVisible);
         activeResidentId = 0;
         resetSegmentAttributes();
         return true;
@@ -608,17 +619,55 @@ public:
         {
             return false;
         }
-        if (residentIds.size() == 1)
+        if (residentIds.size() == 1 && residentIds.begin()->second)
         {
-            std::string payload;
-            appendGroups(payload, {0x3e, 0x19, 0x09});
-            appendCoordinate(payload, static_cast<unsigned>(residentIds.front()));
-            appendCommand(output, payload);
+            repaintSegment(output, residentIds.begin()->first);
         }
         else
         {
-            command(output, {0x3e, 0x18});
+            repaintResidentPicture(output);
         }
+        return true;
+    }
+
+    bool editResidentSegment(const gks::ResidentSegmentEdit &edit, std::string &output) override
+    {
+        const std::map<Gint, bool>::iterator segment = residentIds.find(edit.id);
+        if (segment == residentIds.end() || hasImmediatePixels)
+        {
+            return false;
+        }
+
+        std::string payload;
+        switch (edit.kind)
+        {
+        case gks::ResidentSegmentEditKind::Delete:
+            appendGroup(payload, 3);
+            appendCoordinate(payload, static_cast<unsigned>(edit.id));
+            residentIds.erase(segment);
+            break;
+        case gks::ResidentSegmentEditKind::Visibility:
+            segment->second = edit.visibility == GVISIBLE;
+            appendGroup(payload, 8);
+            appendCoordinate(payload, static_cast<unsigned>(edit.id));
+            appendGroup(payload, segment->second ? 0x39 : 0x38);
+            break;
+        case gks::ResidentSegmentEditKind::Transform:
+            if (!appendResidentOrigin(payload, edit))
+            {
+                return false;
+            }
+            break;
+        case gks::ResidentSegmentEditKind::Priority:
+            return std::equal(residentIds.begin(), residentIds.end(),
+                edit.priorityOrder.begin(), edit.priorityOrder.end(),
+                [](const std::pair<const Gint, bool> &resident, Gint id) { return resident.first == id; });
+        case gks::ResidentSegmentEditKind::Detectability:
+            return false;
+        }
+        appendCommand(output, payload);
+        repaintResidentPicture(output);
+        raster.invalidate();
         return true;
     }
 
@@ -909,6 +958,57 @@ public:
     }
 
 private:
+    static void repaintSegment(std::string &output, Gint id)
+    {
+        std::string payload;
+        appendGroups(payload, {0x3e, 0x19, 0x09});
+        appendCoordinate(payload, static_cast<unsigned>(id));
+        appendCommand(output, payload);
+    }
+
+    void repaintResidentPicture(std::string &output) const
+    {
+        // Erase without deleting memory, then paint in the host priority order.
+        std::string payload;
+        appendGroups(payload, {0x3e, 0x19, 0x20});
+        appendPosition(payload, {0, 0});
+        appendPosition(payload, {static_cast<Gfloat>(geometry.width - 1),
+            static_cast<Gfloat>(geometry.height - 1)});
+        appendCommand(output, payload);
+        repaintSegment(output, 0);
+        for (const auto &[id, visible] : residentIds)
+        {
+            if (visible)
+            {
+                repaintSegment(output, id);
+            }
+        }
+    }
+
+    bool appendResidentOrigin(std::string &payload, const gks::ResidentSegmentEdit &edit) const
+    {
+        const gks::ResidentImageTransform &transform = edit.imageTransform;
+        // Exact whole-pixel shifts commute with the rounding of vector endpoints.
+        if (transform.xx != 1 || transform.yy != 1 || transform.xy != 0 || transform.yx != 0
+            || !std::isfinite(transform.tx) || !std::isfinite(transform.ty)
+            || std::round(transform.tx) != transform.tx || std::round(transform.ty) != transform.ty)
+        {
+            return false;
+        }
+        const double x = transform.tx * geometry.pitch;
+        const double y = transform.ty * geometry.pitch;
+        if (x < -2048 || x > 2047 || y < -2048 || y > 2047)
+        {
+            return false;
+        }
+        appendGroup(payload, 0x0a);
+        appendCoordinate(payload, static_cast<unsigned>(edit.id));
+        appendGroup(payload, 0);
+        appendCoordinate(payload, static_cast<unsigned>(static_cast<Gint>(x)));
+        appendCoordinate(payload, static_cast<unsigned>(static_cast<Gint>(y)));
+        return true;
+    }
+
     void resetSegmentAttributes()
     {
         drawColor = {};
@@ -1150,9 +1250,10 @@ private:
     gks::TerminalAttribute<Gint> background;
     gks::TerminalAttribute<char> markerGlyph;
     gks::TerminalAttribute<bool> replacePixels;
-    std::vector<Gint> residentIds;
+    std::map<Gint, bool> residentIds;
     std::optional<std::size_t> residentOutputOffset;
     Gint activeResidentId = 0;
+    bool activeResidentVisible = false;
     bool hasImmediatePixels = false;
     bool preserving = false;
 };

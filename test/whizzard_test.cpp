@@ -156,6 +156,68 @@ TEST_F(TestWhizzardResident, repaintsTheSegmentByName)
         (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
+TEST_F(TestWhizzardResident, hidesTheNamedSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsetvis(segment, GINVISIBLE));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_EQ(0u, commands.find("\x1dH@Ax\x1f"));
+}
+
+TEST_F(TestWhizzardResident, restoresOverlapWhenDeletingTheTopSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(segment + 1));
+    Gpoint points[]{{0.25f, 0.75f}, {0.75f, 0.25f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gdelseg(segment + 1));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{
+        "\x1d" "C@B\x1f\x1d~Y``@b@_|]|\x1f\x1d~YI@@\x1f\x1d~YI@A\x1f"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestWhizzardResident, translatesTheNamedSegmentByADeviceGridStep)
+{
+    Glimit viewport{0, 512, 0, 512};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const Gfloat translate[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(segment, translate));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_EQ(0u, commands.find("\x1dJ@A@D@@@\x1f"));
+}
+
+TEST_F(TestWhizzardResident, abandonsAResidentBuildThatExceedsTheDefinitionBudget)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(segment + 1));
+    std::vector<Gpoint> points(4000);
+    for (std::size_t i = 0; i < points.size(); ++i)
+    {
+        points[i] = i % 2 == 0 ? Gpoint{0.10f, 0.15f} : Gpoint{0.20f, 0.25f};
+    }
+    ASSERT_EQ(GERROR_NONE, gpolyline(static_cast<Gint>(points.size()), points.data()));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, commands.find("\x1d@A@"));
+}
+
 TEST_F(TestWhizzard, acceptsTheLargestResidentName)
 {
     Gsegattr attributes{};
