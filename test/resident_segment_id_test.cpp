@@ -18,12 +18,27 @@ public:
     bool beginResidentSegment(const Gsegattr &attributes) override
     {
         nativeIds.push_back(attributes.seg);
-        return true;
+        return attributes.seg != rejectedId;
     }
 
     bool endResidentSegment() override { return true; }
 
+    void polyline([[maybe_unused]] const std::vector<Gpoint> &points,
+        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] Gint type,
+        Gint color, [[maybe_unused]] Gfloat width, [[maybe_unused]] const Glimit *clip) override
+    {
+        displayedColors.push_back(color);
+    }
+
+    bool clear([[maybe_unused]] Gclrflag flag) override
+    {
+        displayedColors.clear();
+        return true;
+    }
+
+    Gint rejectedId = 0;
     std::vector<Gint> nativeIds;
+    std::vector<Gint> displayedColors;
 };
 
 class TestResidentSegmentIds : public TestGKSOpen
@@ -128,6 +143,24 @@ TEST_F(TestResidentSegmentIds, reusesTheIdOfADeletedSegment)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ((std::vector<Gint>{12, 11}), backend->nativeIds);
+}
+
+TEST_F(TestResidentSegmentIds, rebuildsTheWholePictureWhenAResidentDefinitionIsRejected)
+{
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(3));
+    ASSERT_NO_FATAL_FAILURE(addSegment(8));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(4));
+    ASSERT_NO_FATAL_FAILURE(addSegment(9));
+    ASSERT_EQ(GERROR_NONE, gsetsegpri(8, 0.75f));
+    backend->rejectedId = 12;
+
+    const Gint status = gupdatews(workstationId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::vector<Gint>{2, 4, 3}), backend->displayedColors);
 }
 
 TEST_F(TestResidentSegmentIds, releasesAllIdsOnClear)

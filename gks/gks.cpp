@@ -3749,6 +3749,21 @@ bool drawResidentSegments(GWSState &state, const std::vector<const PictureEntry 
     return !active || state.backend->endResidentSegment();
 }
 
+void drawNonsegmentPicture(GWSState &state, const Gtran &transform, bool segmentsOnly)
+{
+    if (segmentsOnly)
+    {
+        return;
+    }
+    for (const PictureEntry &entry : state.primitives)
+    {
+        if (!entry.segment)
+        {
+            drawPictureEntry(state, entry, transform);
+        }
+    }
+}
+
 bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated)
 {
     if (recordsGksm(state) || isWiss(state))
@@ -3794,23 +3809,23 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
         {
             ordered.push_back(&entry);
         }
-        else if (!segmentsOnly)
-        {
-            drawPictureEntry(state, entry, transform);
-        }
     }
     std::stable_sort(ordered.begin(), ordered.end(),
         [](const PictureEntry *left, const PictureEntry *right) {
             return left->segment->attributes.pri < right->segment->attributes.pri;
         });
-    if (reserveResidentSegmentIds(state, ordered))
+    drawNonsegmentPicture(state, transform, segmentsOnly);
+    const bool attemptResident = reserveResidentSegmentIds(state, ordered);
+    const bool usedResident = attemptResident && drawResidentSegments(state, ordered, transform);
+    if (attemptResident && !usedResident)
     {
-        if (!drawResidentSegments(state, ordered, transform))
+        if (!state.backend->clearForRegeneration())
         {
             return false;
         }
+        drawNonsegmentPicture(state, transform, segmentsOnly);
     }
-    else
+    if (!usedResident)
     {
         for (const PictureEntry *entry : ordered)
         {
