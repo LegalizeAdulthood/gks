@@ -76,11 +76,18 @@ constexpr RegisProfile vt125 = [] {
     profile.nativeCurves = true;
     return profile;
 }();
-constexpr RegisProfile vt240{gks::vt240Width, gks::vt240Height,
-    vt240Intensity, {0, 33, 67, 100}, true, InteractiveReport::KeyPrefixed};
+constexpr RegisProfile vt240 = [] {
+    RegisProfile profile{gks::vt240Width, gks::vt240Height,
+        vt240Intensity, {0, 33, 67, 100}, true, InteractiveReport::KeyPrefixed};
+    profile.nativeCurves = true;
+    profile.curvedFills = true;
+    return profile;
+}();
 
 constexpr RegisProfile vt241 = [] {
     RegisProfile profile = vt240;
+    profile.nativeCurves = false;
+    profile.curvedFills = false;
     profile.colorDefaults = gks::vt241Colors.data();
     profile.realizeColor = gks::realizeVT241Color;
     return profile;
@@ -88,6 +95,8 @@ constexpr RegisProfile vt241 = [] {
 
 constexpr RegisProfile vt330 = [] {
     RegisProfile profile = vt240;
+    profile.nativeCurves = false;
+    profile.curvedFills = false;
     profile.width = gks::vt330Width;
     profile.height = gks::vt330Height;
     profile.scanLinePitch = 1;

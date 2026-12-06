@@ -752,6 +752,38 @@ TEST_P(TestRegisGdp, retainsTheSharedRendererForAnEllipse)
 
 INSTANTIATE_TEST_SUITE_P(Vt125, TestRegisGdp, testing::Values(GWSTYPE_VT125));
 
+class TestRegisCurvedFill : public TestRegisGdp {};
+
+TEST_P(TestRegisCurvedFill, sendsACircleAsThePolygonFillCurveOption)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(2));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &start));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, output.find("W(I2)"));
+    EXPECT_NE(std::string::npos, output.find("F(C["));
+}
+
+TEST_P(TestRegisCurvedFill, fillsAnInterpolatedBoundaryWithTheSelectedColor)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(3));
+    const Gpoint knots[]{start, top, left, bottom};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gclosedcurve(4, knots));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, output.find("W(I3)"));
+    EXPECT_NE(std::string::npos, output.find("F(C(B)"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Vt240, TestRegisGdp, testing::Values(GWSTYPE_VT240));
+INSTANTIATE_TEST_SUITE_P(Vt240, TestRegisCurvedFill, testing::Values(GWSTYPE_VT240));
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)
