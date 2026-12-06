@@ -2,11 +2,8 @@
 
 #include <gks/file_output.h>
 #include <gks/png_codec.h>
-#include <gks/postscript.h>
-#include <gks/raster_picture.h>
-#include <gks/stroke_text.h>
+#include <gks/raster_workstation.h>
 
-#include <algorithm>
 #include <charconv>
 #include <new>
 #include <ostream>
@@ -57,71 +54,14 @@ std::optional<PngConnection> pngConnection(const Gconn *connection)
     return result;
 }
 
-class PngWorkstation : public gks::Workstation
+class PngWorkstation : public gks::RasterWorkstation
 {
 public:
-    PngWorkstation(gks::RasterPicture picture, std::unique_ptr<gks::FileOutput> output,
+    PngWorkstation(gks::RasterPicture raster, std::unique_ptr<gks::FileOutput> output,
         gks::FileFrameFactory nextFrame, gks::PngEncoder encoder)
-        : picture(std::move(picture)), output(std::move(output)), nextFrame(std::move(nextFrame)),
+        : RasterWorkstation(std::move(raster)), output(std::move(output)), nextFrame(std::move(nextFrame)),
           encoder(encoder)
     {
-    }
-
-    std::optional<Gipoint> rasterSize() const override { return picture.size(); }
-
-    void polyline(const std::vector<Gpoint> &points, const Gtran &transform, Gint lineType,
-        Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
-    {
-        picture.stroke(points, transform, lineType, colorIndex, widthScale, clip);
-    }
-
-    std::size_t drawDotBatch(const Gpoint *centers, std::size_t count, const Gtran &transform,
-        const Glimit *clip, Gint colorIndex) override
-    {
-        for (std::size_t index = 0; index < count; ++index)
-        {
-            picture.dot(centers[index], transform, colorIndex, clip);
-        }
-        return count;
-    }
-
-    void fillArea(const gks::FillArea &area, const Gtran &transform) override
-    {
-        picture.fill(area, transform);
-    }
-
-    void cellArray(const gks::CellArray &array, const Gtran &transform) override
-    {
-        picture.cells(array, transform);
-    }
-
-    void drawText(const gks::Text &text, const Gtran &transform) override
-    {
-        const Glimit *clip = text.clip ? &*text.clip : nullptr;
-        const bool filled = gks::usesGliFilledFont(text);
-        gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &path)
-        {
-            if (filled && path.size() >= 3)
-            {
-                picture.fill({path, text.clip, GSOLID, 1, text.colorIndex}, transform);
-            }
-            picture.stroke(path, transform, GLN_SOLID, text.colorIndex, 1, clip);
-        }, filled);
-    }
-
-    bool textExtent(const gks::Text &text, [[maybe_unused]] const Gtran &transform,
-        Gextent &extent) const override
-    {
-        extent = gks::strokeTextExtent(text, gks::usesGliFilledFont(text));
-        return true;
-    }
-
-    void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
-
-    gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
-    {
-        std::copy_n(palette.begin() + first, count, colors);
-        return gks::ColorRead::Complete;
     }
 
     bool clear([[maybe_unused]] Gclrflag flag) override
@@ -198,14 +138,11 @@ private:
         return false;
     }
 
-    gks::RasterPicture picture;
     std::unique_ptr<gks::FileOutput> output;
     gks::FileFrameFactory nextFrame;
     gks::PngEncoder encoder;
     unsigned frame = 1;
     bool failed = false;
-    std::vector<Gcobundl> palette = gks::makeWorkstationColorTable(gks::postScriptColorCount,
-        gks::postScriptColors.data(), static_cast<Gint>(gks::postScriptColors.size()));
 };
 
 std::unique_ptr<gks::Workstation> openPicture(gks::RasterPicture picture,

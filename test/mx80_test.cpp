@@ -6,8 +6,12 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <ostream>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -24,26 +28,67 @@ protected:
 
     void TearDown() override
     {
+        if (active)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
         if (opened)
         {
             EXPECT_EQ(GERROR_NONE, gclosews(wsId));
         }
         std::filesystem::remove(path);
+        std::filesystem::remove(path + ".gksm");
+        std::filesystem::remove(path + ".replay");
 
         TestGKSOpen::TearDown();
     }
 
     Gint open(const std::string &prefix = {})
     {
-        const std::string connection = prefix + path;
+        return openPath(prefix + path);
+    }
+
+    Gint openPath(const std::string &connection)
+    {
         const Gint status = gopenws(wsId, connection.c_str(), GWSTYPE_MX80);
         opened = status == GERROR_NONE;
         return status;
     }
 
+    void activate()
+    {
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        active = true;
+    }
+
+    void close()
+    {
+        if (active)
+        {
+            ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+            active = false;
+        }
+        const Gint status = gclosews(wsId);
+        opened = false;
+        ASSERT_EQ(GERROR_NONE, status);
+    }
+
+    static void line(Gpoint first, Gpoint last)
+    {
+        Gpoint points[]{first, last};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
+
+    static std::string readOutput(const std::string &name)
+    {
+        std::ifstream stream(name, std::ios::binary);
+        return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    }
+
     static constexpr Gint wsId = 17;
     std::string path;
     bool opened = false;
+    bool active = false;
 };
 
 TEST_F(TestMx80, registersAsOutputOnly)
@@ -239,6 +284,206 @@ TEST(TestMx80Page, rejectsAPagePastTheFormLimit)
     const std::optional<std::string> page = gks::encodeMx80Page(gks::Mx80Density::Normal, {1, 793}, ink);
 
     EXPECT_FALSE(page);
+}
+
+struct InkBounds
+{
+    Gint left;
+    Gint top;
+    Gint right;
+    Gint bottom;
+};
+
+void PrintTo(const InkBounds &bounds, std::ostream *output)
+{
+    *output << "left " << bounds.left << ", top " << bounds.top
+            << ", right " << bounds.right << ", bottom " << bounds.bottom;
+}
+
+struct Mx80Capture
+{
+    Gint width;
+    Gint rows;
+    std::string ink;
+
+    bool printed(Gint x, Gint y) const
+    {
+        return ink.at(static_cast<std::size_t>(y) * width + x) != '\0';
+    }
+
+    InkBounds bounds() const
+    {
+        InkBounds result{width, rows, -1, -1};
+        for (Gint y = 0; y < rows; ++y)
+        {
+            for (Gint x = 0; x < width; ++x)
+            {
+                if (printed(x, y))
+                {
+                    result.left = std::min(result.left, x);
+                    result.top = std::min(result.top, y);
+                    result.right = std::max(result.right, x);
+                    result.bottom = std::max(result.bottom, y);
+                }
+            }
+        }
+        return result;
+    }
+};
+
+std::optional<Mx80Capture> decodePage(std::string_view bytes, const BandCase &profile)
+{
+    const std::string_view setup = "\x1b" "A\x08\r";
+    if (bytes.substr(0, setup.size()) != setup)
+    {
+        return std::nullopt;
+    }
+    bytes.remove_prefix(setup.size());
+    Mx80Capture page{profile.columns, 0, {}};
+    for (;;)
+    {
+        const std::size_t width = static_cast<std::size_t>(profile.columns);
+        if (bytes.size() < width + 6 || bytes[0] != '\x1b' || bytes[1] != profile.command
+            || static_cast<unsigned char>(bytes[2]) != profile.low
+            || static_cast<unsigned char>(bytes[3]) != profile.high || bytes[width + 4] != '\r')
+        {
+            return std::nullopt;
+        }
+        for (Gint row = 0; row < 8; ++row)
+        {
+            for (std::size_t column = 0; column < width; ++column)
+            {
+                const unsigned char pins = static_cast<unsigned char>(bytes[4 + column]);
+                page.ink.push_back((pins & (0x80 >> row)) != 0);
+            }
+        }
+        page.rows += 8;
+        const char advance = bytes[width + 5];
+        bytes.remove_prefix(width + 6);
+        if (advance == '\f')
+        {
+            return bytes.empty() ? std::optional<Mx80Capture>(std::move(page)) : std::nullopt;
+        }
+        if (advance != '\n')
+        {
+            return std::nullopt;
+        }
+    }
+}
+
+class TestMx80Drawing : public TestMx80, public testing::WithParamInterface<BandCase>
+{
+protected:
+    void openPrinter()
+    {
+        ASSERT_EQ(GERROR_NONE, open(GetParam().density == gks::Mx80Density::Double
+            ? "density=double:" : "density=normal:"));
+        activate();
+    }
+
+    std::optional<Mx80Capture> capture() const
+    {
+        return decodePage(readOutput(path), GetParam());
+    }
+};
+
+TEST_P(TestMx80Drawing, drawsCirclesAtThePhysicalAspectRatio)
+{
+    openPrinter();
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Gpoint circle[]{{0.5f, 0.5f}, {0.75f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, ggdp(2, circle, GGDP_CIRCLE, nullptr));
+    close();
+
+    const std::optional<Mx80Capture> page = capture();
+    ASSERT_TRUE(page);
+    const InkBounds bounds = page->bounds();
+    SCOPED_TRACE(testing::PrintToString(bounds));
+    ASSERT_GE(bounds.bottom, bounds.top);
+    ASSERT_GE(bounds.right, bounds.left);
+    const gks::Mx80Profile profile = gks::mx80Profile(GetParam().density);
+    const double width = (bounds.right - bounds.left + 1.0) / profile.horizontalDpi;
+    const double height = (bounds.bottom - bounds.top + 1.0) / profile.verticalDpi;
+    EXPECT_NEAR(4.0, width, 0.05);
+    EXPECT_NEAR(width, height, 0.05);
+}
+
+TEST_P(TestMx80Drawing, clipsMarksToThePage)
+{
+    openPrinter();
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(64));
+
+    line({0, 0}, {1, 0});
+    close();
+
+    const std::optional<Mx80Capture> page = capture();
+    ASSERT_TRUE(page);
+    EXPECT_EQ(GetParam().columns, page->width);
+    EXPECT_EQ(792, page->rows);
+    EXPECT_TRUE(page->printed(page->width / 2, page->rows - 1));
+}
+
+TEST_P(TestMx80Drawing, convertsOnlyDarkColorsToInk)
+{
+    openPrinter();
+    Gcobundl light{0.9f, 0.9f, 0.9f};
+    Gcobundl dark{0.1f, 0.1f, 0.1f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &light));
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &dark));
+    Grect area{{0, 1}, {1, 0}};
+    Gidim size{2, 1};
+    Gint colors[]{2, 3};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&area, &size, colors));
+    close();
+
+    const std::optional<Mx80Capture> page = capture();
+    ASSERT_TRUE(page);
+    EXPECT_FALSE(page->printed(page->width / 4, 500));
+    EXPECT_TRUE(page->printed(3 * page->width / 4, 500));
+}
+
+INSTANTIATE_TEST_SUITE_P(PrintDensity, TestMx80Drawing, testing::Values(
+    normalBand, doubleBand),
+    [](const testing::TestParamInfo<BandCase> &info) { return info.param.name; });
+
+TEST_F(TestMx80, matchesDirectAndReplayedPages)
+{
+    const std::string metafile = path + ".gksm";
+    const std::string replay = path + ".replay";
+    ASSERT_EQ(GERROR_NONE, open());
+    activate();
+    constexpr Gint recorder = 2;
+    ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_OUTPUT));
+    ASSERT_EQ(GERROR_NONE, gactivatews(recorder));
+    line({0.1f, 0.1f}, {0.9f, 0.85f});
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(recorder));
+    ASSERT_EQ(GERROR_NONE, gclosews(recorder));
+    close();
+    ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_INPUT));
+    ASSERT_EQ(GERROR_NONE, openPath(replay));
+    activate();
+
+    Ggksmit item{};
+    ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
+    while (item.type != 0)
+    {
+        std::vector<Gchar> record(item.length);
+        ASSERT_EQ(GERROR_NONE, greadgksm(recorder, item.length, record.data()));
+        ASSERT_EQ(GERROR_NONE, ginterpret(&item, record.data()));
+        ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
+    }
+    close();
+    ASSERT_EQ(GERROR_NONE, gclosews(recorder));
+
+    const std::string direct = readOutput(path);
+    const std::string played = readOutput(replay);
+    ASSERT_FALSE(direct.empty());
+    ASSERT_EQ(direct.size(), played.size());
+    const std::pair<std::string::const_iterator, std::string::const_iterator> different =
+        std::mismatch(direct.begin(), direct.end(), played.begin());
+    EXPECT_EQ(direct.size(), static_cast<std::size_t>(different.first - direct.begin()));
 }
 
 TEST_F(TestMx80, rejectsAnUnsupportedDensity)

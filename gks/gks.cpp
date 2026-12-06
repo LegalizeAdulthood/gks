@@ -819,11 +819,12 @@ WorkstationType pngWorkstationType()
 WorkstationType mx80WorkstationType()
 {
     const Gipoint drawing = gks::mx80DrawingRaster;
-    WorkstationType type = polylineWorkstation(GWSTYPE_MX80, drawing.x, drawing.y, gks::openMx80);
+    WorkstationType type = postScriptWorkstationType(GWSTYPE_MX80, gks::openMx80);
+    type.defaultViewport = {0, drawing.x - 1.0f, 0, drawing.y - 1.0f};
     type.description.displaySpaceSize = {GDC_METERS, gks::mx80PageMeters,
         gks::mx80Profile(gks::Mx80Density::Normal).dots};
-    type.category = GOUTPUT;
-    type.inputDevices = {};
+    type.description.colorFacilities.coavail = GMONOCHROME;
+    type.classification = GRASTER;
     return type;
 }
 

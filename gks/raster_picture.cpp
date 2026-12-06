@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 
 gks::RasterPicture::RasterPicture(Gipoint size)
     : dimensions(size), pixels(static_cast<std::size_t>(size.x) * size.y)
@@ -147,6 +148,66 @@ void gks::RasterPicture::cells(const CellArray &array, const Gtran &transform)
 {
     forEachRasterCell(array, transform, dimensions,
         [this](const CellPixelRect &cell, Gint color) { paint(cell, color); });
+}
+
+Gcobundl gks::realizeRasterMonochrome(const Gcobundl &color)
+{
+    const Gfloat value = fileColor(color, true).red < 0.5f ? 0.0f : 1.0f;
+    return {value, value, value};
+}
+
+namespace
+{
+struct SampleRange
+{
+    Gint first;
+    Gint last;
+};
+
+SampleRange sourceSamples(Gint position, Gint sourceSize, Gint targetSize)
+{
+    const Gint first = static_cast<Gint>(static_cast<std::int64_t>(position) * sourceSize / targetSize);
+    const Gint next = static_cast<Gint>(static_cast<std::int64_t>(position + 1) * sourceSize / targetSize);
+    return {first, std::max(first + 1, next)};
+}
+}
+
+std::string gks::RasterPicture::monochromeSamples(Gipoint output,
+    const std::vector<Gcobundl> &palette) const
+{
+    if (!supportsSize(output))
+    {
+        return {};
+    }
+
+    std::vector<bool> ink;
+    ink.reserve(palette.size());
+    for (const Gcobundl &color : palette)
+    {
+        ink.push_back(realizeRasterMonochrome(color).red == 0);
+    }
+
+    std::string samples(static_cast<std::size_t>(output.x) * output.y, '\0');
+    for (Gint y = 0; y < output.y; ++y)
+    {
+        const SampleRange rows = sourceSamples(y, dimensions.y, output.y);
+        for (Gint x = 0; x < output.x; ++x)
+        {
+            const SampleRange columns = sourceSamples(x, dimensions.x, output.x);
+            for (Gint row = rows.first; row < rows.last; ++row)
+            {
+                const std::size_t offset = static_cast<std::size_t>(row) * dimensions.x;
+                if (std::any_of(pixels.begin() + offset + columns.first,
+                    pixels.begin() + offset + columns.last,
+                    [&ink](Gint index) { return ink[index]; }))
+                {
+                    samples[static_cast<std::size_t>(y) * output.x + x] = '\1';
+                    break;
+                }
+            }
+        }
+    }
+    return samples;
 }
 
 std::string gks::RasterPicture::rgbSamples(const std::vector<Gcobundl> &palette) const

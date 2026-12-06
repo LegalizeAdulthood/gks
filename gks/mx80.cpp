@@ -1,28 +1,60 @@
 #include <gks/mx80.h>
 
+#include <gks/raster_workstation.h>
+
 #include <algorithm>
+#include <new>
 #include <utility>
 
 namespace
 {
-class Mx80Workstation : public gks::Workstation
+class Mx80Workstation : public gks::RasterWorkstation
 {
 public:
-    explicit Mx80Workstation(std::unique_ptr<gks::TerminalByteSink> sink)
-        : sink(std::move(sink))
+    Mx80Workstation(gks::RasterPicture raster, std::unique_ptr<gks::TerminalByteSink> sink,
+        gks::Mx80Density density)
+        : RasterWorkstation(std::move(raster)), sink(std::move(sink)), density(density)
     {
     }
 
-    std::optional<Gipoint> rasterSize() const override { return gks::mx80DrawingRaster; }
-
-    bool close() override
+    gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
     {
-        sink.reset();
+        std::transform(palette.begin() + first, palette.begin() + first + count, colors,
+            gks::realizeRasterMonochrome);
+        return gks::ColorRead::Complete;
+    }
+
+    bool clearForRegeneration() override
+    {
+        picture.clear();
         return true;
     }
 
+    bool close() override
+    {
+        const bool written = picture.empty() || writePage();
+        sink.reset();
+        return written;
+    }
+
 private:
+    bool writePage()
+    {
+        try
+        {
+            const Gipoint size = gks::mx80Profile(density).dots;
+            const std::optional<std::string> page =
+                gks::encodeMx80Page(density, size, picture.monochromeSamples(size, palette));
+            return page && gks::writeTerminalBytes(*sink, *page);
+        }
+        catch (const std::bad_alloc &)
+        {
+            return false;
+        }
+    }
+
     std::unique_ptr<gks::TerminalByteSink> sink;
+    gks::Mx80Density density;
 };
 }
 
@@ -126,7 +158,16 @@ std::unique_ptr<gks::Workstation> gks::openMx80(const Gconn *connection)
     {
         return {};
     }
-    const std::string transport(printer->transport);
-    std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(transport.c_str());
-    return sink ? std::make_unique<Mx80Workstation>(std::move(sink)) : nullptr;
+    try
+    {
+        RasterPicture raster(mx80DrawingRaster);
+        const std::string transport(printer->transport);
+        std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(transport.c_str());
+        return sink ? std::make_unique<Mx80Workstation>(std::move(raster), std::move(sink),
+            printer->density) : nullptr;
+    }
+    catch (const std::bad_alloc &)
+    {
+        return {};
+    }
 }

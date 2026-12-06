@@ -7,6 +7,8 @@
 
 namespace gks
 {
+Gcobundl realizeRasterMonochrome(const Gcobundl &color);
+
 class RasterPicture
 {
 public:
@@ -23,6 +25,7 @@ public:
     void fill(const FillArea &area, const Gtran &transform);
     void cells(const CellArray &array, const Gtran &transform);
     std::string rgbSamples(const std::vector<Gcobundl> &palette) const;
+    std::string monochromeSamples(Gipoint output, const std::vector<Gcobundl> &palette) const;
 
 private:
     void solid(const FillArea &area, const Gtran &transform, const Glimit *clip);
