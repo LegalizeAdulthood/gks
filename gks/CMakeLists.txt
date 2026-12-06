@@ -34,6 +34,8 @@ add_library(gks
     png_codec.cpp
     png_workstation.cpp
     raster_picture.cpp
+    mx80.cpp
+    private/gks/mx80.h
     private/gks/raster_picture.h
     private/gks/png_codec.h
     private/gks/png_workstation.h

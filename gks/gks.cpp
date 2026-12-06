@@ -14,6 +14,7 @@
 #include <gks/postscript.h>
 #include <gks/pdf.h>
 #include <gks/svg.h>
+#include <gks/mx80.h>
 #include <gks/png_workstation.h>
 #include <gks/wy370_palette.h>
 #include <gks/aed512.h>
@@ -815,6 +816,17 @@ WorkstationType pngWorkstationType()
 }
 #endif
 
+WorkstationType mx80WorkstationType()
+{
+    const Gipoint drawing = gks::mx80DrawingRaster;
+    WorkstationType type = polylineWorkstation(GWSTYPE_MX80, drawing.x, drawing.y, gks::openMx80);
+    type.description.displaySpaceSize = {GDC_METERS, gks::mx80PageMeters,
+        gks::mx80Profile(gks::Mx80Density::Normal).dots};
+    type.category = GOUTPUT;
+    type.inputDevices = {};
+    return type;
+}
+
 #ifdef GKS_HAVE_WIN32
 WorkstationType wmfWorkstationType()
 {
@@ -1034,6 +1046,7 @@ static const WorkstationType g_workstationTypes[] =
 #ifdef GKS_HAVE_SVG_PNG
     pngWorkstationType(),
 #endif
+    mx80WorkstationType(),
     hpVectorWorkstationType(GWSTYPE_HP1350A, gks::hp1350aRaster, gks::openHp1350a),
     hpVectorWorkstationType(GWSTYPE_HP1351A, gks::hp1351aRaster, gks::openHp1351a),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,

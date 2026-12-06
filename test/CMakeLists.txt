@@ -21,6 +21,7 @@ add_executable(test-gks
     pdf_test.cpp
     svg_test.cpp
     png_test.cpp
+    mx80_test.cpp
     wmf_test.cpp
     postscript_test_output.h
     calcomp81_test.cpp
