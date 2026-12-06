@@ -540,6 +540,11 @@ WorkstationType direct2dWorkstationType()
         {gks::direct2dColorCount, GCOLOR,
             static_cast<Gint>(gks::direct2dColors.size())}, gks::direct2dColors.data());
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
+    static Gint hatches[]{-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11};
+    describeFill(type, {4, interiors, {11, hatches}, 5});
+    type.predefinedPatterns = 1;
+    type.predefinedPattern = gks::postScriptPredefinedPattern;
     type.description.lineFacilities.widths = gks::direct2dMaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::direct2dMaxLineWidth);
     type.category = GOUTPUT;

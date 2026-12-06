@@ -1,5 +1,8 @@
 #include <gks/direct2d_workstation.h>
+#include <gks/gdp.h>
 #include <gks/marker.h>
+#include <gks/postscript.h>
+#include <gks/raster_pattern.h>
 
 #include <wincodec.h>
 
@@ -233,6 +236,58 @@ public:
         return true;
     }
 
+    bool drawGdp(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::GdpStroke &stroke, const Glimit *clip) override
+    {
+        return paintCurve(curve, transform, stroke, clip, false);
+    }
+
+    bool fillGdp(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::FillArea &area) override
+    {
+        return (area.interior == GSOLID || area.interior == GHOLLOW)
+            && paintCurve(curve, transform, {GLN_SOLID, area.colorIndex, 1},
+                area.clip ? &*area.clip : nullptr, area.interior == GSOLID);
+    }
+
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        if (area.points.size() < 3)
+        {
+            return;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(transform, clip, scale, size.x, size.y);
+        if (!visible(bounds) || !beginDrawing() || !selectBrush(area.colorIndex))
+        {
+            return;
+        }
+        const TargetClip region(*target(), bounds);
+        switch (area.interior)
+        {
+        case GHATCH:
+            gks::forEachGliHatchSpan(area.points, transform.w, clip, area.styleIndex,
+                [&](const std::vector<Gpoint> &span)
+                {
+                    target()->DrawLine(map(span.front(), transform, scale),
+                        map(span.back(), transform, scale), solidBrush.get());
+                });
+            return;
+        case GPATTERN:
+            drawPattern(area, transform, scale, bounds);
+            return;
+        default:
+            break;
+        }
+        const bool filled = area.interior == GSOLID;
+        const ComPtr<ID2D1PathGeometry> path = makePolyline(area.points, transform, scale, true, filled);
+        if (path)
+        {
+            paintGeometry(*path, {GLN_SOLID, area.colorIndex, 1}, filled);
+        }
+    }
+
     bool clear([[maybe_unused]] Gclrflag flag) override
     {
         if (!beginDrawing())
@@ -308,7 +363,8 @@ private:
         {
             const std::initializer_list<Gint> pattern = gks::lineDashPattern(lineType);
             std::array<float, 4> dashes{};
-            std::copy(pattern.begin(), pattern.end(), dashes.begin());
+            std::transform(pattern.begin(), pattern.end(), dashes.begin(),
+                [](Gint length) { return static_cast<float>(length); });
             ID2D1StrokeStyle *created = nullptr;
             const HRESULT status = factory->CreateStrokeStyle(D2D1::StrokeStyleProperties(
                 D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
@@ -363,7 +419,7 @@ private:
     }
 
     ComPtr<ID2D1PathGeometry> makePolyline(const std::vector<Gpoint> &points,
-        const Gtran &transform, Gfloat scale) const
+        const Gtran &transform, Gfloat scale, bool closed = false, bool filled = false) const
     {
         return makePath([&](ID2D1GeometrySink &sink)
         {
@@ -372,7 +428,7 @@ private:
             {
                 return false;
             }
-            sink.BeginFigure(first, D2D1_FIGURE_BEGIN_HOLLOW);
+            sink.BeginFigure(first, filled ? D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN_HOLLOW);
             for (std::size_t index = 1; index < points.size(); ++index)
             {
                 const D2D1_POINT_2F point = map(points[index], transform, scale);
@@ -382,9 +438,146 @@ private:
                 }
                 sink.AddLine(point);
             }
-            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            sink.EndFigure(closed ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
             return true;
         });
+    }
+
+    void paintGeometry(ID2D1Geometry &geometry, const gks::GdpStroke &stroke, bool filled)
+    {
+        if (filled)
+        {
+            target()->FillGeometry(&geometry, solidBrush.get());
+        }
+        else
+        {
+            target()->DrawGeometry(&geometry, solidBrush.get(), nativeWidth(stroke.width),
+                strokeStyle(stroke.type));
+        }
+    }
+
+    bool paintCurve(const gks::GdpPath &curve, const Gtran &transform, const gks::GdpStroke &stroke,
+        const Glimit *clip, bool filled)
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(transform, clip, scale, size.x, size.y);
+        if (!visible(bounds))
+        {
+            return true;
+        }
+        const ComPtr<ID2D1PathGeometry> path = makeCurve(curve, transform, scale, filled);
+        if (!path || !beginDrawing() || !selectBrush(stroke.color))
+        {
+            return false;
+        }
+        const TargetClip region(*target(), bounds);
+        paintGeometry(*path, stroke, filled);
+        return true;
+    }
+
+    ComPtr<ID2D1PathGeometry> makeCurve(const gks::GdpPath &curve, const Gtran &transform,
+        Gfloat scale, bool filled) const
+    {
+        if (!gks::finiteGdp(curve))
+        {
+            return {};
+        }
+        const bool closed = curve.identifier != GGDP_ARC && curve.identifier != GGDP_OPEN_CURVE;
+        const bool sector = curve.identifier == GGDP_SECTOR;
+        const std::optional<gks::AxisAlignedGdp> ellipse = gks::axisAlignedGdp(curve);
+        if (!ellipse && curve.cubics.empty())
+        {
+            return {};
+        }
+        return makePath([&](ID2D1GeometrySink &sink)
+        {
+            const Gpoint first = curve.cubics.empty() ? curve.start : curve.cubics.front().front();
+            const D2D1_POINT_2F start = map(first, transform, scale);
+            const D2D1_POINT_2F origin = map(curve.center, transform, scale);
+            if (!finite(start) || (sector && !finite(origin)))
+            {
+                return false;
+            }
+            sink.BeginFigure(sector ? origin : start,
+                filled ? D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN_HOLLOW);
+            if (sector)
+            {
+                sink.AddLine(start);
+            }
+            const bool valid = ellipse ? addArcs(sink, curve, *ellipse, transform, scale)
+                : addCubics(sink, curve, transform, scale);
+            sink.EndFigure(closed ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
+            return valid;
+        });
+    }
+
+    bool addArcs(ID2D1GeometrySink &sink, const gks::GdpPath &curve,
+        const gks::AxisAlignedGdp &ellipse, const Gtran &transform, Gfloat scale) const
+    {
+        const D2D1_SIZE_F radii = D2D1::SizeF(static_cast<float>(ellipse.radiusX * scale),
+            static_cast<float>(ellipse.radiusY * scale));
+        const double angle = ellipse.start + ellipse.sweep / 2;
+        const Gpoint halfway{static_cast<Gfloat>(curve.center.x + ellipse.radiusX * std::cos(angle)),
+            static_cast<Gfloat>(curve.center.y + ellipse.radiusY * std::sin(angle))};
+        const D2D1_POINT_2F middle = map(halfway, transform, scale);
+        const D2D1_POINT_2F end = map(curve.end, transform, scale);
+        if (!finite(middle) || !finite(end) || !std::isfinite(radii.width)
+            || !std::isfinite(radii.height))
+        {
+            return false;
+        }
+        const D2D1_SWEEP_DIRECTION direction = ellipse.sweep > 0
+            ? D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE : D2D1_SWEEP_DIRECTION_CLOCKWISE;
+        sink.AddArc(D2D1::ArcSegment(middle, radii, 0, direction, D2D1_ARC_SIZE_SMALL));
+        sink.AddArc(D2D1::ArcSegment(end, radii, 0, direction, D2D1_ARC_SIZE_SMALL));
+        return true;
+    }
+
+    bool addCubics(ID2D1GeometrySink &sink, const gks::GdpPath &curve,
+        const Gtran &transform, Gfloat scale) const
+    {
+        for (const std::array<Gpoint, 4> &cubic : curve.cubics)
+        {
+            const D2D1_BEZIER_SEGMENT segment = D2D1::BezierSegment(
+                map(cubic[1], transform, scale), map(cubic[2], transform, scale),
+                map(cubic[3], transform, scale));
+            if (!finite(segment.point1) || !finite(segment.point2) || !finite(segment.point3))
+            {
+                return false;
+            }
+            sink.AddBezier(segment);
+        }
+        return true;
+    }
+
+    void drawPattern(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
+        const gks::MarkerPixelClip &bounds)
+    {
+        const gks::IndexedPattern predefined = area.indexedPattern ? gks::IndexedPattern{}
+            : gks::indexedRasterTile(area.styleIndex, gks::postScriptPredefinedPattern);
+        const gks::IndexedPattern &tile = area.indexedPattern ? *area.indexedPattern : predefined;
+        if (!gks::drawAffinePattern(area, tile, transform, scale, size.y - 1, bounds,
+            [&](int x, int y, int length, Gint color)
+            {
+                fillPixels(x, y, x + length, y + 1,
+                    area.indexedPattern || color == 0 ? color : area.colorIndex);
+            }))
+        {
+            const ComPtr<ID2D1PathGeometry> path = makePolyline(area.points, transform, scale, true, true);
+            if (path)
+            {
+                target()->FillGeometry(path.get(), solidBrush.get());
+            }
+        }
+    }
+
+    void fillPixels(int left, int top, int right, int bottom, Gint color)
+    {
+        if (selectBrush(color))
+        {
+            target()->FillRectangle(D2D1::RectF(static_cast<float>(left), static_cast<float>(top),
+                static_cast<float>(right), static_cast<float>(bottom)), solidBrush.get());
+        }
     }
 
     static D2D1_RENDER_TARGET_PROPERTIES targetProperties(D2D1_RENDER_TARGET_TYPE type)
