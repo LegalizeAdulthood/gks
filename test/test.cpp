@@ -5590,7 +5590,7 @@ TEST_F(TestResidentSegments, definesAndPresentsSegmentOnCapableWorkstation)
     const Gint status = gredrawsegws(secondId);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((std::vector<std::string>{"begin 9", "polyline", "end"}), second->segmentOutput);
+    EXPECT_EQ((std::vector<std::string>{"begin 1", "polyline", "end"}), second->segmentOutput);
 }
 
 TEST_F(TestResidentSegments, replaysOnWorkstationWithoutResidentSegments)

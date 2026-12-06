@@ -75,6 +75,12 @@ class RequestInput;
 
 enum class ColorRead { Unavailable, Complete, Failed };
 
+struct ResidentSegmentIdRange
+{
+    Gint first;
+    Gint last;
+};
+
 class Workstation
 {
 public:
@@ -128,6 +134,8 @@ public:
         [[maybe_unused]] Gipoint dimensions, [[maybe_unused]] Gint *colors,
         [[maybe_unused]] std::size_t stride) const { return false; }
     virtual bool supportsResidentSegments() const { return false; }
+    virtual ResidentSegmentIdRange residentSegmentIdRange() const { return {1, 32767}; }
+    // The segment name in attributes is a workstation-local ID.
     virtual bool beginResidentSegment([[maybe_unused]] const Gsegattr &attributes) { return false; }
     virtual bool endResidentSegment() { return false; }
     virtual void setViewport([[maybe_unused]] const Glimit &viewport) {}

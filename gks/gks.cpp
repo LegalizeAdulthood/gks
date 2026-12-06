@@ -57,6 +57,7 @@
 #include <array>
 #include <cmath>
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <limits>
@@ -1182,6 +1183,59 @@ struct LogicalInput
     std::optional<gks::StringMeasure> currentString;
 };
 
+class ResidentSegmentIds
+{
+public:
+    bool reserve(Gint name, gks::ResidentSegmentIdRange range)
+    {
+        if (ids.find(name) != ids.end())
+        {
+            return true;
+        }
+        if (!released.empty())
+        {
+            ids.emplace(name, released.back());
+            released.pop_back();
+            return true;
+        }
+        next = std::max(next, static_cast<std::int64_t>(range.first));
+        if (next > range.last)
+        {
+            return false;
+        }
+        ids.emplace(name, static_cast<Gint>(next));
+        ++next;
+        return true;
+    }
+
+    Gint at(Gint name) const { return ids.at(name); }
+
+    void rename(Gint oldName, Gint newName)
+    {
+        std::map<Gint, Gint>::node_type entry = ids.extract(oldName);
+        if (entry)
+        {
+            entry.key() = newName;
+            ids.insert(std::move(entry));
+        }
+    }
+
+    void release(Gint name)
+    {
+        const std::map<Gint, Gint>::iterator entry = ids.find(name);
+        if (entry != ids.end())
+        {
+            released.push_back(entry->second);
+            ids.erase(entry);
+        }
+    }
+
+private:
+    std::map<Gint, Gint> ids;
+    std::vector<Gint> released;
+    std::int64_t next = 0;
+};
+
 struct GWSState
 {
     Gint id;
@@ -1202,6 +1256,7 @@ struct GWSState
     Gwsti transform;
     std::unique_ptr<gks::Workstation> backend;
     std::vector<PictureEntry> primitives;
+    ResidentSegmentIds residentSegmentIds;
     Glimit deviceViewport{};
     bool useDefaultViewport = true;
     bool redrawNeeded = false;
@@ -3521,6 +3576,7 @@ Gint gclearws(Gint wsId, Gclrflag flag)
         return GERROR_IO_ERROR_WHILE_WRITING_WS;
     }
     state->primitives.clear();
+    state->residentSegmentIds = {};
     state->pendingUnretainedOutput = false;
     state->presentedUnretainedOutput = false;
     removeWorkstationSegments(wsId);
@@ -3646,6 +3702,26 @@ void drawRetainedPrimitive(gks::Workstation &backend, const RetainedPrimitive &p
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform);
 void drawSegmentHighlights(GWSState &state, const Gtran &transform);
 
+bool reserveResidentSegmentIds(GWSState &state, const std::vector<const PictureEntry *> &ordered)
+{
+    if (!state.backend->supportsResidentSegments())
+    {
+        return false;
+    }
+    const gks::ResidentSegmentIdRange range = state.backend->residentSegmentIdRange();
+    ResidentSegmentIds reservation = state.residentSegmentIds;
+    for (const PictureEntry *entry : ordered)
+    {
+        const Gsegattr &attributes = entry->segment->attributes;
+        if (attributes.vis == GVISIBLE && !reservation.reserve(attributes.seg, range))
+        {
+            return false;
+        }
+    }
+    state.residentSegmentIds = std::move(reservation);
+    return true;
+}
+
 bool drawResidentSegments(GWSState &state, const std::vector<const PictureEntry *> &ordered,
     const Gtran &transform)
 {
@@ -3659,8 +3735,10 @@ bool drawResidentSegments(GWSState &state, const std::vector<const PictureEntry 
         }
         if (segment != active)
         {
+            Gsegattr native = segment->attributes;
+            native.seg = state.residentSegmentIds.at(native.seg);
             if ((active && !state.backend->endResidentSegment())
-                || !state.backend->beginResidentSegment(segment->attributes))
+                || !state.backend->beginResidentSegment(native))
             {
                 return false;
             }
@@ -3725,7 +3803,7 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
         [](const PictureEntry *left, const PictureEntry *right) {
             return left->segment->attributes.pri < right->segment->attributes.pri;
         });
-    if (state.backend->supportsResidentSegments())
+    if (reserveResidentSegmentIds(state, ordered))
     {
         if (!drawResidentSegments(state, ordered, transform))
         {
@@ -3950,6 +4028,7 @@ static bool removeSegmentEntries(GWSState &state, const Segment &segment)
         return false;
     }
     state.primitives.erase(removed, state.primitives.end());
+    state.residentSegmentIds.release(segment.attributes.seg);
     state.redrawNeeded = true;
     return true;
 }
@@ -3975,6 +4054,10 @@ Gint grenameseg(Gint oldName, Gint newName)
     }
     std::map<Gint, std::shared_ptr<Segment>>::node_type entry = g_segments.extract(oldName);
     recordSegment(*entry.mapped(), gks::MetafileItem::RenameSegment, oldName, newName);
+    for (Gint wsId : entry.mapped()->workstations)
+    {
+        findWorkstation(wsId)->residentSegmentIds.rename(oldName, newName);
+    }
     entry.key() = newName;
     entry.mapped()->attributes.seg = newName;
     g_segments.insert(std::move(entry));
