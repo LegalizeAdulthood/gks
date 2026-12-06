@@ -1,4 +1,5 @@
 #include <gks/direct2d_workstation.h>
+#include <gks/display_redraw.h>
 #include <gks/gdp.h>
 #include <gks/marker.h>
 #include <gks/postscript.h>
@@ -151,6 +152,28 @@ public:
     }
 
     std::optional<Gipoint> rasterSize() const override { return size; }
+
+    Gwin32window handles() const { return {window}; }
+
+    void setDisplayScale(double scale) { input.setScale(scale); }
+
+    bool setRedraw(Gint wsId, const Gdisplayredraw &registration)
+    {
+        if (!window)
+        {
+            return false;
+        }
+        redraw.set(wsId, registration);
+        return true;
+    }
+
+    void notifyRegeneration() const
+    {
+        if (window)
+        {
+            redraw.notify(*this, GREDRAW_REGENERATION);
+        }
+    }
 
     bool supportsInteractiveInput() const override { return window != nullptr; }
 
@@ -427,7 +450,7 @@ public:
         {
             if (changed)
             {
-                InvalidateRect(window, nullptr, FALSE);
+                paintQueuedByGks = InvalidateRect(window, nullptr, FALSE) != FALSE;
             }
             input.dispatchPending();
             if (window)
@@ -934,6 +957,9 @@ private:
         DWRITE_LINE_METRICS line{};
         UINT32 lines = 0;
         if (FAILED(status) || FAILED(result.layout->GetMetrics(&result.metrics))
+            || FAILED(result.layout->SetMaxWidth(result.metrics.widthIncludingTrailingWhitespace))
+            || FAILED(result.layout->SetMaxHeight(result.metrics.height))
+            || FAILED(result.layout->GetMetrics(&result.metrics))
             || FAILED(result.layout->GetOverhangMetrics(&result.ink))
             || FAILED(result.layout->GetLineMetrics(&line, 1, &lines)) || lines != 1)
         {
@@ -1159,6 +1185,7 @@ private:
 
     void paint(HWND handle)
     {
+        const bool presentation = std::exchange(paintQueuedByGks, false);
         PAINTSTRUCT state{};
         BeginPaint(handle, &state);
         if (display && finishDrawing())
@@ -1186,6 +1213,10 @@ private:
             }
         }
         EndPaint(handle, &state);
+        if (!presentation && SUCCEEDED(drawStatus))
+        {
+            redraw.notify(*this, GREDRAW_EXPOSURE);
+        }
     }
 
     static LRESULT CALLBACK windowProc(HWND handle, UINT message, WPARAM wParam, LPARAM lParam)
@@ -1237,6 +1268,8 @@ private:
     gks::Win32Input input{window};
     ComPtr<ID2D1SolidColorBrush> echoBrush;
     std::uint32_t echoColor = 0;
+    bool paintQueuedByGks = false;
+    gks::DisplayRedrawNotifier redraw;
     gks::Direct2dTargetGate gate;
     void *gateContext;
     mutable HRESULT drawStatus = S_OK;
@@ -1265,6 +1298,34 @@ std::unique_ptr<gks::Workstation> gks::openDirect2dWithGateForTest(const Gconn *
 std::unique_ptr<gks::Workstation> gks::openDirect2d(const Gconn *connection)
 {
     return openDirect2dWithGateForTest(connection, nullptr, nullptr);
+}
+
+Gwin32window gks::direct2dWindow(const Workstation &workstation)
+{
+    const Direct2dWorkstation *target = dynamic_cast<const Direct2dWorkstation *>(&workstation);
+    return target ? target->handles() : Gwin32window{};
+}
+
+bool gks::setDirect2dRedraw(Workstation &workstation, Gint wsId, const Gdisplayredraw &registration)
+{
+    Direct2dWorkstation *target = dynamic_cast<Direct2dWorkstation *>(&workstation);
+    return target && target->setRedraw(wsId, registration);
+}
+
+void gks::setDirect2dDisplayScale(Workstation &workstation, double scale)
+{
+    if (Direct2dWorkstation *target = dynamic_cast<Direct2dWorkstation *>(&workstation))
+    {
+        target->setDisplayScale(scale);
+    }
+}
+
+void gks::notifyDirect2dRegeneration(const Workstation &workstation)
+{
+    if (const Direct2dWorkstation *target = dynamic_cast<const Direct2dWorkstation *>(&workstation))
+    {
+        target->notifyRegeneration();
+    }
 }
 
 bool gks::direct2dNeedsRecovery(const Workstation &workstation)

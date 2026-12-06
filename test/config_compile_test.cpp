@@ -21,7 +21,11 @@
 #error The X11 inquiry must only be declared when X11 is enabled
 #endif
 
-#if defined(GKS_WIN32) != defined(GKS_WIN32_H)
+#if defined(GKS_HAVE_DIRECT2D) != defined(GKS_DIRECT2D)
+#error GKS_DIRECT2D must match the configured Direct2D backend
+#endif
+
+#if (defined(GKS_WIN32) || defined(GKS_DIRECT2D)) != defined(GKS_WIN32_H)
 #error The umbrella header must include gks/win32.h when enabled
 #endif
 
@@ -29,6 +33,6 @@
 #error GDI drawing must only be declared when Win32 is enabled
 #endif
 
-#if defined(GKS_WIN32) != defined(GESC_WIN32_INQUIRE_WINDOW)
+#if (defined(GKS_WIN32) || defined(GKS_DIRECT2D)) != defined(GESC_WIN32_INQUIRE_WINDOW)
 #error The Win32 inquiry must only be declared when Win32 is enabled
 #endif

@@ -68,7 +68,7 @@ endif()
 target_link_libraries(test-gks PRIVATE cgm::cgm)
 
 if(GKS_ENABLE_DIRECT2D)
-    set_property(SOURCE test.cpp APPEND PROPERTY COMPILE_DEFINITIONS GKS_HAVE_DIRECT2D)
+    set_property(SOURCE test.cpp config_compile_test.cpp APPEND PROPERTY COMPILE_DEFINITIONS GKS_HAVE_DIRECT2D)
     target_sources(test-gks PRIVATE direct2d_test.cpp)
 endif()
 

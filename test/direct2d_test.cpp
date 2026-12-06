@@ -245,6 +245,7 @@ TEST_F(TestDirect2dDrawing, keepsNativeTextInsideItsMeasuredExtent)
 
     ASSERT_TRUE(measured);
     EXPECT_GT(extent.concat.x, text.anchor.x + 20);
+    EXPECT_NE(gks::strokeTextExtent(text).concat.x, extent.concat.x);
     bool marked = false;
     for (Gint y = 0; y < 64; ++y)
     {
@@ -728,5 +729,97 @@ TEST_F(TestDirect2dInput, dispatchesOneTriggerToAllSixEventDevices)
     std::sort(classes.begin(), classes.end());
     EXPECT_EQ((std::vector<Giclass>{GLOCATOR, GISTROKE, GVALUATOR, GCHOICE, GPICK, GISTRING}),
         classes);
+}
+
+TEST_F(TestDirect2dInput, exposesItsBorrowedWindowHandle)
+{
+    Gescin input{};
+    input.workstation = {wsId, nullptr, 0};
+    Gwin32window native{};
+    Gescout output{};
+    output.extension = &native;
+    Gint written = 0;
+
+    const Gint status = gescape(GESC_WIN32_INQUIRE_WINDOW, &input, sizeof(native), &output, &written);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(window, native.window);
+    EXPECT_EQ(sizeof(native), written);
+}
+
+TEST_F(TestDirect2dInput, scalesLocatorMessagesToTheLogicalDisplay)
+{
+    const Gdisplayextent extent{100, 100};
+    Gescin input{};
+    input.workstation = {wsId, &extent, sizeof(extent)};
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_DISPLAY_SET_LOGICAL_EXTENT, &input, 0, nullptr, nullptr));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    RECT bounds{};
+    ASSERT_TRUE(GetClientRect(window, &bounds));
+    ASSERT_TRUE(PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(120, bounds.bottom - 121)));
+    Gloc position{};
+
+    const Gint status = gsampleloc(wsId, 1, &position);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const double expected = 120.0 / (std::min(bounds.right, bounds.bottom) - 1);
+    EXPECT_NEAR(expected, position.position.x, 0.001);
+    EXPECT_NEAR(expected, position.position.y, 0.001);
+}
+
+TEST_F(TestDirect2dInput, notifiesAfterReplayingThePicture)
+{
+    Gredrawreason reason = -1;
+    const Gdisplayredraw handler{
+        [](Gint station, Gredrawreason reported, void *context)
+        {
+            EXPECT_EQ(wsId, station);
+            *static_cast<Gredrawreason *>(context) = reported;
+        },
+        &reason};
+    Gescin input{};
+    input.workstation = {wsId, &handler, sizeof(handler)};
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_WIN32_NOTIFY_REDRAW, &input, 0, nullptr, nullptr));
+    gks::loseDirect2dTargetForTest(*backing);
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GREDRAW_REGENERATION, reason);
+}
+
+#ifdef GKS_WIN32
+TEST_F(TestDirect2dInput, rejectsGdiDrawingThroughTheDirect2dWorkstation)
+{
+    bool called = false;
+    const Gwin32drawing brush{
+        [](HDC device, void *context)
+        {
+            EXPECT_NE(nullptr, device);
+            *static_cast<bool *>(context) = true;
+        },
+        &called};
+    Gescin input{};
+    input.workstation = {wsId, &brush, sizeof(brush)};
+
+    const Gint status = gescape(GESC_WIN32_DRAW, &input, 0, nullptr, nullptr);
+
+    EXPECT_EQ(GERROR_ESCAPE_NOT_SUPPORTED, status);
+    EXPECT_FALSE(called);
+}
+#endif
+
+TEST_F(TestDirect2dGks, rejectsTheWindowInquiryForWic)
+{
+    ASSERT_EQ(GERROR_NONE, open("wic:64x64"));
+    Gescin input{};
+    input.workstation = {wsId, nullptr, 0};
+    Gwin32window native{};
+    Gescout output{};
+    output.extension = &native;
+
+    const Gint status = gescape(GESC_WIN32_INQUIRE_WINDOW, &input, sizeof(native), &output, nullptr);
+
+    EXPECT_EQ(GERROR_ESCAPE_NOT_SUPPORTED, status);
 }
 }

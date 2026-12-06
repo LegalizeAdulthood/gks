@@ -39,7 +39,7 @@
 #include <gks/tek4207.h>
 #include <gks/tek_color_open.h>
 #include <gks/terminal_escapes.h>
-#if defined(GKS_X11) || defined(GKS_WIN32)
+#if defined(GKS_X11) || defined(GKS_WIN32) || defined(GKS_DIRECT2D)
 #include <gks/display_projection.h>
 #include <gks/display_redraw.h>
 #endif
@@ -1387,7 +1387,7 @@ static void retainPictureEntry(GWSState &state, PictureEntry entry)
     state.primitives.push_back(std::move(entry));
 }
 
-#if defined(GKS_X11) || defined(GKS_WIN32)
+#if defined(GKS_X11) || defined(GKS_WIN32) || defined(GKS_DIRECT2D)
 static double displayScale(const GWSState &state)
 {
     if (!state.logicalDisplayExtent)
@@ -1415,12 +1415,18 @@ static void setBackendDisplayScale(GWSState &state)
         gks::setWin32DisplayScale(*state.backend, displayScale(state));
     }
 #endif
+#if defined(GKS_DIRECT2D)
+    if (state.type == GWSTYPE_DIRECT2D)
+    {
+        gks::setDirect2dDisplayScale(*state.backend, displayScale(state));
+    }
+#endif
 }
 #endif
 
 static Gtran nativeWorkstationTransform([[maybe_unused]] const GWSState &state, const Gtran &transform)
 {
-#if defined(GKS_X11) || defined(GKS_WIN32)
+#if defined(GKS_X11) || defined(GKS_WIN32) || defined(GKS_DIRECT2D)
     if (state.logicalDisplayExtent)
     {
         const double scale = displayScale(state);
@@ -1969,16 +1975,16 @@ static Gint nameNextCgmPicture(const Gescin *input, Gint *outputSize)
     return GERROR_NONE;
 }
 
-#if defined(GKS_X11) || defined(GKS_WIN32)
+#if defined(GKS_X11) || defined(GKS_WIN32) || defined(GKS_DIRECT2D)
 namespace
 {
 Gint presentPendingOutput(GWSState &state, GFunction function);
 Gint updateWorkstation(GWSState &state, bool perform, GFunction function, bool segmentsOnly);
 }
 
-template<typename Record>
+template<typename Record, typename Read>
 static Gint inquireWindowHandles(const Gescin *input, Gint capacity, Gescout *output,
-    Gint *outputSize, Gwstype type, Record (*readHandles)(const gks::Workstation &workstation))
+    Gint *outputSize, std::optional<Gwstype> type, Read readHandles)
 {
     if (!input || input->workstation.data || input->workstation.size != 0
         || !output || !output->extension || capacity < static_cast<Gint>(sizeof(Record)))
@@ -1992,7 +1998,12 @@ static Gint inquireWindowHandles(const Gescin *input, Gint capacity, Gescout *ou
         return reportError(status, GFN_ESCAPE, g_errFile);
     }
 
-    *static_cast<Record *>(output->extension) = readHandles(*workstation->backend);
+    const std::optional<Record> native = readHandles(*workstation->backend);
+    if (!native)
+    {
+        return reportError(GERROR_ESCAPE_NOT_SUPPORTED, GFN_ESCAPE, g_errFile);
+    }
+    *static_cast<Record *>(output->extension) = *native;
     if (outputSize)
     {
         *outputSize = sizeof(Record);
@@ -2007,6 +2018,13 @@ static GError findEscapeDisplay(Gint wsId, GWSState *&workstation)
     {
         return status;
     }
+#if defined(GKS_DIRECT2D)
+    if (workstation->type == GWSTYPE_DIRECT2D)
+    {
+        return gks::direct2dWindow(*workstation->backend).window
+            ? GERROR_NONE : GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+#endif
     return workstation->type == GWSTYPE_X11 || workstation->type == GWSTYPE_WIN32
         ? GERROR_NONE : GERROR_ESCAPE_NOT_SUPPORTED;
 }
@@ -2094,7 +2112,7 @@ static Gint setDisplayExtent(const Gescin *input, Gint *outputSize)
     return GERROR_NONE;
 }
 
-static Gint setWindowRedraw(const Gescin *input, Gint *outputSize, Gwstype type,
+static Gint setWindowRedraw(const Gescin *input, Gint *outputSize, std::optional<Gwstype> type,
     bool (*set)(gks::Workstation &workstation, Gint wsId, const Gdisplayredraw &registration))
 {
     const Gdisplayredraw *registration = escapePayload<Gdisplayredraw>(input);
@@ -2155,6 +2173,41 @@ static Gint drawOnWindow(const Gescin *input, Gint *outputSize, Gwstype type,
 }
 #endif
 
+#if defined(GKS_WIN32) || defined(GKS_DIRECT2D)
+static std::optional<Gwin32window> windowsDisplayHandles(const gks::Workstation &backend)
+{
+#if defined(GKS_DIRECT2D)
+    if (const Gwin32window handles = gks::direct2dWindow(backend); handles.window)
+    {
+        return handles;
+    }
+#endif
+#if defined(GKS_WIN32)
+    if (const Gwin32window handles = gks::win32Window(backend); handles.window)
+    {
+        return handles;
+    }
+#endif
+    return std::nullopt;
+}
+
+static bool setWindowsDisplayRedraw(gks::Workstation &backend, Gint wsId,
+    const Gdisplayredraw &registration)
+{
+#if defined(GKS_DIRECT2D)
+    if (gks::setDirect2dRedraw(backend, wsId, registration))
+    {
+        return true;
+    }
+#endif
+#if defined(GKS_WIN32)
+    return gks::setWin32Redraw(backend, wsId, registration);
+#else
+    return false;
+#endif
+}
+#endif
+
 Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     [[maybe_unused]] Gescout *outData, Gint *escOutSize)
 {
@@ -2176,7 +2229,7 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     {
         return reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, GFN_ESCAPE, g_errFile);
     }
-#if defined(GKS_X11) || defined(GKS_WIN32)
+#if defined(GKS_X11) || defined(GKS_WIN32) || defined(GKS_DIRECT2D)
     if (function == GESC_DISPLAY_SET_LOGICAL_EXTENT)
     {
         return setDisplayExtent(inData, escOutSize);
@@ -2189,7 +2242,7 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
 #if defined(GKS_X11)
     if (function == GESC_X11_INQUIRE_HANDLES)
     {
-        return inquireWindowHandles(
+        return inquireWindowHandles<Gx11handles>(
             inData, bufSize, outData, escOutSize, GWSTYPE_X11, gks::x11Handles);
     }
     if (function == GESC_X11_DRAW)
@@ -2201,19 +2254,21 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
         return setWindowRedraw(inData, escOutSize, GWSTYPE_X11, gks::setX11Redraw);
     }
 #endif
-#if defined(GKS_WIN32)
+#if defined(GKS_WIN32) || defined(GKS_DIRECT2D)
     if (function == GESC_WIN32_INQUIRE_WINDOW)
     {
-        return inquireWindowHandles(
-            inData, bufSize, outData, escOutSize, GWSTYPE_WIN32, gks::win32Window);
-    }
-    if (function == GESC_WIN32_DRAW)
-    {
-        return drawOnWindow(inData, escOutSize, GWSTYPE_WIN32, gks::drawWin32Native);
+        return inquireWindowHandles<Gwin32window>(
+            inData, bufSize, outData, escOutSize, std::nullopt, windowsDisplayHandles);
     }
     if (function == GESC_WIN32_NOTIFY_REDRAW)
     {
-        return setWindowRedraw(inData, escOutSize, GWSTYPE_WIN32, gks::setWin32Redraw);
+        return setWindowRedraw(inData, escOutSize, std::nullopt, setWindowsDisplayRedraw);
+    }
+#endif
+#if defined(GKS_WIN32)
+    if (function == GESC_WIN32_DRAW)
+    {
+        return drawOnWindow(inData, escOutSize, GWSTYPE_WIN32, gks::drawWin32Native);
     }
 #endif
     if (function == GESC_SET_PAGE_SIZE)
@@ -3991,7 +4046,7 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
     {
         return false;
     }
-#if defined(GKS_X11) || defined(GKS_WIN32)
+#if defined(GKS_X11) || defined(GKS_WIN32) || defined(GKS_DIRECT2D)
     setBackendDisplayScale(state);
 #endif
     const Gtran transform = nativeWorkstationTransform(state, state.transform.request);
@@ -4096,6 +4151,12 @@ Gint updateWorkstation(GWSState &state, bool perform, GFunction function,
     if (regenerated && state.type == GWSTYPE_WIN32)
     {
         gks::notifyWin32Regeneration(*state.backend);
+    }
+#endif
+#if defined(GKS_DIRECT2D)
+    if (regenerated && state.type == GWSTYPE_DIRECT2D)
+    {
+        gks::notifyDirect2dRegeneration(*state.backend);
     }
 #endif
     return GERROR_NONE;

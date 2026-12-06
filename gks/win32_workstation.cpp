@@ -1283,7 +1283,8 @@ private:
 
 Gwin32window gks::win32Window(const Workstation &workstation)
 {
-    return static_cast<const Win32Workstation &>(workstation).windowHandle();
+    const Win32Workstation *target = dynamic_cast<const Win32Workstation *>(&workstation);
+    return target ? target->windowHandle() : Gwin32window{};
 }
 
 void gks::setWin32DisplayScale(Workstation &workstation, double scale)

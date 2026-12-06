@@ -53,6 +53,18 @@ Update leaves the current picture pending.
 
 [Epson MX-80 Type II operation manual](https://files.support.epson.com/pdf/mx802_/mx802_u1.pdf)
 
+## Windows Direct2D workstation
+
+Select the optional `direct2d` vcpkg feature to build `GWSTYPE_DIRECT2D`
+on Windows. A null or empty connection opens a window and uses a hardware
+render target when available. A connection such as `wic:640x480` renders to
+an off-screen software bitmap. Use the WIC connection for GKS pixel
+inquiries. It supports dimensions from 2 through 4096 pixels per side.
+
+The window supports GKS input, logical display coordinates, the borrowed
+HWND inquiry, and redraw notifications. Use `GWSTYPE_WIN32` for the GDI
+drawing escape.
+
 ## DEC LA34 printer workstation
 
 Open `GWSTYPE_LA34` with a file path to capture the byte stream for a
