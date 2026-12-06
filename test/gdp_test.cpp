@@ -569,6 +569,27 @@ TEST_P(TestTekGdp, fallsBackWhenTheCircleBecomesAnEllipse)
 
 INSTANTIATE_TEST_SUITE_P(Tek4107, TestTekGdp, testing::Values(GWSTYPE_TEK4107));
 
+class TestTek4105Gdp : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4105Gdp() : TestTerminalCapture(GWSTYPE_TEK4105) {}
+};
+
+TEST_F(TestTek4105Gdp, usesTheSharedVectorPathForCircularCurves)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    const Gpoint start{0.75f, 0.5f};
+    const Gpoint top{0.5f, 0.75f};
+    const Gpoint end{0.25f, 0.5f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, garc(&start, &top, &end));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("\x1bUC"));
+    EXPECT_NE(std::string::npos, output.find("\x1bLG"));
+}
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)
