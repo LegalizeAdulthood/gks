@@ -28,6 +28,8 @@ struct IndexedPattern
     std::vector<Gint> colors;
 };
 
+struct GdpPath;
+
 struct FillArea
 {
     std::vector<Gpoint> points;
@@ -39,6 +41,7 @@ struct FillArea
     Gpoint patternHeight;
     Gpoint patternReference;
     std::shared_ptr<const IndexedPattern> indexedPattern;
+    std::shared_ptr<const GdpPath> curve;
 };
 
 struct CellArray

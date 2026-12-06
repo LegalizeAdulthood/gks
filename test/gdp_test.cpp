@@ -17,7 +17,13 @@ public:
         paths.push_back(points);
     }
 
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        regions.push_back(area);
+    }
+
     std::vector<std::vector<Gpoint>> paths;
+    std::vector<gks::FillArea> regions;
 };
 
 class TestCurveGdp : public TestGKSOpen
@@ -62,6 +68,34 @@ protected:
     Gpoint left{0.25f, 0.5f};
     Gpoint bottom{0.5f, 0.25f};
 };
+
+TEST_F(TestCurveGdp, submitsTheArcAsAChordBoundary)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+
+    ASSERT_EQ(GERROR_NONE, gchord(&start, &top, &left));
+
+    ASSERT_EQ(1u, output->regions.size());
+    const gks::FillArea &region = output->regions[0];
+    ASSERT_GT(region.points.size(), 3u);
+    EXPECT_FLOAT_EQ(start.x, region.points.front().x);
+    EXPECT_FLOAT_EQ(left.x, region.points.back().x);
+    EXPECT_TRUE(std::all_of(region.points.begin(), region.points.end(), [](Gpoint point) {
+        return point.y >= 0.5f;
+    }));
+    EXPECT_EQ(GHOLLOW, region.interior);
+}
+
+TEST_F(TestCurveGdp, usesTheCurrentFillColorForAChord)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(2));
+
+    ASSERT_EQ(GERROR_NONE, gchord(&start, &top, &left));
+
+    ASSERT_EQ(1u, output->regions.size());
+    EXPECT_EQ(2, output->regions[0].colorIndex);
+}
 
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 

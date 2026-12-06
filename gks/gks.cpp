@@ -2275,7 +2275,7 @@ Gint gemergencyclosegks(void)
 
 namespace
 {
-constexpr std::array<Gint, 1> supportedGdps{GGDP_ARC};
+constexpr std::array<Gint, 2> supportedGdps{GGDP_ARC, GGDP_CHORD};
 
 GError inquireGdpWorkstation(Gwstype wsType)
 {
@@ -2324,7 +2324,7 @@ Gint ginqgdp(Gwstype wsType, Gint function, Ggdpfac *value)
         return GERROR_C_NULLPTR;
     }
     static thread_local Gint attribute;
-    attribute = GGDP_POLYLINE_ATTRIBUTES;
+    attribute = function == GGDP_ARC ? GGDP_POLYLINE_ATTRIBUTES : GGDP_FILL_AREA_ATTRIBUTES;
     value->attributes = {1, &attribute};
     return GERROR_NONE;
 }
@@ -3769,6 +3769,19 @@ void drawPrimitive(gks::Workstation &backend, const gks::Text &text, const Gtran
 
 void drawPrimitive(gks::Workstation &backend, const gks::FillArea &area, const Gtran &transform)
 {
+    if (area.curve)
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale) || !gks::finiteGdp(*area.curve))
+        {
+            return;
+        }
+        gks::FillArea flattened = area;
+        flattened.points = gks::flattenGdp(*area.curve, scale);
+        flattened.curve.reset();
+        backend.fillArea(flattened, transform);
+        return;
+    }
     backend.fillArea(area, transform);
 }
 
@@ -6376,6 +6389,17 @@ std::vector<Gpoint> normalizePoints(Gint count, const Gpoint *points, const Gtra
     return normalized;
 }
 
+gks::FillArea makeFillArea(std::vector<Gpoint> points, const Gtran &transform)
+{
+    return {std::move(points),
+        g_gksState.clipping == GCLIP ? std::optional<Glimit>(transform.v) : std::nullopt,
+        g_gksState.currentFillStyle, g_gksState.currentFillStyleIndex,
+        g_gksState.currentFillColorIndex,
+        normalizeVector({g_gksState.currentPatternSize.x, 0}, transform),
+        normalizeVector({0, g_gksState.currentPatternSize.y}, transform),
+        normalizePoint(g_gksState.currentPatternRef, transform)};
+}
+
 Gint realizeColorIndex(Gint index, Gint colorCount)
 {
     return index < 0 || index >= colorCount ? 1 : index;
@@ -6469,19 +6493,31 @@ void transformSegmentPoints(std::vector<Gpoint> &points, const Gfloat matrix[2][
     }
 }
 
+template<typename MapPoint, typename MapVector>
+gks::GdpPath mapGdp(gks::GdpPath curve, MapPoint mapPoint, MapVector mapVector)
+{
+    curve.center = mapPoint(curve.center);
+    curve.axisX = mapVector(curve.axisX);
+    curve.axisY = mapVector(curve.axisY);
+    curve.start = mapPoint(curve.start);
+    curve.through = mapPoint(curve.through);
+    curve.end = mapPoint(curve.end);
+    return curve;
+}
+
+std::shared_ptr<const gks::GdpPath> transformGdp(const gks::GdpPath &curve, const Gfloat matrix[2][3])
+{
+    return std::make_shared<const gks::GdpPath>(mapGdp(curve,
+        [&](Gpoint point) { return applySegmentPoint(point, matrix); },
+        [&](Gpoint vector) { return applySegmentVector(vector, matrix); }));
+}
+
 void drawTransformed(gks::Workstation &backend, Gwstype type, RetainedPolyline &line,
     const Gfloat matrix[2][3], const Gtran &transform)
 {
     if (line.curve)
     {
-        gks::GdpPath curve = *line.curve;
-        curve.center = applySegmentPoint(curve.center, matrix);
-        curve.axisX = applySegmentVector(curve.axisX, matrix);
-        curve.axisY = applySegmentVector(curve.axisY, matrix);
-        curve.start = applySegmentPoint(curve.start, matrix);
-        curve.through = applySegmentPoint(curve.through, matrix);
-        curve.end = applySegmentPoint(curve.end, matrix);
-        line.curve = std::make_shared<const gks::GdpPath>(std::move(curve));
+        line.curve = transformGdp(*line.curve, matrix);
         drawPrimitive(backend, line, transform);
         return;
     }
@@ -6519,7 +6555,14 @@ void drawTransformed(gks::Workstation &backend, [[maybe_unused]] Gwstype type, g
 void drawTransformed(gks::Workstation &backend, [[maybe_unused]] Gwstype type, gks::FillArea &area,
     const Gfloat matrix[2][3], const Gtran &transform)
 {
-    transformSegmentPoints(area.points, matrix);
+    if (area.curve)
+    {
+        area.curve = transformGdp(*area.curve, matrix);
+    }
+    else
+    {
+        transformSegmentPoints(area.points, matrix);
+    }
     area.patternReference = applySegmentPoint(area.patternReference, matrix);
     area.patternWidth = applySegmentVector(area.patternWidth, matrix);
     area.patternHeight = applySegmentVector(area.patternHeight, matrix);
@@ -6975,11 +7018,12 @@ Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
     {
         return reportError(GERROR_NOT_STATE_WSAC_SGOP, function, g_errFile);
     }
-    if (numPoints < 0 || (gdpId == GGDP_ARC && numPoints != 3))
+    const bool supported = std::find(supportedGdps.begin(), supportedGdps.end(), gdpId) != supportedGdps.end();
+    if (numPoints < 0 || (supported && numPoints != 3))
     {
         return reportError(GERROR_INVALID_NUM_POINTS, function, g_errFile);
     }
-    if (gdpId != GGDP_ARC)
+    if (!supported)
     {
         return reportError(GERROR_INVALID_GDP_ID, function, g_errFile);
     }
@@ -6997,33 +7041,54 @@ Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
     if (curve)
     {
         const Gtran &transform = currentNormalization();
-        curve->center = normalizePoint(curve->center, transform);
-        curve->axisX = normalizeVector(curve->axisX, transform);
-        curve->axisY = normalizeVector(curve->axisY, transform);
-        curve->start = normalizePoint(curve->start, transform);
-        curve->through = normalizePoint(curve->through, transform);
-        curve->end = normalizePoint(curve->end, transform);
+        *curve = mapGdp(*curve,
+            [&](Gpoint point) { return normalizePoint(point, transform); },
+            [&](Gpoint vector) { return normalizeVector(vector, transform); });
         if (gks::finiteGdp(*curve))
         {
-            const std::optional<Glimit> clip = g_gksState.clipping == GCLIP
-                ? std::optional<Glimit>(transform.v) : std::nullopt;
-            dispatchPrimitive(RetainedPolyline{gks::flattenGdp(*curve, 4096), g_gksState.currentLineType,
-                g_gksState.currentLineColorIndex, g_gksState.currentLineWidthScale, clip,
-                false, std::make_shared<const gks::GdpPath>(*curve)}, g_gksState.currentLineIndex);
+            const std::shared_ptr<const gks::GdpPath> geometry = std::make_shared<const gks::GdpPath>(*curve);
+            std::vector<Gpoint> samples = gks::flattenGdp(*curve, 4096);
+            if (gdpId == GGDP_ARC)
+            {
+                const std::optional<Glimit> clip = g_gksState.clipping == GCLIP
+                    ? std::optional<Glimit>(transform.v) : std::nullopt;
+                dispatchPrimitive(RetainedPolyline{std::move(samples), g_gksState.currentLineType,
+                    g_gksState.currentLineColorIndex, g_gksState.currentLineWidthScale, clip,
+                    false, geometry}, g_gksState.currentLineIndex);
+            }
+            else
+            {
+                gks::FillArea area = makeFillArea(std::move(samples), transform);
+                area.curve = geometry;
+                dispatchPrimitive(area, g_gksState.currentFillIndex);
+            }
             return presentImmediateOutput(function);
         }
     }
     return reportError(GERROR_INVALID_GDP_DATA, function, g_errFile);
 }
 
-Gint garc(const Gpoint *start, const Gpoint *through, const Gpoint *end)
+namespace
+{
+Gint submitThreePointGdp(Gint id, const Gpoint *start, const Gpoint *through, const Gpoint *end)
 {
     if (!start || !through || !end)
     {
-        return ggdp(3, nullptr, GGDP_ARC, nullptr);
+        return ggdp(3, nullptr, id, nullptr);
     }
     Gpoint points[]{*start, *through, *end};
-    return ggdp(3, points, GGDP_ARC, nullptr);
+    return ggdp(3, points, id, nullptr);
+}
+}
+
+Gint garc(const Gpoint *start, const Gpoint *through, const Gpoint *end)
+{
+    return submitThreePointGdp(GGDP_ARC, start, through, end);
+}
+
+Gint gchord(const Gpoint *start, const Gpoint *through, const Gpoint *end)
+{
+    return submitThreePointGdp(GGDP_CHORD, start, through, end);
 }
 
 namespace
@@ -9349,15 +9414,8 @@ Gint gfillarea(Gint numPoints, Gpoint *points)
 
 
     const Gtran &transform = currentNormalization();
-    dispatchPrimitive(gks::FillArea{
-        normalizePoints(numPoints, points, transform),
-        g_gksState.clipping == GCLIP ? std::optional<Glimit>(transform.v) : std::nullopt,
-        g_gksState.currentFillStyle, g_gksState.currentFillStyleIndex,
-        g_gksState.currentFillColorIndex,
-        normalizeVector({g_gksState.currentPatternSize.x, 0}, transform),
-        normalizeVector({0, g_gksState.currentPatternSize.y}, transform),
-        normalizePoint(g_gksState.currentPatternRef, transform)
-    }, g_gksState.currentFillIndex);
+    dispatchPrimitive(makeFillArea(normalizePoints(numPoints, points, transform), transform),
+        g_gksState.currentFillIndex);
     return presentImmediateOutput(GFN_FILL_AREA);
 }
 
