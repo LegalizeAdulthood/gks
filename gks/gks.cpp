@@ -34,6 +34,7 @@
 #include <gks/tek4107.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
+#include <gks/tek_color_open.h>
 #include <gks/terminal_escapes.h>
 #if defined(GKS_X11) || defined(GKS_WIN32)
 #include <gks/display_projection.h>
@@ -425,6 +426,11 @@ struct WorkstationType
         const Gcobundl &color) = nullptr;
     gks::WorkstationFactory openPreserving{};
 };
+
+static gks::WorkstationFactory tekColorForModel(Gwstype type)
+{
+    return [type](const Gconn *connection) { return gks::openTekColorForModel(connection, type); };
+}
 
 static WorkstationType withPreservingOpen(WorkstationType type, gks::WorkstationFactory open)
 {
@@ -1018,9 +1024,9 @@ static const WorkstationType g_workstationTypes[] =
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
         gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4208, gks::tek4207Width, gks::tek4207Height,
-        gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
+        tekColorForModel(GWSTYPE_TEK4208), gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4209, gks::tek4207Width, gks::tek4207Height,
-        gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
+        tekColorForModel(GWSTYPE_TEK4209), gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
     [] {
         WorkstationType type = tekColorWorkstationType(GWSTYPE_TEK4224,
             gks::tek4224Width, gks::tek4224Height,
@@ -1041,16 +1047,16 @@ static const WorkstationType g_workstationTypes[] =
         gks::openTek4235, gks::tek4235Colors, gks::realizeTek4205Color,
         gks::tek4225MaxLineWidth),
     tekColorWorkstationType(GWSTYPE_TEK4235_8PLANE, gks::tek4225Width, gks::tek4225Height,
-        gks::openTek4235EightPlane, gks::tek4225Colors, gks::realizeTek4205Color,
+        tekColorForModel(GWSTYPE_TEK4235_8PLANE), gks::tek4225Colors, gks::realizeTek4205Color,
         gks::tek4225MaxLineWidth),
     tekColorWorkstationType(GWSTYPE_TEK4236, gks::tek4225Width, gks::tek4225Height,
-        gks::openTek4225, gks::tek4225Colors, gks::realizeTek4205Color,
+        tekColorForModel(GWSTYPE_TEK4236), gks::tek4225Colors, gks::realizeTek4205Color,
         gks::tek4225MaxLineWidth),
     tekColorWorkstationType(GWSTYPE_TEK4237, gks::tek4225Width, gks::tek4225Height,
         gks::openTek4237, gks::tek4237Colors, gks::realizeTek4205Color,
         gks::tek4225MaxLineWidth, gks::tek4237PredefinedColors),
     tekColorWorkstationType(GWSTYPE_TEK4237_8PLANE, gks::tek4225Width, gks::tek4225Height,
-        gks::openTek4225, gks::tek4225Colors, gks::realizeTek4205Color,
+        tekColorForModel(GWSTYPE_TEK4237_8PLANE), gks::tek4225Colors, gks::realizeTek4205Color,
         gks::tek4225MaxLineWidth),
     withPreservingOpen(regisWorkstationType(GWSTYPE_VT125, gks::vt125Width, gks::vt125Height,
         gks::openVT125, gks::realizeVT125Color), gks::openRegisPreserving),

@@ -86,6 +86,7 @@ add_library(gks
     private/gks/text.h
     private/gks/workstation.h
     private/gks/resident_segment_edit.h
+    private/gks/tek_color_open.h
     ../doc/Level_ma.md)
 set(GKS_X11 ${GKS_ENABLE_X11})
 set(GKS_WIN32 ${GKS_ENABLE_WIN32})

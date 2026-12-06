@@ -673,6 +673,9 @@ TEST_P(TestTekResidentProfile, rebuildsTheSegmentFromTheHostWhenTheClipChanges)
 
 INSTANTIATE_TEST_SUITE_P(Tek4107, TestTekResidentProfile, testing::Values(GWSTYPE_TEK4107));
 
+INSTANTIATE_TEST_SUITE_P(Tek4207, TestTekResidentProfile,
+    testing::Values(GWSTYPE_TEK4207));
+
 class TestTek4205PreservedSegments : public TestTek4205ResidentSegments
 {
 protected:

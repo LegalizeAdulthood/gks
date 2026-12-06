@@ -6,6 +6,7 @@
 #include <gks/tek4107.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
+#include <gks/tek_color_open.h>
 #include <gks/tek_gin.h>
 
 #include <algorithm>
@@ -275,16 +276,24 @@ constexpr TekColorProfile tek4205{
     "\x1bMQ1\x1bMG1", 1, 3, 1, 128 * 1024
 };
 
+constexpr TekColorProfile withSegmentMemory(TekColorProfile profile, std::size_t bytes)
+{
+    profile.segmentMemoryBytes = bytes;
+    return profile;
+}
+
 constexpr TekColorProfile tek4207 = [] {
-    TekColorProfile profile = tek4205;
-    profile.segmentMemoryBytes = 0;
+    TekColorProfile profile = withSegmentMemory(tek4205, 256 * 1024);
     profile.width = gks::tek4207Width;
     profile.height = gks::tek4207Height;
     return profile;
 }();
 
+constexpr TekColorProfile tek4208 = withSegmentMemory(tek4207, 0);
+constexpr TekColorProfile tek4209 = withSegmentMemory(tek4207, 0);
+
 constexpr TekColorProfile tek4224 = [] {
-    TekColorProfile profile = tek4207;
+    TekColorProfile profile = withSegmentMemory(tek4207, 0);
     profile.width = gks::tek4224Width;
     profile.height = gks::tek4224Height;
     profile.initializeSurface = "\x1bRD18";
@@ -295,7 +304,7 @@ constexpr TekColorProfile tek4224 = [] {
 }();
 
 constexpr TekColorProfile tek4225 = [] {
-    TekColorProfile profile = tek4224;
+    TekColorProfile profile = withSegmentMemory(tek4224, 0);
     profile.width = gks::tek4225Width;
     profile.height = gks::tek4225Height;
     profile.initialPalette = gks::tek4225Colors.data();
@@ -304,7 +313,7 @@ constexpr TekColorProfile tek4225 = [] {
 }();
 
 constexpr TekColorProfile tek4235 = [] {
-    TekColorProfile profile = tek4225;
+    TekColorProfile profile = withSegmentMemory(tek4225, 0);
     profile.initializeSurface = "\x1bRD14";
     profile.initialPalette = gks::tek4235Colors.data();
     profile.colorCount = static_cast<Gint>(gks::tek4235Colors.size());
@@ -312,12 +321,16 @@ constexpr TekColorProfile tek4235 = [] {
 }();
 
 constexpr TekColorProfile tek4237 = [] {
-    TekColorProfile profile = tek4225;
+    TekColorProfile profile = withSegmentMemory(tek4225, 0);
     profile.initializeSurface = "\x1bRD1<";
     profile.initialPalette = gks::tek4237Colors.data();
     profile.colorCount = gks::tek4237ColorCount;
     return profile;
 }();
+
+constexpr TekColorProfile tek4235EightPlane = withSegmentMemory(tek4225, 0);
+constexpr TekColorProfile tek4236 = withSegmentMemory(tek4225, 0);
+constexpr TekColorProfile tek4237EightPlane = withSegmentMemory(tek4225, 0);
 
 struct GraphicTextLayout
 {
@@ -1254,20 +1267,41 @@ Gcobundl gks::realizeTek4205Color(const Gcobundl &color)
     return {encoded.first / 100.0f, encoded.second / 100.0f, encoded.third / 100.0f};
 }
 
-std::unique_ptr<gks::Workstation> gks::openTekColorPreserving(const Gconn *connection, Gwstype type)
+namespace
 {
-    const TekColorProfile *profile = nullptr;
+const TekColorProfile *colorProfileForModel(Gwstype type)
+{
     switch (type)
     {
-    case GWSTYPE_TEK4105: profile = &tek4105; break;
-    case GWSTYPE_TEK4107: profile = &tek4107; break;
-    case GWSTYPE_TEK4205: profile = &tek4205; break;
-    case GWSTYPE_TEK4207:
-    case GWSTYPE_TEK4208:
-    case GWSTYPE_TEK4209: profile = &tek4207; break;
-    default: return {};
+    case GWSTYPE_TEK4105: return &tek4105;
+    case GWSTYPE_TEK4107: return &tek4107;
+    case GWSTYPE_TEK4205: return &tek4205;
+    case GWSTYPE_TEK4207: return &tek4207;
+    case GWSTYPE_TEK4208: return &tek4208;
+    case GWSTYPE_TEK4209: return &tek4209;
+    case GWSTYPE_TEK4235_8PLANE: return &tek4235EightPlane;
+    case GWSTYPE_TEK4236: return &tek4236;
+    case GWSTYPE_TEK4237_8PLANE: return &tek4237EightPlane;
+    default: return nullptr;
     }
-    return openTekColor(openTerminalByteStream(connection), *profile, TerminalOpenMode::PreservePicture);
+}
+
+std::unique_ptr<gks::Workstation> openColorModel(const Gconn *connection, Gwstype type,
+    gks::TerminalOpenMode mode)
+{
+    const TekColorProfile *profile = colorProfileForModel(type);
+    return profile ? openTekColor(gks::openTerminalByteStream(connection), *profile, mode) : nullptr;
+}
+}
+
+std::unique_ptr<gks::Workstation> gks::openTekColorForModel(const Gconn *connection, Gwstype type)
+{
+    return openColorModel(connection, type, TerminalOpenMode::Standard);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTekColorPreserving(const Gconn *connection, Gwstype type)
+{
+    return openColorModel(connection, type, TerminalOpenMode::PreservePicture);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4105(const Gconn *connection)
