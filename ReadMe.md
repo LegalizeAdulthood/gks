@@ -78,6 +78,8 @@ vector facilities. A picture-preserving open enters Tek mode. On duplex
 connections, PAGE waits for a status report before drawing can resume.
 Terminal-resident vector segments run in refresh mode. Changes that need
 the stored image removed use PAGE and replay the retained picture.
+Graphic input uses 4010 GIN reports. Keyboard prompts use the terminal's
+refreshed dialog area and leave stored drawing intact.
 
 [Tektronix 4114 host programmer manual](https://bitsavers.org/pdf/tektronix/411x/4114/061-2564-01_4114_HostPgmg_Feb83.pdf)
 

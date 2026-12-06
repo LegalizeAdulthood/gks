@@ -895,6 +895,7 @@ protected:
             case GWSTYPE_TEK4107: return gks::openTek4107WithSink(std::move(sink));
             case GWSTYPE_TEK4111: return gks::openTek4111WithSink(std::move(sink));
             case GWSTYPE_TEK4112: return gks::openTek4112WithSink(std::move(sink));
+            case GWSTYPE_TEK4114: return gks::openTek4114WithSink(std::move(sink));
             case GWSTYPE_TEK4113:
             case GWSTYPE_TEK4113_OPTION21:
                 return gks::openTek4113WithSink(std::move(sink), GetParam());
@@ -1662,6 +1663,34 @@ TEST_P(TestTek4113Dialog, setsWhiteTextOverTheTransparentDialogSurface)
 INSTANTIATE_TEST_SUITE_P(Tek4113, TestTek4113Dialog,
     testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
 
+INSTANTIATE_TEST_SUITE_P(Tek4114, TestNativeTerminalRequests,
+    testing::Values(GWSTYPE_TEK4114));
+
+INSTANTIATE_TEST_SUITE_P(Tek4114, TestNativeTerminalContinuousInput,
+    testing::Values(GWSTYPE_TEK4114));
+
+INSTANTIATE_TEST_SUITE_P(Tek4114, TestColorTerminalContinuousInput,
+    testing::Values(GWSTYPE_TEK4114));
+
+class TestTek4114Input : public TestNativeTerminalRequests {};
+
+TEST_P(TestTek4114Input, promptsOnTheRefreshDialogWithoutChangingTheStoredPicture)
+{
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GREQUEST, GECHO));
+    terminal->output.clear();
+    terminal->reads = {"A\r"};
+    char text[4]{};
+    Gistat outcome = GNONE;
+
+    ASSERT_EQ(GERROR_NONE, greqstring(wsId, 1, text, sizeof(text), &outcome));
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bKA1\x1f\x1bLV1\rString: \rString: A\x1bLV0\x1bKA0\x1f"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{terminal->output}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4114, TestTek4114Input, testing::Values(GWSTYPE_TEK4114));
+
 class TestTek4112Input : public TestNativeTerminalRequests {};
 
 TEST_P(TestTek4112Input, keepsAPartialGinReportAcrossAnIdlePoll)
@@ -1731,6 +1760,8 @@ INSTANTIATE_TEST_SUITE_P(Tek4112, TestTek4112Stream,
 
 INSTANTIATE_TEST_SUITE_P(OriginalRaster4110, TestTek4112Input,
     testing::Values(GWSTYPE_TEK4112, GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
+
+INSTANTIATE_TEST_SUITE_P(Tek4114, TestTek4112Input, testing::Values(GWSTYPE_TEK4114));
 
 INSTANTIATE_TEST_SUITE_P(Tek4205, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_TEK4205));

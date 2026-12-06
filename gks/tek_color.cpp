@@ -388,6 +388,7 @@ constexpr TekColorProfile tek4114 = [] {
     profile.storageDisplay = true;
     profile.dashedLineStyle = 4;
     profile.maxLineWidth = 2;
+    profile.ginBypassConfigurable = true;
     // Keep a conservative wire budget for the terminal's refreshed picture.
     profile.segmentMemoryBytes = 8 * 1024;
     profile.sizedGraphicText = true;

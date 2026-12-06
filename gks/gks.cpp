@@ -586,8 +586,6 @@ WorkstationType tek4114WorkstationType()
         });
     type.description.lineFacilities.widths = 2;
     type.description.lineFacilities.max_width = 2.0f;
-    type.category = GOUTPUT;
-    type.inputDevices = {};
     return type;
 }
 
