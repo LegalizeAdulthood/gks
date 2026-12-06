@@ -23,5 +23,7 @@ std::unique_ptr<Workstation> openDirect2d(const Gconn *connection);
 using Direct2dTargetGate = HRESULT (*)(HWND window, D2D1_RENDER_TARGET_TYPE type, void *context);
 std::unique_ptr<Workstation> openDirect2dWithGateForTest(const Gconn *connection,
     Direct2dTargetGate gate, void *context);
+bool direct2dNeedsRecovery(const Workstation &workstation);
+void loseDirect2dTargetForTest(Workstation &workstation);
 std::optional<std::uint32_t> direct2dPixelForTest(const Workstation &workstation, Gint x, Gint y);
 }

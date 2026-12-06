@@ -5,6 +5,7 @@
 #include <TestGKSOpen.h>
 
 #include <cmath>
+#include <filesystem>
 
 namespace
 {
@@ -373,5 +374,123 @@ TEST_F(TestDirect2dGks, reportsUnavailableReadbackForAWindow)
     const Gint status = ginqpixel(wsId, &origin, &color);
 
     EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, status);
+}
+
+class TestDirect2dRecovery : public TestDirect2dGks
+{
+protected:
+    void openTracked(const Gconn *connection)
+    {
+        gks::setWorkstationFactoryForTest([&](const Gconn *address)
+        {
+            std::unique_ptr<gks::Workstation> owner = gks::openDirect2dWithGateForTest(address,
+                [](HWND handle, D2D1_RENDER_TARGET_TYPE type, void *context)
+                {
+                    *static_cast<HWND *>(context) = handle;
+                    return type == D2D1_RENDER_TARGET_TYPE_SOFTWARE ? S_OK : E_FAIL;
+                }, &window);
+            backing = owner.get();
+            return owner;
+        });
+        const Gint status = open(connection);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        activate();
+    }
+
+    HWND window = nullptr;
+    gks::Workstation *backing = nullptr;
+};
+
+TEST_F(TestDirect2dRecovery, replaysRetainedOutputAfterRepeatedTargetLoss)
+{
+    openTracked("wic:65x65");
+    ASSERT_TRUE(backing);
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(3));
+    Gpoint line[]{{0.1f, 0.5f}, {0.9f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    const Gpoint center{0.5f, 0.5f};
+
+    for (int loss = 0; loss < 2; ++loss)
+    {
+        gks::loseDirect2dTargetForTest(*backing);
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    Gint color = -1;
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &center, &color));
+    EXPECT_EQ(3, color);
+}
+
+TEST_F(TestDirect2dRecovery, publishesTheResizedRasterAfterRegeneration)
+{
+    openTracked(nullptr);
+    ASSERT_NE(nullptr, window);
+    RECT client{};
+    ASSERT_TRUE(GetClientRect(window, &client));
+    RECT bounds{};
+    ASSERT_TRUE(GetWindowRect(window, &bounds));
+
+    ASSERT_TRUE(SetWindowPos(window, nullptr, 0, 0, bounds.right - bounds.left + 12,
+        bounds.bottom - bounds.top + 18, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::optional<Gipoint> raster = backing->rasterSize();
+    ASSERT_TRUE(raster);
+    EXPECT_EQ(client.right + 12, raster->x);
+    EXPECT_EQ(client.bottom + 18, raster->y);
+}
+
+TEST_F(TestDirect2dRecovery, matchesGksmReplayAfterTargetLoss)
+{
+    constexpr Gint recorder = 2;
+    constexpr Gint playback = 3;
+    constexpr Gint replayed = 19;
+    constexpr char path[] = "direct2d-recovery.gksm";
+    struct RemoveCapture
+    {
+        const char *path;
+        ~RemoveCapture() { std::filesystem::remove(path); }
+    } cleanup{path};
+    openTracked("wic:65x65");
+    ASSERT_EQ(GERROR_NONE, gopenws(recorder, path, GWSTYPE_GKSM_OUTPUT));
+    ASSERT_EQ(GERROR_NONE, gactivatews(recorder));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(4));
+    Gpoint line[]{{0.1f, 0.5f}, {0.9f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(recorder));
+    ASSERT_EQ(GERROR_NONE, gclosews(recorder));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+    active = false;
+    ASSERT_EQ(GERROR_NONE, gopenws(playback, path, GWSTYPE_GKSM_INPUT));
+    ASSERT_EQ(GERROR_NONE, gopenws(replayed, "wic:65x65", GWSTYPE_DIRECT2D));
+    ASSERT_EQ(GERROR_NONE, gactivatews(replayed));
+
+    Ggksmit item{};
+    ASSERT_EQ(GERROR_NONE, ggetgksm(playback, &item));
+    while (item.type != 0)
+    {
+        std::vector<Gchar> record(item.length);
+        ASSERT_EQ(GERROR_NONE, greadgksm(playback, item.length, record.data()));
+        ASSERT_EQ(GERROR_NONE, ginterpret(&item, record.data()));
+        ASSERT_EQ(GERROR_NONE, ggetgksm(playback, &item));
+    }
+    gks::loseDirect2dTargetForTest(*backing);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const Gpoint origin{8.0f / 64, 34.0f / 64};
+    const Gipoint extent{48, 5};
+    std::vector<Gint> first(extent.x * extent.y, -1);
+    std::vector<Gint> second(first.size(), -1);
+    Gpxarray picture{GABSENT, first.data()};
+    Gpxarray played{GABSENT, second.data()};
+    ASSERT_EQ(GERROR_NONE, ginqpixelarray(wsId, &origin, &extent, first.size(), &picture));
+    ASSERT_EQ(GERROR_NONE, ginqpixelarray(replayed, &origin, &extent, second.size(), &played));
+    EXPECT_EQ(4, first[extent.x * 2 + 10]);
+    EXPECT_EQ(first, second);
+
+    EXPECT_EQ(GERROR_NONE, gdeactivatews(replayed));
+    EXPECT_EQ(GERROR_NONE, gclosews(replayed));
+    EXPECT_EQ(GERROR_NONE, gclosews(playback));
 }
 }

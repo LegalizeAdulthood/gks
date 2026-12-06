@@ -135,12 +135,11 @@ public:
                 return false;
             }
             size = *requested;
-            return createWicTarget() && clear(GALWAYS) && finishDrawing();
+            return apartment.initialize() && createWicTarget() && clear(GALWAYS) && finishDrawing();
         }
 
         window = gks::createDisplayWindow(L"GKS.Direct2D", windowProc, this, size.x, size.y);
-        if (!window || (!createWindowTarget(D2D1_RENDER_TARGET_TYPE_HARDWARE)
-                && !createWindowTarget(D2D1_RENDER_TARGET_TYPE_SOFTWARE))
+        if (!window || !createWindowTargets()
             || !clear(GALWAYS) || !finishDrawing())
         {
             return false;
@@ -423,6 +422,49 @@ public:
             UpdateWindow(window);
         }
         return SUCCEEDED(drawStatus);
+    }
+
+    bool needsRecovery() const { return drawStatus == D2DERR_RECREATE_TARGET; }
+
+    void loseTargetForTest() { drawStatus = D2DERR_RECREATE_TARGET; }
+
+    bool prepareRegeneration(Gipoint &newSize) override
+    {
+        Gipoint requested = size;
+        if (window && !IsIconic(window))
+        {
+            RECT client{};
+            if (!GetClientRect(window, &client))
+            {
+                return false;
+            }
+            if (client.right > 1 && client.bottom > 1)
+            {
+                requested = {client.right, client.bottom};
+            }
+        }
+        if (!needsRecovery() && requested.x == size.x && requested.y == size.y)
+        {
+            return SUCCEEDED(drawStatus);
+        }
+
+        finishDrawing();
+        solidBrush.reset();
+        backing.reset();
+        display.reset();
+        wicTarget.reset();
+        const Gipoint previous = size;
+        size = requested;
+        const bool created = window ? createWindowTargets() : createWicTarget();
+        if (!created)
+        {
+            size = previous;
+            drawStatus = D2DERR_RECREATE_TARGET;
+            return false;
+        }
+        drawStatus = S_OK;
+        newSize = size;
+        return true;
     }
 
     bool close() override { return finishDrawing(); }
@@ -902,10 +944,6 @@ private:
 
     bool createWicTarget()
     {
-        if (!apartment.initialize())
-        {
-            return false;
-        }
         IWICImagingFactory *wic = nullptr;
         const HRESULT wicStatus = CoCreateInstance(CLSID_WICImagingFactory, nullptr,
             CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
@@ -927,6 +965,12 @@ private:
             targetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE), &created);
         wicTarget.reset(created);
         return SUCCEEDED(status);
+    }
+
+    bool createWindowTargets()
+    {
+        return createWindowTarget(D2D1_RENDER_TARGET_TYPE_HARDWARE)
+            || createWindowTarget(D2D1_RENDER_TARGET_TYPE_SOFTWARE);
     }
 
     bool createWindowTarget(D2D1_RENDER_TARGET_TYPE type)
@@ -1078,6 +1122,17 @@ std::unique_ptr<gks::Workstation> gks::openDirect2dWithGateForTest(const Gconn *
 std::unique_ptr<gks::Workstation> gks::openDirect2d(const Gconn *connection)
 {
     return openDirect2dWithGateForTest(connection, nullptr, nullptr);
+}
+
+bool gks::direct2dNeedsRecovery(const Workstation &workstation)
+{
+    const Direct2dWorkstation *target = dynamic_cast<const Direct2dWorkstation *>(&workstation);
+    return target && target->needsRecovery();
+}
+
+void gks::loseDirect2dTargetForTest(Workstation &workstation)
+{
+    static_cast<Direct2dWorkstation &>(workstation).loseTargetForTest();
 }
 
 std::optional<std::uint32_t> gks::direct2dPixelForTest(const Workstation &workstation, Gint x, Gint y)

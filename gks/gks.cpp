@@ -4061,7 +4061,15 @@ Gint updateWorkstation(GWSState &state, bool perform, GFunction function,
     bool segmentsOnly = false)
 {
     bool regenerated = false;
-    if ((perform && !regenerateWorkstation(state, segmentsOnly, regenerated)) || !state.backend->update())
+    bool updated = (!perform || regenerateWorkstation(state, segmentsOnly, regenerated))
+        && state.backend->update();
+#ifdef GKS_HAVE_DIRECT2D
+    if (!updated && state.type == GWSTYPE_DIRECT2D && gks::direct2dNeedsRecovery(*state.backend))
+    {
+        updated = regenerateWorkstation(state, segmentsOnly, regenerated) && state.backend->update();
+    }
+#endif
+    if (!updated)
     {
         markResidentPictureUnknown(state);
         return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
