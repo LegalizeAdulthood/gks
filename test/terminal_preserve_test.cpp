@@ -12,6 +12,69 @@
 
 namespace
 {
+class TestTek4111Vectors : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4111Vectors() : TestTerminalCapture(GWSTYPE_TEK4111) {}
+};
+
+TEST_F(TestTek4111Vectors, configuresOneRasterSizedView)
+{
+    const terminal_test::TerminalBytes startup = readOutput();
+    const terminal_test::TerminalBytes expected{
+        "\x1b%!0\x1bLV0\x1bRD14\x1bTM111\x1bRC1"
+        "\x1bRV\x20\x60\x60\x20\x40\x33\x6e\x65\x39\x52"
+        "\x1bRW\x20\x60\x60\x20\x40\x25\x6f\x7f\x27\x5f"
+        "\x1bMV0\x1bRA100"};
+
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{startup.bytes.substr(0, expected.bytes.size())}));
+}
+
+TEST_F(TestTek4111Vectors, clipsInWorkstationCoordinatesBeforeDrawing)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit window{0.25f, 0.75f, 0.0f, 1.0f};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    Gpoint points[]{{0.0f, 0.0f}, {1.0f, 0.0f}};
+    const std::size_t startupLength = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    std::string expected = "\x1bML1\x1bLF";
+    gks::appendTekCoordinate(0, 0, true, false, expected);
+    expected += "\x1bLG";
+    gks::appendTekCoordinate(384, 0, true, false, expected);
+    EXPECT_EQ((terminal_test::TerminalBytes{expected}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(startupLength)}));
+}
+
+TEST_F(TestTek4111Vectors, suppressesARepeatedLineColor)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gpoint points[]{{0.25f, 0.25f}, {0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    const std::string commands = readOutput().bytes;
+    const std::size_t color = commands.find("\x1bML1");
+    ASSERT_NE(std::string::npos, color);
+    EXPECT_EQ(std::string::npos, commands.find("\x1bML", color + 1));
+}
+
+TEST_F(TestTek4111Vectors, clearsTheActiveViewWithPage)
+{
+    const std::size_t startupLength = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b\x0c"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(startupLength)}));
+}
+
 struct ColorProfile
 {
     Gwstype type;
@@ -34,6 +97,9 @@ protected:
 INSTANTIATE_TEST_SUITE_P(Tek410x, TestTekColorPreserve, testing::Values(
     ColorProfile{GWSTYPE_TEK4105, {gks::tek4105Width, gks::tek4105Height}},
     ColorProfile{GWSTYPE_TEK4107, {gks::tek4107Width, gks::tek4107Height}}));
+
+INSTANTIATE_TEST_SUITE_P(Tek4111, TestTekColorPreserve, testing::Values(
+    ColorProfile{GWSTYPE_TEK4111, {1024, 768}}));
 
 INSTANTIATE_TEST_SUITE_P(Tek420x, TestTekColorPreserve, testing::Values(
     ColorProfile{GWSTYPE_TEK4205, {gks::tek4205Width, gks::tek4205Height}},

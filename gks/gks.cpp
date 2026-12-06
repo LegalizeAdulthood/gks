@@ -1107,7 +1107,7 @@ static const WorkstationType g_workstationTypes[] =
     hpVectorWorkstationType(GWSTYPE_HP1351A, gks::hp1351aRaster, gks::openHp1351a),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
-    tek4111WorkstationType(),
+    withPreservingOpen(tek4111WorkstationType(), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
         gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4208, gks::tek4207Width, gks::tek4207Height,

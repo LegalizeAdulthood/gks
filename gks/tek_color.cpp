@@ -5,6 +5,7 @@
 #include <gks/raster_cell.h>
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
+#include <gks/tek4111.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
 #include <gks/tek_color_open.h>
@@ -260,6 +261,8 @@ struct TekColorProfile
     std::size_t segmentMemoryBytes = 0;
     bool nativeCurves = false;
     bool nativeCurvePatterns = false;
+    Gpoint normalizedViewport{};
+    bool input = true;
 };
 
 constexpr TekColorProfile tek4105{
@@ -271,6 +274,20 @@ constexpr TekColorProfile tek4107{
     gks::tek4107Width, gks::tek4107Height, gks::tek4107Colors.data(), gks::tek4107ColorCount,
     "\x1bRD14", "\x1bTM111", "", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", -1, 7, 1, 256 * 1024, true
 };
+
+constexpr TekColorProfile tek4111 = [] {
+    TekColorProfile profile = tek4107;
+    profile.width = gks::tek4111Width;
+    profile.height = gks::tek4111Height;
+    profile.setup = "\x1bTM111\x1bRC1";
+    profile.paletteSurface = 1;
+    profile.segmentMemoryBytes = 0;
+    profile.nativeCurves = false;
+    // SET VIEWPORT scales normalized screen coordinates by 5/16.
+    profile.normalizedViewport = {3274.0f, 2455.0f};
+    profile.input = false;
+    return profile;
+}();
 
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
@@ -1317,6 +1334,12 @@ private:
         }
         output.append(initializeSurface);
         output.append(profile.setup);
+        if (profile.normalizedViewport.x > 0)
+        {
+            output.append("\x1bRV");
+            appendAddress({0.0f, 0.0f}, output);
+            appendAddress(profile.normalizedViewport, output);
+        }
         output.append("\x1bRW");
         appendAddress({0.0f, 0.0f}, output);
         appendAddress({profile.width - 1.0f, profile.height - 1.0f}, output);
@@ -1388,7 +1411,7 @@ std::unique_ptr<gks::Workstation> openTekColor(
     std::unique_ptr<gks::TerminalByteSink> sink, const TekColorProfile &profile,
     gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard)
 {
-    const bool interactive = sink && sink->supportsRead();
+    const bool interactive = profile.input && sink && sink->supportsRead();
     return gks::openCharacterTerminal(std::move(sink),
         std::make_unique<TekColorProtocol>(profile, interactive), std::nullopt, mode);
 }
@@ -1423,6 +1446,7 @@ const TekColorProfile *colorProfileForModel(Gwstype type)
     {
     case GWSTYPE_TEK4105: return &tek4105;
     case GWSTYPE_TEK4107: return &tek4107;
+    case GWSTYPE_TEK4111: return &tek4111;
     case GWSTYPE_TEK4205: return &tek4205;
     case GWSTYPE_TEK4207: return &tek4207;
     case GWSTYPE_TEK4208: return &tek4208;
