@@ -443,6 +443,29 @@ TEST_F(TestCurveMetafile, replaysTheArcUsingAnExistingPolylineRecord)
     }));
 }
 
+TEST(AxisAlignedGdp, preservesTheSignOfAClockwiseSweep)
+{
+    const Gpoint points[]{{0.75f, 0.5f}, {0.5f, 0.25f}, {0.25f, 0.5f}};
+    const std::optional<gks::GdpPath> curve = gks::circularGdp(GGDP_ARC, points);
+    ASSERT_TRUE(curve);
+
+    const std::optional<gks::AxisAlignedGdp> geometry = gks::axisAlignedGdp(*curve);
+
+    ASSERT_TRUE(geometry);
+    EXPECT_NEAR(-3.141592653589793, geometry->sweep, 1e-9);
+}
+
+TEST(AxisAlignedGdp, rejectsARotatedUnequalEllipse)
+{
+    const Gpoint axisTips[]{{0.5f, 0.5f}, {0.7f, 0.6f}, {0.45f, 0.6f}};
+    const std::optional<gks::GdpPath> curve = gks::ellipseGdp(axisTips);
+    ASSERT_TRUE(curve);
+
+    const std::optional<gks::AxisAlignedGdp> geometry = gks::axisAlignedGdp(*curve);
+
+    EXPECT_FALSE(geometry);
+}
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)

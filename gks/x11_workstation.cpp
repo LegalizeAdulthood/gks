@@ -1,5 +1,6 @@
 #include <gks/display_projection.h>
 #include <gks/display_redraw.h>
+#include <gks/gdp.h>
 #include <gks/marker.h>
 #include <gks/request_input.h>
 #include <gks/raster_cell.h>
@@ -273,15 +274,7 @@ public:
             clearGraphicsClip();
         }
 
-        const std::string_view dashes = xgksLineDashes(lineType);
-        const bool styled = !dashes.empty();
-        if (styled)
-        {
-            selectGc(activeDashes, dashes, [&](std::string_view value) {
-                XSetDashes(connection, graphics, 0, value.data(), static_cast<int>(value.size()));
-            });
-        }
-        selectLine(wide || styled ? pixels : 0u, styled ? LineOnOffDash : LineSolid);
+        selectStroke(lineType, widthScale);
         selectFill(FillSolid);
         selectForeground(colorIndex == 0 ? background : foreground);
         gks::forEachDevicePolyline(points, transform,
@@ -299,6 +292,83 @@ public:
                 markDrawn();
             });
 
+    }
+
+    bool drawGdp(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::GdpStroke &stroke, const Glimit *clip) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const std::optional<XArc> arc = encodeArc(curve, transform, scale);
+        if (!arc)
+        {
+            return false;
+        }
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(transform, clip, scale, width, height);
+        if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+        {
+            return true;
+        }
+        if (!validArcClip(bounds))
+        {
+            return false;
+        }
+        setGraphicsClip(bounds);
+        selectStroke(stroke.type, stroke.width);
+        selectFill(FillSolid);
+        selectForeground(stroke.color == 0 ? background : foreground);
+        drawArc(*arc);
+        markDrawn();
+        return true;
+    }
+
+    bool fillGdp(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::FillArea &area) override
+    {
+        if (area.interior != GSOLID && area.interior != GHOLLOW)
+        {
+            return false;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const std::optional<XArc> arc = encodeArc(curve, transform, scale);
+        if (!arc)
+        {
+            return false;
+        }
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(transform, clip, scale, width, height);
+        if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+        {
+            return true;
+        }
+        if (!validArcClip(bounds))
+        {
+            return false;
+        }
+        setGraphicsClip(bounds);
+        selectFill(FillSolid);
+        selectForeground(area.colorIndex == 0 ? background : foreground);
+        if (area.interior == GHOLLOW)
+        {
+            selectLine(0, LineSolid);
+            drawArc(*arc);
+            if (curve.identifier == GGDP_CHORD || curve.identifier == GGDP_SECTOR)
+            {
+                XPoint closure[]{arcPoint(curve.end, transform, scale),
+                    arcPoint(curve.identifier == GGDP_SECTOR ? curve.center : curve.start, transform, scale),
+                    arcPoint(curve.start, transform, scale)};
+                XDrawLines(display.get(), backing, graphics, closure,
+                    curve.identifier == GGDP_SECTOR ? 3 : 2, CoordModeOrigin);
+            }
+        }
+        else
+        {
+            const int mode = curve.identifier == GGDP_CHORD ? ArcChord : ArcPieSlice;
+            selectGc(activeArcMode, mode, [&](int desired) { XSetArcMode(display.get(), graphics, desired); });
+            XFillArc(display.get(), backing, graphics, arc->x, arc->y,
+                arc->width, arc->height, arc->angle1, arc->angle2);
+        }
+        markDrawn();
+        return true;
     }
 
     bool drawMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
@@ -1115,6 +1185,72 @@ private:
                 point(right, top), point(left, top)}};
     }
 
+    XPoint arcPoint(Gpoint point, const Gtran &transform, Gfloat scale) const
+    {
+        const Gpoint pixels = gks::mapWorkstationPoint(point, transform, scale);
+        return {static_cast<short>(std::lround(pixels.x)),
+            static_cast<short>(height - 1 - std::lround(pixels.y))};
+    }
+
+    static bool validArcClip(const gks::MarkerPixelClip &bounds)
+    {
+        return fitsXCoordinate(bounds.left) && fitsXCoordinate(bounds.top)
+            && bounds.right - bounds.left + 1 <= std::numeric_limits<unsigned short>::max()
+            && bounds.bottom - bounds.top + 1 <= std::numeric_limits<unsigned short>::max();
+    }
+
+    std::optional<XArc> encodeArc(const gks::GdpPath &curve, const Gtran &transform, Gfloat scale) const
+    {
+        const std::optional<gks::AxisAlignedGdp> ellipse = gks::axisAlignedGdp(curve);
+        if (!ellipse)
+        {
+            return std::nullopt;
+        }
+        const Gpoint center = gks::mapWorkstationPoint(curve.center, transform, scale);
+        const double rx = ellipse->radiusX * scale;
+        const double ry = ellipse->radiusY * scale;
+        const double left = std::round(center.x - rx);
+        const double right = std::round(center.x + rx);
+        const double top = height - 1 - std::round(center.y + ry);
+        const double bottom = height - 1 - std::round(center.y - ry);
+        if (!fitsXCoordinate(left) || !fitsXCoordinate(right) || !fitsXCoordinate(top)
+            || !fitsXCoordinate(bottom) || right <= left || bottom <= top)
+        {
+            return std::nullopt;
+        }
+        constexpr double radiansPerTurn = 6.28318530717958647692;
+        constexpr double unitsPerRadian = fullArc / radiansPerTurn;
+        const long sweep = std::lround(ellipse->sweep * unitsPerRadian);
+        if (sweep == 0)
+        {
+            return std::nullopt;
+        }
+        return XArc{static_cast<short>(left), static_cast<short>(top),
+            static_cast<unsigned short>(right - left), static_cast<unsigned short>(bottom - top),
+            static_cast<short>(std::lround(ellipse->start * unitsPerRadian)), static_cast<short>(sweep)};
+    }
+
+    void drawArc(const XArc &arc)
+    {
+        XDrawArc(display.get(), backing, graphics, arc.x, arc.y, arc.width, arc.height,
+            arc.angle1, arc.angle2);
+    }
+
+    void selectStroke(Gint type, Gfloat widthScale)
+    {
+        const unsigned int pixels = static_cast<unsigned int>(std::lround(
+            std::clamp(widthScale, 1.0f, static_cast<Gfloat>(gks::x11MaxLineWidth))));
+        const std::string_view dashes = xgksLineDashes(type);
+        const bool styled = !dashes.empty();
+        if (styled)
+        {
+            selectGc(activeDashes, dashes, [&](std::string_view value) {
+                XSetDashes(display.get(), graphics, 0, value.data(), static_cast<int>(value.size()));
+            });
+        }
+        selectLine(pixels > 1 || styled ? pixels : 0u, styled ? LineOnOffDash : LineSolid);
+    }
+
     template<typename Value, typename Setter>
     void selectGc(std::optional<Value> &current, Value desired, const Setter &setter)
     {
@@ -1286,6 +1422,7 @@ private:
     std::optional<Font> activeFont;
     std::optional<std::array<int, 4>> activeClip;
     std::optional<int> activeFillStyle;
+    std::optional<int> activeArcMode;
     std::optional<int> activeFillRule;
     std::optional<std::pair<int, int>> activeOrigin;
     using PatternSettings = std::tuple<const FillPattern *,

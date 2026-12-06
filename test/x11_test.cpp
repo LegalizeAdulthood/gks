@@ -1,5 +1,6 @@
 #include <TestGKSOpen.h>
 #include <error.h>
+#include <gks/gdp.h>
 #include <gks/x11_workstation.h>
 
 #include <X11/Xlib.h>
@@ -550,6 +551,86 @@ TEST_F(TestX11, omitsUnretainedNonsegmentOutputFromRegeneration)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     EXPECT_TRUE(waitForPixel(lineX, lineY, background()));
+}
+
+TEST_F(TestX11, reusesTheGcForAnEquivalentNativeCurve)
+{
+    std::unique_ptr<gks::Workstation> target = gks::openX11(nullptr);
+    ASSERT_TRUE(target);
+    const Gpoint points[]{{0.75f, 0.5f}, {0.5f, 0.25f}, {0.25f, 0.5f}};
+    const std::optional<gks::GdpPath> curve = gks::circularGdp(GGDP_ARC, points);
+    ASSERT_TRUE(curve);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const Glimit clip{0.25f, 0.75f, 0.1f, 0.9f};
+    const gks::GdpStroke stroke{GLN_DASHED, 1, 3};
+    ASSERT_TRUE(target->drawGdp(*curve, transform, stroke, &clip));
+    ASSERT_TRUE(target->update());
+    const unsigned first = gks::x11GcChangesForTest(*target);
+
+    ASSERT_TRUE(target->drawGdp(*curve, transform, stroke, &clip));
+    ASSERT_TRUE(target->update());
+
+    EXPECT_EQ(first, gks::x11GcChangesForTest(*target));
+}
+
+TEST_F(TestX11, drawsTheClockwiseSweepOnTheLowerHalf)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const Gpoint start{0.75f, 0.5f};
+    const Gpoint bottom{0.5f, 0.25f};
+    const Gpoint end{0.25f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, garc(&start, &bottom, &end));
+
+    int lowerPixels = 0;
+    int upperPixels = 0;
+    for (Gint row = 24; row <= 26; ++row)
+    {
+        const Gpoint lower{0.5f, static_cast<Gfloat>(row) / 100};
+        const Gpoint upper{0.5f, 1 - lower.y};
+        Gint color = -1;
+        ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &lower, &color));
+        lowerPixels += color;
+        ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &upper, &color));
+        upperPixels += color;
+    }
+    EXPECT_GT(lowerPixels, 0);
+    EXPECT_EQ(0, upperPixels);
+}
+
+TEST_F(TestX11, selectsDifferentGcArcModesForChordsAndSectors)
+{
+    std::unique_ptr<gks::Workstation> target = gks::openX11(nullptr);
+    ASSERT_TRUE(target);
+    const Gpoint points[]{{0.75f, 0.5f}, {0.5f, 0.75f}, {0.25f, 0.5f}};
+    std::optional<gks::GdpPath> curve = gks::circularGdp(GGDP_CHORD, points);
+    ASSERT_TRUE(curve);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::FillArea area{{}, {}, GSOLID, 1, 1};
+    ASSERT_TRUE(target->fillGdp(*curve, transform, area));
+    const unsigned before = gks::x11GcChangesForTest(*target);
+    curve->identifier = GGDP_SECTOR;
+
+    ASSERT_TRUE(target->fillGdp(*curve, transform, area));
+
+    EXPECT_EQ(before + 1, gks::x11GcChangesForTest(*target));
+}
+
+TEST_F(TestX11, leavesRotatedUnequalEllipsesForTheSharedRenderer)
+{
+    std::unique_ptr<gks::Workstation> target = gks::openX11(nullptr);
+    ASSERT_TRUE(target);
+    const Gpoint axisTips[]{{0.5f, 0.5f}, {0.7f, 0.6f}, {0.45f, 0.6f}};
+    const std::optional<gks::GdpPath> curve = gks::ellipseGdp(axisTips);
+    ASSERT_TRUE(curve);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::FillArea area{{}, {}, GSOLID, 1, 1};
+
+    const bool native = target->fillGdp(*curve, transform, area);
+
+    EXPECT_FALSE(native);
 }
 
 TEST_F(TestX11, reusesGcAttributesAcrossPresentedDashedLines)

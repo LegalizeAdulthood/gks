@@ -29,6 +29,17 @@ struct GdpPath
     std::vector<std::array<Gpoint, 4>> cubics;
 };
 
+
+struct AxisAlignedGdp
+{
+    double radiusX;
+    double radiusY;
+    double start;
+    double sweep;
+};
+
+std::optional<AxisAlignedGdp> axisAlignedGdp(const GdpPath &path);
+
 std::optional<GdpPath> interpolatingGdp(Gint identifier, Gint count, const Gpoint *points);
 std::optional<GdpPath> ellipseGdp(const Gpoint *points);
 std::optional<GdpPath> circleGdp(const Gpoint *points);

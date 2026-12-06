@@ -192,6 +192,28 @@ bool gks::finiteGdp(const GdpPath &path)
             <= std::numeric_limits<Gfloat>::max();
 }
 
+std::optional<gks::AxisAlignedGdp> gks::axisAlignedGdp(const GdpPath &path)
+{
+    if (!path.cubics.empty())
+    {
+        return std::nullopt;
+    }
+    const double rx = std::hypot(static_cast<double>(path.axisX.x), path.axisY.x);
+    const double ry = std::hypot(static_cast<double>(path.axisX.y), path.axisY.y);
+    const double cross = static_cast<double>(path.axisX.x) * path.axisY.y
+        - static_cast<double>(path.axisX.y) * path.axisY.x;
+    const double covariance = static_cast<double>(path.axisX.x) * path.axisX.y
+        + static_cast<double>(path.axisY.x) * path.axisY.y;
+    if (!(rx > 0 && ry > 0) || cross == 0
+        || std::abs(covariance) > 8 * std::numeric_limits<Gfloat>::epsilon() * rx * ry)
+    {
+        return std::nullopt;
+    }
+    return AxisAlignedGdp{rx, ry,
+        std::atan2(path.axisX.y / ry, path.axisX.x / rx),
+        cross > 0 ? path.sweep : -path.sweep};
+}
+
 std::vector<Gpoint> gks::flattenGdp(const GdpPath &path, double scale)
 {
     if (!path.cubics.empty())
