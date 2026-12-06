@@ -4130,7 +4130,7 @@ static bool editResidentPicture(GWSState &state, const Segment &segment,
     {
         return false;
     }
-    gks::ResidentSegmentEdit edit{kind, *id, attributes.vis, {}};
+    gks::ResidentSegmentEdit edit{kind, *id, attributes.vis, attributes.det, {}};
     if (kind == gks::ResidentSegmentEditKind::Priority)
     {
         edit.priorityOrder = residentPriorityOrder(state);
@@ -4366,9 +4366,27 @@ Gint gsetdet(Gint name, Gsegdet detectability)
         return reportError(GERROR_INVALID_ENUM, function, g_errFile);
     }
     Segment &segment = *g_segments.at(name);
+    const bool changed = segment.attributes.det != detectability;
     segment.attributes.det = detectability;
     recordSegment(segment, gks::MetafileItem::Detectability, name, detectability);
-    return GERROR_NONE;
+    if (!changed)
+    {
+        return GERROR_NONE;
+    }
+    Gint result = GERROR_NONE;
+    for (Gint wsId : segment.workstations)
+    {
+        GWSState &state = *findWorkstation(wsId);
+        if (editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Detectability))
+        {
+            const Gint error = updateWorkstation(state, false, function);
+            if (result == GERROR_NONE)
+            {
+                result = error;
+            }
+        }
+    }
+    return result;
 }
 
 Gint gsetpickid(Gint identifier)

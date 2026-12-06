@@ -3,6 +3,7 @@
 #include <terminal_capture.h>
 
 #include <gks/gks.h>
+#include <gks/request_input.h>
 #include <gks/workstation.h>
 
 #include <memory>
@@ -260,6 +261,23 @@ TEST_F(TestResidentSegmentIds, releasesAllIdsOnClear)
     EXPECT_EQ((std::vector<Gint>{11}), backend->nativeIds);
 }
 
+TEST_F(TestResidentSegmentIds, picksTheOriginalGksIdentityOfAResidentSegment)
+{
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(workstationId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetpickid(101));
+    ASSERT_NO_FATAL_FAILURE(addSegment(4));
+    ASSERT_EQ(GERROR_NONE, gsetdet(4, GDETECTABLE));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(workstationId));
+    ASSERT_EQ((std::vector<Gint>{11}), backend->nativeIds);
+
+    const std::optional<Gpick> picked = gks::pickInputGeometry(workstationId, {50, 50});
+
+    ASSERT_TRUE(picked);
+    EXPECT_EQ(4, picked->segment);
+    EXPECT_EQ(101, picked->identifier);
+}
+
 class TestTek4205ResidentSegments : public terminal_test::TestTerminalCapture
 {
 protected:
@@ -270,11 +288,14 @@ protected:
     {
         ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_NO_FATAL_FAILURE(configureScene());
         ASSERT_EQ(GERROR_NONE, gcreateseg(1000000));
         Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
         ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
         ASSERT_EQ(GERROR_NONE, gcloseseg());
     }
+
+    virtual void configureScene() {}
 };
 
 TEST_F(TestTek4205ResidentSegments, enclosesTheVectorInANativeDefinition)
@@ -476,6 +497,128 @@ TEST_P(TestTek4205TransformReplay, replaysGeometryForAnUnrepresentableDeviceTran
 INSTANTIATE_TEST_SUITE_P(HostTransforms, TestTek4205TransformReplay, testing::Values(
     ResidentTransformCase{{{1, 0, 0}, {0.25f, 1, 0}}, ""},
     ResidentTransformCase{{{1, 0, 0.5f}, {0, 1, 0}}, ""}));
+
+TEST_F(TestTek4205ResidentSegments, keepsResidentDetectabilityInStepWithGks)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsetdet(1000000, GDETECTABLE);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bSD;1"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+    Gsegattr attributes{};
+    ASSERT_EQ(GERROR_NONE, ginqsegattr(1000000, &attributes));
+    EXPECT_EQ(GDETECTABLE, attributes.det);
+}
+
+TEST_F(TestTek4205ResidentSegments, drawsTheGksHighlightOutlineAroundAResidentSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsethighlight(1000000, GHIGHLIGHTED);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    const std::size_t closed = added.find("\x1bSC");
+    ASSERT_NE(std::string::npos, closed);
+    EXPECT_NE(std::string::npos, added.find("\x1bMV3", closed));
+}
+
+class TestTek4205ResidentWiss : public TestTek4205ResidentSegments
+{
+protected:
+    static constexpr Gint wissId = 29;
+    bool wissOpen = false;
+    bool wissActive = false;
+
+    void configureScene() override
+    {
+        ASSERT_EQ(GERROR_NONE, gopenws(wissId, nullptr, GWSTYPE_WISS));
+        wissOpen = true;
+        ASSERT_EQ(GERROR_NONE, gactivatews(wissId));
+        wissActive = true;
+        Gasfs aspects{};
+        ASSERT_EQ(GERROR_NONE, ginqasf(&aspects));
+        aspects.ln_color = GBUNDLED;
+        ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GSGOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gcloseseg());
+        }
+        if (wissActive)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wissId));
+        }
+        if (wissOpen)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wissId));
+        }
+        TestTek4205ResidentSegments::TearDown();
+    }
+};
+
+TEST_F(TestTek4205ResidentWiss, redefinesTheSegmentWithTheCurrentLineBundle)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const Glnbundl bundle{GLN_SOLID, 1, 5};
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsetlinerep(wsId, 1, &bundle);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bML5"));
+}
+
+TEST_F(TestTek4205ResidentWiss, associatesTheSegmentAgainFromItsHostGeometry)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gdelsegws(wsId, 1000000));
+    ASSERT_EQ(GERROR_NONE, gassocsegws(wsId, 1000000));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gredrawsegws(wsId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bLG"));
+}
+
+TEST_F(TestTek4205ResidentWiss, copiesTheSourceFromHostStorage)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gcopysegws(wsId, 1000000);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bLG"));
+}
+
+TEST_F(TestTek4205ResidentWiss, insertsTheSourceFromHostStorage)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(20));
+    const Gfloat matrix[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = ginsertseg(1000000, matrix);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bLG"));
+}
 
 class TestTek4205PreservedSegments : public TestTek4205ResidentSegments
 {

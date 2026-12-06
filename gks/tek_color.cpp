@@ -535,6 +535,7 @@ public:
         output.append("\x1bSO");
         appendInteger(attributes.seg, output);
         activeResidentId = attributes.seg;
+        activeResidentDetectability = attributes.det;
         lineColor = {};
         lineStyle = {};
         markerSymbol = {};
@@ -552,6 +553,7 @@ public:
         const Gint priority = static_cast<Gint>(residentSegments.size());
         appendInteger(priority, output);
         residentSegments.emplace(activeResidentId, priority);
+        appendResidentDetectability(activeResidentId, activeResidentDetectability, output);
         activeResidentId = 0;
         constexpr std::size_t standardSegmentMemory = 128 * 1024;
         if (output.size() - *residentOutputOffset <= standardSegmentMemory)
@@ -593,6 +595,9 @@ public:
             break;
         case gks::ResidentSegmentEditKind::Priority:
             return setResidentPriorities(edit.priorityOrder, output);
+        case gks::ResidentSegmentEditKind::Detectability:
+            appendResidentDetectability(edit.id, edit.detectability, output);
+            return true;
         case gks::ResidentSegmentEditKind::Transform:
             if (!setResidentImageTransform(edit, output))
             {
@@ -936,6 +941,13 @@ public:
     }
 
 private:
+    static void appendResidentDetectability(Gint id, Gsegdet detectability, std::string &output)
+    {
+        output.append("\x1bSD");
+        appendInteger(id, output);
+        appendInteger(detectability == GDETECTABLE ? 1 : 0, output);
+    }
+
     Gpoint residentPivot() const
     {
         return {static_cast<Gfloat>(profile.width / 2), static_cast<Gfloat>(profile.height / 2)};
@@ -1186,6 +1198,7 @@ private:
     bool residentMemoryOwned = false;
     std::map<Gint, Gint> residentSegments;
     Gint activeResidentId = 0;
+    Gsegdet activeResidentDetectability = GUNDETECTABLE;
     std::optional<std::size_t> residentOutputOffset;
     mutable gks::TerminalRasterShadow raster;
     bool usedPanel = false;
