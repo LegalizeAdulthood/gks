@@ -24,27 +24,51 @@ public:
         return gks::ColorRead::Complete;
     }
 
+    bool clear([[maybe_unused]] Gclrflag flag) override { return printPending(); }
+
     bool clearForRegeneration() override
     {
+        if (failed)
+        {
+            return false;
+        }
         picture.clear();
         return true;
     }
 
+    bool update() override { return !failed; }
+
     bool close() override
     {
-        const bool written = picture.empty() || writePage();
+        const bool written = printPending();
         sink.reset();
         return written;
     }
 
 private:
+    bool printPending()
+    {
+        if (failed || picture.empty())
+        {
+            return !failed;
+        }
+        if (!writePage())
+        {
+            failed = true;
+            return false;
+        }
+        started = true;
+        picture.clear();
+        return true;
+    }
+
     bool writePage()
     {
         try
         {
             const Gipoint size = gks::mx80Profile(density).dots;
             const std::optional<std::string> page =
-                gks::encodeMx80Page(density, size, picture.monochromeSamples(size, palette));
+                gks::encodeMx80Page(density, size, picture.monochromeSamples(size, palette), !started);
             return page && gks::writeTerminalBytes(*sink, *page);
         }
         catch (const std::bad_alloc &)
@@ -55,6 +79,8 @@ private:
 
     std::unique_ptr<gks::TerminalByteSink> sink;
     gks::Mx80Density density;
+    bool started = false;
+    bool failed = false;
 };
 }
 
@@ -126,7 +152,7 @@ std::optional<std::string> gks::encodeMx80Band(Mx80Density density, Gint columns
 }
 
 std::optional<std::string> gks::encodeMx80Page(Mx80Density density, Gipoint size,
-    std::string_view ink)
+    std::string_view ink, bool selectSpacing)
 {
     const Gipoint limit = mx80Profile(density).dots;
     if (size.x <= 0 || size.x > limit.x || size.y <= 0 || size.y > limit.y
@@ -135,7 +161,7 @@ std::optional<std::string> gks::encodeMx80Page(Mx80Density density, Gipoint size
         return std::nullopt;
     }
 
-    std::string bytes = "\x1b" "A\x08\r";
+    std::string bytes = selectSpacing ? "\x1b" "A\x08\r" : "";
     for (Gint row = 0; row < size.y; row += 8)
     {
         const Gint rows = std::min(8, size.y - row);
@@ -149,6 +175,17 @@ std::optional<std::string> gks::encodeMx80Page(Mx80Density density, Gipoint size
     }
     bytes.push_back('\f');
     return bytes;
+}
+
+std::unique_ptr<gks::Workstation> gks::openMx80WithSink(std::unique_ptr<TerminalByteSink> sink,
+    Mx80Density density)
+{
+    if (!sink)
+    {
+        return {};
+    }
+    return std::make_unique<Mx80Workstation>(RasterPicture(mx80DrawingRaster),
+        std::move(sink), density);
 }
 
 std::unique_ptr<gks::Workstation> gks::openMx80(const Gconn *connection)

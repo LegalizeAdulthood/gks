@@ -331,9 +331,10 @@ struct Mx80Capture
     }
 };
 
-std::optional<Mx80Capture> decodePage(std::string_view bytes, const BandCase &profile)
+std::optional<Mx80Capture> decodePage(std::string_view bytes, const BandCase &profile,
+    bool first = true)
 {
-    const std::string_view setup = "\x1b" "A\x08\r";
+    const std::string_view setup = first ? "\x1b" "A\x08\r" : "";
     if (bytes.substr(0, setup.size()) != setup)
     {
         return std::nullopt;
@@ -484,6 +485,144 @@ TEST_F(TestMx80, matchesDirectAndReplayedPages)
     const std::pair<std::string::const_iterator, std::string::const_iterator> different =
         std::mismatch(direct.begin(), direct.end(), played.begin());
     EXPECT_EQ(direct.size(), static_cast<std::size_t>(different.first - direct.begin()));
+}
+
+TEST_F(TestMx80, clearsEachNonemptyPictureAsASeparatePage)
+{
+    ASSERT_EQ(GERROR_NONE, open());
+    activate();
+    line({0.25f, 0.25f}, {0.75f, 0.25f});
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    line({0.25f, 0.75f}, {0.75f, 0.75f});
+    close();
+
+    const std::string bytes = readOutput(path);
+    constexpr std::size_t bandBytes = 480 + 6;
+    constexpr std::size_t rasterBytes = bandBytes * (792 / 8);
+    constexpr std::size_t firstPageBytes = 4 + rasterBytes;
+    ASSERT_EQ(firstPageBytes + rasterBytes, bytes.size());
+    const std::string_view output(bytes);
+    const std::optional<Mx80Capture> first = decodePage(output.substr(0, firstPageBytes), normalBand);
+    const std::optional<Mx80Capture> second = decodePage(output.substr(firstPageBytes), normalBand, false);
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    const InkBounds earlier = first->bounds();
+    const InkBounds later = second->bounds();
+    SCOPED_TRACE(testing::PrintToString(earlier));
+    SCOPED_TRACE(testing::PrintToString(later));
+    ASSERT_GE(earlier.bottom, earlier.top);
+    ASSERT_GE(later.bottom, later.top);
+    EXPECT_LT(later.bottom, earlier.top);
+}
+
+TEST_F(TestMx80, keepsRepeatedUpdatesFromPrinting)
+{
+    ASSERT_EQ(GERROR_NONE, open());
+    activate();
+    line({0.25f, 0.25f}, {0.75f, 0.25f});
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(0u, std::filesystem::file_size(path));
+}
+
+class TestMx80Clear : public TestMx80, public testing::WithParamInterface<Gclrflag>
+{
+};
+
+TEST_P(TestMx80Clear, keepsAnEmptyPictureOffPaper)
+{
+    ASSERT_EQ(GERROR_NONE, open());
+
+    const Gint status = gclearws(wsId, GetParam());
+    close();
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(0u, std::filesystem::file_size(path));
+}
+
+INSTANTIATE_TEST_SUITE_P(ClearFlags, TestMx80Clear,
+    testing::Values(GALWAYS, GCONDITIONALLY));
+
+struct Mx80WriteState
+{
+    bool fail = false;
+    std::size_t calls = 0;
+    std::string accepted;
+};
+
+class Mx80ShortSink : public gks::TerminalByteSink
+{
+public:
+    explicit Mx80ShortSink(Mx80WriteState &state) : state(state) {}
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        ++state.calls;
+        if (state.fail && state.calls > 1)
+        {
+            return {0, true};
+        }
+        const std::size_t count = std::min(bytes.size(), state.fail ? std::size_t{5} : std::size_t{4096});
+        state.accepted.append(bytes.substr(0, count));
+        return {count, false};
+    }
+
+private:
+    Mx80WriteState &state;
+};
+
+class TestMx80Write : public TestMx80
+{
+protected:
+    void openScripted()
+    {
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *connection)
+        {
+            return gks::openMx80WithSink(std::make_unique<Mx80ShortSink>(state),
+                gks::Mx80Density::Normal);
+        });
+        const Gint status = open();
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        activate();
+        line({0.25f, 0.25f}, {0.75f, 0.25f});
+    }
+
+    Mx80WriteState state;
+};
+
+TEST_F(TestMx80Write, finishesAPageAcrossShortWrites)
+{
+    openScripted();
+
+    close();
+
+    EXPECT_GT(state.calls, 1u);
+    EXPECT_TRUE(decodePage(state.accepted, normalBand));
+}
+
+TEST_F(TestMx80Write, neverRetriesAfterAnAmbiguousPartialPage)
+{
+    state.fail = true;
+    openScripted();
+
+    const Gint clear = gclearws(wsId, GALWAYS);
+    const Gint update = gupdatews(wsId, GPERFORM);
+    const Gint retry = gclearws(wsId, GALWAYS);
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+    active = false;
+    const Gint closed = gclosews(wsId);
+    opened = false;
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, clear);
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, update);
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, retry);
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closed);
+    EXPECT_EQ(2u, state.calls);
+    EXPECT_EQ(5u, state.accepted.size());
 }
 
 TEST_F(TestMx80, rejectsAnUnsupportedDensity)

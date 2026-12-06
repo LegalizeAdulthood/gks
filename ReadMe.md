@@ -36,6 +36,23 @@ picture open. Close writes any remaining picture, or a blank image if
 no picture was written. The first frame uses the connection path.
 Subsequent frames use numbered names such as `drawing-2.png`.
 
+## Epson MX-80 Type II printer workstation
+
+Open `GWSTYPE_MX80` with a file path to capture the printer byte stream.
+Use `density=normal:` for 480 columns at 60 dpi or `density=double:` for
+960 columns at 120 dpi. Normal density is the default. Both modes print
+at 72 vertical dpi over an 8-inch wide, 11-inch form. GKS draws on a
+square-pixel 120-dpi grid and maps the result to the printer's dot grid.
+Light colors leave the paper unmarked.
+
+Use MX-80 Type II or MX-80 F/T Type II graphics firmware with 11-inch
+fanfold paper. Set the top of form and disable automatic line feed and
+skip-over-perforation before sending the stream to the printer. Clear
+and close send nonempty pictures with one form feed per picture.
+Update leaves the current picture pending.
+
+[Epson MX-80 Type II operation manual](https://files.support.epson.com/pdf/mx802_/mx802_u1.pdf)
+
 ## IBM 7371 two-pen plotter workstation
 
 Open `GWSTYPE_IBM7371` with a filename for a classic HP-GL capture.
