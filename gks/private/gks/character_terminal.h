@@ -92,6 +92,18 @@ public:
     {
         return writeTerminalBytes(sink, bytes);
     }
+    virtual bool nativeGdpStroke([[maybe_unused]] const GdpPath &curve,
+        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] const GdpStroke &stroke,
+        [[maybe_unused]] const Glimit *clip, [[maybe_unused]] std::string &output)
+    {
+        return false;
+    }
+    virtual bool nativeGdpFill([[maybe_unused]] const GdpPath &curve,
+        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] const FillArea &area,
+        [[maybe_unused]] std::string &output)
+    {
+        return false;
+    }
     virtual void prepareUpdate([[maybe_unused]] std::string &output) {}
     virtual std::optional<ResidentSegmentIdRange> residentSegmentIds() const { return std::nullopt; }
     virtual bool beginResidentSegment([[maybe_unused]] const Gsegattr &attributes,

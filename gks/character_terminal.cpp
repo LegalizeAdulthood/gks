@@ -479,6 +479,23 @@ public:
         });
     }
 
+    bool drawGdp(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::GdpStroke &stroke, const Glimit *clip) override
+    {
+        prepareOutput();
+        const bool drawn = protocol->nativeGdpStroke(curve, transform, stroke, clip, pending);
+        hasDrawing = hasDrawing || drawn;
+        return drawn;
+    }
+
+    bool fillGdp(const gks::GdpPath &curve, const Gtran &transform, const gks::FillArea &area) override
+    {
+        prepareOutput();
+        const bool drawn = protocol->nativeGdpFill(curve, transform, area, pending);
+        hasDrawing = hasDrawing || drawn;
+        return drawn;
+    }
+
     void cellArray(const gks::CellArray &array, const Gtran &transform) override
     {
         prepareOutput();

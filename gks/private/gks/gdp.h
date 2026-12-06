@@ -45,5 +45,6 @@ std::optional<GdpPath> ellipseGdp(const Gpoint *points);
 std::optional<GdpPath> circleGdp(const Gpoint *points);
 std::optional<GdpPath> circularGdp(Gint identifier, const Gpoint *points);
 bool finiteGdp(const GdpPath &path);
+bool gdpBoundsWithin(const GdpPath &path, const Glimit &bounds);
 std::vector<Gpoint> flattenGdp(const GdpPath &path, double scale);
 }

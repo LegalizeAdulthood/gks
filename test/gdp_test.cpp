@@ -5,6 +5,7 @@
 #include <gks/metafile.h>
 #include <gks/workstation.h>
 #include <error.h>
+#include <terminal_capture.h>
 
 #include <algorithm>
 #include <cmath>
@@ -465,6 +466,108 @@ TEST(AxisAlignedGdp, rejectsARotatedUnequalEllipse)
 
     EXPECT_FALSE(geometry);
 }
+
+class TestTekGdp : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestTekGdp() : TestTerminalCapture(GetParam()) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    const Gpoint center{0.5f, 0.5f};
+    const Gpoint start{0.75f, 0.5f};
+    const Gpoint top{0.5f, 0.75f};
+    const Gpoint left{0.25f, 0.5f};
+};
+
+TEST_P(TestTekGdp, encodesAThreePointCurveOnThisModel)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, garc(&start, &top, &left));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    const std::size_t move = commands.find("\x1bLF");
+    ASSERT_NE(std::string::npos, move);
+    const std::size_t draw = commands.find("\x1bUC12", move);
+    ASSERT_NE(std::string::npos, draw);
+    EXPECT_EQ(15u, commands.size() - draw);
+    Gdspsize device{};
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GetParam(), &device));
+    const Gfloat scale = static_cast<Gfloat>(std::min(device.raster.x, device.raster.y) - 1);
+    const char *address = commands.data() + move + 3;
+    const int x = ((address[3] & 31) << 7) | ((address[4] & 31) << 2) | (address[1] & 3);
+    const int y = ((address[0] & 31) << 7) | ((address[2] & 31) << 2) | ((address[1] >> 2) & 3);
+    EXPECT_EQ(std::lround(start.x * scale), x);
+    EXPECT_EQ(std::lround(start.y * scale), y);
+}
+
+TEST_P(TestTekGdp, usesTheNativePanelClosureForASolidSector)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(2));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsector(&start, &top, &left));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    const std::size_t panel = commands.find("\x1bLP");
+    ASSERT_NE(std::string::npos, panel);
+    const std::size_t curve = commands.find("\x1bUC32", panel);
+    ASSERT_NE(std::string::npos, curve);
+    EXPECT_NE(std::string::npos, commands.find("\x1bLE", curve));
+}
+
+TEST_P(TestTekGdp, reusesTheCurveSmoothnessSetting)
+{
+    ASSERT_EQ(GERROR_NONE, garc(&start, &top, &left));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, garc(&start, &top, &left));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, commands.find("\x1bUC12"));
+    EXPECT_EQ(std::string::npos, commands.find("\x1bUG"));
+}
+
+TEST_P(TestTekGdp, sendsACompleteCircleAsTwoSemicircles)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &start));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    const std::size_t move = commands.find("\x1bLF");
+    ASSERT_NE(std::string::npos, move);
+    const std::size_t curve = commands.find("\x1bUC14", move);
+    ASSERT_NE(std::string::npos, curve);
+    ASSERT_EQ(25u, commands.size() - curve);
+    EXPECT_EQ(commands.substr(move + 3, 5), commands.substr(curve + 20, 5));
+}
+
+TEST_P(TestTekGdp, fallsBackWhenTheCircleBecomesAnEllipse)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(9));
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &start));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const Gfloat stretch[2][3]{{0.5f, 0, 0.25f}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(9, stretch));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, commands.find("\x1bUC"));
+    EXPECT_NE(std::string::npos, commands.find("\x1bLG"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4107, TestTekGdp, testing::Values(GWSTYPE_TEK4107));
 
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 

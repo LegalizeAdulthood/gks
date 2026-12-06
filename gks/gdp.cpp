@@ -192,6 +192,24 @@ bool gks::finiteGdp(const GdpPath &path)
             <= std::numeric_limits<Gfloat>::max();
 }
 
+bool gks::gdpBoundsWithin(const GdpPath &path, const Glimit &bounds)
+{
+    const auto inside = [&](Gpoint point) {
+        return point.x >= bounds.xmin && point.x <= bounds.xmax
+            && point.y >= bounds.ymin && point.y <= bounds.ymax;
+    };
+    if (!path.cubics.empty())
+    {
+        return std::all_of(path.cubics.begin(), path.cubics.end(), [&](const std::array<Gpoint, 4> &cubic) {
+            return std::all_of(cubic.begin(), cubic.end(), inside);
+        });
+    }
+    const double rx = std::hypot(static_cast<double>(path.axisX.x), path.axisY.x);
+    const double ry = std::hypot(static_cast<double>(path.axisX.y), path.axisY.y);
+    return path.center.x - rx >= bounds.xmin && path.center.x + rx <= bounds.xmax
+        && path.center.y - ry >= bounds.ymin && path.center.y + ry <= bounds.ymax;
+}
+
 std::optional<gks::AxisAlignedGdp> gks::axisAlignedGdp(const GdpPath &path)
 {
     if (!path.cubics.empty())

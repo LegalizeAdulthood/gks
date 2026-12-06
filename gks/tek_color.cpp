@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/gdp.h>
 #include <gks/resident_segment_edit.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
@@ -257,6 +258,8 @@ struct TekColorProfile
     Gint dashedLineStyle = 3;
     Gint maxLineWidth = 1;
     std::size_t segmentMemoryBytes = 0;
+    bool nativeCurves = false;
+    bool nativeCurvePatterns = false;
 };
 
 constexpr TekColorProfile tek4105{
@@ -266,7 +269,7 @@ constexpr TekColorProfile tek4105{
 
 constexpr TekColorProfile tek4107{
     gks::tek4107Width, gks::tek4107Height, gks::tek4107Colors.data(), gks::tek4107ColorCount,
-    "\x1bRD14", "\x1bTM111", "", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", -1, 7, 1, 256 * 1024
+    "\x1bRD14", "\x1bTM111", "", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", -1, 7, 1, 256 * 1024, true
 };
 
 constexpr TekColorProfile tek4205{
@@ -279,6 +282,8 @@ constexpr TekColorProfile tek4205{
 constexpr TekColorProfile withSegmentMemory(TekColorProfile profile, std::size_t bytes)
 {
     profile.segmentMemoryBytes = bytes;
+    profile.nativeCurves = false;
+    profile.nativeCurvePatterns = false;
     return profile;
 }
 
@@ -305,8 +310,15 @@ constexpr TekColorProfile tek4224 = [] {
     return profile;
 }();
 
+constexpr TekColorProfile withoutNativeCurves(TekColorProfile profile)
+{
+    profile.nativeCurves = false;
+    profile.nativeCurvePatterns = false;
+    return profile;
+}
+
 constexpr TekColorProfile tek4225 = [] {
-    TekColorProfile profile = tek4224;
+    TekColorProfile profile = withoutNativeCurves(tek4224);
     profile.width = gks::tek4225Width;
     profile.height = gks::tek4225Height;
     profile.initialPalette = gks::tek4225Colors.data();
@@ -315,7 +327,7 @@ constexpr TekColorProfile tek4225 = [] {
 }();
 
 constexpr TekColorProfile tek4235 = [] {
-    TekColorProfile profile = tek4225;
+    TekColorProfile profile = withoutNativeCurves(tek4225);
     profile.initializeSurface = "\x1bRD14";
     profile.initialPalette = gks::tek4235Colors.data();
     profile.colorCount = static_cast<Gint>(gks::tek4235Colors.size());
@@ -323,16 +335,16 @@ constexpr TekColorProfile tek4235 = [] {
 }();
 
 constexpr TekColorProfile tek4237 = [] {
-    TekColorProfile profile = tek4225;
+    TekColorProfile profile = withoutNativeCurves(tek4225);
     profile.initializeSurface = "\x1bRD1<";
     profile.initialPalette = gks::tek4237Colors.data();
     profile.colorCount = gks::tek4237ColorCount;
     return profile;
 }();
 
-constexpr TekColorProfile tek4235EightPlane = tek4225;
-constexpr TekColorProfile tek4236 = tek4225;
-constexpr TekColorProfile tek4237EightPlane = tek4225;
+constexpr TekColorProfile tek4235EightPlane = withoutNativeCurves(tek4225);
+constexpr TekColorProfile tek4236 = withoutNativeCurves(tek4225);
+constexpr TekColorProfile tek4237EightPlane = withoutNativeCurves(tek4225);
 
 struct GraphicTextLayout
 {
@@ -509,6 +521,7 @@ public:
         lineWidth.outputCompleted(written);
         markerSymbol.outputCompleted(written);
         panelPattern.outputCompleted(written);
+        curveSmoothness.outputCompleted(written);
         textState.initialized.outputCompleted(written);
         textState.rotation.outputCompleted(written);
         textState.height.outputCompleted(written);
@@ -660,6 +673,49 @@ public:
         appendAddress(devicePoints.front(), output);
         appendDrawCommands(devicePoints, output);
 
+    }
+
+    bool nativeGdpStroke(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::GdpStroke &stroke, const Glimit *clip, std::string &output) override
+    {
+        if (curve.identifier != GGDP_ARC || stroke.width > 1)
+        {
+            return false;
+        }
+        const std::optional<CurveAddresses> points = curvePoints(curve, transform, clip);
+        if (!points)
+        {
+            return false;
+        }
+        raster.invalidate();
+        appendLineStyle(tekLineStyle(stroke.type, profile.dashedLineStyle), output);
+        appendLineColor(stroke.color, output);
+        appendCurve(*points, 1, false, 0, output);
+        return true;
+    }
+
+    bool nativeGdpFill(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::FillArea &area, std::string &output) override
+    {
+        const bool patterned = profile.nativeCurvePatterns && area.interior == GPATTERN
+            && gks::isTekColorPanelPattern(area.styleIndex);
+        if (area.indexedPattern || (area.interior != GHOLLOW && area.interior != GSOLID && !patterned))
+        {
+            return false;
+        }
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        const std::optional<CurveAddresses> points = curvePoints(curve, transform, clip);
+        if (!points)
+        {
+            return false;
+        }
+        raster.invalidate();
+        appendLineStyle(0, output);
+        appendLineColor(area.colorIndex, output);
+        const Gint option = curve.identifier == GGDP_CHORD ? 2 : curve.identifier == GGDP_SECTOR ? 3 : 1;
+        appendCurve(*points, option, area.interior != GHOLLOW,
+            patterned ? area.styleIndex : -area.colorIndex, output);
+        return true;
     }
 
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
@@ -1044,6 +1100,103 @@ private:
         residentOutputOffset.reset();
     }
 
+    struct CurveAddresses
+    {
+        std::array<Gpoint, 5> points;
+        Gint count;
+    };
+
+    std::optional<CurveAddresses> curvePoints(const gks::GdpPath &curve,
+        const Gtran &transform, const Glimit *clip) const
+    {
+        // Firmware expands curves inside a segment. Budget explicit vectors
+        // there so retained definitions account for their geometry.
+        if (!profile.nativeCurves || activeResidentId || curve.identifier > GGDP_CIRCLE
+            || !gks::gdpBoundsWithin(curve, transform.w) || (clip && !gks::gdpBoundsWithin(curve, *clip)))
+        {
+            return std::nullopt;
+        }
+        const std::optional<gks::AxisAlignedGdp> circle = gks::axisAlignedGdp(curve);
+        if (!circle || std::abs(circle->radiusX - circle->radiusY)
+            > 8 * std::numeric_limits<Gfloat>::epsilon() * circle->radiusX)
+        {
+            return std::nullopt;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint center = gks::mapWorkstationPoint(curve.center, transform, scale);
+        const double radius = circle->radiusX * scale;
+        if (radius < 2 || center.x - radius < 0 || center.y - radius < 0
+            || center.x + radius > profile.width - 1 || center.y + radius > profile.height - 1)
+        {
+            return std::nullopt;
+        }
+
+        CurveAddresses addresses{{curve.start, curve.through, curve.end}, 3};
+        if (curve.identifier == GGDP_CIRCLE)
+        {
+            const Gpoint firstQuarter{curve.center.x + curve.axisY.x, curve.center.y + curve.axisY.y};
+            const Gpoint thirdQuarter{curve.center.x - curve.axisY.x, curve.center.y - curve.axisY.y};
+            addresses = {{curve.start, firstQuarter, curve.through, thirdQuarter, curve.start}, 5};
+        }
+        for (Gint index = 0; index < addresses.count; ++index)
+        {
+            Gpoint &point = addresses.points[index];
+            point = gks::mapWorkstationPoint(point, transform, scale);
+            point = {std::round(point.x), std::round(point.y)};
+        }
+        for (Gint index = 0; index + 2 < addresses.count; index += 2)
+        {
+            const Gpoint first = addresses.points[index];
+            const Gpoint second = addresses.points[index + 1];
+            const Gpoint third = addresses.points[index + 2];
+            if ((second.x - first.x) * (third.y - first.y)
+                == (second.y - first.y) * (third.x - first.x))
+            {
+                return std::nullopt;
+            }
+        }
+        return addresses;
+    }
+
+    void appendCurve(const CurveAddresses &addresses, Gint option,
+        bool filled, Gint pattern, std::string &output)
+    {
+        appendLineWidth(1, output);
+        if (curveSmoothness.select(true))
+        {
+            output.append("\x1bUG");
+            appendSegmentReal(0, output);
+        }
+        if (filled)
+        {
+            if (panelPattern.select(pattern))
+            {
+                output.append("\x1bMP");
+                appendInteger(pattern, output);
+            }
+            output.append("\x1bLP");
+            appendAddress(addresses.points[0], output);
+            appendInteger(0, output);
+        }
+        else
+        {
+            output.append("\x1bLF");
+            appendAddress(addresses.points[0], output);
+        }
+        output.append("\x1bUC");
+        appendInteger(option, output);
+        appendInteger(addresses.count - 1, output);
+        for (Gint index = 1; index < addresses.count; ++index)
+        {
+            appendAddress(addresses.points[index], output);
+        }
+        if (filled)
+        {
+            output.append("\x1bLE");
+            usedPanel = true;
+        }
+    }
+
     void appendCellPanel(const Grect &cell, Gint colorIndex, const Glimit &bounds,
         const Gtran &transform, Gfloat scale, std::string &output)
     {
@@ -1224,6 +1377,7 @@ private:
     mutable gks::TerminalAttribute<Gint> lineWidth;
     gks::TerminalAttribute<Gint> markerSymbol;
     gks::TerminalAttribute<Gint> panelPattern;
+    gks::TerminalAttribute<bool> curveSmoothness;
     struct GraphicTextState
     {
         gks::TerminalAttribute<bool> initialized;
