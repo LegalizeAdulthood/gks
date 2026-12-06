@@ -6,9 +6,11 @@
 #include <gks/plotter_raster.h>
 #include <gks/polyline.h>
 #include <gks/raster_pattern.h>
+#include <gks/resident_segment_edit.h>
 #include <gks/stroke_text.h>
 
 #include <array>
+#include <bitset>
 #include <cmath>
 #include <utility>
 
@@ -32,6 +34,11 @@ std::string startupCommands(bool stayBlank)
     return commands;
 }
 
+std::string addressedCommand(std::string_view command, std::size_t address)
+{
+    return std::string(command) + std::to_string(address) + ",:";
+}
+
 struct DisplayState
 {
     std::size_t words = 0;
@@ -40,6 +47,8 @@ struct DisplayState
     std::optional<Gint> characterSize;
     std::optional<Gint> auxiliary;
     std::optional<Gint> file;
+    std::bitset<64> residentFiles;
+    std::bitset<64> blankedFiles;
 };
 
 Gipoint nearestEndpoint(const Gpoint &point)
@@ -356,6 +365,72 @@ public:
         }
     }
 
+    bool supportsResidentSegments() const override { return model == GWSTYPE_HP1350A; }
+
+    gks::ResidentSegmentIdRange residentSegmentIdRange() const override { return {1, 31}; }
+
+    bool beginResidentSegment(const Gsegattr &attributes) override
+    {
+        const gks::ResidentSegmentIdRange range = residentSegmentIdRange();
+        if (!supportsResidentSegments() || queued.file || attributes.seg < range.first
+            || attributes.seg > range.last || queued.residentFiles.test(attributes.seg))
+        {
+            return false;
+        }
+        pending += addressedCommand("NF", attributes.seg);
+        queued.file = attributes.seg;
+        queued.position.reset();
+        fileStart = queued.words;
+        return true;
+    }
+
+    bool endResidentSegment() override
+    {
+        if (!fileStart || overflow || queued.words == *fileStart)
+        {
+            return false;
+        }
+        queued.residentFiles.set(*queued.file);
+        pending += "SN:";
+        queued.file.reset();
+        queued.position.reset();
+        fileStart.reset();
+        return true;
+    }
+
+    bool redisplayResidentSegments() override
+    {
+        // Refresh already reads the display memory continuously.
+        return !deviceStateLost && queued.residentFiles.any();
+    }
+
+    bool editResidentSegment(const gks::ResidentSegmentEdit &edit) override
+    {
+        const gks::ResidentSegmentIdRange range = residentSegmentIdRange();
+        if (edit.id < range.first || edit.id > range.last || !queued.residentFiles.test(edit.id))
+        {
+            return false;
+        }
+        if (edit.kind == gks::ResidentSegmentEditKind::Visibility)
+        {
+            queued.blankedFiles.set(edit.id, edit.visibility == GINVISIBLE);
+            return true;
+        }
+        if (edit.kind != gks::ResidentSegmentEditKind::Delete)
+        {
+            return false;
+        }
+        pending += addressedCommand("EF", edit.id);
+        // Erase File leaves the dummy words allocated and rewinds the write pointer.
+        if (queued.words < memoryWords)
+        {
+            pending += addressedCommand("FL", queued.words);
+        }
+        queued.position.reset();
+        queued.beam.reset();
+        return true;
+    }
+
     bool clear(Gclrflag flag) override
     {
         if (flag == GCONDITIONALLY && committed.words == 0 && queued.words == 0
@@ -370,6 +445,7 @@ public:
     {
         pending.clear();
         queued = {};
+        fileStart.reset();
         overflow = false;
         replacing = true;
         return true;
@@ -381,6 +457,7 @@ public:
         {
             pending.clear();
             queued = committed;
+            fileStart.reset();
             overflow = false;
             replacing = false;
             return false;
@@ -424,6 +501,23 @@ private:
             : gks::writeTerminalBytes(*sink, bytes);
     }
 
+    std::string changedFileVisibility(const std::bitset<64> &previous) const
+    {
+        const std::bitset<64> changed = queued.blankedFiles ^ previous;
+        std::string commands;
+        if (changed.any())
+        {
+            for (std::size_t id = 1; id < changed.size(); ++id)
+            {
+                if (changed.test(id))
+                {
+                    commands += addressedCommand(queued.blankedFiles.test(id) ? "BF" : "UF", id);
+                }
+            }
+        }
+        return commands;
+    }
+
     std::string commandsForUpdate() const
     {
         if (deviceStateLost)
@@ -438,20 +532,24 @@ private:
             {
                 commands += displayedCommands;
             }
-            return commands + pending + "UM:";
+            return commands + pending + changedFileVisibility({}) + "UM:";
         }
         if (!replacing)
         {
-            return pending;
+            return pending + changedFileVisibility(committed.blankedFiles);
         }
         std::string reset = "BM:EM:";
-        switch (options.intensity)
+        if (options.intensity == gks::Hp1351aIntensity::FileSpeed
+            || committed.residentFiles.any() || queued.residentFiles.any())
         {
-        case gks::Hp1351aIntensity::FileSpeed: reset += "EN:SN:"; break;
-        case gks::Hp1351aIntensity::Monochrome: break;
-        default: reset += "EX:SX:"; break;
+            reset += "EN:SN:";
         }
-        return reset + pending + "UM:";
+        if (options.intensity == gks::Hp1351aIntensity::BinaryZ
+            || options.intensity == gks::Hp1351aIntensity::AuxiliarySpeed)
+        {
+            reset += "EX:SX:";
+        }
+        return reset + pending + changedFileVisibility({}) + "UM:";
     }
 
     void fillPattern(const gks::FillArea &area, const Gtran &transform)
@@ -662,6 +760,7 @@ private:
     std::string displayedCommands;
     DisplayState committed;
     DisplayState queued;
+    std::optional<std::size_t> fileStart;
     std::array<Gint, 8> levels{};
     bool overflow = false;
     bool replacing = false;

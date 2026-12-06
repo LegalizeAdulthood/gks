@@ -330,7 +330,9 @@ bool SerialPort::resetInterface()
 bool changesDisplayMemory(std::string_view command)
 {
     return command == "EM:" || command == "EN:" || command == "EX:"
-        || command == "BM:" || command == "UM:";
+        || command == "BM:" || command == "UM:"
+        || command.substr(0, 2) == "BF" || command.substr(0, 2) == "UF"
+        || command.substr(0, 2) == "EF";
 }
 }
 

@@ -2,6 +2,7 @@
 #include <gks/hp1350a.h>
 #include <gks/hp1350a_serial.h>
 #include <gks/gkserror.h>
+#include <gks/resident_segment_edit.h>
 
 #include <TestGKSOpen.h>
 
@@ -191,6 +192,100 @@ protected:
     Hp1350aSink *sink = nullptr;
     std::unique_ptr<gks::Workstation> display;
 };
+
+class TestHp1350aResidentFile : public TestHp1350aVectors
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp1350aVectors::SetUp());
+        path({{1, 1}, {2, 2}});
+        Gsegattr attributes{};
+        attributes.seg = 1;
+        attributes.vis = GVISIBLE;
+        ASSERT_TRUE(display->beginResidentSegment(attributes));
+        path({{2, 2}, {3, 3}});
+        ASSERT_TRUE(display->endResidentSegment());
+        ASSERT_TRUE(display->update());
+        bytes.clear();
+    }
+
+    bool edit(gks::ResidentSegmentEditKind kind, Gsegvis visibility = GVISIBLE)
+    {
+        return display->editResidentSegment({kind, 1, visibility, GUNDETECTABLE, {}});
+    }
+};
+
+TEST_F(TestHp1350aResidentFile, blanksOnlyTheSelectedFile)
+{
+    ASSERT_TRUE(edit(gks::ResidentSegmentEditKind::Visibility, GINVISIBLE));
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("BF1,:", bytes);
+}
+
+TEST_F(TestHp1350aResidentFile, unblanksWithoutSendingVectors)
+{
+    ASSERT_TRUE(edit(gks::ResidentSegmentEditKind::Visibility, GINVISIBLE));
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+
+    ASSERT_TRUE(edit(gks::ResidentSegmentEditKind::Visibility));
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("UF1,:", bytes);
+}
+
+TEST_F(TestHp1350aResidentFile, restoresTheAppendPointerAfterErase)
+{
+    ASSERT_TRUE(edit(gks::ResidentSegmentEditKind::Delete));
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("EF1,:FL4,:", bytes);
+}
+
+TEST_F(TestHp1350aResidentFile, retainsTheErasedWordsInTheWordBudget)
+{
+    ASSERT_TRUE(edit(gks::ResidentSegmentEditKind::Delete));
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+    queueTwoWordPaths(1023);
+
+    const bool updated = display->update();
+
+    EXPECT_FALSE(updated);
+    EXPECT_TRUE(bytes.empty());
+}
+
+TEST_F(TestHp1350aResidentFile, restoresBlankingAfterAWriteFailure)
+{
+    ASSERT_TRUE(edit(gks::ResidentSegmentEditKind::Visibility, GINVISIBLE));
+    ASSERT_TRUE(display->update());
+    sink->fail = true;
+    sink->limit = 0;
+    path({{4, 4}, {5, 5}});
+    ASSERT_FALSE(display->update());
+    sink->fail = false;
+    sink->limit = std::string::npos;
+    bytes.clear();
+
+    ASSERT_TRUE(display->update());
+
+    const std::size_t blank = bytes.rfind("BF1,:UM:");
+    ASSERT_NE(std::string::npos, blank);
+    EXPECT_EQ("BF1,:UM:", bytes.substr(blank));
+}
+
+TEST_F(TestHp1350aResidentFile, reusesTheCurrentRefreshWithoutWritingVectors)
+{
+    ASSERT_TRUE(display->redisplayResidentSegments());
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_TRUE(bytes.empty());
+}
 
 class TestHp1350aCapacity : public TestHp1350aVectors,
     public testing::WithParamInterface<std::size_t>
@@ -702,6 +797,17 @@ TEST(TestHp1350aSerial, stopsSendingAtAMemoryCommandTimeout)
     EXPECT_EQ((std::vector<std::string>{"BM:", "drain"}), transfers);
 }
 
+TEST(TestHp1350aSerial, drainsResidentFileEditsBeforeSendingSubsequentCommands)
+{
+    std::vector<std::string> transfers;
+    Hp1350aSerialCapture sink(transfers);
+
+    ASSERT_TRUE(gks::writeHp1350aSerialCommands(sink, "BF1,:UF1,:EF1,:FL4,:"));
+
+    EXPECT_EQ((std::vector<std::string>{"BF1,:", "drain", "UF1,:", "drain",
+        "EF1,:", "drain", "FL4,:"}), transfers);
+}
+
 TEST(TestHp1350aSerial, leavesTextAndControlBytesIntact)
 {
     std::vector<std::string> transfers;
@@ -805,8 +911,8 @@ TEST_F(TestHp1350a, replaysVisibleSegmentsInPriorityOrder)
     const std::string commands = capture();
     const std::size_t reload = commands.rfind("BM:EM:");
     ASSERT_NE(std::string::npos, reload);
-    EXPECT_EQ("BM:EM:PE0,:PA30,30;:PE1,:PA40,40;:"
-        "PE0,:PA10,10;:PE1,:PA20,20;:UM:", commands.substr(reload));
+    EXPECT_EQ("BM:EM:EN:SN:NF1,:PE0,:PA30,30;:PE1,:PA40,40;:SN:"
+        "NF2,:PE0,:PA10,10;:PE1,:PA20,20;:SN:UM:", commands.substr(reload));
 }
 class TestHp1351a : public TestHp1350a {};
 
