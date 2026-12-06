@@ -1,5 +1,6 @@
 #include <TestGKSOpen.h>
 #include <error.h>
+#include <terminal_capture.h>
 
 #include <gks/gks.h>
 #include <gks/workstation.h>
@@ -257,5 +258,66 @@ TEST_F(TestResidentSegmentIds, releasesAllIdsOnClear)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ((std::vector<Gint>{11}), backend->nativeIds);
+}
+
+class TestTek4205ResidentSegments : public terminal_test::TestTerminalCapture
+{
+protected:
+    explicit TestTek4205ResidentSegments(bool preserve = false)
+        : TestTerminalCapture(GWSTYPE_TEK4205, preserve) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gcreateseg(1000000));
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+    }
+};
+
+TEST_F(TestTek4205ResidentSegments, enclosesTheVectorInANativeDefinition)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gredrawsegws(wsId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    const std::size_t begin = added.find("\x1bSO;");
+    ASSERT_NE(std::string::npos, begin);
+    const std::size_t line = added.find("\x1bLG", begin);
+    ASSERT_NE(std::string::npos, line);
+    EXPECT_NE(std::string::npos, added.find("\x1bSC", line));
+}
+
+TEST_F(TestTek4205ResidentSegments, renewsAnUnchangedPictureWithoutSendingItsVectorsAgain)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gredrawsegws(wsId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bKN!"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+class TestTek4205PreservedSegments : public TestTek4205ResidentSegments
+{
+protected:
+    TestTek4205PreservedSegments() : TestTek4205ResidentSegments(true) {}
+};
+
+TEST_F(TestTek4205PreservedSegments, leavesInheritedSegmentIdsOutsideTheNativePath)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gredrawsegws(wsId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, added.find("\x1bSO"));
 }
 }

@@ -138,6 +138,7 @@ public:
     // The segment name in attributes is a workstation-local ID.
     virtual bool beginResidentSegment([[maybe_unused]] const Gsegattr &attributes) { return false; }
     virtual bool endResidentSegment() { return false; }
+    virtual bool redisplayResidentSegments() { return false; }
     virtual void setViewport([[maybe_unused]] const Glimit &viewport) {}
     virtual bool clear(Gclrflag flag) { return true; }
     virtual bool clearForRegeneration() { return clear(GALWAYS); }

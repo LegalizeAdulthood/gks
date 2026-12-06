@@ -1258,6 +1258,7 @@ struct GWSState
     std::vector<PictureEntry> primitives;
     ResidentSegmentIds residentSegmentIds;
     bool residentSegmentRecovery = false;
+    bool residentPictureCurrent = false;
     Glimit deviceViewport{};
     bool useDefaultViewport = true;
     bool redrawNeeded = false;
@@ -1284,6 +1285,7 @@ static bool pictureIsEmpty(const GWSState &state)
 
 static void retainPictureEntry(GWSState &state, PictureEntry entry)
 {
+    state.residentPictureCurrent = false;
     entry.fileStroke = state.fileStroke;
     entry.discardAfterPresentation = !state.retainNonsegment && !entry.segment;
     state.pendingUnretainedOutput = state.pendingUnretainedOutput || entry.discardAfterPresentation;
@@ -3551,6 +3553,7 @@ static void markResidentPictureUnknown(GWSState &state)
     {
         state.residentSegmentIds = {};
         state.residentSegmentRecovery = true;
+        state.residentPictureCurrent = false;
         state.redrawNeeded = true;
     }
 }
@@ -3590,6 +3593,7 @@ Gint gclearws(Gint wsId, Gclrflag flag)
     state->primitives.clear();
     state->residentSegmentIds = {};
     state->residentSegmentRecovery = false;
+    state->residentPictureCurrent = false;
     state->pendingUnretainedOutput = false;
     state->presentedUnretainedOutput = false;
     removeWorkstationSegments(wsId);
@@ -3846,6 +3850,12 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
         }
     }
     drawSegmentHighlights(state, transform);
+    state.residentPictureCurrent = usedResident && !ordered.empty()
+        && std::none_of(ordered.begin(), ordered.end(), [](const PictureEntry *entry)
+        {
+            return entry->segment->attributes.hilight == GHIGHLIGHTED;
+        })
+        && (segmentsOnly || ordered.size() == state.primitives.size());
     regenerated = true;
     return true;
 }
@@ -4402,6 +4412,11 @@ Gint gredrawsegws(Gint wsId)
     if (!recordMetafile(*state, gks::MetafileItem::Redraw))
     {
         return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
+    }
+    if (state->residentPictureCurrent && !workstationNeedsRegeneration(*state)
+        && state->backend->redisplayResidentSegments())
+    {
+        return updateWorkstation(*state, true, function, true);
     }
     state->redrawNeeded = true;
     const Gint result = updateWorkstation(*state, true, function, true);

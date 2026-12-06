@@ -576,6 +576,36 @@ public:
         protocol->setColor(index, color, pending);
     }
 
+    bool supportsResidentSegments() const override
+    {
+        return protocol->residentSegmentIds().has_value();
+    }
+
+    gks::ResidentSegmentIdRange residentSegmentIdRange() const override
+    {
+        return protocol->residentSegmentIds().value_or(Workstation::residentSegmentIdRange());
+    }
+
+    bool beginResidentSegment(const Gsegattr &attributes) override
+    {
+        if (inputActive)
+        {
+            return false;
+        }
+        prepareOutput();
+        return protocol->beginResidentSegment(attributes, pending);
+    }
+
+    bool endResidentSegment() override
+    {
+        return protocol->endResidentSegment(pending);
+    }
+
+    bool redisplayResidentSegments() override
+    {
+        return !inputActive && !needsRecovery && protocol->redisplayResidentSegments(pending);
+    }
+
     void setViewport(const Glimit &viewport) override { protocol->setViewport(viewport); }
 
     bool clear(Gclrflag flag) override

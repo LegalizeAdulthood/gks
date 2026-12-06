@@ -459,6 +459,7 @@ public:
 
     void outputCompleted(bool written) override
     {
+        residentOutputOffset.reset();
         raster.outputCompleted(written);
         lineColor.outputCompleted(written);
         lineStyle.outputCompleted(written);
@@ -484,9 +485,74 @@ public:
         return true;
     }
 
+    std::optional<gks::ResidentSegmentIdRange> residentSegmentIds() const override
+    {
+        if (&profile != &tek4205 || preserving)
+        {
+            return std::nullopt;
+        }
+        return gks::ResidentSegmentIdRange{11, 32767};
+    }
+
+    bool beginResidentSegment(const Gsegattr &attributes, std::string &output) override
+    {
+        if (!residentOutputOffset)
+        {
+            residentOutputOffset = output.size();
+        }
+        if (!residentMemoryOwned)
+        {
+            output.append("\x1bSK!");
+            residentMemoryOwned = true;
+        }
+        output.append("\x1bSP");
+        appendAddress({2047, 2047}, output);
+        output.append("\x1bSO");
+        appendInteger(attributes.seg, output);
+        activeResidentId = attributes.seg;
+        lineColor = {};
+        lineStyle = {};
+        markerSymbol = {};
+        panelPattern = {};
+        textState = {};
+        return true;
+    }
+
+    bool endResidentSegment(std::string &output) override
+    {
+        output.append("\x1bSC");
+        // Set a distinct priority in the same order as the host replay.
+        output.append("\x1bSS");
+        appendInteger(activeResidentId, output);
+        appendInteger(residentSegmentCount, output);
+        ++residentSegmentCount;
+        activeResidentId = 0;
+        constexpr std::size_t standardSegmentMemory = 128 * 1024;
+        if (output.size() - *residentOutputOffset <= standardSegmentMemory)
+        {
+            return true;
+        }
+        output.resize(*residentOutputOffset);
+        return false;
+    }
+
+    bool redisplayResidentSegments(std::string &output) override
+    {
+        if (residentSegmentCount == 0)
+        {
+            return false;
+        }
+        output.append("\x1bKN!");
+        return true;
+    }
+
     void resynchronize(std::string &output) override
     {
         output.append("\x1f\x1f");
+        if (residentMemoryOwned)
+        {
+            deleteResidentSegments(output);
+        }
         if (usedPanel)
         {
             // Terminate a panel whose End Panel command may have been lost.
@@ -709,6 +775,10 @@ public:
 
     void clear(std::string &output) override
     {
+        if (residentSegmentCount != 0 || activeResidentId != 0)
+        {
+            deleteResidentSegments(output);
+        }
         raster.clear();
         lineColor = {};
         markerSymbol = {};
@@ -807,6 +877,14 @@ public:
     }
 
 private:
+    void deleteResidentSegments(std::string &output)
+    {
+        output.append("\x1bSK!");
+        residentSegmentCount = 0;
+        activeResidentId = 0;
+        residentOutputOffset.reset();
+    }
+
     void appendCellPanel(const Grect &cell, Gint colorIndex, const Glimit &bounds,
         const Gtran &transform, Gfloat scale, std::string &output)
     {
@@ -975,6 +1053,10 @@ private:
     std::vector<Gcobundl> palette;
     std::vector<bool> paletteOverrides;
     bool preserving = false;
+    bool residentMemoryOwned = false;
+    Gint residentSegmentCount = 0;
+    Gint activeResidentId = 0;
+    std::optional<std::size_t> residentOutputOffset;
     mutable gks::TerminalRasterShadow raster;
     bool usedPanel = false;
     gks::TerminalAttribute<Gint> lineColor;

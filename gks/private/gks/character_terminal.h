@@ -93,6 +93,11 @@ public:
         return writeTerminalBytes(sink, bytes);
     }
     virtual void prepareUpdate([[maybe_unused]] std::string &output) {}
+    virtual std::optional<ResidentSegmentIdRange> residentSegmentIds() const { return std::nullopt; }
+    virtual bool beginResidentSegment([[maybe_unused]] const Gsegattr &attributes,
+        [[maybe_unused]] std::string &output) { return false; }
+    virtual bool endResidentSegment([[maybe_unused]] std::string &output) { return false; }
+    virtual bool redisplayResidentSegments([[maybe_unused]] std::string &output) { return false; }
     virtual void outputCompleted([[maybe_unused]] bool written) {}
     virtual void open(std::string &output) = 0;
     virtual bool openPreserving([[maybe_unused]] std::string &output) { return false; }
