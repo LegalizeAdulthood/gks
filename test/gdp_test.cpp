@@ -810,6 +810,8 @@ INSTANTIATE_TEST_SUITE_P(Vt340, TestRegisGdp, testing::Values(GWSTYPE_VT340));
 INSTANTIATE_TEST_SUITE_P(Vt340, TestRegisCurvedFill, testing::Values(GWSTYPE_VT340));
 INSTANTIATE_TEST_SUITE_P(Vt340, TestRegisSectorFill, testing::Values(GWSTYPE_VT340));
 
+INSTANTIATE_TEST_SUITE_P(Gigi, TestRegisGdp, testing::Values(GWSTYPE_GIGI));
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)

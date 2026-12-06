@@ -112,7 +112,6 @@ constexpr RegisProfile vt340 = [] {
 
 constexpr RegisProfile gigi = [] {
     RegisProfile profile = vt125;
-    profile.nativeCurves = false;
     profile.width = gks::gigiWidth;
     profile.height = gks::gigiHeight;
     profile.intensity = gigiIntensity;
