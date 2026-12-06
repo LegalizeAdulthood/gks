@@ -319,6 +319,8 @@ constexpr TekColorProfile tek4224 = [] {
     profile.initialPalette = gks::tek4224Colors.data();
     profile.colorCount = gks::tek4224ColorCount;
     profile.maxLineWidth = gks::tek4224MaxLineWidth;
+    profile.nativeCurves = true;
+    profile.nativeCurvePatterns = true;
     return profile;
 }();
 
