@@ -85,6 +85,28 @@ std::optional<std::string> gks::encodeLa34Band(Gint columns, Gint rows, std::str
     return bytes;
 }
 
+std::optional<std::string> gks::encodeLa34Page(Gipoint size, std::string_view ink)
+{
+    if (size.x <= 0 || size.x > la34Dots.x || size.y <= 0 || size.y > la34Dots.y
+        || ink.size() != static_cast<std::size_t>(size.x) * size.y)
+    {
+        return std::nullopt;
+    }
+
+    std::string bytes(1, '\r');
+    bytes.append(graphicsStart);
+    for (Gint row = 0; row < size.y; row += bandHeight)
+    {
+        const Gint rows = std::min(bandHeight, size.y - row);
+        appendBand(bytes, size.x, rows,
+            ink.substr(static_cast<std::size_t>(row) * size.x, static_cast<std::size_t>(rows) * size.x));
+        bytes.push_back(row + rows < size.y ? '-' : '$');
+    }
+    bytes.append(graphicsEnd);
+    bytes.push_back('\f');
+    return bytes;
+}
+
 std::unique_ptr<gks::Workstation> gks::openLa34(const Gconn *connection)
 {
     std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(connection);

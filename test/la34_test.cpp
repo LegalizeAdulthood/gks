@@ -118,4 +118,32 @@ TEST(TestLa34Graphics, rejectsIncompleteBands)
 {
     EXPECT_FALSE(gks::encodeLa34Band(3, 2, "12345"));
 }
+
+TEST(TestLa34Pages, advancesOverBlankBandsAndEjectsAfterGraphics)
+{
+    std::string ink(13, '\0');
+    ink[0] = 1;
+    ink[12] = 1;
+
+    const std::optional<std::string> page = gks::encodeLa34Page({1, 13}, ink);
+
+    ASSERT_TRUE(page);
+    EXPECT_EQ("\r\x1bP1q@-?-@$\x1b\\\f", *page);
+}
+
+TEST(TestLa34Pages, establishesTheCarriageOriginOnTheNextPicture)
+{
+    const std::optional<std::string> page = gks::encodeLa34Page({1, 1}, "1");
+
+    ASSERT_TRUE(page);
+    EXPECT_EQ("\r\x1bP1q@$\x1b\\\f\r\x1bP1q@$\x1b\\\f", *page + *page);
+}
+
+TEST(TestLa34Pages, rejectsPagesOutsideThePrintableArea)
+{
+    const Gipoint size{1, gks::la34Dots.y + 1};
+    const std::string ink(size.y, '\0');
+
+    EXPECT_FALSE(gks::encodeLa34Page(size, ink));
+}
 }

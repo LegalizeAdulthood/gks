@@ -15,4 +15,5 @@ inline constexpr Gpoint la34PageMeters{0.2032f, 0.2794f};
 
 std::unique_ptr<Workstation> openLa34(const Gconn *connection);
 std::optional<std::string> encodeLa34Band(Gint columns, Gint rows, std::string_view ink);
+std::optional<std::string> encodeLa34Page(Gipoint size, std::string_view ink);
 }
