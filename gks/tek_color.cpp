@@ -341,7 +341,7 @@ constexpr TekColorProfile tek4225 = [] {
 }();
 
 constexpr TekColorProfile tek4235 = [] {
-    TekColorProfile profile = withoutNativeCurves(tek4225);
+    TekColorProfile profile = tek4225;
     profile.initializeSurface = "\x1bRD14";
     profile.initialPalette = gks::tek4235Colors.data();
     profile.colorCount = static_cast<Gint>(gks::tek4235Colors.size());
