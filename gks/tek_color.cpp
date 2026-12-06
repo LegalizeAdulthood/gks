@@ -289,7 +289,7 @@ constexpr TekColorProfile tek4207 = [] {
     return profile;
 }();
 
-constexpr TekColorProfile tek4208 = withSegmentMemory(tek4207, 0);
+constexpr TekColorProfile tek4208 = withSegmentMemory(tek4207, 512 * 1024);
 constexpr TekColorProfile tek4209 = withSegmentMemory(tek4207, 0);
 
 constexpr TekColorProfile tek4224 = [] {
