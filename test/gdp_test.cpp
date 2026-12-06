@@ -1,0 +1,114 @@
+#include <TestGKSOpen.h>
+
+#include <gks/workstation.h>
+#include <error.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+class CurveRecorder : public gks::Workstation
+{
+public:
+    void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
+    {
+        paths.push_back(points);
+    }
+
+    std::vector<std::vector<Gpoint>> paths;
+};
+
+class TestCurveGdp : public TestGKSOpen
+{
+protected:
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([this](const Gconn *connection)
+        {
+            std::unique_ptr<CurveRecorder> recorder = std::make_unique<CurveRecorder>();
+            output = recorder.get();
+            return recorder;
+        });
+        const Gint status = gopenws(ws, "recording", GWSTYPE_TEK4205);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        ASSERT_EQ(GERROR_NONE, gactivatews(ws));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GSGOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gcloseseg());
+        }
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(ws));
+        }
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(ws));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    static constexpr Gint ws = 17;
+    CurveRecorder *output = nullptr;
+    Gpoint start{0.75f, 0.5f};
+    Gpoint top{0.5f, 0.75f};
+    Gpoint left{0.25f, 0.5f};
+    Gpoint bottom{0.5f, 0.25f};
+};
+
+class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
+
+TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)
+{
+    const bool reverse = GetParam();
+    Gpoint points[]{reverse ? top : start, bottom, reverse ? start : top};
+
+    ASSERT_EQ(GERROR_NONE, ggdp(3, points, GGDP_ARC, nullptr));
+
+    ASSERT_EQ(1u, output->paths.size());
+    const std::vector<Gpoint> &path = output->paths[0];
+    ASSERT_GT(path.size(), 3u);
+    EXPECT_FLOAT_EQ(points[0].x, path.front().x);
+    EXPECT_FLOAT_EQ(points[2].y, path.back().y);
+    EXPECT_TRUE(std::any_of(path.begin(), path.end(), [this](Gpoint point) {
+        return point.x == bottom.x && point.y == bottom.y;
+    }));
+    EXPECT_TRUE(std::all_of(path.begin(), path.end(), [](Gpoint point) {
+        return std::abs(std::hypot(point.x - 0.5, point.y - 0.5) - 0.25) < 1e-6;
+    }));
+}
+
+INSTANTIATE_TEST_SUITE_P(SignedSweep, TestArcDirection, testing::Bool());
+
+TEST_F(TestCurveGdp, rejectsACollinearArc)
+{
+    const Gpoint middle{0.5f, 0.5f};
+
+    const Gint status = garc(&start, &middle, &left);
+
+    EXPECT_EQ(GERROR_INVALID_GDP_DATA, status);
+}
+
+TEST_F(TestCurveGdp, clipsAnArcAfterConstructingItInWorldCoordinates)
+{
+    Glimit window{0, 1, 0, 1};
+    Glimit viewport{0.15f, 0.85f, 0.2f, 0.6f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &window));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    const Gpoint outside{-0.25f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, garc(&start, &top, &outside));
+
+    ASSERT_EQ(1u, output->paths.size());
+    EXPECT_NEAR(viewport.xmin, output->paths[0].back().x, 1e-6f);
+}
+}

@@ -4,6 +4,7 @@ include(GoogleTest)
 
 add_executable(test-gks
     test.cpp
+    gdp_test.cpp
     resident_segment_id_test.cpp
     config_compile_test.cpp
     aed1024_test.cpp

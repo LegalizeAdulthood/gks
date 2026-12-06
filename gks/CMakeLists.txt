@@ -58,6 +58,8 @@ add_library(gks
     regis.cpp
     private/gks/regis.h
     gks.cpp
+    gdp.cpp
+    private/gks/gdp.h
     marker.cpp
     metafile.cpp
     polyline.cpp

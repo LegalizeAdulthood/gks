@@ -374,6 +374,12 @@ typedef struct Ggdp_datarec
     Gchar **list_strings;
 } Ggdp_datarec;
 
+enum
+{
+    GGDP_ARC = 1,
+    GGDP_POLYLINE_ATTRIBUTES = 1
+};
+
 typedef union Ggdprec
 {
     Ggdp_datarec gugdp_datarec;
@@ -621,6 +627,7 @@ Gint gsetsegtran(Gint name, const Gfloat matrix[2][3]);
 Gint ginqnameopenseg(Gint *name);
 Gint ginqsegattr(Gint name, Gsegattr *value);
 Gint ginqassocws(Gint name, Gint maxIds, Gint start, Gintlist *ids, Gint *count);
+// GDP inquiries return a borrowed list valid until the next inquiry of that kind.
 Gint ginqavailgdp(Gwstype wsType, Gintlist *identifiers);
 Gint ginqgdp(Gwstype wsType, Gint function, Ggdpfac *value);
 Gint gwritegksm(Gint wsId, Gint type, Gint length, const Gchar *data);
@@ -1021,7 +1028,9 @@ Gint gsetwswindow(Gint wsId, Glimit *value);
 
 Gint gcellarray(Grect *rect, Gidim *dims, Gint *colors);
 Gint gfillarea(Gint numPoints, Gpoint *points);
+// Built-in GDPs use a null or empty data record.
 Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data);
+Gint garc(const Gpoint *start, const Gpoint *through, const Gpoint *end);
 Gint gpolyline(Gint numPoints, Gpoint *points);
 Gint gpolymarker(Gint numPoints, Gpoint *points);
 Gint gtext(Gpoint *start, const Gchar *text);

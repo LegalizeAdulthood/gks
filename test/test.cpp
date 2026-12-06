@@ -740,21 +740,33 @@ TEST_F(TestWorkstationDescTable, enumeratesNormalizationNumbersIncludingZero)
     }
 }
 
-TEST_F(TestWorkstationDescTable, reportsAnEmptyGdpList)
+TEST_F(TestWorkstationDescTable, advertisesTheCircularArcGdp)
 {
     Gintlist identifiers{};
 
     const Gint result = ginqavailgdp(wsType, &identifiers);
 
     ASSERT_EQ(GERROR_NONE, result);
-    EXPECT_EQ(0, identifiers.number);
+    ASSERT_GT(identifiers.number, 0);
+    EXPECT_NE(identifiers.integers + identifiers.number,
+        std::find(identifiers.integers, identifiers.integers + identifiers.number, GGDP_ARC));
+}
+
+TEST_F(TestWorkstationDescTable, reportsPolylineAttributesForTheCircularArc)
+{
+    Ggdpfac facility{};
+
+    ASSERT_EQ(GERROR_NONE, ginqgdp(wsType, GGDP_ARC, &facility));
+
+    ASSERT_EQ(1, facility.attributes.number);
+    EXPECT_EQ(GGDP_POLYLINE_ATTRIBUTES, facility.attributes.integers[0]);
 }
 
 TEST_F(TestWorkstationDescTable, rejectsUnknownGdpInquiry)
 {
     Ggdpfac facility{};
 
-    const Gint result = ginqgdp(wsType, 1, &facility);
+    const Gint result = ginqgdp(wsType, 999, &facility);
 
     EXPECT_EQ(GERROR_WSTYPE_INVALID_GDP, result);
     EXPECT_TRUE(g_recordedErrors.empty());
@@ -1786,7 +1798,7 @@ TEST_F(TestOutputPrimitives, generalizedDrawingPrimitive)
     {0.1f, 0.1f},
     {0.2f, 0.2f}
     };
-    Gint gdpId = 1;
+    Gint gdpId = 999;
     Ggdprec data{};
 
     const Gint status = ggdp(sizeof(points)/sizeof(points[0]), points, gdpId, &data);
@@ -1844,7 +1856,7 @@ TEST_F(TestOutputPrimitiveErrors, generalizedDrawingPrimitive)
         {0.1f, 0.1f},
         {0.2f, 0.2f}
     };
-    Gint gdpId = 1;
+    Gint gdpId = 999;
     Ggdprec data{};
 
     const Gint status = ggdp(sizeof(points)/sizeof(points[0]), points, gdpId, &data);

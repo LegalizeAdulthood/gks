@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/gdp.h>
 #include <gks/workstation.h>
 
 #include <sstream>
@@ -28,6 +29,7 @@ struct RetainedPolyline
     Gfloat widthScale;
     std::optional<Glimit> clip;
     bool widthInNdc = false;
+    std::shared_ptr<const GdpPath> curve;
 };
 
 struct RetainedPolymarker

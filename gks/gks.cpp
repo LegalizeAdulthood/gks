@@ -2273,29 +2273,60 @@ Gint gemergencyclosegks(void)
     return reportError(result, GFN_EMERGENCY_CLOSE_GKS, file);
 }
 
-Gint ginqavailgdp(Gwstype wsType, Gintlist *identifiers)
+namespace
+{
+constexpr std::array<Gint, 1> supportedGdps{GGDP_ARC};
+
+GError inquireGdpWorkstation(Gwstype wsType)
 {
     if (g_opState == GGKCL)
     {
         return GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP;
     }
-    if (!findWorkstationType(wsType))
+    const WorkstationType *type = findWorkstationType(wsType);
+    if (!type)
     {
         return missingWorkstationTypeError(wsType);
+    }
+    return type->category == GOUTPUT || type->category == GOUTIN || type->category == GMO
+        ? GERROR_NONE : GERROR_WS_NOT_OUTPUT_OUTIN;
+}
+}
+
+Gint ginqavailgdp(Gwstype wsType, Gintlist *identifiers)
+{
+    if (const GError status = inquireGdpWorkstation(wsType))
+    {
+        return status;
     }
     if (!identifiers)
     {
         return GERROR_C_NULLPTR;
     }
-    identifiers->number = 0;
+    static thread_local std::array<Gint, supportedGdps.size()> ids;
+    ids = supportedGdps;
+    *identifiers = {static_cast<Gint>(ids.size()), ids.data()};
     return GERROR_NONE;
 }
 
 Gint ginqgdp(Gwstype wsType, Gint function, Ggdpfac *value)
 {
-    Gintlist identifiers{};
-    const Gint status = ginqavailgdp(wsType, &identifiers);
-    return status == GERROR_NONE ? GERROR_WSTYPE_INVALID_GDP : status;
+    if (const GError status = inquireGdpWorkstation(wsType))
+    {
+        return status;
+    }
+    if (std::find(supportedGdps.begin(), supportedGdps.end(), function) == supportedGdps.end())
+    {
+        return GERROR_WSTYPE_INVALID_GDP;
+    }
+    if (!value)
+    {
+        return GERROR_C_NULLPTR;
+    }
+    static thread_local Gint attribute;
+    attribute = GGDP_POLYLINE_ATTRIBUTES;
+    value->attributes = {1, &attribute};
+    return GERROR_NONE;
 }
 
 static GError checkMetafileInput(Gint wsId)
@@ -3659,6 +3690,21 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolyline &line,
 {
     const Gfloat width = line.widthInNdc
         ? line.widthScale * gks::workstationScale(transform) : line.widthScale;
+    if (line.curve)
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale) || !gks::finiteGdp(*line.curve))
+        {
+            return;
+        }
+        const std::vector<Gpoint> points = gks::flattenGdp(*line.curve, scale);
+        const Glimit &bounds = line.clip ? *line.clip : transform.w;
+        gks::forEachClippedPolyline(points, bounds, [&](const std::vector<Gpoint> &path) {
+            backend.polyline(path, transform, line.lineType, line.colorIndex, width,
+                line.clip ? &*line.clip : nullptr);
+        });
+        return;
+    }
     backend.polyline(line.points, transform, line.lineType, line.colorIndex,
         width, line.clip ? &*line.clip : nullptr);
 }
@@ -6269,23 +6315,6 @@ Gint gsetwswindow(Gint wsId, Glimit *value)
 
 ////////////////////////////////////////////////////////////////
 
-Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
-{
-    if (g_inErrorHandler)
-    {
-        return GERROR_IN_ERROR_HANDLER;
-    }
-    if (g_opState != GWSAC && g_opState != GSGOP)
-    {
-        reportError(GERROR_NOT_STATE_WSAC_SGOP, GFN_GENERALIZED_DRAWING_PRIMITIVE, g_errFile);
-        return GERROR_NOT_STATE_WSAC_SGOP;
-    }
-
-    // TODO: implement GDPs
-    const GError error = numPoints < 0 ? GERROR_INVALID_NUM_POINTS : GERROR_INVALID_GDP_ID;
-    return reportError(error, GFN_GENERALIZED_DRAWING_PRIMITIVE, g_errFile);
-}
-
 namespace
 {
 Gpoint normalizePoint(const Gpoint &point, const Gtran &transform)
@@ -6443,6 +6472,19 @@ void transformSegmentPoints(std::vector<Gpoint> &points, const Gfloat matrix[2][
 void drawTransformed(gks::Workstation &backend, Gwstype type, RetainedPolyline &line,
     const Gfloat matrix[2][3], const Gtran &transform)
 {
+    if (line.curve)
+    {
+        gks::GdpPath curve = *line.curve;
+        curve.center = applySegmentPoint(curve.center, matrix);
+        curve.axisX = applySegmentVector(curve.axisX, matrix);
+        curve.axisY = applySegmentVector(curve.axisY, matrix);
+        curve.start = applySegmentPoint(curve.start, matrix);
+        curve.through = applySegmentPoint(curve.through, matrix);
+        curve.end = applySegmentPoint(curve.end, matrix);
+        line.curve = std::make_shared<const gks::GdpPath>(std::move(curve));
+        drawPrimitive(backend, line, transform);
+        return;
+    }
     transformSegmentPoints(line.points, matrix);
     if (line.clip && type != GWSTYPE_WMF)
     {
@@ -6921,6 +6963,68 @@ void dispatchPolyline(const std::vector<Gpoint> &points, std::optional<Glimit> c
 }
 
 } // namespace
+
+Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
+{
+    constexpr GFunction function = GFN_GENERALIZED_DRAWING_PRIMITIVE;
+    if (g_inErrorHandler)
+    {
+        return GERROR_IN_ERROR_HANDLER;
+    }
+    if (g_opState != GWSAC && g_opState != GSGOP)
+    {
+        return reportError(GERROR_NOT_STATE_WSAC_SGOP, function, g_errFile);
+    }
+    if (numPoints < 0 || (gdpId == GGDP_ARC && numPoints != 3))
+    {
+        return reportError(GERROR_INVALID_NUM_POINTS, function, g_errFile);
+    }
+    if (gdpId != GGDP_ARC)
+    {
+        return reportError(GERROR_INVALID_GDP_ID, function, g_errFile);
+    }
+    if (!points)
+    {
+        return reportError(GERROR_C_NULLPTR, function, g_errFile);
+    }
+    if (data && (data->gugdp_datarec.number_integer || data->gugdp_datarec.number_float
+            || data->gugdp_datarec.number_strings))
+    {
+        return reportError(GERROR_INVALID_GDP_DATA, function, g_errFile);
+    }
+
+    std::optional<gks::GdpPath> curve = gks::circularGdp(gdpId, points);
+    if (curve)
+    {
+        const Gtran &transform = currentNormalization();
+        curve->center = normalizePoint(curve->center, transform);
+        curve->axisX = normalizeVector(curve->axisX, transform);
+        curve->axisY = normalizeVector(curve->axisY, transform);
+        curve->start = normalizePoint(curve->start, transform);
+        curve->through = normalizePoint(curve->through, transform);
+        curve->end = normalizePoint(curve->end, transform);
+        if (gks::finiteGdp(*curve))
+        {
+            const std::optional<Glimit> clip = g_gksState.clipping == GCLIP
+                ? std::optional<Glimit>(transform.v) : std::nullopt;
+            dispatchPrimitive(RetainedPolyline{gks::flattenGdp(*curve, 4096), g_gksState.currentLineType,
+                g_gksState.currentLineColorIndex, g_gksState.currentLineWidthScale, clip,
+                false, std::make_shared<const gks::GdpPath>(*curve)}, g_gksState.currentLineIndex);
+            return presentImmediateOutput(function);
+        }
+    }
+    return reportError(GERROR_INVALID_GDP_DATA, function, g_errFile);
+}
+
+Gint garc(const Gpoint *start, const Gpoint *through, const Gpoint *end)
+{
+    if (!start || !through || !end)
+    {
+        return ggdp(3, nullptr, GGDP_ARC, nullptr);
+    }
+    Gpoint points[]{*start, *through, *end};
+    return ggdp(3, points, GGDP_ARC, nullptr);
+}
 
 namespace
 {
