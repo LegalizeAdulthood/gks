@@ -268,8 +268,7 @@ public:
     bool nativeGdpFill(const gks::GdpPath &curve, const Gtran &transform, const gks::FillArea &area,
         std::string &output) override
     {
-        if ((profile.model != gks::aed::Model::Aed512 && profile.model != gks::aed::Model::Aed767)
-            || area.interior != GHOLLOW || !gks::gdpBoundsWithin(curve, transform.w)
+        if (area.interior != GHOLLOW || !gks::gdpBoundsWithin(curve, transform.w)
             || (area.clip && !gks::gdpBoundsWithin(curve, *area.clip)))
         {
             return false;
@@ -283,7 +282,7 @@ public:
         const Gpoint center = gks::mapWorkstationPoint(curve.center, transform, scale);
         const double xRadius = std::round(ellipse->radiusX * scale);
         const double yRadius = std::round(ellipse->radiusY * scale);
-        if (curve.identifier == GGDP_ELLIPSE && profile.model == gks::aed::Model::Aed767)
+        if (curve.identifier == GGDP_ELLIPSE && profile.model != gks::aed::Model::Aed512)
         {
             // The AED 1024 manual's radius example uses semiaxes for ELP.
             return drawNativeEllipse(center, xRadius, yRadius, area.colorIndex, output);

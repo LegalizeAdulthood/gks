@@ -869,6 +869,7 @@ TEST_P(TestAedGdp, keepsOutOfRangeRadiiOnTheSharedPath)
 
 INSTANTIATE_TEST_SUITE_P(Aed512, TestAedGdp, testing::Values(GWSTYPE_AED512));
 INSTANTIATE_TEST_SUITE_P(Aed767, TestAedGdp, testing::Values(GWSTYPE_AED767));
+INSTANTIATE_TEST_SUITE_P(Aed1024, TestAedGdp, testing::Values(GWSTYPE_AED1024));
 
 class TestAedEllipse : public TestAedGdp {};
 
@@ -963,6 +964,7 @@ TEST_P(TestAedEllipse, fallsBackWhenTheEllipseIsTooWideForTheCommand)
 }
 
 INSTANTIATE_TEST_SUITE_P(Aed767, TestAedEllipse, testing::Values(GWSTYPE_AED767));
+INSTANTIATE_TEST_SUITE_P(Aed1024, TestAedEllipse, testing::Values(GWSTYPE_AED1024));
 
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
