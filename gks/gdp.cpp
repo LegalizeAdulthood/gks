@@ -20,6 +20,12 @@ double directedAngle(double x, double y, double startX, double startY, double di
     return angle * direction;
 }
 
+gks::GdpPath fullConic(Gint identifier, Gpoint center, Gpoint axisX, Gpoint axisY, Gpoint start)
+{
+    const Gpoint opposite{center.x - axisX.x, center.y - axisX.y};
+    return {identifier, center, axisX, axisY, start, opposite, start, fullTurn / 2, fullTurn};
+}
+
 bool finitePoint(Gpoint point)
 {
     return std::isfinite(point.x) && std::isfinite(point.y);
@@ -40,6 +46,13 @@ void appendArcSpan(std::vector<Gpoint> &points, const gks::GdpPath &path,
     }
     points.push_back(endpoint);
 }
+}
+
+std::optional<gks::GdpPath> gks::circleGdp(const Gpoint *points)
+{
+    const Gpoint axis{points[1].x - points[0].x, points[1].y - points[0].y};
+    const GdpPath path = fullConic(GGDP_CIRCLE, points[0], axis, {-axis.y, axis.x}, points[1]);
+    return (axis.x || axis.y) && finiteGdp(path) ? std::optional<GdpPath>(path) : std::nullopt;
 }
 
 std::optional<gks::GdpPath> gks::circularGdp(Gint identifier, const Gpoint *points)

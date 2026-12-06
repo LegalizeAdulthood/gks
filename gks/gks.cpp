@@ -2275,7 +2275,7 @@ Gint gemergencyclosegks(void)
 
 namespace
 {
-constexpr std::array<Gint, 3> supportedGdps{GGDP_ARC, GGDP_CHORD, GGDP_SECTOR};
+constexpr std::array<Gint, 4> supportedGdps{GGDP_ARC, GGDP_CHORD, GGDP_SECTOR, GGDP_CIRCLE};
 
 GError inquireGdpWorkstation(Gwstype wsType)
 {
@@ -7019,7 +7019,8 @@ Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
         return reportError(GERROR_NOT_STATE_WSAC_SGOP, function, g_errFile);
     }
     const bool supported = std::find(supportedGdps.begin(), supportedGdps.end(), gdpId) != supportedGdps.end();
-    if (numPoints < 0 || (supported && numPoints != 3))
+    const Gint expected = gdpId == GGDP_CIRCLE ? 2 : 3;
+    if (numPoints < 0 || (supported && numPoints != expected))
     {
         return reportError(GERROR_INVALID_NUM_POINTS, function, g_errFile);
     }
@@ -7037,7 +7038,8 @@ Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
         return reportError(GERROR_INVALID_GDP_DATA, function, g_errFile);
     }
 
-    std::optional<gks::GdpPath> curve = gks::circularGdp(gdpId, points);
+    std::optional<gks::GdpPath> curve = gdpId == GGDP_CIRCLE
+        ? gks::circleGdp(points) : gks::circularGdp(gdpId, points);
     if (curve)
     {
         const Gtran &transform = currentNormalization();
@@ -7094,6 +7096,16 @@ Gint gchord(const Gpoint *start, const Gpoint *through, const Gpoint *end)
 Gint gsector(const Gpoint *start, const Gpoint *through, const Gpoint *end)
 {
     return submitThreePointGdp(GGDP_SECTOR, start, through, end);
+}
+
+Gint gcircle(const Gpoint *center, const Gpoint *circumference)
+{
+    if (!center || !circumference)
+    {
+        return ggdp(2, nullptr, GGDP_CIRCLE, nullptr);
+    }
+    Gpoint points[]{*center, *circumference};
+    return ggdp(2, points, GGDP_CIRCLE, nullptr);
 }
 
 namespace

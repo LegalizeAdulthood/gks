@@ -123,6 +123,45 @@ TEST_P(TestSectorSweep, joinsTheArcEndpointsThroughTheCenter)
 
 INSTANTIATE_TEST_SUITE_P(SectorSweeps, TestSectorSweep, testing::Bool());
 
+TEST_F(TestCurveGdp, submitsACompleteCircle)
+{
+    const Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &start));
+
+    ASSERT_EQ(1u, output->regions.size());
+    const std::vector<Gpoint> &boundary = output->regions[0].points;
+    EXPECT_FLOAT_EQ(start.x, boundary.front().x);
+    EXPECT_FLOAT_EQ(start.x, boundary.back().x);
+    EXPECT_LT(std::min_element(boundary.begin(), boundary.end(), [](Gpoint a, Gpoint b) {
+        return a.y < b.y;
+    })->y, 0.251f);
+}
+
+TEST_F(TestCurveGdp, replaysACircleWithNonuniformSegmentScaling)
+{
+    const Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gcreateseg(15));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &start));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const Gfloat matrix[2][3]{{0.5f, 0, 0}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(15, matrix));
+    output->regions.clear();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(ws));
+
+    ASSERT_EQ(1u, output->regions.size());
+    const gks::FillArea &region = output->regions[0];
+    EXPECT_EQ(GSOLID, region.interior);
+    EXPECT_FLOAT_EQ(0.375f, region.points.front().x);
+    EXPECT_FLOAT_EQ(0.5f, region.points.front().y);
+    EXPECT_TRUE(std::all_of(region.points.begin(), region.points.end(), [](Gpoint point) {
+        return std::abs(std::hypot(2 * point.x - 0.5, point.y - 0.5) - 0.25) < 1e-6;
+    }));
+}
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)

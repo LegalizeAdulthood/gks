@@ -20,6 +20,7 @@ struct GdpPath
     double sweep;
 };
 
+std::optional<GdpPath> circleGdp(const Gpoint *points);
 std::optional<GdpPath> circularGdp(Gint identifier, const Gpoint *points);
 bool finiteGdp(const GdpPath &path);
 std::vector<Gpoint> flattenGdp(const GdpPath &path, double scale);
