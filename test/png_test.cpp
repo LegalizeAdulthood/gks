@@ -410,6 +410,79 @@ TEST_F(TestPng, preservesCellRowsAndColumnsWhenClipping)
     EXPECT_EQ((Rgb{0, 255, 255}), image->pixel(24, 26));
 }
 
+class TestPngText : public TestPng
+{
+protected:
+    void openForText()
+    {
+        ASSERT_EQ(GERROR_NONE, open("size=65x65:"));
+        activate();
+        Gtxfp font{1, GP_STROKE};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.25f));
+    }
+};
+
+TEST_F(TestPngText, drawsTheSharedStrokeGlyphs)
+{
+    openForText();
+    Gpoint anchor{0.125f, 0.25f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "L"));
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_GT(std::count(image->samples.begin(), image->samples.end(), 0), 0);
+}
+
+TEST_F(TestPngText, reportsTheStrokeTextExtent)
+{
+    openForText();
+    Gpoint anchor{0.125f, 0.25f};
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &anchor, "LL", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_GT(extent.concat.x, extent.corner_1.x);
+    EXPECT_GT(extent.corner_4.y, extent.corner_1.y);
+}
+
+TEST_F(TestPng, rasterizesAClosedGdpThroughTheFillFallback)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=65x65:"));
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Gpoint points[]{{0.5f, 0.5f}, {0.75f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, ggdp(2, points, GGDP_CIRCLE, nullptr));
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(32, 32));
+    EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(10, 32));
+}
+
+TEST_F(TestPng, rasterizesAnOpenGdpThroughTheStrokeFallback)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=65x65:"));
+    activate();
+    Gpoint points[]{{0.25f, 0.5f}, {0.5f, 0.75f}, {0.75f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, ggdp(3, points, GGDP_ARC, nullptr));
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(32, 16));
+    EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(32, 32));
+}
+
 class TestInvalidPngSize : public TestPng, public testing::WithParamInterface<std::string>
 {
 };

@@ -806,21 +806,11 @@ WorkstationType svgWorkstationType()
 WorkstationType pngWorkstationType()
 {
     const Gipoint size = gks::pngDefaultRaster;
-    WorkstationType type = polylineWorkstation(GWSTYPE_PNG, size.x, size.y, gks::openPng,
-        {gks::postScriptColorCount, GCOLOR, static_cast<Gint>(gks::postScriptColors.size())},
-        gks::postScriptColors.data());
-    type.category = GOUTPUT;
-    type.inputDevices = {};
-    static Gint lineTypes[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
-    Glnfac &lines = type.description.lineFacilities;
-    lines.types = {numOf(lineTypes), lineTypes};
-    lines.widths = 64;
-    lines.max_width = 64;
-    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
-    static Gint hatches[]{-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12};
-    describeFill(type, {numOf(interiors), interiors, {numOf(hatches), hatches}, 1});
-    type.predefinedPatterns = 1;
-    type.predefinedPattern = gks::postScriptPredefinedPattern;
+    const Gpoint extent{size.x - 1.0f, size.y - 1.0f};
+    WorkstationType type = postScriptWorkstationType(GWSTYPE_PNG, gks::openPng);
+    type.defaultViewport = {0, extent.x, 0, extent.y};
+    type.description.displaySpaceSize = {GDC_OTHER, extent, size};
+    type.classification = GRASTER;
     return type;
 }
 #endif

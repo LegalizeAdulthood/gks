@@ -4,6 +4,7 @@
 #include <gks/png_codec.h>
 #include <gks/postscript.h>
 #include <gks/raster_picture.h>
+#include <gks/stroke_text.h>
 
 #include <algorithm>
 #include <charconv>
@@ -90,6 +91,27 @@ public:
     void cellArray(const gks::CellArray &array, const Gtran &transform) override
     {
         picture.cells(array, transform);
+    }
+
+    void drawText(const gks::Text &text, const Gtran &transform) override
+    {
+        const Glimit *clip = text.clip ? &*text.clip : nullptr;
+        const bool filled = gks::usesGliFilledFont(text);
+        gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &path)
+        {
+            if (filled && path.size() >= 3)
+            {
+                picture.fill({path, text.clip, GSOLID, 1, text.colorIndex}, transform);
+            }
+            picture.stroke(path, transform, GLN_SOLID, text.colorIndex, 1, clip);
+        }, filled);
+    }
+
+    bool textExtent(const gks::Text &text, [[maybe_unused]] const Gtran &transform,
+        Gextent &extent) const override
+    {
+        extent = gks::strokeTextExtent(text, gks::usesGliFilledFont(text));
+        return true;
     }
 
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
