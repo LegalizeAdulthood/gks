@@ -2,6 +2,7 @@
 #include <gks/gdp.h>
 #include <gks/marker.h>
 #include <gks/postscript.h>
+#include <gks/raster_cell.h>
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 
@@ -12,6 +13,7 @@
 #include <charconv>
 #include <cmath>
 #include <new>
+#include <unordered_map>
 
 namespace
 {
@@ -332,6 +334,69 @@ public:
         return true;
     }
 
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        if (!beginDrawing())
+        {
+            return;
+        }
+        // Each destination pixel belongs to exactly one original indexed cell.
+        gks::forEachRasterCell(array, transform, size,
+            [&](const gks::CellPixelRect &cell, Gint color)
+            {
+                fillPixels(cell.left, cell.top, cell.right, cell.bottom, color);
+            });
+    }
+
+    bool supportsPixelReadback() const override { return pixels != nullptr; }
+
+    bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
+        std::size_t stride) const override
+    {
+        if (!pixels || !colors || upperLeft.x < 0 || upperLeft.y >= size.y
+            || dimensions.x <= 0 || dimensions.y <= 0 || dimensions.y > size.y
+            || upperLeft.y < dimensions.y - 1 || dimensions.x > size.x - upperLeft.x
+            || stride < static_cast<std::size_t>(dimensions.x) || !finishDrawing())
+        {
+            return false;
+        }
+        try
+        {
+            const WICRect bounds{upperLeft.x, size.y - 1 - upperLeft.y, dimensions.x, dimensions.y};
+            const std::size_t columns = static_cast<std::size_t>(dimensions.x);
+            std::vector<std::uint32_t> samples(columns * dimensions.y);
+            if (FAILED(pixels->CopyPixels(&bounds, static_cast<UINT>(columns * sizeof(samples[0])),
+                    static_cast<UINT>(samples.size() * sizeof(samples[0])),
+                    reinterpret_cast<BYTE *>(samples.data()))))
+            {
+                return false;
+            }
+            std::unordered_map<std::uint32_t, Gint> realized;
+            for (const std::uint32_t sample : samples)
+            {
+                const std::uint32_t value = sample & 0x00ffffffu;
+                std::pair<std::unordered_map<std::uint32_t, Gint>::iterator, bool> entry =
+                    realized.try_emplace(value, 0);
+                if (entry.second)
+                {
+                    entry.first->second = nearestIndex(value);
+                }
+            }
+            for (Gint row = 0; row < dimensions.y; ++row)
+            {
+                for (std::size_t column = 0; column < columns; ++column)
+                {
+                    colors[row * stride + column] = realized.at(samples[row * columns + column] & 0x00ffffffu);
+                }
+            }
+            return true;
+        }
+        catch (const std::bad_alloc &)
+        {
+            return false;
+        }
+    }
+
     bool clear([[maybe_unused]] Gclrflag flag) override
     {
         if (!beginDrawing())
@@ -365,6 +430,33 @@ public:
 private:
     static constexpr D2D1_PIXEL_FORMAT pixelFormat{
         DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE};
+
+    Gint nearestIndex(std::uint32_t value) const
+    {
+        const auto distance = [value](std::uint32_t color)
+        {
+            const auto difference = [value, color](unsigned shift)
+            {
+                return static_cast<int>((value >> shift) & 255) - static_cast<int>((color >> shift) & 255);
+            };
+            const int red = difference(16);
+            const int green = difference(8);
+            const int blue = difference(0);
+            return red * red + green * green + blue * blue;
+        };
+        Gint best = 0;
+        int least = distance(palette[0]);
+        for (Gint index = 1; index < gks::direct2dColorCount && least != 0; ++index)
+        {
+            const int candidate = distance(palette[index]);
+            if (candidate < least)
+            {
+                best = index;
+                least = candidate;
+            }
+        }
+        return best;
+    }
 
     static std::uint32_t rgb(const Gcobundl &color)
     {
@@ -882,7 +974,7 @@ private:
         return true;
     }
 
-    bool finishDrawing()
+    bool finishDrawing() const
     {
         if (drawing)
         {
@@ -960,8 +1052,8 @@ private:
     HWND window = nullptr;
     gks::Direct2dTargetGate gate;
     void *gateContext;
-    HRESULT drawStatus = S_OK;
-    bool drawing = false;
+    mutable HRESULT drawStatus = S_OK;
+    mutable bool drawing = false;
 };
 }
 

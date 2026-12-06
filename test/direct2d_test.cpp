@@ -276,4 +276,102 @@ TEST_F(TestDirect2dDrawing, measuresUnsupportedTextWithStrokeMetrics)
     EXPECT_FLOAT_EQ(expected.concat.x, extent.concat.x);
     EXPECT_FLOAT_EQ(expected.corner_4.y, extent.corner_4.y);
 }
+
+class TestDirect2dGks : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 17;
+
+    void TearDown() override
+    {
+        if (active)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (opened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+
+        TestGKSOpen::TearDown();
+    }
+
+    Gint open(const Gconn *connection)
+    {
+        const Gint status = gopenws(wsId, connection, GWSTYPE_DIRECT2D);
+        opened = status == GERROR_NONE;
+        return status;
+    }
+
+    void activate()
+    {
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        active = true;
+    }
+
+    bool active = false;
+    bool opened = false;
+};
+
+TEST_F(TestDirect2dDrawing, mapsAndClipsIndexedCells)
+{
+    const Gtran transform{{0, 1, 0, 1}, {10, 50, 10, 50}};
+    const gks::CellArray array{{{0, 1}, {1, 0}}, {2, 2}, 2, {2, 3, 4, 1},
+        Glimit{0.25f, 1.0f, 0.0f, 1.0f}};
+
+    target->cellArray(array, transform);
+    ASSERT_TRUE(target->update());
+
+    EXPECT_EQ(0u, pixel(15, 23));
+    EXPECT_EQ(0x00ff0000u, pixel(25, 23));
+    EXPECT_EQ(0x0000ff00u, pixel(35, 23));
+    EXPECT_EQ(0x000000ffu, pixel(25, 43));
+    EXPECT_EQ(0x00ffffffu, pixel(35, 43));
+}
+
+TEST_F(TestDirect2dGks, readsIndexedPixelsInTopDownOrder)
+{
+    ASSERT_EQ(GERROR_NONE, open("wic:65x65"));
+    activate();
+    Grect rectangle{{0, 1}, {1, 0}};
+    Gidim dimensions{1, 2};
+    Gint colors[]{2, 4};
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+    Gint indices[3]{};
+    const Gpoint origin{0.5f, 34.0f / 64};
+    const Gipoint extent{1, 3};
+    Gpxarray result{GABSENT, indices};
+
+    const Gint status = ginqpixelarray(wsId, &origin, &extent, 3, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::vector<Gint>{2, 2, 4}), (std::vector<Gint>{indices, indices + 3}));
+}
+
+TEST_F(TestDirect2dGks, flagsPixelsOutsideTheSoftwareRaster)
+{
+    ASSERT_EQ(GERROR_NONE, open("wic:64x64"));
+    Gint indices[2]{};
+    const Gpoint origin{-1.0f / 63, 0.5f};
+    const Gipoint extent{2, 1};
+    Gpxarray result{GABSENT, indices};
+
+    const Gint status = ginqpixelarray(wsId, &origin, &extent, 2, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GPRESENT, result.covalid);
+    EXPECT_EQ(-1, indices[0]);
+    EXPECT_EQ(0, indices[1]);
+}
+
+TEST_F(TestDirect2dGks, reportsUnavailableReadbackForAWindow)
+{
+    ASSERT_EQ(GERROR_NONE, open(nullptr));
+    const Gpoint origin{0.5f, 0.5f};
+    Gint color = -1;
+
+    const Gint status = ginqpixel(wsId, &origin, &color);
+
+    EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, status);
+}
 }
