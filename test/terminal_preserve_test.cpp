@@ -122,6 +122,216 @@ TEST_P(TestTek4113, reportsThePhysicalRasterSize)
 INSTANTIATE_TEST_SUITE_P(Profiles, TestTek4113,
     testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
 
+class TestTek4113Drawing : public TestTek4113
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4113::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void drawDashedLine()
+    {
+        Gpoint points[]{{0, 0}, {1, 1}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    void drawString(const char *text)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(9.0f / 479));
+        Gtxfp font{1, GP_STRING};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        Gpoint origin{120.0f / 479, 120.0f / 479};
+        ASSERT_EQ(GERROR_NONE, gtext(&origin, text));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_P(TestTek4113Drawing, writesTheQuantizedRgbMixOnTheGraphicsSurface)
+{
+    Gcobundl color{0.5f, 0.25f, 0.75f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &color));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bTG142C5A;D9"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestTek4113Drawing, changesTheBackgroundForColorIndexZero)
+{
+    Gcobundl color{0, 0, 1};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &color));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bTB00F4"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestTek4113Drawing, reportsUnquantizedRequestedColor)
+{
+    Gcobundl color{0.5f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &color));
+    Gcobundl requested{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GSET, &requested));
+
+    EXPECT_FLOAT_EQ(color.red, requested.red);
+    EXPECT_FLOAT_EQ(color.green, requested.green);
+    EXPECT_FLOAT_EQ(color.blue, requested.blue);
+}
+
+TEST_P(TestTek4113Drawing, reportsRealizedColorInSixteenPrimaryLevels)
+{
+    Gcobundl color{0.5f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &color));
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(8.0f / 15, realized.red);
+    EXPECT_FLOAT_EQ(4.0f / 15, realized.green);
+    EXPECT_FLOAT_EQ(11.0f / 15, realized.blue);
+}
+
+TEST_P(TestTek4113Drawing, reusesTheCurrentHardwareColorMix)
+{
+    Gcobundl first{0.5f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &first));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t before = readOutput().bytes.size();
+    Gcobundl second{0.51f, 0.27f, 0.74f};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &second));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
+TEST_P(TestTek4113Drawing, reusesTheLineAttributesAcrossUpdates)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(drawDashedLine());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawDashedLine());
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bLF\x20\x60\x60\x20\x40\x1bLG\x23\x6f\x77\x23\x57"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestTek4113Drawing, drawsAColoredDashUsingNativeVectors)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawDashedLine());
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bMV4\x1bML2\x1bLF\x20\x60\x60\x20\x40\x1bLG\x23\x6f\x77\x23\x57"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestTek4113Drawing, drawsTheColoredNativeMarkerInOverstrikeMode)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(2));
+    Gpoint point{0.25f, 0.25f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const terminal_test::TerminalBytes expected{"\x1bMG1\x1bML2\x1bMM2\x1bLH\x20\x60\x7e\x20\x5e"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestTek4113Drawing, drawsSizedColoredGraphtext)
+{
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(2));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawString("A"));
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bMQ2\x1bMF0\x1bMN0\x1bMR00\x1bMC791\x1bMT2"
+        "\x1bLF\x20\x60\x7e\x20\x5e\x1bLT1A"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestTek4113Drawing, drawsLowercaseInTheBuiltinAsciiFont)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawString("a"));
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bMQ2\x1bMF0\x1bMN0\x1bMR00\x1bMC791\x1bMT1"
+        "\x1bLF\x20\x60\x7e\x20\x5e\x1bLT1a"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestTek4113Drawing, usesVectorsForUnsupportedCharacterSpacing)
+{
+    ASSERT_EQ(GERROR_NONE, gsetcharspace(0.05f));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawString("A"));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("\x1bLT"));
+    EXPECT_NE(std::string::npos, output.find("\x1bLG"));
+}
+
+TEST_P(TestTek4113Drawing, fillsWithTheRequestedIndexUsingANativePanel)
+{
+    const Gint color = GetParam() == GWSTYPE_TEK4113 ? 3 : 7;
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(color));
+    Gpoint points[]{{0.25f, 0.25f}, {0.5f, 0.25f}, {0.5f, 0.5f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(3, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string_view expected = color == 3
+        ? "\x1bMS013\x1bML3\x1bMP#\x1bLP" : "\x1bMS013\x1bML7\x1bMP'\x1bLP";
+    EXPECT_EQ(0u, readOutput().bytes.substr(before).find(expected));
+}
+
+INSTANTIATE_TEST_SUITE_P(Profiles, TestTek4113Drawing,
+    testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
+
+class TestTek4113ColorPreserve : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestTek4113ColorPreserve() : TestTerminalCapture(GetParam(), true) {}
+};
+
+TEST_P(TestTek4113ColorPreserve, selectsRgbWithoutChangingTheInheritedOverlayOrDisplayMode)
+{
+    Gcobundl red{1, 0, 0};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &red));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bTM100\x1bTG142F400"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Profiles, TestTek4113ColorPreserve,
+    testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
+
 class TestTek4112 : public terminal_test::TestTerminalCapture
 {
 protected:

@@ -221,7 +221,7 @@ ColorCoordinates toTektronixRgb(const Gcobundl &color)
     };
 }
 
-Gint tek4111Channel(Gfloat value)
+Gint fourBitRgbLevel(Gfloat value)
 {
     return static_cast<Gint>(std::lround(value * 15));
 }
@@ -229,8 +229,13 @@ Gint tek4111Channel(Gfloat value)
 ColorCoordinates toTek4111MachineRgb(const Gcobundl &color)
 {
     // Repeat each 4-bit channel across the 8-bit Machine RGB parameter.
-    return {17 * tek4111Channel(color.red), 17 * tek4111Channel(color.green),
-        17 * tek4111Channel(color.blue)};
+    return {17 * fourBitRgbLevel(color.red), 17 * fourBitRgbLevel(color.green),
+        17 * fourBitRgbLevel(color.blue)};
+}
+
+ColorCoordinates toTek4113Rgb(const Gcobundl &color)
+{
+    return toTektronixRgb(gks::realizeTek4113Color(color));
 }
 
 Gint tek4112Gray(const Gcobundl &color)
@@ -286,6 +291,9 @@ struct TekColorProfile
     bool savePixelRuns = false;
     Gint renewView = -1;
     std::string_view recoveryPrefix = "\x1f\x1f";
+    std::string_view preservedPaletteMode{};
+    std::string_view backgroundColorCommand{};
+    bool printableAsciiGraphtext = false;
 };
 
 constexpr TekColorProfile tek4105{
@@ -308,6 +316,7 @@ constexpr TekColorProfile tek4111 = [] {
     profile.sizedGraphicText = true;
     profile.nativeRasterCells = true;
     profile.paletteSurface = 1;
+    profile.preservedPaletteMode = "\x1bTM400";
     // Keep the smaller color-family wire budget within the 4111 display list.
     profile.segmentMemoryBytes = 256 * 1024;
     profile.nativeCurves = false;
@@ -325,6 +334,7 @@ constexpr TekColorProfile tek4112 = [] {
     profile.normalizedViewport = {4095.0f, 3071.0f};
     profile.escapeCoordinateDel = true;
     profile.grayPalette = true;
+    profile.backgroundColorCommand = "\x1bRB";
     profile.graphicsPlanes = gks::tek4112GraphicsPlanes;
     profile.dialogPlanes = gks::tek4112DialogPlanes;
     profile.ginBypassConfigurable = true;
@@ -352,8 +362,11 @@ constexpr TekColorProfile makeTek4113Profile(const std::array<Gcobundl, Count> &
     profile.initialPalette = palette.data();
     profile.colorCount = static_cast<Gint>(Count);
     profile.setup = "\x1bTM111\x1bRC1";
-    profile.encodeColor = toTektronixRgb;
+    profile.encodeColor = toTek4113Rgb;
     profile.grayPalette = false;
+    profile.printableAsciiGraphtext = true;
+    profile.preservedPaletteMode = "\x1bTM100";
+    profile.backgroundColorCommand = "\x1bTB";
     profile.dialogPlanes = gks::tek4113DialogPlanes;
     profile.graphicsPlanes = installedPlanes - profile.dialogPlanes;
     profile.nativeRasterCells = false;
@@ -476,14 +489,17 @@ std::optional<Gint> graphicTextQuarterTurn(const gks::Text &text, Gfloat scale, 
 std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
     const Gtran &transform, const TekColorProfile &profile)
 {
-    // Both terminals document fixed-size glyphs. Keep other
-    // characters on the stroke path until their native metrics are known.
+    // Use only glyphs covered by the profile's documented native metrics.
     if (text.font.font != 1 || text.font.prec != GP_STRING
         || text.expansion != 1 || text.spacing != 0 || text.path != GTP_RIGHT
         || text.string.empty() || text.string.size() > static_cast<std::size_t>(profile.width)
         || !std::all_of(text.string.begin(), text.string.end(),
-            [](unsigned char character)
+            [&profile](unsigned char character)
             {
+                if (profile.printableAsciiGraphtext)
+                {
+                    return character >= ' ' && character <= '~';
+                }
                 return character == ' ' || (character >= 'A' && character <= 'Z');
             }))
     {
@@ -677,7 +693,7 @@ public:
         panelPattern.outputCompleted(written);
         panelMode.outputCompleted(written);
         curveSmoothness.outputCompleted(written);
-        machineRgb.outputCompleted(written);
+        paletteInputMode.outputCompleted(written);
         completePixelTransferState(written);
         textState.initialized.outputCompleted(written);
         textState.rotation.outputCompleted(written);
@@ -1677,9 +1693,9 @@ private:
 
     void selectPreservedPaletteMode(std::string &output)
     {
-        if (profile.encodeColor == toTek4111MachineRgb && machineRgb.select(true))
+        if (!profile.preservedPaletteMode.empty() && paletteInputMode.select(true))
         {
-            output.append("\x1bTM400");
+            output.append(profile.preservedPaletteMode);
         }
     }
 
@@ -1748,13 +1764,23 @@ private:
         }
     }
 
+    void appendColorMix(const ColorCoordinates &color, std::string &output) const
+    {
+        appendTekInteger(color.first, output);
+        if (!profile.grayPalette)
+        {
+            appendTekInteger(color.second, output);
+            appendTekInteger(color.third, output);
+        }
+    }
+
     void appendPalette(Gint first, Gint count, std::string &output) const
     {
         const Gint end = first + count;
-        if (profile.grayPalette && first == 0)
+        if (first == 0 && !profile.backgroundColorCommand.empty())
         {
-            output.append("\x1bRB");
-            appendTekInteger(profile.encodeColor(palette[first]).first, output);
+            output.append(profile.backgroundColorCommand);
+            appendColorMix(profile.encodeColor(palette[first]), output);
             ++first;
         }
         if (first == end)
@@ -1766,14 +1792,8 @@ private:
         appendTekInteger((profile.grayPalette ? 2 : 4) * (end - first), output);
         for (Gint index = first; index < end; ++index)
         {
-            const ColorCoordinates color = profile.encodeColor(palette[index]);
             appendTekInteger(index, output);
-            appendTekInteger(color.first, output);
-            if (!profile.grayPalette)
-            {
-                appendTekInteger(color.second, output);
-                appendTekInteger(color.third, output);
-            }
+            appendColorMix(profile.encodeColor(palette[index]), output);
         }
     }
 
@@ -1804,7 +1824,7 @@ private:
     gks::TerminalAttribute<Gint> panelPattern;
     gks::TerminalAttribute<bool> panelMode;
     gks::TerminalAttribute<bool> curveSmoothness;
-    gks::TerminalAttribute<bool> machineRgb;
+    gks::TerminalAttribute<bool> paletteInputMode;
     mutable gks::TerminalAttribute<bool> pixelOperations;
     mutable gks::TerminalAttribute<bool> pixelTransferFraming;
     mutable gks::TerminalAttribute<std::array<Gint, 4>> pixelViewport;
@@ -1851,8 +1871,13 @@ Gcobundl gks::realizeTek4105Color(const Gcobundl &color)
 
 Gcobundl gks::realizeTek4111Color(const Gcobundl &color)
 {
-    return {tek4111Channel(color.red) / 15.0f, tek4111Channel(color.green) / 15.0f,
-        tek4111Channel(color.blue) / 15.0f};
+    return {fourBitRgbLevel(color.red) / 15.0f, fourBitRgbLevel(color.green) / 15.0f,
+        fourBitRgbLevel(color.blue) / 15.0f};
+}
+
+Gcobundl gks::realizeTek4113Color(const Gcobundl &color)
+{
+    return realizeTek4111Color(color);
 }
 
 Gcobundl gks::realizeTek4112Color(const Gcobundl &color)

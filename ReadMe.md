@@ -76,6 +76,8 @@ Select `GWSTYPE_TEK4113` for three planes or `GWSTYPE_TEK4113_OPTION21`
 for four. Standard open reserves one plane for the dialog overlay so
 that prompts can leave the graphics intact. The graphics surface
 exposes four indices on the base terminal and eight with Option 21.
+Realized color inquiries report nominal 4-bit primary levels. Index zero
+sets the background behind the graphics surface.
 
 [Tektronix 4113 host programmer manual](https://bitsavers.org/pdf/tektronix/411x/061-2616-01_4113_Host_Programmers_Manual_Oct_1982.pdf)
 

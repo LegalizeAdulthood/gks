@@ -21,4 +21,6 @@ inline constexpr std::array<Gcobundl, 1 << (tek4113Option21InstalledPlanes - tek
         tek4113Colors[0], tek4113Colors[1], tek4113Colors[2], tek4113Colors[3],
         {0, 0, 1}, {0, 1, 1}, {1, 0, 1}, {1, 1, 0}
     }};
+
+Gcobundl realizeTek4113Color(const Gcobundl &color);
 }

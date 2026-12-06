@@ -617,7 +617,7 @@ WorkstationType tek4113WorkstationType(Gwstype id, const std::array<Gcobundl, Co
 {
     WorkstationType type = tekColorWorkstationType(id, gks::tek4113Width, gks::tek4113Height,
         [id](const Gconn *connection) { return gks::openTekColorForModel(connection, id); },
-        palette, gks::realizeTek4205Color);
+        palette, gks::realizeTek4113Color);
     type.category = GOUTPUT;
     type.inputDevices = {};
     return type;
