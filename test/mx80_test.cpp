@@ -201,6 +201,46 @@ TEST(TestMx80BandValidation, rejectsAnIncompleteRaster)
     EXPECT_FALSE(band);
 }
 
+TEST(TestMx80Page, selectsEightDotLineSpacing)
+{
+    const std::string ink(1, '\1');
+
+    const std::optional<std::string> page = gks::encodeMx80Page(gks::Mx80Density::Normal, {1, 1}, ink);
+
+    ASSERT_TRUE(page);
+    EXPECT_EQ(std::string("\x1b" "A\x08\r"), page->substr(0, 4));
+}
+
+TEST(TestMx80Page, advancesThroughABlankBandToTheShortFinalBand)
+{
+    std::string ink(17, '\0');
+    ink.front() = '\1';
+    ink.back() = '\1';
+    constexpr char expected[] = "\x1b" "A\x08\r"
+        "\x1b" "K\x01\x00\x80\r\n"
+        "\x1b" "K\x01\x00\x00\r\n"
+        "\x1b" "K\x01\x00\x80\r\f";
+
+    const std::optional<std::string> page = gks::encodeMx80Page(gks::Mx80Density::Normal, {1, 17}, ink);
+
+    ASSERT_TRUE(page);
+    ASSERT_EQ(sizeof(expected) - 1, page->size());
+    for (std::size_t index = 0; index < page->size(); ++index)
+    {
+        EXPECT_EQ(static_cast<unsigned char>(expected[index]), static_cast<unsigned char>((*page)[index]))
+            << "Byte " << index << " in the three-band page";
+    }
+}
+
+TEST(TestMx80Page, rejectsAPagePastTheFormLimit)
+{
+    const std::string ink(793, '\1');
+
+    const std::optional<std::string> page = gks::encodeMx80Page(gks::Mx80Density::Normal, {1, 793}, ink);
+
+    EXPECT_FALSE(page);
+}
+
 TEST_F(TestMx80, rejectsAnUnsupportedDensity)
 {
     const Gint status = open("density=quad:");

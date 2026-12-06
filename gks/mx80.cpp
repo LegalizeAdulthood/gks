@@ -1,5 +1,6 @@
 #include <gks/mx80.h>
 
+#include <algorithm>
 #include <utility>
 
 namespace
@@ -54,19 +55,13 @@ std::optional<gks::Mx80Connection> gks::parseMx80Connection(std::string_view con
     return Mx80Connection{density, connection};
 }
 
-std::optional<std::string> gks::encodeMx80Band(Mx80Density density, Gint columns,
-    Gint rows, std::string_view ink)
+namespace
 {
-    if (columns <= 0 || columns > mx80Profile(density).dots.x || rows <= 0 || rows > 8
-        || ink.size() != static_cast<std::size_t>(columns) * rows)
-    {
-        return std::nullopt;
-    }
-
-    std::string bytes;
-    bytes.reserve(4 + columns);
+void appendMx80Band(std::string &bytes, gks::Mx80Density density, Gint columns, Gint rows,
+    std::string_view ink)
+{
     bytes.push_back('\x1b');
-    bytes.push_back(density == Mx80Density::Double ? 'L' : 'K');
+    bytes.push_back(density == gks::Mx80Density::Double ? 'L' : 'K');
     bytes.push_back(static_cast<char>(columns & 0xff));
     bytes.push_back(static_cast<char>(columns >> 8));
     for (Gint column = 0; column < columns; ++column)
@@ -81,6 +76,46 @@ std::optional<std::string> gks::encodeMx80Band(Mx80Density density, Gint columns
         }
         bytes.push_back(static_cast<char>(pins));
     }
+}
+}
+
+std::optional<std::string> gks::encodeMx80Band(Mx80Density density, Gint columns,
+    Gint rows, std::string_view ink)
+{
+    if (columns <= 0 || columns > mx80Profile(density).dots.x || rows <= 0 || rows > 8
+        || ink.size() != static_cast<std::size_t>(columns) * rows)
+    {
+        return std::nullopt;
+    }
+    std::string bytes;
+    bytes.reserve(4 + columns);
+    appendMx80Band(bytes, density, columns, rows, ink);
+    return bytes;
+}
+
+std::optional<std::string> gks::encodeMx80Page(Mx80Density density, Gipoint size,
+    std::string_view ink)
+{
+    const Gipoint limit = mx80Profile(density).dots;
+    if (size.x <= 0 || size.x > limit.x || size.y <= 0 || size.y > limit.y
+        || ink.size() != static_cast<std::size_t>(size.x) * size.y)
+    {
+        return std::nullopt;
+    }
+
+    std::string bytes = "\x1b" "A\x08\r";
+    for (Gint row = 0; row < size.y; row += 8)
+    {
+        const Gint rows = std::min(8, size.y - row);
+        appendMx80Band(bytes, density, size.x, rows,
+            ink.substr(static_cast<std::size_t>(row) * size.x, static_cast<std::size_t>(rows) * size.x));
+        bytes.push_back('\r');
+        if (row + rows < size.y)
+        {
+            bytes.push_back('\n');
+        }
+    }
+    bytes.push_back('\f');
     return bytes;
 }
 
