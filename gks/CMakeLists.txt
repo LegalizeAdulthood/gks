@@ -128,7 +128,7 @@ if(GKS_ENABLE_WIN32)
 endif()
 
 if(GKS_ENABLE_WIN32 OR GKS_ENABLE_DIRECT2D)
-    target_sources(gks PRIVATE private/gks/win32_window.h)
+    target_sources(gks PRIVATE private/gks/win32_window.h private/gks/win32_input.h)
 endif()
 
 if(GKS_ENABLE_DIRECT2D)

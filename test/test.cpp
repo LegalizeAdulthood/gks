@@ -368,7 +368,7 @@ TEST_F(TestGKSOpen, direct2dWorkstationFollowsTheSelectedFeature)
 
 #ifdef GKS_HAVE_DIRECT2D
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ(GOUTPUT, category);
+    EXPECT_EQ(GOUTIN, category);
 #else
     EXPECT_TRUE(expectInquiryError(status, GERROR_WSTYPE_DOES_NOT_EXIST));
 #endif

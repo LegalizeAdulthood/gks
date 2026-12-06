@@ -5,6 +5,7 @@
 #include <gks/raster_cell.h>
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
+#include <gks/win32_input.h>
 
 #include <dwrite.h>
 #include <wincodec.h>
@@ -150,6 +151,15 @@ public:
     }
 
     std::optional<Gipoint> rasterSize() const override { return size; }
+
+    bool supportsInteractiveInput() const override { return window != nullptr; }
+
+    gks::RequestInput *requestInput() override { return window ? &input : nullptr; }
+
+    bool message(const Gchar *text) override
+    {
+        return !window || SetWindowTextA(window, text) != FALSE;
+    }
 
     std::optional<std::uint32_t> pixel(Gint x, Gint y) const
     {
@@ -419,7 +429,11 @@ public:
             {
                 InvalidateRect(window, nullptr, FALSE);
             }
-            UpdateWindow(window);
+            input.dispatchPending();
+            if (window)
+            {
+                UpdateWindow(window);
+            }
         }
         return SUCCEEDED(drawStatus);
     }
@@ -450,6 +464,7 @@ public:
 
         finishDrawing();
         solidBrush.reset();
+        echoBrush.reset();
         backing.reset();
         display.reset();
         wicTarget.reset();
@@ -1032,6 +1047,116 @@ private:
         return SUCCEEDED(drawStatus);
     }
 
+    bool selectEchoBrush(Gint index)
+    {
+        const std::uint32_t value = palette[index];
+        if (!echoBrush)
+        {
+            ID2D1SolidColorBrush *created = nullptr;
+            const HRESULT status = display->CreateSolidColorBrush(D2D1::ColorF(value), &created);
+            echoBrush.reset(created);
+            if (FAILED(status))
+            {
+                return false;
+            }
+        }
+        else if (echoColor != value)
+        {
+            echoBrush->SetColor(D2D1::ColorF(value));
+        }
+        echoColor = value;
+        return true;
+    }
+
+    void paintEchoPaths(const gks::InputEcho &echo, const Gtran &projection)
+    {
+        for (const gks::EchoPath &path : echo.paths)
+        {
+            if (path.points.size() < 2 || !selectEchoBrush(path.line.color))
+            {
+                continue;
+            }
+            const ComPtr<ID2D1PathGeometry> geometry = makePolyline(path.points, projection,
+                1, path.filled, path.filled);
+            if (!geometry)
+            {
+                continue;
+            }
+            if (path.filled)
+            {
+                display->FillGeometry(geometry.get(), echoBrush.get());
+            }
+            else
+            {
+                display->DrawGeometry(geometry.get(), echoBrush.get(),
+                    nativeWidth(path.line.width), strokeStyle(path.line.type));
+            }
+        }
+    }
+
+    void paintEchoRectangles(const gks::InputEcho &echo)
+    {
+        for (const gks::EchoRectangle &rectangle : echo.rectangles)
+        {
+            const gks::IndexedPattern tile = rectangle.fill.interior == GPATTERN && !rectangle.pattern
+                ? gks::indexedRasterTile(rectangle.fill.style, gks::postScriptPredefinedPattern)
+                : gks::IndexedPattern{};
+            const gks::IndexedPattern *pattern = rectangle.pattern ? rectangle.pattern.get()
+                : (tile.colors.empty() ? nullptr : &tile);
+            gks::drawEchoRectangle(rectangle, pattern, echo.area, size.y - 1,
+                [&](int x, int y, int length, Gint color)
+                {
+                    if (selectEchoBrush(color))
+                    {
+                        display->FillRectangle(D2D1::RectF(static_cast<float>(x),
+                            static_cast<float>(y), static_cast<float>(x + length),
+                            static_cast<float>(y + 1)), echoBrush.get());
+                    }
+                });
+        }
+    }
+
+    void paintEchoLabels(const gks::InputEcho &echo)
+    {
+        if (echo.labels.empty() || !selectEchoBrush(1))
+        {
+            return;
+        }
+        IDWriteTextFormat *format = writeFormat(12);
+        if (!format)
+        {
+            return;
+        }
+        for (const gks::EchoLabel &label : echo.labels)
+        {
+            const std::wstring text(label.text.begin(), label.text.end());
+            IDWriteTextLayout *created = nullptr;
+            const HRESULT status = writeFactory->CreateTextLayout(text.data(),
+                static_cast<UINT32>(text.size()), format, 32768, 256, &created);
+            const ComPtr<IDWriteTextLayout> layout(created);
+            if (SUCCEEDED(status))
+            {
+                display->DrawTextLayout(devicePoint(label.anchor), layout.get(), echoBrush.get());
+            }
+        }
+    }
+
+    void paintInputEcho(const gks::InputEcho &echo)
+    {
+        const Glimit viewport{0, size.x - 1.0f, 0, size.y - 1.0f};
+        const Gtran projection{viewport, viewport};
+        const gks::MarkerPixelClip bounds =
+            gks::markerPixelClip(projection, &echo.area, 1, size.x, size.y);
+        if (!visible(bounds))
+        {
+            return;
+        }
+        const TargetClip region(*display, bounds);
+        paintEchoPaths(echo, projection);
+        paintEchoRectangles(echo);
+        paintEchoLabels(echo);
+    }
+
     void paint(HWND handle)
     {
         PAINTSTRUCT state{};
@@ -1045,6 +1170,14 @@ private:
             {
                 display->BeginDraw();
                 display->DrawBitmap(image.get());
+                for (const std::optional<gks::InputEcho> &frame : input.echoes().values())
+                {
+                    if (frame)
+                    {
+                        gks::paintDisplayEcho(*frame, input.scale(),
+                            [&](const gks::InputEcho &projected) { paintInputEcho(projected); });
+                    }
+                }
                 drawStatus = display->EndDraw();
             }
             else
@@ -1065,6 +1198,13 @@ private:
         }
         Direct2dWorkstation *owner =
             reinterpret_cast<Direct2dWorkstation *>(GetWindowLongPtrW(handle, GWLP_USERDATA));
+        if (owner)
+        {
+            if (const std::optional<LRESULT> result = owner->input.windowMessage(handle, message, lParam))
+            {
+                return *result;
+            }
+        }
         if (owner && message == WM_PAINT)
         {
             owner->paint(handle);
@@ -1094,6 +1234,9 @@ private:
     std::uint32_t brushColor = 0;
     Gipoint size{gks::direct2dWidth, gks::direct2dHeight};
     HWND window = nullptr;
+    gks::Win32Input input{window};
+    ComPtr<ID2D1SolidColorBrush> echoBrush;
+    std::uint32_t echoColor = 0;
     gks::Direct2dTargetGate gate;
     void *gateContext;
     mutable HRESULT drawStatus = S_OK;

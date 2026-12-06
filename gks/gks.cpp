@@ -548,8 +548,11 @@ WorkstationType direct2dWorkstationType()
     type.description.textFacilities = gks::terminalTextFacilities();
     type.description.lineFacilities.widths = gks::direct2dMaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::direct2dMaxLineWidth);
-    type.category = GOUTPUT;
-    type.inputDevices = {};
+    type.promptEchoTypes[0] = 0x3fu;
+    type.promptEchoTypes[1] = 0x0fu;
+    type.promptEchoTypes[2] = 0x07u;
+    type.promptEchoTypes[3] = 0x1fu;
+    type.promptEchoTypes[4] = 0x07u;
     return type;
 }
 #endif

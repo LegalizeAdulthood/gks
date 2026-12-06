@@ -4,6 +4,7 @@
 
 #include <TestGKSOpen.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 
@@ -492,5 +493,240 @@ TEST_F(TestDirect2dRecovery, matchesGksmReplayAfterTargetLoss)
     EXPECT_EQ(GERROR_NONE, gdeactivatews(replayed));
     EXPECT_EQ(GERROR_NONE, gclosews(replayed));
     EXPECT_EQ(GERROR_NONE, gclosews(playback));
+}
+
+class TestDirect2dInput : public TestDirect2dRecovery
+{
+protected:
+    void SetUp() override
+    {
+        TestDirect2dRecovery::SetUp();
+        openTracked(nullptr);
+        ASSERT_NE(nullptr, window);
+    }
+
+    void click(int x = 100, int y = 100)
+    {
+        ASSERT_TRUE(PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y)));
+    }
+
+    void key(char value)
+    {
+        ASSERT_TRUE(PostMessageW(window, WM_CHAR, static_cast<WPARAM>(value), 0));
+    }
+
+    void enter()
+    {
+        ASSERT_TRUE(PostMessageW(window, WM_KEYDOWN, VK_RETURN, 0));
+    }
+
+    void detectableLine()
+    {
+        ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+        Gpoint line[]{{0.1f, 0.5f}, {0.9f, 0.5f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+        ASSERT_EQ(GERROR_NONE, gsetdet(1, GDETECTABLE));
+    }
+
+    void clickLine()
+    {
+        RECT client{};
+        ASSERT_TRUE(GetClientRect(window, &client));
+        click(client.bottom / 2, client.bottom - 1 - (client.bottom - 1) / 2);
+    }
+};
+
+TEST_F(TestDirect2dInput, requestsLocatorFromTheWindow)
+{
+    click();
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GOK, result.status);
+}
+
+TEST_F(TestDirect2dInput, requestsStrokeFromTheWindow)
+{
+    click();
+    Gpoint path[2]{};
+    Gqstroke result{};
+
+    const Gint status = greqstroke(wsId, 1, path, 2, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1u, result.count);
+}
+
+TEST_F(TestDirect2dInput, requestsValuatorFromTheWindow)
+{
+    click();
+    Gqval result{};
+
+    const Gint status = greqval(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_GT(result.value, 0.0f);
+}
+
+TEST_F(TestDirect2dInput, requestsChoiceFromTheWindow)
+{
+    key('3');
+    enter();
+    Gchoice result{};
+
+    const Gint status = greqchoice(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GC_OK, result.status);
+    EXPECT_EQ(3, result.choice);
+}
+
+TEST_F(TestDirect2dInput, requestsStringFromTheWindow)
+{
+    key('a');
+    enter();
+    Gchar text[8]{};
+    Gistat result = GNONE;
+
+    const Gint status = greqstring(wsId, 1, text, sizeof(text), &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result);
+    EXPECT_STREQ("a", text);
+}
+
+TEST_F(TestDirect2dInput, requestsPickFromTheWindow)
+{
+    detectableLine();
+    clickLine();
+    Gqpick result{};
+
+    const Gint status = greqpick(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(1, result.pick.segment);
+}
+
+TEST_F(TestDirect2dInput, cancelsARequestOnEscape)
+{
+    ASSERT_TRUE(PostMessageW(window, WM_KEYDOWN, VK_ESCAPE, 0));
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GNONE, result.status);
+}
+
+TEST_F(TestDirect2dInput, samplesLocatorInTheResizedViewport)
+{
+    RECT bounds{};
+    ASSERT_TRUE(GetWindowRect(window, &bounds));
+    ASSERT_TRUE(SetWindowPos(window, nullptr, 0, 0, bounds.right - bounds.left + 14,
+        bounds.bottom - bounds.top + 30, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    RECT client{};
+    ASSERT_TRUE(GetClientRect(window, &client));
+    const int extent = std::min(client.right, client.bottom) - 1;
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    ASSERT_TRUE(PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(100, client.bottom - 101)));
+    Gloc result{};
+
+    const Gint status = gsampleloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NEAR(100.0 / extent, result.position.x, 0.001);
+    EXPECT_NEAR(100.0 / extent, result.position.y, 0.001);
+}
+
+TEST_F(TestDirect2dInput, samplesStrokePointsFromTheWindow)
+{
+    ASSERT_EQ(GERROR_NONE, gsetstrokemode(wsId, 1, GSAMPLE, GNOECHO));
+    click();
+    Gpoint path[2]{};
+    Gqstroke result{};
+
+    const Gint status = gsamplestroke(wsId, 1, path, 2, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(1u, result.count);
+}
+
+TEST_F(TestDirect2dInput, samplesValuatorFromTheWindow)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 1, GSAMPLE, GNOECHO));
+    click();
+    Gfloat result = 0;
+
+    const Gint status = gsampleval(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_GT(result, 0.0f);
+}
+
+TEST_F(TestDirect2dInput, samplesChoiceFromTheWindow)
+{
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(wsId, 1, GSAMPLE, GNOECHO));
+    key('3');
+    Gchoice result{};
+
+    const Gint status = gsamplechoice(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(3, result.choice);
+}
+
+TEST_F(TestDirect2dInput, samplesStringFromTheWindow)
+{
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GSAMPLE, GNOECHO));
+    key('a');
+    Gchar text[8]{};
+
+    const Gint status = gsamplestring(wsId, 1, text, sizeof(text));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_STREQ("a", text);
+}
+
+TEST_F(TestDirect2dInput, samplesPickFromTheWindow)
+{
+    detectableLine();
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(wsId, 1, GSAMPLE, GNOECHO));
+    clickLine();
+    Gqpick result{};
+
+    const Gint status = gsamplepick(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(1, result.pick.segment);
+}
+
+TEST_F(TestDirect2dInput, dispatchesOneTriggerToAllSixEventDevices)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetstrokemode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetchoicemode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GEVENT, GNOECHO));
+    click();
+    std::vector<Giclass> classes;
+
+    for (int index = 0; index < 6; ++index)
+    {
+        Gevent event{};
+        ASSERT_EQ(GERROR_NONE, gawaitevent(0.0f, &event));
+        classes.push_back(event.inputClass);
+    }
+
+    std::sort(classes.begin(), classes.end());
+    EXPECT_EQ((std::vector<Giclass>{GLOCATOR, GISTROKE, GVALUATOR, GCHOICE, GPICK, GISTRING}),
+        classes);
 }
 }
