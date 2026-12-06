@@ -1,5 +1,6 @@
 #include <TestGKSOpen.h>
 #include <error.h>
+#include <gks/gdp.h>
 #include <gks/win32_workstation.h>
 
 #define WIN32_LEAN_AND_MEAN
@@ -520,6 +521,109 @@ TEST_F(TestWin32, reusesDcAttributesForRepeatedPatternFill)
     ASSERT_EQ(GERROR_NONE, gfillarea(numOf(area), area));
 
     EXPECT_EQ(first, gks::win32DcChangesForTest(window));
+}
+
+TEST_F(TestWin32, usesGdiForAnArcWithAStyledPen)
+{
+    std::unique_ptr<gks::Workstation> target = gks::openWin32(nullptr);
+    ASSERT_TRUE(target);
+    const Gpoint points[]{{0.75f, 0.5f}, {0.5f, 0.25f}, {0.25f, 0.5f}};
+    const std::optional<gks::GdpPath> curve = gks::circularGdp(GGDP_ARC, points);
+    ASSERT_TRUE(curve);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+
+    const bool drawn = target->drawGdp(*curve, transform, {GLN_DASHED, 1, 3}, nullptr);
+
+    EXPECT_TRUE(drawn);
+}
+
+TEST_F(TestWin32, rendersTheClockwiseArcBelowItsDiameter)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const Gpoint start{0.75f, 0.5f};
+    const Gpoint bottom{0.5f, 0.25f};
+    const Gpoint end{0.25f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, garc(&start, &bottom, &end));
+
+    int lowerPixels = 0;
+    int upperPixels = 0;
+    for (Gint row = 24; row <= 26; ++row)
+    {
+        const Gpoint lower{0.5f, static_cast<Gfloat>(row) / 100};
+        const Gpoint upper{0.5f, 1 - lower.y};
+        Gint color = -1;
+        ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &lower, &color));
+        lowerPixels += color;
+        ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &upper, &color));
+        upperPixels += color;
+    }
+    EXPECT_GT(lowerPixels, 0);
+    EXPECT_EQ(0, upperPixels);
+}
+
+TEST_F(TestWin32, fillsAnAxisAlignedEllipseOnTheBackingDc)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    const Gpoint center{0.5f, 0.5f};
+    const Gpoint horizontal{0.75f, 0.5f};
+    const Gpoint vertical{0.5f, 0.65f};
+
+    ASSERT_EQ(GERROR_NONE, gellipse(&center, &horizontal, &vertical));
+
+    Gint color = -1;
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &center, &color));
+    EXPECT_EQ(1, color);
+}
+
+TEST_F(TestWin32, drawsAnOpenInterpolantAsAGdiPath)
+{
+    std::unique_ptr<gks::Workstation> target = gks::openWin32(nullptr);
+    ASSERT_TRUE(target);
+    const Gpoint points[]{{0.25f, 0.5f}, {0.5f, 0.75f}, {0.75f, 0.5f}};
+    const std::optional<gks::GdpPath> curve = gks::interpolatingGdp(GGDP_OPEN_CURVE, 3, points);
+    ASSERT_TRUE(curve);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+
+    const bool drawn = target->drawGdp(*curve, transform, {GLN_SOLID, 1, 2}, nullptr);
+
+    EXPECT_TRUE(drawn);
+}
+
+TEST_F(TestWin32, reusesDcStateForTheSameNativeArc)
+{
+    std::unique_ptr<gks::Workstation> target = gks::openWin32(nullptr);
+    ASSERT_TRUE(target);
+    const Gpoint points[]{{0.75f, 0.5f}, {0.5f, 0.25f}, {0.25f, 0.5f}};
+    const std::optional<gks::GdpPath> curve = gks::circularGdp(GGDP_ARC, points);
+    ASSERT_TRUE(curve);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::GdpStroke stroke{GLN_DASHED, 1, 3};
+    ASSERT_TRUE(target->drawGdp(*curve, transform, stroke, nullptr));
+    const unsigned before = gks::win32DcChangesForTest(gks::win32Window(*target).window);
+    ASSERT_GT(before, 0u);
+
+    ASSERT_TRUE(target->drawGdp(*curve, transform, stroke, nullptr));
+
+    EXPECT_EQ(before, gks::win32DcChangesForTest(gks::win32Window(*target).window));
+}
+
+TEST_F(TestWin32, rejectsPatternsForTheNativeEllipse)
+{
+    std::unique_ptr<gks::Workstation> target = gks::openWin32(nullptr);
+    ASSERT_TRUE(target);
+    const Gpoint axisTips[]{{0.5f, 0.5f}, {0.75f, 0.5f}, {0.5f, 0.6f}};
+    const std::optional<gks::GdpPath> curve = gks::ellipseGdp(axisTips);
+    ASSERT_TRUE(curve);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::FillArea area{{}, {}, GPATTERN, 1, 1};
+
+    const bool native = target->fillGdp(*curve, transform, area);
+
+    EXPECT_FALSE(native);
 }
 
 TEST_F(TestWin32, reusesDcAttributesForRepeatedWideLines)

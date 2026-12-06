@@ -1,5 +1,6 @@
 #include <gks/display_projection.h>
 #include <gks/display_redraw.h>
+#include <gks/gdp.h>
 #include <gks/marker.h>
 #include <gks/polyline.h>
 #include <gks/request_input.h>
@@ -311,6 +312,23 @@ public:
             // GLI draws software dash runs with the same pen as solid lines.
             drawMappedPolyline(points, transform, lineType);
         }
+    }
+
+    bool drawGdp(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::GdpStroke &stroke, const Glimit *clip) override
+    {
+        return paintGdp(curve, transform, stroke, clip, false);
+    }
+
+    bool fillGdp(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::FillArea &area) override
+    {
+        if (area.interior != GSOLID && area.interior != GHOLLOW)
+        {
+            return false;
+        }
+        return paintGdp(curve, transform, {GLN_SOLID, area.colorIndex, 1},
+            area.clip ? &*area.clip : nullptr, area.interior == GSOLID);
     }
 
     bool drawMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
@@ -801,6 +819,177 @@ private:
                 }
             }
         }
+    }
+
+    struct CurveBounds
+    {
+        RECT bounds;
+        POINT start;
+        POINT end;
+        int direction;
+    };
+
+    std::optional<POINT> curvePixel(Gpoint point, const Gtran &transform, Gfloat scale) const
+    {
+        const Gpoint pixel = gks::mapWorkstationPoint(point, transform, scale);
+        const double x = std::round(pixel.x);
+        const double y = height - 1 - std::round(pixel.y);
+        constexpr double limit = (1L << 26) - 1;
+        if (!(std::abs(x) <= limit && std::abs(y) <= limit))
+        {
+            return std::nullopt;
+        }
+        return POINT{static_cast<LONG>(x), static_cast<LONG>(y)};
+    }
+
+    std::optional<CurveBounds> encodeCurveBounds(const gks::GdpPath &curve,
+        const Gtran &transform, Gfloat scale) const
+    {
+        const std::optional<gks::AxisAlignedGdp> ellipse = gks::axisAlignedGdp(curve);
+        if (!ellipse)
+        {
+            return std::nullopt;
+        }
+        const std::optional<POINT> topLeft = curvePixel(
+            {static_cast<Gfloat>(curve.center.x - ellipse->radiusX),
+                static_cast<Gfloat>(curve.center.y + ellipse->radiusY)}, transform, scale);
+        const std::optional<POINT> bottomRight = curvePixel(
+            {static_cast<Gfloat>(curve.center.x + ellipse->radiusX),
+                static_cast<Gfloat>(curve.center.y - ellipse->radiusY)}, transform, scale);
+        const std::optional<POINT> start = curvePixel(curve.start, transform, scale);
+        const std::optional<POINT> end = curvePixel(curve.end, transform, scale);
+        const bool full = curve.identifier == GGDP_CIRCLE || curve.identifier == GGDP_ELLIPSE;
+        if (!topLeft || !bottomRight || !start || !end
+            || topLeft->x >= bottomRight->x || topLeft->y >= bottomRight->y
+            || (!full && start->x == end->x && start->y == end->y))
+        {
+            return std::nullopt;
+        }
+        return CurveBounds{{topLeft->x, topLeft->y, bottomRight->x, bottomRight->y},
+            *start, *end, ellipse->sweep > 0 ? AD_COUNTERCLOCKWISE : AD_CLOCKWISE};
+    }
+
+    bool selectGdpPaint(const gks::GdpStroke &stroke, bool filled)
+    {
+        if (filled)
+        {
+            return selectStockPen(NULL_PEN)
+                && selectStockBrush(stroke.color == 0 ? BLACK_BRUSH : WHITE_BRUSH);
+        }
+        const int style = gdiPenStyle(stroke.type);
+        const DWORD pixels = static_cast<DWORD>(std::lround(
+            std::clamp(stroke.width, 1.0f, static_cast<Gfloat>(gks::win32MaxLineWidth))));
+        const bool pen = style == PS_SOLID && pixels == 1
+            ? selectStockPen(stroke.color == 0 ? BLACK_PEN : WHITE_PEN)
+            : selectNativePen(style, pixels, stroke.color);
+        return pen && selectStockBrush(NULL_BRUSH)
+            && attributes.selectBackgroundMode(backing, TRANSPARENT);
+    }
+
+    bool paintConic(Gint id, const CurveBounds &geometry)
+    {
+        const RECT &box = geometry.bounds;
+        if (id == GGDP_CIRCLE || id == GGDP_ELLIPSE)
+        {
+            return Ellipse(backing, box.left, box.top, box.right, box.bottom) != FALSE;
+        }
+        if (!attributes.select(attributes.arcDirection, geometry.direction,
+                [&](int direction) { return SetArcDirection(backing, direction) != 0; }))
+        {
+            return false;
+        }
+        const decltype(&Arc) command = id == GGDP_SECTOR ? Pie : id == GGDP_CHORD ? Chord : Arc;
+        return command(backing, box.left, box.top, box.right, box.bottom,
+            geometry.start.x, geometry.start.y, geometry.end.x, geometry.end.y) != FALSE;
+    }
+
+    bool encodeCubics(const gks::GdpPath &curve, const Gtran &transform,
+        Gfloat scale, std::vector<POINT> &points) const
+    {
+        const std::optional<POINT> start = curvePixel(curve.cubics.front()[0], transform, scale);
+        if (!start || curve.cubics.size() > (std::numeric_limits<DWORD>::max() - 1) / 3)
+        {
+            return false;
+        }
+        points.reserve(1 + 3 * curve.cubics.size());
+        points.push_back(*start);
+        for (const std::array<Gpoint, 4> &cubic : curve.cubics)
+        {
+            for (std::size_t index = 1; index < cubic.size(); ++index)
+            {
+                const std::optional<POINT> point = curvePixel(cubic[index], transform, scale);
+                if (!point)
+                {
+                    return false;
+                }
+                points.push_back(*point);
+            }
+        }
+        return true;
+    }
+
+    bool paintCubics(const std::vector<POINT> &points, bool closed, bool filled)
+    {
+        if (!BeginPath(backing))
+        {
+            return false;
+        }
+        if (!MoveToEx(backing, points.front().x, points.front().y, nullptr)
+            || !PolyBezierTo(backing, points.data() + 1, static_cast<DWORD>(points.size() - 1))
+            || (closed && !CloseFigure(backing)) || !EndPath(backing))
+        {
+            AbortPath(backing);
+            return false;
+        }
+        const bool drawn = filled ? FillPath(backing) != FALSE : StrokePath(backing) != FALSE;
+        if (!drawn)
+        {
+            AbortPath(backing);
+        }
+        return drawn;
+    }
+
+    bool paintGdp(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::GdpStroke &stroke, const Glimit *clip, bool filled)
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(transform, clip, scale, width, height);
+        if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+        {
+            return true;
+        }
+        const bool cubic = !curve.cubics.empty();
+        std::optional<CurveBounds> conic;
+        std::vector<POINT> points;
+        if (cubic)
+        {
+            if (!encodeCubics(curve, transform, scale, points))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            conic = encodeCurveBounds(curve, transform, scale);
+            if (!conic)
+            {
+                return false;
+            }
+        }
+        if (!selectGdpPaint(stroke, filled) || !applyClip(bounds))
+        {
+            return false;
+        }
+        const bool drawn = cubic
+            ? (!filled || attributes.select(attributes.fillMode, ALTERNATE,
+                [&](int mode) { return SetPolyFillMode(backing, mode) != 0; }))
+                && paintCubics(points, curve.identifier == GGDP_CLOSED_CURVE, filled)
+            : paintConic(curve.identifier, *conic);
+        if (drawn)
+        {
+            markDrawn();
+        }
+        return drawn;
     }
 
     void drawWidePolyline(const std::vector<Gpoint> &points, const Gtran &transform,

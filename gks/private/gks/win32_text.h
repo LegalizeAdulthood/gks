@@ -29,6 +29,7 @@ struct Win32DcAttributes
 {
     std::optional<int> backgroundMode;
     std::optional<int> fillMode;
+    std::optional<int> arcDirection;
     std::optional<UINT> textAlignment;
     std::optional<COLORREF> textColor;
     std::optional<COLORREF> backgroundColor;
