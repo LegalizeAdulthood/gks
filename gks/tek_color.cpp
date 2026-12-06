@@ -276,7 +276,7 @@ constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
     // Give view 1 a four-bit surface and select RGB with opaque overlay.
     "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9,
-    "\x1bMQ1\x1bMG1", 1, 3, 1, 128 * 1024
+    "\x1bMQ1\x1bMG1", 1, 3, 1, 128 * 1024, true, true
 };
 
 constexpr TekColorProfile withSegmentMemory(TekColorProfile profile, std::size_t bytes)
@@ -689,7 +689,7 @@ public:
         }
         raster.invalidate();
         appendLineStyle(tekLineStyle(stroke.type, profile.dashedLineStyle), output);
-        appendLineColor(stroke.color, output);
+        appendLineColor(realizeFillColor(stroke.color), output);
         appendCurve(*points, 1, false, 0, output);
         return true;
     }
@@ -711,10 +711,11 @@ public:
         }
         raster.invalidate();
         appendLineStyle(0, output);
-        appendLineColor(area.colorIndex, output);
+        const Gint color = realizeFillColor(area.colorIndex);
+        appendLineColor(color, output);
         const Gint option = curve.identifier == GGDP_CHORD ? 2 : curve.identifier == GGDP_SECTOR ? 3 : 1;
         appendCurve(*points, option, area.interior != GHOLLOW,
-            patterned ? area.styleIndex : -area.colorIndex, output);
+            patterned ? area.styleIndex : -color, output);
         return true;
     }
 

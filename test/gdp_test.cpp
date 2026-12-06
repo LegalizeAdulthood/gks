@@ -516,11 +516,40 @@ TEST_P(TestTekGdp, usesTheNativePanelClosureForASolidSector)
     ASSERT_EQ(GERROR_NONE, gsector(&start, &top, &left));
 
     const std::string commands = readOutput().bytes.substr(before);
-    const std::size_t panel = commands.find("\x1bLP");
+    const std::size_t pattern = commands.find("\x1bMP\"");
+    ASSERT_NE(std::string::npos, pattern);
+    const std::size_t panel = commands.find("\x1bLP", pattern);
     ASSERT_NE(std::string::npos, panel);
     const std::size_t curve = commands.find("\x1bUC32", panel);
     ASSERT_NE(std::string::npos, curve);
     EXPECT_NE(std::string::npos, commands.find("\x1bLE", curve));
+}
+
+TEST_P(TestTekGdp, usesTheNativeClosureForAHollowChord)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gchord(&start, &top, &left));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, commands.find("\x1bUC22"));
+}
+
+TEST_P(TestTekGdp, fallsBackWhenTheArcCrossesTheClipBoundary)
+{
+    Glimit window{0.35f, 0.8f, 0.1f, 0.9f};
+    Glimit viewport{0, 1, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &window));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, garc(&start, &top, &left));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, commands.find("\x1bUC"));
+    EXPECT_NE(std::string::npos, commands.find("\x1bLG"));
 }
 
 TEST_P(TestTekGdp, reusesTheCurveSmoothnessSetting)
@@ -589,6 +618,40 @@ TEST_F(TestTek4105Gdp, usesTheSharedVectorPathForCircularCurves)
     EXPECT_EQ(std::string::npos, output.find("\x1bUC"));
     EXPECT_NE(std::string::npos, output.find("\x1bLG"));
 }
+
+INSTANTIATE_TEST_SUITE_P(Tek4205, TestTekGdp, testing::Values(GWSTYPE_TEK4205));
+
+class TestTek4205CurvedFill : public TestTekGdp {};
+
+TEST_P(TestTek4205CurvedFill, usesTheTerminalPatternWithANativeChord)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(2));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gchord(&start, &top, &left));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    const std::size_t pattern = commands.find("\x1bMP2");
+    ASSERT_NE(std::string::npos, pattern);
+    EXPECT_NE(std::string::npos, commands.find("\x1bUC22", pattern));
+}
+
+TEST_P(TestTek4205CurvedFill, realizesAnUnavailableColorThroughTheDefaultMapEntry)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(77));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gchord(&start, &top, &left));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    const std::size_t pattern = commands.find("\x1bMP!");
+    ASSERT_NE(std::string::npos, pattern);
+    EXPECT_NE(std::string::npos, commands.find("\x1bUC22", pattern));
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4205, TestTek4205CurvedFill, testing::Values(GWSTYPE_TEK4205));
 
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
