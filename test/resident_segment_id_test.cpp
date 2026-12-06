@@ -5,6 +5,7 @@
 #include <gks/workstation.h>
 
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace
@@ -32,11 +33,18 @@ public:
 
     bool clear([[maybe_unused]] Gclrflag flag) override
     {
-        displayedColors.clear();
-        return true;
+        if (allowClear)
+        {
+            displayedColors.clear();
+        }
+        return allowClear;
     }
 
+    bool update() override { return !std::exchange(failNextUpdate, false); }
+
     Gint rejectedId = 0;
+    bool failNextUpdate = false;
+    bool allowClear = true;
     std::vector<Gint> nativeIds;
     std::vector<Gint> displayedColors;
 };
@@ -59,6 +67,11 @@ protected:
             backend = workstation.get();
             return workstation;
         });
+        ASSERT_NO_FATAL_FAILURE(openWorkstation());
+    }
+
+    void openWorkstation()
+    {
         ASSERT_EQ(GERROR_NONE, gopenws(workstationId, "recording", GWSTYPE_TEK4205));
         opened = true;
         ASSERT_EQ(GERROR_NONE, gactivatews(workstationId));
@@ -72,15 +85,20 @@ protected:
         {
             EXPECT_EQ(GERROR_NONE, gcloseseg());
         }
-        if (active)
+        closeWorkstation();
+        TestGKSOpen::TearDown();
+    }
+
+    void closeWorkstation()
+    {
+        if (std::exchange(active, false))
         {
             EXPECT_EQ(GERROR_NONE, gdeactivatews(workstationId));
         }
-        if (opened)
+        if (std::exchange(opened, false))
         {
             EXPECT_EQ(GERROR_NONE, gclosews(workstationId));
         }
-        TestGKSOpen::TearDown();
     }
 
     void addSegment(Gint name)
@@ -161,6 +179,69 @@ TEST_F(TestResidentSegmentIds, rebuildsTheWholePictureWhenAResidentDefinitionIsR
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ((std::vector<Gint>{2, 4, 3}), backend->displayedColors);
+}
+
+TEST_F(TestResidentSegmentIds, replaysAfterAnInterruptedResidentPictureWrite)
+{
+    ASSERT_NO_FATAL_FAILURE(addSegment(4));
+    backend->failNextUpdate = true;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gredrawsegws(workstationId));
+    backend->nativeIds.clear();
+    backend->displayedColors.clear();
+
+    const Gint status = gupdatews(workstationId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_TRUE(backend->nativeIds.empty());
+    EXPECT_EQ((std::vector<Gint>{1}), backend->displayedColors);
+}
+
+TEST_F(TestResidentSegmentIds, discardsOldNativeIdsAfterAnInterruptedWrite)
+{
+    ASSERT_NO_FATAL_FAILURE(addSegment(4));
+    ASSERT_NO_FATAL_FAILURE(addSegment(5));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(workstationId));
+    backend->failNextUpdate = true;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gupdatews(workstationId, GPOSTPONE));
+    ASSERT_EQ(GERROR_NONE, gsetsegpri(4, 0.75f));
+    ASSERT_EQ(GERROR_NONE, gupdatews(workstationId, GPERFORM));
+    backend->nativeIds.clear();
+
+    const Gint status = gredrawsegws(workstationId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::vector<Gint>{11, 12}), backend->nativeIds);
+}
+
+TEST_F(TestResidentSegmentIds, waitsForAKnownDisplayStateBeforeRecovering)
+{
+    ASSERT_NO_FATAL_FAILURE(addSegment(4));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(workstationId));
+    backend->failNextUpdate = true;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gupdatews(workstationId, GPOSTPONE));
+    backend->allowClear = false;
+
+    const Gint status = gupdatews(workstationId, GPERFORM);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+    EXPECT_EQ((std::vector<Gint>{1}), backend->displayedColors);
+}
+
+TEST_F(TestResidentSegmentIds, startsWithFreshNativeIdsAfterReopening)
+{
+    ASSERT_NO_FATAL_FAILURE(addSegment(4));
+    ASSERT_NO_FATAL_FAILURE(addSegment(5));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(workstationId));
+    backend->failNextUpdate = true;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gupdatews(workstationId, GPOSTPONE));
+    ASSERT_NO_FATAL_FAILURE(closeWorkstation());
+    ASSERT_NO_FATAL_FAILURE(openWorkstation());
+    ASSERT_NO_FATAL_FAILURE(addSegment(9));
+
+    const Gint status = gredrawsegws(workstationId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::vector<Gint>{11}), backend->nativeIds);
 }
 
 TEST_F(TestResidentSegmentIds, releasesAllIdsOnClear)

@@ -1257,6 +1257,7 @@ struct GWSState
     std::unique_ptr<gks::Workstation> backend;
     std::vector<PictureEntry> primitives;
     ResidentSegmentIds residentSegmentIds;
+    bool residentSegmentRecovery = false;
     Glimit deviceViewport{};
     bool useDefaultViewport = true;
     bool redrawNeeded = false;
@@ -3544,6 +3545,16 @@ static void commitWorkstationTransform(GWSState &state)
     state.redrawNeeded = false;
 }
 
+static void markResidentPictureUnknown(GWSState &state)
+{
+    if (state.backend->supportsResidentSegments())
+    {
+        state.residentSegmentIds = {};
+        state.residentSegmentRecovery = true;
+        state.redrawNeeded = true;
+    }
+}
+
 Gint gclearws(Gint wsId, Gclrflag flag)
 {
     if (g_inErrorHandler)
@@ -3572,11 +3583,13 @@ Gint gclearws(Gint wsId, Gclrflag flag)
     }
     if (!state->backend->clear(flag))
     {
+        markResidentPictureUnknown(*state);
         reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, GFN_CLEAR_WORKSTATION, g_errFile);
         return GERROR_IO_ERROR_WHILE_WRITING_WS;
     }
     state->primitives.clear();
     state->residentSegmentIds = {};
+    state->residentSegmentRecovery = false;
     state->pendingUnretainedOutput = false;
     state->presentedUnretainedOutput = false;
     removeWorkstationSegments(wsId);
@@ -3704,7 +3717,7 @@ void drawSegmentHighlights(GWSState &state, const Gtran &transform);
 
 bool reserveResidentSegmentIds(GWSState &state, const std::vector<const PictureEntry *> &ordered)
 {
-    if (!state.backend->supportsResidentSegments())
+    if (state.residentSegmentRecovery || !state.backend->supportsResidentSegments())
     {
         return false;
     }
@@ -3865,7 +3878,12 @@ Gint updateWorkstation(GWSState &state, bool perform, GFunction function,
     bool regenerated = false;
     if ((perform && !regenerateWorkstation(state, segmentsOnly, regenerated)) || !state.backend->update())
     {
+        markResidentPictureUnknown(state);
         return reportError(GERROR_IO_ERROR_WHILE_WRITING_WS, function, g_errFile);
+    }
+    if (regenerated)
+    {
+        state.residentSegmentRecovery = false;
     }
     if (perform)
     {
