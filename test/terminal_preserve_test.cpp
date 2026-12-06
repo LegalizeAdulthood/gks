@@ -66,6 +66,41 @@ TEST(Tek4110Encoding, keepsPackedCommandBytesTogetherAcrossShortWrites)
         (terminal_test::TerminalBytes{sink.received}));
 }
 
+class TestTek4114 : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4114() : TestTerminalCapture(GWSTYPE_TEK4114) {}
+};
+
+TEST_F(TestTek4114, reportsTheGuaranteedVisibleAddressRange)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_TEK4114, &size));
+
+    EXPECT_EQ(4096, size.raster.x);
+    EXPECT_EQ(3128, size.raster.y);
+}
+
+TEST_F(TestTek4114, reportsAVectorDisplay)
+{
+    Gwsclass classification{};
+
+    ASSERT_EQ(GERROR_NONE, ginqwsclass(GWSTYPE_TEK4114, &classification));
+
+    EXPECT_EQ(GVECTOR, classification);
+}
+
+TEST_F(TestTek4114, doesNotAdvertisePixelReadback)
+{
+    const Gpoint point{0.5f, 0.5f};
+    Gint color = -1;
+
+    const Gint status = ginqpixel(wsId, &point, &color);
+
+    EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, status);
+}
+
 class TestTek4113 : public terminal_test::TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {

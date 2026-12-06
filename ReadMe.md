@@ -69,6 +69,15 @@ framing, acknowledgments and retransmission and is not enabled.
 [Original 4110 Series Command Reference](https://bitsavers.org/pdf/tektronix/411x/061-2566-03_4110_Series_Command_Reference_Nov1982.pdf)
 [4110 Series Host Programmers Manual](https://bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf)
 
+## Tektronix 4114 workstation
+
+Select `GWSTYPE_TEK4114` for the 19-inch direct-view storage terminal.
+The protocol accepts 12-bit addresses in both axes. GKS uses the
+guaranteed visible rectangle from (0, 0) to (4095, 3127), with monochrome
+vector facilities.
+
+[Tektronix 4114 host programmer manual](https://bitsavers.org/pdf/tektronix/411x/4114/061-2564-01_4114_HostPgmg_Feb83.pdf)
+
 ## Tektronix 4113 workstation
 
 The 4113 uses a 640 by 480 color raster with 12-bit terminal addresses.

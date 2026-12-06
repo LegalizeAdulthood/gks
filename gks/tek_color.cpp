@@ -8,6 +8,7 @@
 #include <gks/tek4111.h>
 #include <gks/tek4112.h>
 #include <gks/tek4113.h>
+#include <gks/tek4114.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
@@ -294,6 +295,7 @@ struct TekColorProfile
     std::string_view preservedPaletteMode{};
     std::string_view backgroundColorCommand{};
     std::string_view dialogSetup{};
+    bool storageDisplay = false;
     bool printableAsciiGraphtext = false;
 };
 
@@ -377,6 +379,17 @@ constexpr TekColorProfile makeTek4113Profile(const std::array<Gcobundl, Count> &
 constexpr TekColorProfile tek4113 = makeTek4113Profile(gks::tek4113Colors, gks::tek4113InstalledPlanes);
 constexpr TekColorProfile tek4113Option21 = makeTek4113Profile(gks::tek4113Option21Colors,
     gks::tek4113Option21InstalledPlanes);
+
+constexpr std::array<Gcobundl, 2> tek4114Colors{{{0, 0, 0}, {1, 1, 1}}};
+
+constexpr TekColorProfile tek4114 = [] {
+    TekColorProfile profile{gks::tek4114Width, gks::tek4114Height, tek4114Colors.data(),
+        static_cast<Gint>(tek4114Colors.size()), "", "", "", nullptr, 7, 9, {}};
+    profile.storageDisplay = true;
+    profile.dashedLineStyle = 4;
+    profile.escapeCoordinateDel = true;
+    return profile;
+}();
 
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
@@ -600,11 +613,11 @@ public:
     explicit TekColorProtocol(const TekColorProfile &profile, bool interactive = false)
         : profile(profile), interactive(interactive),
           palette(profile.initialPalette, profile.initialPalette + profile.colorCount),
-          raster(profile.width, profile.height)
+          raster(profile.storageDisplay ? 0 : profile.width, profile.storageDisplay ? 0 : profile.height)
     {
     }
 
-    bool supportsPixelReadback() const override { return true; }
+    bool supportsPixelReadback() const override { return !profile.storageDisplay; }
 
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
         std::size_t stride) const override
@@ -926,6 +939,10 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
+        if (profile.storageDisplay && !profile.sizedGraphicText)
+        {
+            return false;
+        }
         const std::optional<GraphicTextLayout> layout = realizeGraphicText(text, transform, profile);
         if (!layout)
         {
@@ -991,7 +1008,7 @@ public:
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
         std::string &output) override
     {
-        if (area.indexedPattern || realizeFillColor(area.colorIndex) != area.colorIndex)
+        if (profile.storageDisplay || area.indexedPattern || realizeFillColor(area.colorIndex) != area.colorIndex)
         {
             return false;
         }
@@ -1026,6 +1043,10 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
+        if (profile.storageDisplay)
+        {
+            return;
+        }
         if (profile.nativeRasterCells)
         {
             appendRasterCells(array, transform, output);
@@ -1072,7 +1093,7 @@ public:
     bool fillTextContour(const std::vector<Gpoint> &devicePoints, Gint colorIndex,
         std::string &output) override
     {
-        if (colorIndex < 0 || colorIndex >= profile.colorCount)
+        if (profile.storageDisplay || colorIndex < 0 || colorIndex >= profile.colorCount)
         {
             return false;
         }
@@ -1084,6 +1105,10 @@ public:
 
     void setColor(Gint index, const Gcobundl &color, std::string &output) override
     {
+        if (!profile.encodeColor)
+        {
+            return;
+        }
         const ColorCoordinates previous = profile.encodeColor(palette[index]);
         const ColorCoordinates desired = profile.encodeColor(color);
         palette[index] = color;
@@ -1683,7 +1708,7 @@ private:
 
     void appendLineColor(Gint colorIndex, std::string &output)
     {
-        if (lineColor.select(colorIndex))
+        if (!profile.storageDisplay && lineColor.select(colorIndex))
         {
             output.append("\x1bML");
             appendTekInteger(colorIndex, output);
@@ -1735,6 +1760,12 @@ private:
     void configure(std::string &output, bool initializeSurface)
     {
         output.append("\x1b%!0\x1bLV0");
+        if (profile.storageDisplay)
+        {
+            output.append("\x1bKA0");
+            appendLineStyle(0, output);
+            return;
+        }
         if (interactive || profile.graphicsPlanes)
         {
             output.append("\x1bKA0");
@@ -1904,6 +1935,7 @@ const TekColorProfile *colorProfileForModel(Gwstype type)
     case GWSTYPE_TEK4112: return &tek4112;
     case GWSTYPE_TEK4113: return &tek4113;
     case GWSTYPE_TEK4113_OPTION21: return &tek4113Option21;
+    case GWSTYPE_TEK4114: return &tek4114;
     case GWSTYPE_TEK4205: return &tek4205;
     case GWSTYPE_TEK4207: return &tek4207;
     case GWSTYPE_TEK4208: return &tek4208;
