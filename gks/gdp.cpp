@@ -88,5 +88,9 @@ std::vector<Gpoint> gks::flattenGdp(const GdpPath &path, double scale)
     std::vector<Gpoint> points{path.start};
     appendArcSpan(points, path, 0, path.throughAngle, path.through, maxStep);
     appendArcSpan(points, path, path.throughAngle, path.sweep, path.end, maxStep);
+    if (path.identifier == GGDP_SECTOR)
+    {
+        points.push_back(path.center);
+    }
     return points;
 }

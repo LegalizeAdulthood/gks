@@ -377,7 +377,8 @@ typedef struct Ggdp_datarec
 enum
 {
     GGDP_ARC = 1,
-    GGDP_CHORD = 2
+    GGDP_CHORD = 2,
+    GGDP_SECTOR = 3
 };
 
 enum
@@ -1038,6 +1039,7 @@ Gint gfillarea(Gint numPoints, Gpoint *points);
 Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data);
 Gint garc(const Gpoint *start, const Gpoint *through, const Gpoint *end);
 Gint gchord(const Gpoint *start, const Gpoint *through, const Gpoint *end);
+Gint gsector(const Gpoint *start, const Gpoint *through, const Gpoint *end);
 Gint gpolyline(Gint numPoints, Gpoint *points);
 Gint gpolymarker(Gint numPoints, Gpoint *points);
 Gint gtext(Gpoint *start, const Gchar *text);

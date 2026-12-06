@@ -97,6 +97,32 @@ TEST_F(TestCurveGdp, usesTheCurrentFillColorForAChord)
     EXPECT_EQ(2, output->regions[0].colorIndex);
 }
 
+class TestSectorSweep : public TestCurveGdp, public testing::WithParamInterface<bool> {};
+
+TEST_P(TestSectorSweep, joinsTheArcEndpointsThroughTheCenter)
+{
+    const bool major = GetParam();
+    const Gpoint &through = major ? bottom : top;
+    const Gpoint &end = major ? top : left;
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+
+    ASSERT_EQ(GERROR_NONE, gsector(&start, &through, &end));
+
+    ASSERT_EQ(1u, output->regions.size());
+    const std::vector<Gpoint> &boundary = output->regions[0].points;
+    ASSERT_GT(boundary.size(), 3u);
+    EXPECT_FLOAT_EQ(start.x, boundary.front().x);
+    EXPECT_FLOAT_EQ(end.x, boundary[boundary.size() - 2].x);
+    EXPECT_FLOAT_EQ(end.y, boundary[boundary.size() - 2].y);
+    EXPECT_FLOAT_EQ(0.5f, boundary.back().x);
+    EXPECT_FLOAT_EQ(0.5f, boundary.back().y);
+    EXPECT_TRUE(std::any_of(boundary.begin(), boundary.end(), [&](Gpoint point) {
+        return point.x == through.x && point.y == through.y;
+    }));
+}
+
+INSTANTIATE_TEST_SUITE_P(SectorSweeps, TestSectorSweep, testing::Bool());
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)

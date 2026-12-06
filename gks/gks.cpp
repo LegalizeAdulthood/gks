@@ -2275,7 +2275,7 @@ Gint gemergencyclosegks(void)
 
 namespace
 {
-constexpr std::array<Gint, 2> supportedGdps{GGDP_ARC, GGDP_CHORD};
+constexpr std::array<Gint, 3> supportedGdps{GGDP_ARC, GGDP_CHORD, GGDP_SECTOR};
 
 GError inquireGdpWorkstation(Gwstype wsType)
 {
@@ -7089,6 +7089,11 @@ Gint garc(const Gpoint *start, const Gpoint *through, const Gpoint *end)
 Gint gchord(const Gpoint *start, const Gpoint *through, const Gpoint *end)
 {
     return submitThreePointGdp(GGDP_CHORD, start, through, end);
+}
+
+Gint gsector(const Gpoint *start, const Gpoint *through, const Gpoint *end)
+{
+    return submitThreePointGdp(GGDP_SECTOR, start, through, end);
 }
 
 namespace
