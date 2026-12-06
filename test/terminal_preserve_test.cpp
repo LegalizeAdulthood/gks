@@ -962,6 +962,7 @@ TEST_P(TestTekRasterReplay, replaysTheSameVectorsFromGksm)
     metafileOpen = true;
     ASSERT_EQ(GERROR_NONE, gactivatews(recorder));
     metafileActive = true;
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
     Gpoint points[]{{0.125f, 0.25f}, {0.75f, 0.625f}};
     ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     ASSERT_EQ(GERROR_NONE, gdeactivatews(recorder));
@@ -974,6 +975,7 @@ TEST_P(TestTekRasterReplay, replaysTheSameVectorsFromGksm)
     ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
     const std::size_t replayStart = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(1));
     ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_INPUT));
     metafileOpen = true;
 
@@ -996,6 +998,26 @@ TEST_P(TestTekRasterReplay, replaysTheSameVectorsFromGksm)
 
 INSTANTIATE_TEST_SUITE_P(Tek4111, TestTekRasterReplay, testing::Values(GWSTYPE_TEK4111));
 INSTANTIATE_TEST_SUITE_P(Tek4112, TestTekRasterReplay, testing::Values(GWSTYPE_TEK4112));
+
+INSTANTIATE_TEST_SUITE_P(Tek4113, TestTekRasterReplay,
+    testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
+
+TEST_P(TestTek4113Drawing, replaysRasterCellsOnTheHostWhenASegmentContainsPixelOperations)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    Grect rectangle{{0.25f, 0.5f}, {0.5f, 0.25f}};
+    Gidim dimensions{1, 1};
+    Gint color = GetParam() == GWSTYPE_TEK4113 ? 3 : 7;
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, &color));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bRR"));
+    EXPECT_EQ(std::string::npos, added.find("\x1bSO"));
+}
 
 struct ColorProfile
 {
@@ -1025,6 +1047,10 @@ INSTANTIATE_TEST_SUITE_P(Tek4111, TestTekColorPreserve, testing::Values(
 
 INSTANTIATE_TEST_SUITE_P(Tek4112, TestTekColorPreserve, testing::Values(
     ColorProfile{GWSTYPE_TEK4112, {640, 480}}));
+
+INSTANTIATE_TEST_SUITE_P(Tek4113, TestTekColorPreserve, testing::Values(
+    ColorProfile{GWSTYPE_TEK4113, {640, 480}},
+    ColorProfile{GWSTYPE_TEK4113_OPTION21, {640, 480}}));
 
 INSTANTIATE_TEST_SUITE_P(Tek420x, TestTekColorPreserve, testing::Values(
     ColorProfile{GWSTYPE_TEK4205, {gks::tek4205Width, gks::tek4205Height}},

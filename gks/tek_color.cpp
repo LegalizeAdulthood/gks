@@ -371,7 +371,6 @@ constexpr TekColorProfile makeTek4113Profile(const std::array<Gcobundl, Count> &
     profile.dialogSetup = "\x1bLI100";
     profile.dialogPlanes = gks::tek4113DialogPlanes;
     profile.graphicsPlanes = installedPlanes - profile.dialogPlanes;
-    profile.segmentMemoryBytes = 0;
     return profile;
 }
 

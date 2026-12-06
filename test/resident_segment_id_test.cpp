@@ -652,8 +652,9 @@ TEST_P(TestTekResidentProfile, definesAndRenewsTheSegmentOnThisModel)
     const Gint status = gredrawsegws(wsId);
 
     ASSERT_EQ(GERROR_NONE, status);
-    const terminal_test::TerminalBytes expected{
-        GetParam() == GWSTYPE_TEK4112 ? "\x1bKN1" : "\x1bKN!"};
+    const bool usesViewOne = GetParam() == GWSTYPE_TEK4112 || GetParam() == GWSTYPE_TEK4113
+        || GetParam() == GWSTYPE_TEK4113_OPTION21;
+    const terminal_test::TerminalBytes expected{usesViewOne ? "\x1bKN1" : "\x1bKN!"};
     EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(after)}));
 }
 
@@ -678,6 +679,9 @@ INSTANTIATE_TEST_SUITE_P(Tek4111, TestTekResidentProfile, testing::Values(GWSTYP
 
 INSTANTIATE_TEST_SUITE_P(Tek4112, TestTekResidentProfile, testing::Values(GWSTYPE_TEK4112));
 
+INSTANTIATE_TEST_SUITE_P(Tek4113, TestTekResidentProfile,
+    testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
+
 class TestTek4112Resident : public TestTekResidentProfile {};
 
 TEST_P(TestTek4112Resident, deletesByTheAllocatedTerminalIdAndRenewsViewOne)
@@ -692,7 +696,8 @@ TEST_P(TestTek4112Resident, deletesByTheAllocatedTerminalIdAndRenewsViewOne)
     EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
-INSTANTIATE_TEST_SUITE_P(Tek4112, TestTek4112Resident, testing::Values(GWSTYPE_TEK4112));
+INSTANTIATE_TEST_SUITE_P(OriginalRaster4110, TestTek4112Resident,
+    testing::Values(GWSTYPE_TEK4112, GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
 
 INSTANTIATE_TEST_SUITE_P(Tek4207, TestTekResidentProfile,
     testing::Values(GWSTYPE_TEK4207));

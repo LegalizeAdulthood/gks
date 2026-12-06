@@ -83,6 +83,10 @@ Raster writes select the graphics planes. Standard duplex connections
 read unknown pixels with SAVE RUN. Write-only connections can return
 pixels already recorded by the driver.
 
+Vector segments share the original 4110 display-list commands. Raster
+segments, segments beyond the resident memory budget, and segments on
+picture-preserving connections use host replay.
+
 [Tektronix 4113 host programmer manual](https://bitsavers.org/pdf/tektronix/411x/061-2616-01_4113_Host_Programmers_Manual_Oct_1982.pdf)
 
 ## Tektronix 4112 workstation
