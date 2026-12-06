@@ -812,6 +812,63 @@ INSTANTIATE_TEST_SUITE_P(Vt340, TestRegisSectorFill, testing::Values(GWSTYPE_VT3
 
 INSTANTIATE_TEST_SUITE_P(Gigi, TestRegisGdp, testing::Values(GWSTYPE_GIGI));
 
+class TestAedGdp : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestAedGdp() : TestTerminalCapture(GetParam()) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        Glimit viewport{0, 400, 0, 400};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    const Gpoint center{0.5f, 0.5f};
+    const Gpoint radius{0.75f, 0.5f};
+};
+
+TEST_P(TestAedGdp, drawsTheCircleAtTheCurrentAccessPosition)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &radius));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    ASSERT_GE(commands.size(), 2u);
+    EXPECT_EQ("Od", commands.substr(commands.size() - 2));
+}
+
+TEST_P(TestAedGdp, leavesFilledCirclesOnTheSharedPath)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &radius));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, commands.find("Od"));
+    EXPECT_FALSE(commands.empty());
+}
+
+TEST_P(TestAedGdp, keepsOutOfRangeRadiiOnTheSharedPath)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    const Gpoint large{0.875f, 0.5f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &large));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, commands.find(std::string("O\x96", 2)));
+    EXPECT_FALSE(commands.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(Aed512, TestAedGdp, testing::Values(GWSTYPE_AED512));
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)

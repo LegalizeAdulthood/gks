@@ -4,6 +4,7 @@
 #include <gks/aed_cursor.h>
 #include <gks/aed_wire.h>
 #include <gks/character_terminal.h>
+#include <gks/gdp.h>
 #include <gks/raster_pattern.h>
 #include <gks/terminal_stroke.h>
 
@@ -262,6 +263,31 @@ public:
         return profile.model == gks::aed::Model::Aed1024 && type == GMK_CIRCLE
             && radius >= 1 && radius <= 127 && std::round(radius) == radius
             && drawNativeMarker(center, color, static_cast<Gint>(radius), output);
+    }
+
+    bool nativeGdpFill(const gks::GdpPath &curve, const Gtran &transform, const gks::FillArea &area,
+        std::string &output) override
+    {
+        if (profile.model != gks::aed::Model::Aed512 || curve.identifier != GGDP_CIRCLE
+            || area.interior != GHOLLOW || !gks::gdpBoundsWithin(curve, transform.w)
+            || (area.clip && !gks::gdpBoundsWithin(curve, *area.clip)))
+        {
+            return false;
+        }
+        const std::optional<gks::AxisAlignedGdp> ellipse = gks::axisAlignedGdp(curve);
+        if (!ellipse || std::abs(ellipse->radiusX - ellipse->radiusY)
+            > 8 * std::numeric_limits<Gfloat>::epsilon() * ellipse->radiusX)
+        {
+            return false;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const double radius = std::round(ellipse->radiusX * scale);
+        if (radius < 1 || radius > 127)
+        {
+            return false;
+        }
+        return drawNativeMarker(gks::mapWorkstationPoint(curve.center, transform, scale),
+            area.colorIndex, static_cast<Gint>(radius), output);
     }
 
     bool drawNativeMarker(const Gpoint &center, Gint color, Gint radius, std::string &output)
