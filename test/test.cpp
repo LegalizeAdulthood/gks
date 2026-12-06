@@ -339,6 +339,9 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
     expected.push_back(GWSTYPE_WIN32);
     expected.push_back(GWSTYPE_WMF);
 #endif
+#ifdef GKS_HAVE_DIRECT2D
+    expected.push_back(GWSTYPE_DIRECT2D);
+#endif
     expected.push_back(GWSTYPE_CGM_BINARY);
     expected.push_back(GWSTYPE_CGM_CLEAR_TEXT);
     expected.push_back(GWSTYPE_CGM_BINARY_INPUT);
@@ -355,6 +358,20 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
     ASSERT_EQ(numAvailTypes, wsTypes.number);
     EXPECT_EQ(expected, std::vector<Gwstype>(wsTypes.integers,
         wsTypes.integers + wsTypes.number));
+}
+
+TEST_F(TestGKSOpen, direct2dWorkstationFollowsTheSelectedFeature)
+{
+    Gwscat category{};
+
+    const Gint status = ginqwscategory(GWSTYPE_DIRECT2D, &category);
+
+#ifdef GKS_HAVE_DIRECT2D
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GOUTPUT, category);
+#else
+    EXPECT_TRUE(expectInquiryError(status, GERROR_WSTYPE_DOES_NOT_EXIST));
+#endif
 }
 
 TEST_F(TestGKSOpen, reportsTheTek4107RasterDimensions)

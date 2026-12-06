@@ -17,6 +17,10 @@
     "win32": {
       "description": "Build the Win32 GDI workstation"
     },
+    "direct2d": {
+      "description": "Build the Windows Direct2D workstation",
+      "supports": "windows & !uwp"
+    },
     "pdf-flate": {
       "description": "Enable optional Flate compression for PDF output",
       "dependencies": ["zlib"]

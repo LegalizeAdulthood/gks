@@ -55,6 +55,10 @@
 #include <gks/wmf.h>
 #endif
 
+#ifdef GKS_HAVE_DIRECT2D
+#include <gks/direct2d_workstation.h>
+#endif
+
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 
@@ -524,6 +528,17 @@ WorkstationType win32WorkstationType()
     type.promptEchoTypes[2] = 0x07u;
     type.promptEchoTypes[3] = 0x1fu;
     type.promptEchoTypes[4] = 0x07u;
+    return type;
+}
+#endif
+
+#ifdef GKS_HAVE_DIRECT2D
+WorkstationType direct2dWorkstationType()
+{
+    WorkstationType type = polylineWorkstation(GWSTYPE_DIRECT2D, gks::direct2dWidth,
+        gks::direct2dHeight, gks::openDirect2d);
+    type.category = GOUTPUT;
+    type.inputDevices = {};
     return type;
 }
 #endif
@@ -1135,6 +1150,9 @@ static const WorkstationType g_workstationTypes[] =
     win32WorkstationType(),
     wmfWorkstationType(),
 #endif
+#ifdef GKS_HAVE_DIRECT2D
+    direct2dWorkstationType(),
+#endif
     cgmWorkstationType(GWSTYPE_CGM_BINARY, gks::openCgmBinary),
     cgmWorkstationType(GWSTYPE_CGM_CLEAR_TEXT, gks::openCgmClearText),
     metafileWorkstationType(GWSTYPE_CGM_BINARY_INPUT, GMI, gks::openCgmBinaryInput),
@@ -1649,6 +1667,7 @@ GError missingWorkstationTypeError(Gwstype wsType)
 {
     // These public workstation types can be omitted by the build.
     return wsType == GWSTYPE_X11 || wsType == GWSTYPE_WIN32 || wsType == GWSTYPE_PNG
+        || wsType == GWSTYPE_DIRECT2D
         ? GERROR_WSTYPE_DOES_NOT_EXIST : GERROR_INVALID_WSTYPE;
 }
 

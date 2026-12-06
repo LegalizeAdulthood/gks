@@ -127,13 +127,19 @@ if(GKS_ENABLE_WIN32)
     target_link_libraries(gks PRIVATE gdi32 user32)
 endif()
 
+if(GKS_ENABLE_DIRECT2D)
+    target_sources(gks PRIVATE direct2d_workstation.cpp private/gks/direct2d_workstation.h)
+    set_property(SOURCE gks.cpp APPEND PROPERTY COMPILE_DEFINITIONS GKS_HAVE_DIRECT2D)
+    target_link_libraries(gks PRIVATE d2d1)
+endif()
+
 if(GKS_ENABLE_PDF_FLATE)
     set_source_files_properties(pdf_writer.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_PDF_FLATE)
     target_link_libraries(gks PRIVATE ZLIB::ZLIB)
 endif()
 
 if(GKS_ENABLE_SVG_PNG)
-    set_source_files_properties(gks.cpp png_codec.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_SVG_PNG)
+    set_property(SOURCE gks.cpp png_codec.cpp APPEND PROPERTY COMPILE_DEFINITIONS GKS_HAVE_SVG_PNG)
     target_link_libraries(gks PRIVATE PNG::PNG)
 endif()
 

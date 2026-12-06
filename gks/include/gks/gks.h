@@ -68,6 +68,7 @@ typedef Gint Gwstype;
 #define GWSTYPE_PNG 294
 #define GWSTYPE_MX80 295
 #define GWSTYPE_LA34 296
+#define GWSTYPE_DIRECT2D 297
 #define GWSTYPE_GKSM_INPUT 9
 #define GWSTYPE_GKSM_OUTPUT 10
 #define GWSTYPE_WISS 11
