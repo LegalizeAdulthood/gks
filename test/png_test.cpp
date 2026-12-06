@@ -22,6 +22,10 @@ class TestPng : public TestGKSOpen
 protected:
     void TearDown() override
     {
+        if (active)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
         if (opened)
         {
             EXPECT_EQ(GERROR_NONE, gclosews(wsId));
@@ -55,6 +59,26 @@ protected:
     const std::string path = testPath();
     static constexpr Gint wsId = 1;
     bool opened = false;
+    bool active = false;
+
+    void activate()
+    {
+        const Gint status = gactivatews(wsId);
+        active = status == GERROR_NONE;
+        ASSERT_EQ(GERROR_NONE, status);
+    }
+
+    void deactivate()
+    {
+        ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        active = false;
+    }
+
+    static void line(Gpoint from, Gpoint to)
+    {
+        Gpoint segment[]{from, to};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, segment));
+    }
 };
 
 TEST_F(TestPng, lookupReflectsEncoderAvailability)
@@ -177,6 +201,109 @@ TEST_F(TestPng, writesTheRealizedBackgroundAsOpaqueRgb)
             EXPECT_EQ((Rgb{64, 128, 191}), image->pixel(x, y));
         }
     }
+}
+
+TEST_F(TestPng, mapsAStrokeToTopDownRows)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+    Glimit viewport{4, 28, 8, 32};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    line({0.25f, 0.75f}, {0.75f, 0.75f});
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(14, 6));
+    EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(14, 26));
+}
+
+TEST_F(TestPng, clipsAStrokeToTheWorkstationWindow)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+    Glimit viewport{8, 24, 8, 24};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(5));
+
+    line({0, 0}, {1, 0});
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(16, 24));
+    EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(16, 25));
+}
+
+TEST_F(TestPng, drawsAThickStroke)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(5));
+
+    line({0.25f, 0.5f}, {0.75f, 0.5f});
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(16, 14));
+    EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(16, 13));
+}
+
+TEST_F(TestPng, leavesGapsInDashedStrokes)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=65x65:"));
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+
+    line({0, 0.5f}, {1, 0.5f});
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(1, 32));
+    EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(9, 32));
+    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(13, 32));
+}
+
+TEST_F(TestPng, drawsTheSharedPlusMarker)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_PLUS));
+    Gpoint point{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(17, 16));
+    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(16, 17));
+    EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(17, 17));
+}
+
+TEST_F(TestPng, plotsASingleDot)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    Gpoint point{0.5f, 0.75f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(16, 8));
+    EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(17, 8));
 }
 
 class TestInvalidPngSize : public TestPng, public testing::WithParamInterface<std::string>

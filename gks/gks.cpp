@@ -811,6 +811,11 @@ WorkstationType pngWorkstationType()
         gks::postScriptColors.data());
     type.category = GOUTPUT;
     type.inputDevices = {};
+    static Gint lineTypes[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
+    Glnfac &lines = type.description.lineFacilities;
+    lines.types = {numOf(lineTypes), lineTypes};
+    lines.widths = 64;
+    lines.max_width = 64;
     return type;
 }
 #endif

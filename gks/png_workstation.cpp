@@ -66,6 +66,22 @@ public:
 
     std::optional<Gipoint> rasterSize() const override { return picture.size(); }
 
+    void polyline(const std::vector<Gpoint> &points, const Gtran &transform, Gint lineType,
+        Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
+    {
+        picture.stroke(points, transform, lineType, colorIndex, widthScale, clip);
+    }
+
+    std::size_t drawDotBatch(const Gpoint *centers, std::size_t count, const Gtran &transform,
+        const Glimit *clip, Gint colorIndex) override
+    {
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            picture.dot(centers[index], transform, colorIndex, clip);
+        }
+        return count;
+    }
+
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
 
     gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
