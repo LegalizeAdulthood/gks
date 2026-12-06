@@ -195,6 +195,47 @@ TEST_F(TestCurveGdp, rejectsNonperpendicularEllipseAxes)
     EXPECT_EQ(GERROR_INVALID_GDP_DATA, status);
 }
 
+TEST_F(TestCurveGdp, interpolatesThroughTheKnotsDespiteARepeatedPoint)
+{
+    const Gpoint points[]{start, top, top, left, bottom};
+
+    ASSERT_EQ(GERROR_NONE, gopencurve(5, points));
+
+    ASSERT_EQ(1u, output->paths.size());
+    const std::vector<Gpoint> &path = output->paths[0];
+    for (const Gpoint knot : points)
+    {
+        EXPECT_EQ(1, std::count_if(path.begin(), path.end(), [&](Gpoint point) {
+            return point.x == knot.x && point.y == knot.y;
+        }));
+    }
+}
+
+TEST_F(TestCurveGdp, reversesAnOpenCurveWithoutChangingItsShape)
+{
+    const Gpoint forward[]{start, top, left, bottom};
+    const Gpoint reverse[]{bottom, left, top, start};
+    ASSERT_EQ(GERROR_NONE, gopencurve(4, forward));
+
+    ASSERT_EQ(GERROR_NONE, gopencurve(4, reverse));
+
+    ASSERT_EQ(2u, output->paths.size());
+    EXPECT_TRUE(std::equal(output->paths[0].begin(), output->paths[0].end(),
+        output->paths[1].rbegin(), output->paths[1].rend(),
+        [](Gpoint a, Gpoint b) { return a.x == b.x && a.y == b.y; }));
+}
+
+TEST_F(TestCurveGdp, clipsTheEndOfAnOpenCurve)
+{
+    const Gpoint points[]{start, top, left, {-0.25f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+
+    ASSERT_EQ(GERROR_NONE, gopencurve(4, points));
+
+    ASSERT_EQ(1u, output->paths.size());
+    EXPECT_FLOAT_EQ(0.0f, output->paths[0].back().x);
+}
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)

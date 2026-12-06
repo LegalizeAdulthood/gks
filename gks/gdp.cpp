@@ -31,6 +31,38 @@ bool finitePoint(Gpoint point)
     return std::isfinite(point.x) && std::isfinite(point.y);
 }
 
+Gpoint midpoint(Gpoint a, Gpoint b)
+{
+    return {static_cast<Gfloat>((static_cast<double>(a.x) + b.x) / 2),
+        static_cast<Gfloat>((static_cast<double>(a.y) + b.y) / 2)};
+}
+
+double cubicDeviation(Gpoint control, Gpoint near, Gpoint far)
+{
+    const double x = (2.0 * near.x + far.x) / 3;
+    const double y = (2.0 * near.y + far.y) / 3;
+    return std::hypot(control.x - x, control.y - y);
+}
+
+void appendCubic(std::vector<Gpoint> &points, const std::array<Gpoint, 4> &curve,
+    double tolerance, int depth)
+{
+    if (depth == 16 || std::max(cubicDeviation(curve[1], curve[0], curve[3]),
+            cubicDeviation(curve[2], curve[3], curve[0])) <= tolerance)
+    {
+        points.push_back(curve[3]);
+        return;
+    }
+    const Gpoint first = midpoint(curve[0], curve[1]);
+    const Gpoint middle = midpoint(curve[1], curve[2]);
+    const Gpoint last = midpoint(curve[2], curve[3]);
+    const Gpoint left = midpoint(first, middle);
+    const Gpoint right = midpoint(middle, last);
+    const Gpoint split = midpoint(left, right);
+    appendCubic(points, {curve[0], first, left, split}, tolerance, depth + 1);
+    appendCubic(points, {split, right, last, curve[3]}, tolerance, depth + 1);
+}
+
 void appendArcSpan(std::vector<Gpoint> &points, const gks::GdpPath &path,
     double start, double end, Gpoint endpoint, double maxStep)
 {
@@ -46,6 +78,45 @@ void appendArcSpan(std::vector<Gpoint> &points, const gks::GdpPath &path,
     }
     points.push_back(endpoint);
 }
+}
+
+std::optional<gks::GdpPath> gks::interpolatingGdp(Gint identifier, Gint count, const Gpoint *points)
+{
+    std::vector<Gpoint> knots;
+    knots.reserve(count);
+    for (Gint index = 0; index < count; ++index)
+    {
+        const Gpoint point = points[index];
+        if (!finitePoint(point))
+        {
+            return std::nullopt;
+        }
+        if (knots.empty() || knots.back().x != point.x || knots.back().y != point.y)
+        {
+            knots.push_back(point);
+        }
+    }
+    if (knots.size() < 2)
+    {
+        return std::nullopt;
+    }
+
+    GdpPath path{};
+    path.identifier = identifier;
+    for (std::size_t index = 0; index + 1 < knots.size(); ++index)
+    {
+        const Gpoint start = knots[index];
+        const Gpoint end = knots[index + 1];
+        const Gpoint before = index == 0 ? start : knots[index - 1];
+        const Gpoint after = index + 2 == knots.size() ? end : knots[index + 2];
+        const auto control = [](Gpoint anchor, Gpoint first, Gpoint second) {
+            return Gpoint{
+                static_cast<Gfloat>(anchor.x + (static_cast<double>(second.x) - first.x) / 6),
+                static_cast<Gfloat>(anchor.y + (static_cast<double>(second.y) - first.y) / 6)};
+        };
+        path.cubics.push_back({start, control(start, before, end), control(end, after, start), end});
+    }
+    return finiteGdp(path) ? std::optional<GdpPath>(std::move(path)) : std::nullopt;
 }
 
 std::optional<gks::GdpPath> gks::ellipseGdp(const Gpoint *points)
@@ -99,6 +170,12 @@ std::optional<gks::GdpPath> gks::circularGdp(Gint identifier, const Gpoint *poin
 
 bool gks::finiteGdp(const GdpPath &path)
 {
+    if (!path.cubics.empty())
+    {
+        return std::all_of(path.cubics.begin(), path.cubics.end(), [](const std::array<Gpoint, 4> &cubic) {
+            return std::all_of(cubic.begin(), cubic.end(), finitePoint);
+        });
+    }
     return finitePoint(path.center) && finitePoint(path.axisX) && finitePoint(path.axisY)
         && finitePoint(path.start) && finitePoint(path.through) && finitePoint(path.end)
         && std::abs(static_cast<double>(path.center.x)) + std::hypot(path.axisX.x, path.axisY.x)
@@ -109,6 +186,15 @@ bool gks::finiteGdp(const GdpPath &path)
 
 std::vector<Gpoint> gks::flattenGdp(const GdpPath &path, double scale)
 {
+    if (!path.cubics.empty())
+    {
+        std::vector<Gpoint> points{path.cubics.front()[0]};
+        for (const std::array<Gpoint, 4> &cubic : path.cubics)
+        {
+            appendCubic(points, cubic, 0.25 / scale, 0);
+        }
+        return points;
+    }
     const double radius = std::hypot(path.axisX.x, path.axisX.y)
         + std::hypot(path.axisY.x, path.axisY.y);
     // The interpolation error for a parametric conic is at most r * step^2 / 8.

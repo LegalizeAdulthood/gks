@@ -2,6 +2,7 @@
 
 #include <gks/gks.h>
 
+#include <array>
 #include <optional>
 #include <vector>
 
@@ -18,8 +19,10 @@ struct GdpPath
     Gpoint end;
     double throughAngle;
     double sweep;
+    std::vector<std::array<Gpoint, 4>> cubics;
 };
 
+std::optional<GdpPath> interpolatingGdp(Gint identifier, Gint count, const Gpoint *points);
 std::optional<GdpPath> ellipseGdp(const Gpoint *points);
 std::optional<GdpPath> circleGdp(const Gpoint *points);
 std::optional<GdpPath> circularGdp(Gint identifier, const Gpoint *points);

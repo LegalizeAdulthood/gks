@@ -2275,8 +2275,13 @@ Gint gemergencyclosegks(void)
 
 namespace
 {
-constexpr std::array<Gint, 5> supportedGdps{
-    GGDP_ARC, GGDP_CHORD, GGDP_SECTOR, GGDP_CIRCLE, GGDP_ELLIPSE};
+constexpr std::array<Gint, 6> supportedGdps{
+    GGDP_ARC, GGDP_CHORD, GGDP_SECTOR, GGDP_CIRCLE, GGDP_ELLIPSE, GGDP_OPEN_CURVE};
+
+bool isOpenGdp(Gint id)
+{
+    return id == GGDP_ARC || id == GGDP_OPEN_CURVE;
+}
 
 GError inquireGdpWorkstation(Gwstype wsType)
 {
@@ -2325,7 +2330,7 @@ Gint ginqgdp(Gwstype wsType, Gint function, Ggdpfac *value)
         return GERROR_C_NULLPTR;
     }
     static thread_local Gint attribute;
-    attribute = function == GGDP_ARC ? GGDP_POLYLINE_ATTRIBUTES : GGDP_FILL_AREA_ATTRIBUTES;
+    attribute = isOpenGdp(function) ? GGDP_POLYLINE_ATTRIBUTES : GGDP_FILL_AREA_ATTRIBUTES;
     value->attributes = {1, &attribute};
     return GERROR_NONE;
 }
@@ -6503,6 +6508,13 @@ gks::GdpPath mapGdp(gks::GdpPath curve, MapPoint mapPoint, MapVector mapVector)
     curve.start = mapPoint(curve.start);
     curve.through = mapPoint(curve.through);
     curve.end = mapPoint(curve.end);
+    for (std::array<Gpoint, 4> &cubic : curve.cubics)
+    {
+        for (Gpoint &point : cubic)
+        {
+            point = mapPoint(point);
+        }
+    }
     return curve;
 }
 
@@ -7008,7 +7020,7 @@ void dispatchPolyline(const std::vector<Gpoint> &points, std::optional<Glimit> c
 
 } // namespace
 
-Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
+static Gint submitGdp(Gint numPoints, const Gpoint *points, Gint gdpId, const Ggdprec *data)
 {
     constexpr GFunction function = GFN_GENERALIZED_DRAWING_PRIMITIVE;
     if (g_inErrorHandler)
@@ -7021,7 +7033,8 @@ Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
     }
     const bool supported = std::find(supportedGdps.begin(), supportedGdps.end(), gdpId) != supportedGdps.end();
     const Gint expected = gdpId == GGDP_CIRCLE ? 2 : 3;
-    if (numPoints < 0 || (supported && numPoints != expected))
+    const bool countValid = gdpId == GGDP_OPEN_CURVE ? numPoints >= 2 : numPoints == expected;
+    if (numPoints < 0 || (supported && !countValid))
     {
         return reportError(GERROR_INVALID_NUM_POINTS, function, g_errFile);
     }
@@ -7044,6 +7057,7 @@ Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
     {
     case GGDP_CIRCLE: curve = gks::circleGdp(points); break;
     case GGDP_ELLIPSE: curve = gks::ellipseGdp(points); break;
+    case GGDP_OPEN_CURVE: curve = gks::interpolatingGdp(gdpId, numPoints, points); break;
     default: curve = gks::circularGdp(gdpId, points); break;
     }
     if (curve)
@@ -7056,7 +7070,7 @@ Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
         {
             const std::shared_ptr<const gks::GdpPath> geometry = std::make_shared<const gks::GdpPath>(*curve);
             std::vector<Gpoint> samples = gks::flattenGdp(*curve, 4096);
-            if (gdpId == GGDP_ARC)
+            if (isOpenGdp(gdpId))
             {
                 const std::optional<Glimit> clip = g_gksState.clipping == GCLIP
                     ? std::optional<Glimit>(transform.v) : std::nullopt;
@@ -7074,6 +7088,16 @@ Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
         }
     }
     return reportError(GERROR_INVALID_GDP_DATA, function, g_errFile);
+}
+
+Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
+{
+    return submitGdp(numPoints, points, gdpId, data);
+}
+
+Gint gopencurve(Gint count, const Gpoint *points)
+{
+    return submitGdp(count, points, GGDP_OPEN_CURVE, nullptr);
 }
 
 namespace
