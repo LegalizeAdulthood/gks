@@ -82,6 +82,16 @@ public:
         return count;
     }
 
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        picture.fill(area, transform);
+    }
+
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        picture.cells(array, transform);
+    }
+
     void setColor(Gint index, const Gcobundl &color) override { palette[index] = color; }
 
     gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override

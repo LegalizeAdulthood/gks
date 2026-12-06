@@ -816,6 +816,11 @@ WorkstationType pngWorkstationType()
     lines.types = {numOf(lineTypes), lineTypes};
     lines.widths = 64;
     lines.max_width = 64;
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
+    static Gint hatches[]{-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12};
+    describeFill(type, {numOf(interiors), interiors, {numOf(hatches), hatches}, 1});
+    type.predefinedPatterns = 1;
+    type.predefinedPattern = gks::postScriptPredefinedPattern;
     return type;
 }
 #endif

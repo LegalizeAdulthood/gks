@@ -1,6 +1,8 @@
 #include <gks/raster_picture.h>
 
 #include <gks/file_samples.h>
+#include <gks/postscript.h>
+#include <gks/raster_pattern.h>
 #include <gks/terminal_stroke.h>
 
 #include <algorithm>
@@ -61,6 +63,83 @@ void gks::RasterPicture::dot(const Gpoint &point, const Gtran &transform, Gint c
         paint({static_cast<Gint>(x), static_cast<Gint>(y),
             static_cast<Gint>(x) + 1, static_cast<Gint>(y) + 1}, color);
     }
+}
+
+void gks::RasterPicture::fill(const FillArea &area, const Gtran &transform)
+{
+    if (area.points.size() < 3)
+    {
+        return;
+    }
+    const Glimit *clip = area.clip ? &*area.clip : nullptr;
+    switch (area.interior)
+    {
+    case GHOLLOW:
+    {
+        std::vector<Gpoint> outline = area.points;
+        outline.push_back(outline.front());
+        stroke(outline, transform, GLN_SOLID, area.colorIndex, 1, clip);
+        break;
+    }
+    case GHATCH:
+        forEachGliHatchSpan(area.points, transform.w, clip, area.styleIndex,
+            [&](const std::vector<Gpoint> &span)
+            {
+                stroke(span, transform, GLN_SOLID, area.colorIndex, 1, clip);
+            });
+        break;
+    case GPATTERN:
+        if (pattern(area, transform, clip))
+        {
+            break;
+        }
+        [[fallthrough]];
+    case GSOLID:
+        solid(area, transform, clip);
+        break;
+    }
+}
+
+void gks::RasterPicture::solid(const FillArea &area, const Gtran &transform, const Glimit *clip)
+{
+    const Gfloat scale = workstationScale(transform);
+    if (!(scale > 0) || !std::isfinite(scale))
+    {
+        return;
+    }
+    const MarkerPixelClip bounds = markerPixelClip(transform, clip, scale, dimensions.x, dimensions.y);
+    forEachFillSpan(area.points, transform, clip, [&](const std::vector<Gpoint> &span)
+    {
+        const Gpoint first = mapWorkstationPoint(span.front(), transform, scale);
+        const Gpoint last = mapWorkstationPoint(span.back(), transform, scale);
+        const double left = std::max(bounds.left, std::ceil(static_cast<double>(first.x)));
+        const double right = std::min(bounds.right + 1, std::ceil(static_cast<double>(last.x)));
+        const double row = dimensions.y - 1 - std::round(first.y);
+        if (left < right && row >= bounds.top && row <= bounds.bottom)
+        {
+            const Gint y = static_cast<Gint>(row);
+            paint({static_cast<Gint>(left), y, static_cast<Gint>(right), y + 1}, area.colorIndex);
+        }
+    });
+}
+
+bool gks::RasterPicture::pattern(const FillArea &area, const Gtran &transform, const Glimit *clip)
+{
+    const Gfloat scale = workstationScale(transform);
+    if (!(scale > 0) || !std::isfinite(scale))
+    {
+        return false;
+    }
+    const MarkerPixelClip bounds = markerPixelClip(transform, clip, scale, dimensions.x, dimensions.y);
+    const IndexedPattern &tile = area.indexedPattern ? *area.indexedPattern : fileDefaultPattern();
+    return drawAffinePattern(area, tile, transform, scale, dimensions.y - 1, bounds,
+        [this](Gint x, Gint y, Gint count, Gint color) { paint({x, y, x + count, y + 1}, color); });
+}
+
+void gks::RasterPicture::cells(const CellArray &array, const Gtran &transform)
+{
+    forEachRasterCell(array, transform, dimensions,
+        [this](const CellPixelRect &cell, Gint color) { paint(cell, color); });
 }
 
 std::string gks::RasterPicture::rgbSamples(const std::vector<Gcobundl> &palette) const

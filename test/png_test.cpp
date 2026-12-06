@@ -306,6 +306,110 @@ TEST_F(TestPng, plotsASingleDot)
     EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(17, 8));
 }
 
+class TestPngFill : public TestPng
+{
+protected:
+    static void box(Gflinter interior)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(interior));
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}, {0.25f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gfillarea(4, points));
+    }
+};
+
+TEST_F(TestPngFill, fillsASolidArea)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(2));
+
+    box(GSOLID);
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{255, 0, 0}), image->pixel(16, 16));
+    EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(6, 16));
+}
+
+TEST_F(TestPngFill, outlinesAHollowArea)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+
+    box(GHOLLOW);
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(16, 8));
+    EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(16, 16));
+}
+
+TEST_F(TestPngFill, leavesGapsBetweenHatchStrokes)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=257x257:"));
+    activate();
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(-1));
+
+    box(GHATCH);
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(69, 128));
+    EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(68, 128));
+}
+
+TEST_F(TestPngFill, samplesAnIndexedAreaPattern)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+    Gint indices[]{2, 4};
+    Gptbundl pattern{{2, 1}, indices};
+    Gpoint dimensions{0.25f, 0.125f};
+    Gpoint origin{0.25f, 0.25f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 2, 2, &pattern));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(2));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&dimensions));
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&origin));
+
+    box(GPATTERN);
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{255, 0, 0}), image->pixel(10, 16));
+    EXPECT_EQ((Rgb{0, 0, 255}), image->pixel(14, 16));
+    EXPECT_EQ((Rgb{255, 0, 0}), image->pixel(18, 16));
+}
+
+TEST_F(TestPng, preservesCellRowsAndColumnsWhenClipping)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+    Glimit window{0.25f, 1, 0.25f, 1};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    Grect rectangle{{0, 1}, {1, 0}};
+    Gidim dimensions{2, 2};
+    Gint indices[]{2, 3, 4, 5};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, indices));
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{255, 0, 0}), image->pixel(4, 10));
+    EXPECT_EQ((Rgb{0, 255, 0}), image->pixel(24, 10));
+    EXPECT_EQ((Rgb{0, 0, 255}), image->pixel(4, 26));
+    EXPECT_EQ((Rgb{0, 255, 255}), image->pixel(24, 26));
+}
+
 class TestInvalidPngSize : public TestPng, public testing::WithParamInterface<std::string>
 {
 };
