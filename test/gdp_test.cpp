@@ -787,6 +787,25 @@ INSTANTIATE_TEST_SUITE_P(Vt240, TestRegisCurvedFill, testing::Values(GWSTYPE_VT2
 INSTANTIATE_TEST_SUITE_P(Vt241, TestRegisGdp, testing::Values(GWSTYPE_VT241));
 INSTANTIATE_TEST_SUITE_P(Vt241, TestRegisCurvedFill, testing::Values(GWSTYPE_VT241));
 
+class TestRegisSectorFill : public TestRegisGdp {};
+
+TEST_P(TestRegisSectorFill, fillsTheArcAndItsTwoRadialEdges)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsector(&start, &top, &left));
+
+    const std::string output = readOutput().bytes.substr(before);
+    const std::size_t arc = output.find("F(C(A180C)[");
+    ASSERT_NE(std::string::npos, arc);
+    EXPECT_NE(std::string::npos, output.find("V[", arc));
+}
+
+INSTANTIATE_TEST_SUITE_P(Vt330, TestRegisGdp, testing::Values(GWSTYPE_VT330));
+INSTANTIATE_TEST_SUITE_P(Vt330, TestRegisCurvedFill, testing::Values(GWSTYPE_VT330));
+INSTANTIATE_TEST_SUITE_P(Vt330, TestRegisSectorFill, testing::Values(GWSTYPE_VT330));
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)
