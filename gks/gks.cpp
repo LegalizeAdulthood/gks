@@ -545,6 +545,7 @@ WorkstationType direct2dWorkstationType()
     describeFill(type, {4, interiors, {11, hatches}, 5});
     type.predefinedPatterns = 1;
     type.predefinedPattern = gks::postScriptPredefinedPattern;
+    type.description.textFacilities = gks::terminalTextFacilities();
     type.description.lineFacilities.widths = gks::direct2dMaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::direct2dMaxLineWidth);
     type.category = GOUTPUT;

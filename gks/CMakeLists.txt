@@ -134,7 +134,7 @@ endif()
 if(GKS_ENABLE_DIRECT2D)
     target_sources(gks PRIVATE direct2d_workstation.cpp private/gks/direct2d_workstation.h)
     set_property(SOURCE gks.cpp APPEND PROPERTY COMPILE_DEFINITIONS GKS_HAVE_DIRECT2D)
-    target_link_libraries(gks PRIVATE d2d1 windowscodecs ole32 user32)
+    target_link_libraries(gks PRIVATE d2d1 dwrite windowscodecs ole32 user32)
 endif()
 
 if(GKS_ENABLE_PDF_FLATE)

@@ -3,7 +3,9 @@
 #include <gks/marker.h>
 #include <gks/postscript.h>
 #include <gks/raster_pattern.h>
+#include <gks/stroke_text.h>
 
+#include <dwrite.h>
 #include <wincodec.h>
 
 #include <algorithm>
@@ -286,6 +288,48 @@ public:
         {
             paintGeometry(*path, {GLN_SOLID, area.colorIndex, 1}, filled);
         }
+    }
+
+    void drawText(const gks::Text &text, const Gtran &transform) override
+    {
+        const std::optional<WriteLayout> layout = layoutText(text, transform);
+        if (!layout)
+        {
+            const bool filled = gks::usesGliFilledFont(text);
+            forEachTextStroke(text, [&](const std::vector<Gpoint> &path)
+            {
+                if (filled && path.size() > 2)
+                {
+                    fillArea({path, text.clip, GSOLID, 1, text.colorIndex}, transform);
+                }
+                polyline(path, transform, GLN_SOLID, text.colorIndex, 1,
+                    text.clip ? &*text.clip : nullptr);
+            }, filled);
+            return;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(transform,
+            text.clip ? &*text.clip : nullptr, scale, size.x, size.y);
+        if (!visible(bounds) || !beginDrawing() || !selectBrush(text.colorIndex))
+        {
+            return;
+        }
+        const TargetClip region(*target(), bounds);
+        const D2D1_POINT_2F anchor = map(text.anchor, transform, scale);
+        const Gpoint base{layout->base.x * scale, layout->base.y * scale};
+        const Gpoint up{layout->up.x * scale, layout->up.y * scale};
+        target()->SetTransform(D2D1::Matrix3x2F(base.x, -base.y, -up.x, up.y, anchor.x, anchor.y));
+        target()->DrawTextLayout(D2D1::Point2F(layout->left, layout->top),
+            layout->layout.get(), solidBrush.get());
+        target()->SetTransform(D2D1::Matrix3x2F::Identity());
+    }
+
+    bool textExtent(const gks::Text &text, const Gtran &transform, Gextent &extent) const override
+    {
+        const std::optional<WriteLayout> layout = layoutText(text, transform);
+        extent = layout ? layout->extent(text) : gks::strokeTextExtent(text,
+            gks::usesGliFilledFont(text));
+        return true;
     }
 
     bool clear([[maybe_unused]] Gclrflag flag) override
@@ -580,6 +624,185 @@ private:
         }
     }
 
+    struct WriteLayout
+    {
+        ComPtr<IDWriteTextLayout> layout;
+        DWRITE_TEXT_METRICS metrics{};
+        DWRITE_OVERHANG_METRICS ink{};
+        Gpoint base{};
+        Gpoint up{};
+        float left = 0;
+        float top = 0;
+
+        Gextent extent(const gks::Text &text) const
+        {
+            const auto position = [&](float x, float y)
+            {
+                return Gpoint{text.anchor.x + x * base.x - y * up.x,
+                    text.anchor.y + x * base.y - y * up.y};
+            };
+            const float xmin = left + std::min(0.0f, -ink.left);
+            const float xmax = left + std::max(metrics.widthIncludingTrailingWhitespace,
+                metrics.layoutWidth + ink.right);
+            const float ymin = top + std::min(0.0f, -ink.top);
+            const float ymax = top + std::max(metrics.height, metrics.layoutHeight + ink.bottom);
+            const float advance = text.alignment.hor == GAH_CENTER || text.alignment.hor == GAH_RIGHT
+                ? 0.0f : metrics.widthIncludingTrailingWhitespace;
+            return {position(advance, 0), position(xmin, ymax), position(xmax, ymax),
+                position(xmax, ymin), position(xmin, ymin)};
+        }
+    };
+
+    bool ensureWriteFactory() const
+    {
+        if (!writeFactory)
+        {
+            IDWriteFactory *created = nullptr;
+            const HRESULT status = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
+                __uuidof(IDWriteFactory), reinterpret_cast<IUnknown **>(&created));
+            if (FAILED(status))
+            {
+                return false;
+            }
+            writeFactory.reset(created);
+        }
+        return true;
+    }
+
+    float writeCapFraction() const
+    {
+        if (capFraction > 0 || !ensureWriteFactory())
+        {
+            return capFraction;
+        }
+        IDWriteFontCollection *rawCollection = nullptr;
+        const HRESULT collected = writeFactory->GetSystemFontCollection(&rawCollection);
+        const ComPtr<IDWriteFontCollection> collection(rawCollection);
+        UINT32 index = 0;
+        BOOL found = FALSE;
+        if (FAILED(collected) || FAILED(collection->FindFamilyName(L"Arial", &index, &found))
+            || !found)
+        {
+            return 0;
+        }
+        IDWriteFontFamily *rawFamily = nullptr;
+        const HRESULT selected = collection->GetFontFamily(index, &rawFamily);
+        const ComPtr<IDWriteFontFamily> family(rawFamily);
+        if (FAILED(selected))
+        {
+            return 0;
+        }
+        IDWriteFont *rawFont = nullptr;
+        const HRESULT matched = family->GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, &rawFont);
+        const ComPtr<IDWriteFont> font(rawFont);
+        if (FAILED(matched))
+        {
+            return 0;
+        }
+        DWRITE_FONT_METRICS metrics{};
+        font->GetMetrics(&metrics);
+        if (metrics.designUnitsPerEm != 0)
+        {
+            capFraction = static_cast<float>(metrics.capHeight) / metrics.designUnitsPerEm;
+        }
+        return capFraction;
+    }
+
+    IDWriteTextFormat *writeFormat(float emSize) const
+    {
+        if (!ensureWriteFactory())
+        {
+            return nullptr;
+        }
+        if (!textFormat || emSize != formatSize)
+        {
+            IDWriteTextFormat *created = nullptr;
+            const HRESULT status = writeFactory->CreateTextFormat(L"Arial", nullptr,
+                DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                emSize, L"en-us", &created);
+            ComPtr<IDWriteTextFormat> format(created);
+            if (FAILED(status) || FAILED(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)))
+            {
+                return nullptr;
+            }
+            textFormat = std::move(format);
+            formatSize = emSize;
+        }
+        return textFormat.get();
+    }
+
+    static float alignedBaseline(Gtxver alignment, const DWRITE_LINE_METRICS &line, float cap)
+    {
+        switch (alignment)
+        {
+        case GAV_TOP: return line.baseline;
+        case GAV_CAP: return cap;
+        case GAV_HALF: return cap / 2;
+        case GAV_BOTTOM: return line.baseline - line.height;
+        default: return 0;
+        }
+    }
+
+    std::optional<WriteLayout> layoutText(const gks::Text &text, const Gtran &transform) const
+    {
+        if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+            || text.expansion != 1 || text.spacing != 0 || text.string.empty()
+            || text.string.size() > 8192 || std::any_of(text.string.begin(), text.string.end(),
+                [](unsigned char value) { return value < 32 || value > 126; }))
+        {
+            return std::nullopt;
+        }
+        const float scale = gks::workstationScale(transform);
+        const float height = std::hypot(text.up.x, text.up.y);
+        const float baseLength = std::hypot(text.base.x, text.base.y);
+        const float cap = height * scale;
+        const float dot = text.up.x * text.base.x + text.up.y * text.base.y;
+        constexpr float tolerance = 1e-5f;
+        if (!(cap > 0 && cap <= 1024 && baseLength > 0)
+            || std::abs(dot) > tolerance * baseLength * height
+            || std::abs(height - baseLength) > tolerance * height)
+        {
+            return std::nullopt;
+        }
+        const float fraction = writeCapFraction();
+        if (fraction <= 0)
+        {
+            return std::nullopt;
+        }
+        IDWriteTextFormat *format = writeFormat(cap / fraction);
+        if (!format)
+        {
+            return std::nullopt;
+        }
+
+        const std::wstring printable(text.string.begin(), text.string.end());
+        IDWriteTextLayout *created = nullptr;
+        const HRESULT status = writeFactory->CreateTextLayout(printable.data(),
+            static_cast<UINT32>(printable.size()), format, 32768, 4096, &created);
+        WriteLayout result;
+        result.layout.reset(created);
+        DWRITE_LINE_METRICS line{};
+        UINT32 lines = 0;
+        if (FAILED(status) || FAILED(result.layout->GetMetrics(&result.metrics))
+            || FAILED(result.layout->GetOverhangMetrics(&result.ink))
+            || FAILED(result.layout->GetLineMetrics(&line, 1, &lines)) || lines != 1)
+        {
+            return std::nullopt;
+        }
+        result.base = {text.base.x / (baseLength * scale), text.base.y / (baseLength * scale)};
+        result.up = {text.up.x / cap, text.up.y / cap};
+        const float advance = result.metrics.widthIncludingTrailingWhitespace;
+        switch (text.alignment.hor)
+        {
+        case GAH_CENTER: result.left = -advance / 2; break;
+        case GAH_RIGHT: result.left = -advance; break;
+        default: break;
+        }
+        result.top = alignedBaseline(text.alignment.ver, line, cap) - line.baseline;
+        return result;
+    }
+
     static D2D1_RENDER_TARGET_PROPERTIES targetProperties(D2D1_RENDER_TARGET_TYPE type)
     {
         return D2D1::RenderTargetProperties(type, pixelFormat, 96.0f, 96.0f);
@@ -721,6 +944,10 @@ private:
 
     ComApartment apartment;
     ComPtr<ID2D1Factory> factory;
+    mutable ComPtr<IDWriteFactory> writeFactory;
+    mutable ComPtr<IDWriteTextFormat> textFormat;
+    mutable float formatSize = 0;
+    mutable float capFraction = 0;
     ComPtr<IWICBitmap> pixels;
     ComPtr<ID2D1RenderTarget> wicTarget;
     ComPtr<ID2D1HwndRenderTarget> display;

@@ -1,7 +1,10 @@
 #include <gks/direct2d_workstation.h>
 #include <gks/gdp.h>
+#include <gks/stroke_text.h>
 
 #include <TestGKSOpen.h>
+
+#include <cmath>
 
 namespace
 {
@@ -222,4 +225,55 @@ TEST_P(TestDirect2dFill, realizesTheSelectedInterior)
 
 INSTANTIATE_TEST_SUITE_P(Interiors, TestDirect2dFill,
     testing::Values(GHOLLOW, GSOLID, GHATCH, GPATTERN));
+
+gks::Text directWriteText(std::string text)
+{
+    return {{12, 22}, {12, 0}, {0, 12}, std::move(text), std::nullopt,
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+}
+
+TEST_F(TestDirect2dDrawing, keepsNativeTextInsideItsMeasuredExtent)
+{
+    const gks::Text text = directWriteText("GKS ");
+    Gextent extent{};
+
+    const bool measured = target->textExtent(text, identity, extent);
+    target->drawText(text, identity);
+    ASSERT_TRUE(target->update());
+
+    ASSERT_TRUE(measured);
+    EXPECT_GT(extent.concat.x, text.anchor.x + 20);
+    bool marked = false;
+    for (Gint y = 0; y < 64; ++y)
+    {
+        for (Gint x = 0; x < 64; ++x)
+        {
+            const std::optional<std::uint32_t> color = pixel(x, y);
+            ASSERT_TRUE(color);
+            if (*color != 0u)
+            {
+                marked = true;
+                EXPECT_GE(x, std::floor(extent.corner_1.x));
+                EXPECT_LE(x, std::ceil(extent.corner_2.x));
+                EXPECT_GE(63 - y, std::floor(extent.corner_1.y));
+                EXPECT_LE(63 - y, std::ceil(extent.corner_4.y));
+            }
+        }
+    }
+    EXPECT_TRUE(marked);
+}
+
+TEST_F(TestDirect2dDrawing, measuresUnsupportedTextWithStrokeMetrics)
+{
+    gks::Text text = directWriteText("GKS");
+    text.expansion = 1.5f;
+    Gextent extent{};
+
+    const bool measured = target->textExtent(text, identity, extent);
+
+    ASSERT_TRUE(measured);
+    const Gextent expected = gks::strokeTextExtent(text, gks::usesGliFilledFont(text));
+    EXPECT_FLOAT_EQ(expected.concat.x, extent.concat.x);
+    EXPECT_FLOAT_EQ(expected.corner_4.y, extent.corner_4.y);
+}
 }
