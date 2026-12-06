@@ -282,8 +282,6 @@ constexpr TekColorProfile tek4205{
 constexpr TekColorProfile withSegmentMemory(TekColorProfile profile, std::size_t bytes)
 {
     profile.segmentMemoryBytes = bytes;
-    profile.nativeCurves = false;
-    profile.nativeCurvePatterns = false;
     return profile;
 }
 
@@ -291,24 +289,12 @@ constexpr TekColorProfile tek4207 = [] {
     TekColorProfile profile = withSegmentMemory(tek4205, 256 * 1024);
     profile.width = gks::tek4207Width;
     profile.height = gks::tek4207Height;
-    profile.nativeCurves = true;
-    profile.nativeCurvePatterns = true;
     return profile;
 }();
 
-constexpr TekColorProfile tek4208 = [] {
-    TekColorProfile profile = withSegmentMemory(tek4207, 512 * 1024);
-    profile.nativeCurves = true;
-    profile.nativeCurvePatterns = true;
-    return profile;
-}();
+constexpr TekColorProfile tek4208 = withSegmentMemory(tek4207, 512 * 1024);
 // The 4209 shares Starlink's 4207/4208 command profile. Use the 4207 budget.
-constexpr TekColorProfile tek4209 = [] {
-    TekColorProfile profile = withSegmentMemory(tek4207, 256 * 1024);
-    profile.nativeCurves = true;
-    profile.nativeCurvePatterns = true;
-    return profile;
-}();
+constexpr TekColorProfile tek4209 = withSegmentMemory(tek4207, 256 * 1024);
 
 constexpr TekColorProfile tek4224 = [] {
     // The 4220 catalog allocates 3 MiB to the standard display list.
@@ -319,17 +305,8 @@ constexpr TekColorProfile tek4224 = [] {
     profile.initialPalette = gks::tek4224Colors.data();
     profile.colorCount = gks::tek4224ColorCount;
     profile.maxLineWidth = gks::tek4224MaxLineWidth;
-    profile.nativeCurves = true;
-    profile.nativeCurvePatterns = true;
     return profile;
 }();
-
-constexpr TekColorProfile withoutNativeCurves(TekColorProfile profile)
-{
-    profile.nativeCurves = false;
-    profile.nativeCurvePatterns = false;
-    return profile;
-}
 
 constexpr TekColorProfile tek4225 = [] {
     TekColorProfile profile = tek4224;
@@ -358,7 +335,7 @@ constexpr TekColorProfile tek4237 = [] {
 
 constexpr TekColorProfile tek4235EightPlane = tek4225;
 constexpr TekColorProfile tek4236 = tek4225;
-constexpr TekColorProfile tek4237EightPlane = withoutNativeCurves(tek4225);
+constexpr TekColorProfile tek4237EightPlane = tek4225;
 
 struct GraphicTextLayout
 {
