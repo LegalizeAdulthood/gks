@@ -388,6 +388,8 @@ constexpr TekColorProfile tek4114 = [] {
     profile.storageDisplay = true;
     profile.dashedLineStyle = 4;
     profile.maxLineWidth = 2;
+    // Keep a conservative wire budget for the terminal's refreshed picture.
+    profile.segmentMemoryBytes = 8 * 1024;
     profile.sizedGraphicText = true;
     profile.printableAsciiGraphtext = true;
     profile.escapeCoordinateDel = true;
@@ -780,6 +782,11 @@ public:
             output.append("\x1bSK!");
             residentMemoryOwned = true;
         }
+        if (profile.storageDisplay)
+        {
+            selectStorageWritingMode(true, output);
+            lineWidth = {};
+        }
         output.append("\x1bSP");
         appendAddress(residentPivot(), output);
         output.append("\x1bSO");
@@ -806,6 +813,14 @@ public:
         residentSegments.emplace(activeResidentId, priority);
         appendResidentDetectability(activeResidentId, activeResidentDetectability, output);
         activeResidentId = 0;
+        if (profile.storageDisplay)
+        {
+            selectStorageWritingMode(false, output);
+            lineWidth = {};
+            lineStyle = {};
+            markerSymbol = {};
+            textState = {};
+        }
         if (!residentUsesRasterCells && output.size() - *residentOutputOffset <= profile.segmentMemoryBytes)
         {
             return true;
@@ -1385,6 +1400,12 @@ private:
 
     void appendRenewView(std::string &output) const
     {
+        // Refresh segments appear and change immediately on the storage tube.
+        if (profile.storageDisplay)
+        {
+            return;
+        }
+
         output.append("\x1bKN");
         appendTekInteger(profile.renewView, output);
     }
@@ -1659,6 +1680,12 @@ private:
     void appendStorageCells(const gks::CellArray &array, const Gtran &transform,
         std::string &output)
     {
+        if (activeResidentId != 0)
+        {
+            residentUsesRasterCells = true;
+            return;
+        }
+
         gks::forEachRasterCell(array, transform, {profile.width, profile.height},
             [&](const gks::CellPixelRect &cell, Gint color) {
                 if (!prepareDisplayPrimitive(color, output))

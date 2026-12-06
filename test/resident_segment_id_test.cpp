@@ -682,6 +682,68 @@ INSTANTIATE_TEST_SUITE_P(Tek4112, TestTekResidentProfile, testing::Values(GWSTYP
 INSTANTIATE_TEST_SUITE_P(Tek4113, TestTekResidentProfile,
     testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
 
+class TestTek4114Resident : public TestTekResidentProfile {};
+
+TEST_P(TestTek4114Resident, restoresStorageModeAfterDefiningARefreshedSegment)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string output = readOutput().bytes.substr(before);
+    const std::size_t refresh = output.find("\x1bSM\"2");
+    ASSERT_NE(std::string::npos, refresh);
+    const std::size_t segment = output.find("\x1bSO;", refresh);
+    ASSERT_NE(std::string::npos, segment);
+    const std::size_t close = output.find("\x1bSC", segment);
+    ASSERT_NE(std::string::npos, close);
+    EXPECT_NE(std::string::npos, output.find("\x1bSM\"1", close));
+}
+
+TEST_P(TestTek4114Resident, removesARefreshedSegmentWithoutErasingTheTube)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gdelseg(1000000));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bSK;"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestTek4114Resident, movesARefreshedSegmentWithoutErasingTheTube)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const Gfloat translate[2][3]{{1, 0, 0.0625f}, {0, 1, 0}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(1000000, translate));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(0u, output.find("\x1bSI;"));
+    EXPECT_EQ(std::string::npos, output.find("\x1b\x0c"));
+}
+
+TEST_P(TestTek4114Resident, pagesAndReplaysWhenTheSegmentClipChanges)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const Gfloat translate[2][3]{{1, 0, 0.5f}, {0, 1, 0}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(1000000, translate));
+
+    const std::string output = readOutput().bytes.substr(before);
+    const std::size_t page = output.find("\x1b\x0c");
+    ASSERT_NE(std::string::npos, page);
+    EXPECT_NE(std::string::npos, output.find("\x1bLG", page));
+    EXPECT_EQ(std::string::npos, output.find("\x1bSI"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4114, TestTek4114Resident, testing::Values(GWSTYPE_TEK4114));
+
 class TestTek4112Resident : public TestTekResidentProfile {};
 
 TEST_P(TestTek4112Resident, deletesByTheAllocatedTerminalIdAndRenewsViewOne)
