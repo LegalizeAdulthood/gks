@@ -106,6 +106,15 @@ std::optional<std::string> gks::encodeLa34Page(Gipoint size, std::string_view in
     return bytes;
 }
 
+std::unique_ptr<gks::Workstation> gks::openLa34WithSink(std::unique_ptr<TerminalByteSink> sink)
+{
+    if (!sink)
+    {
+        return {};
+    }
+    return std::make_unique<La34Workstation>(RasterPicture(la34DrawingRaster), std::move(sink));
+}
+
 std::unique_ptr<gks::Workstation> gks::openLa34(const Gconn *connection)
 {
     try

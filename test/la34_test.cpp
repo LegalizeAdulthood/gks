@@ -396,4 +396,152 @@ TEST_F(TestLa34Drawing, matchesDirectAndReplayedPages)
         std::mismatch(direct.begin(), direct.end(), played.begin());
     EXPECT_EQ(direct.size(), static_cast<std::size_t>(different.first - direct.begin()));
 }
+
+class TestLa34Clear : public TestLa34, public testing::WithParamInterface<Gclrflag>
+{
+};
+
+TEST_P(TestLa34Clear, keepsEmptyPicturesOffPaper)
+{
+    ASSERT_EQ(GERROR_NONE, open());
+
+    const Gint status = gclearws(wsId, GetParam());
+    close();
+
+    EXPECT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(0u, std::filesystem::file_size(path));
+}
+
+INSTANTIATE_TEST_SUITE_P(ClearFlags, TestLa34Clear, testing::Values(GALWAYS, GCONDITIONALLY));
+
+TEST_F(TestLa34Drawing, keepsRepeatedUpdatesFromPrinting)
+{
+    openPrinter();
+    ASSERT_EQ(GERROR_NONE, line({0.25f, 0.25f}, {0.75f, 0.25f}));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(0u, std::filesystem::file_size(path));
+}
+
+TEST_F(TestLa34Drawing, printsAClearedPictureOnlyOnce)
+{
+    openPrinter();
+    ASSERT_EQ(GERROR_NONE, line({0.25f, 0.25f}, {0.75f, 0.25f}));
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GCONDITIONALLY));
+    close();
+
+    EXPECT_TRUE(capture());
+}
+
+TEST_F(TestLa34Drawing, printsThePendingPictureAtClose)
+{
+    openPrinter();
+    ASSERT_EQ(GERROR_NONE, line({0.25f, 0.25f}, {0.75f, 0.25f}));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    close();
+
+    EXPECT_TRUE(capture());
+}
+
+struct WriteState
+{
+    std::size_t limit;
+    std::size_t calls = 0;
+    std::string accepted;
+};
+
+class La34ShortSink : public gks::TerminalByteSink
+{
+public:
+    explicit La34ShortSink(WriteState &state) : state(state) {}
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        ++state.calls;
+        const std::size_t count = std::min(bytes.size(), state.limit - state.accepted.size());
+        state.accepted.append(bytes.substr(0, count));
+        return {count, count == 0};
+    }
+
+private:
+    WriteState &state;
+};
+
+enum class WriteStage { GraphicsEntry, GraphicsData, PageFinish };
+
+class TestLa34Write : public TestLa34Drawing, public testing::WithParamInterface<WriteStage>
+{
+protected:
+    void openScripted()
+    {
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *connection)
+        {
+            return gks::openLa34WithSink(std::make_unique<La34ShortSink>(state));
+        });
+        const Gint result = open();
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, result);
+        activate();
+        ASSERT_EQ(GERROR_NONE, line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    }
+
+    WriteState state{};
+};
+
+TEST_P(TestLa34Write, surfacesAPartialPageWithoutReprintingIt)
+{
+    openPrinter();
+    ASSERT_EQ(GERROR_NONE, line({0.25f, 0.25f}, {0.75f, 0.25f}));
+    close();
+    const std::string complete = readOutput(path);
+    ASSERT_TRUE(decodePage(complete));
+    switch (GetParam())
+    {
+    case WriteStage::GraphicsEntry:
+        state.limit = 2;
+        break;
+    case WriteStage::GraphicsData:
+        state.limit = 10;
+        break;
+    case WriteStage::PageFinish:
+        state.limit = complete.size() - 1;
+        break;
+    }
+    openScripted();
+
+    const Gint cleared = gclearws(wsId, GALWAYS);
+    const Gint updated = gupdatews(wsId, GPERFORM);
+    const Gint retried = gclearws(wsId, GALWAYS);
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+    active = false;
+    const Gint closed = gclosews(wsId);
+    opened = false;
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, cleared);
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, updated);
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, retried);
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, closed);
+    EXPECT_EQ(2u, state.calls);
+    EXPECT_EQ(complete.substr(0, state.limit), state.accepted);
+}
+
+INSTANTIATE_TEST_SUITE_P(PartialWrite, TestLa34Write, testing::Values(
+    WriteStage::GraphicsEntry, WriteStage::GraphicsData, WriteStage::PageFinish),
+    [](const testing::TestParamInfo<WriteStage> &info)
+    {
+        switch (info.param)
+        {
+        case WriteStage::GraphicsEntry:
+            return "GraphicsEntry";
+        case WriteStage::GraphicsData:
+            return "GraphicsData";
+        case WriteStage::PageFinish:
+            return "PageFinish";
+        }
+        return "Unknown";
+    });
 }

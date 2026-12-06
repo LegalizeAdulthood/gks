@@ -53,6 +53,22 @@ Update leaves the current picture pending.
 
 [Epson MX-80 Type II operation manual](https://files.support.epson.com/pdf/mx802_/mx802_u1.pdf)
 
+## DEC LA34 printer workstation
+
+Open `GWSTYPE_LA34` with a file path to capture the byte stream for a
+graphics-capable LA34-AA. The driver uses an 8-inch by 11-inch drawable
+area at 132 horizontal dpi and 72 vertical dpi. It draws at square
+132 dpi before resampling to the printer grid. Dark colors print as
+ink, and light colors leave the paper unmarked.
+
+Set the printer to the top of form and configure the transport to honor
+the printer's flow control before sending the stream. Clear and close
+each print any pending nonempty picture and advance one form. Update
+keeps the picture pending.
+
+[DECwriter IV technical manual, Appendices C and D](https://www.bitsavers.org/www.computer.museum.uq.edu.au/pdf/EK-LA34S-TM-001%20DECwriter%20IV%20Series%20Technical%20Manual.pdf#page=178)
+[DEC VK100 technical manual, hardcopy data stream](https://www.bitsavers.org/www.computer.museum.uq.edu.au/pdf/EK-VK100-TM-001%20VK100%20Technical%20Manual.pdf#page=163)
+
 ## IBM 7371 two-pen plotter workstation
 
 Open `GWSTYPE_IBM7371` with a filename for a classic HP-GL capture.
