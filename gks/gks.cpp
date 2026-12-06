@@ -536,7 +536,12 @@ WorkstationType win32WorkstationType()
 WorkstationType direct2dWorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_DIRECT2D, gks::direct2dWidth,
-        gks::direct2dHeight, gks::openDirect2d);
+        gks::direct2dHeight, gks::openDirect2d,
+        {gks::direct2dColorCount, GCOLOR,
+            static_cast<Gint>(gks::direct2dColors.size())}, gks::direct2dColors.data());
+    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.lineFacilities.widths = gks::direct2dMaxLineWidth;
+    type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::direct2dMaxLineWidth);
     type.category = GOUTPUT;
     type.inputDevices = {};
     return type;

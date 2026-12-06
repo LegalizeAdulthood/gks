@@ -4,12 +4,19 @@
 #include <gks/workstation.h>
 
 #include <d2d1.h>
+#include <array>
 #include <cstdint>
 
 namespace gks
 {
 inline constexpr Gint direct2dWidth = 640;
 inline constexpr Gint direct2dHeight = 480;
+inline constexpr Gint direct2dMaxLineWidth = 1024;
+inline constexpr Gint direct2dColorCount = 256;
+inline constexpr std::array<Gcobundl, 8> direct2dColors{{
+    {0, 0, 0}, {1, 1, 1}, {1, 0, 0}, {0, 1, 0},
+    {0, 0, 1}, {0, 1, 1}, {1, 0, 1}, {1, 1, 0}
+}};
 
 std::unique_ptr<Workstation> openDirect2d(const Gconn *connection);
 
