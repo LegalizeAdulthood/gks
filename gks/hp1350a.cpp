@@ -365,9 +365,16 @@ public:
         }
     }
 
-    bool supportsResidentSegments() const override { return model == GWSTYPE_HP1350A; }
+    bool supportsResidentSegments() const override
+    {
+        // File-speed intensity assigns the file field per primitive.
+        return options.intensity != gks::Hp1351aIntensity::FileSpeed;
+    }
 
-    gks::ResidentSegmentIdRange residentSegmentIdRange() const override { return {1, 31}; }
+    gks::ResidentSegmentIdRange residentSegmentIdRange() const override
+    {
+        return {1, model == GWSTYPE_HP1351A ? 63 : 31};
+    }
 
     bool beginResidentSegment(const Gsegattr &attributes) override
     {
@@ -755,6 +762,7 @@ private:
     gks::Hp1351aOptions options;
     Gipoint raster;
     Glimit bounds;
+    // Sequential writes enable the 1351A's optional refresh pages as needed.
     const std::size_t memoryWords;
     std::string pending;
     std::string displayedCommands;

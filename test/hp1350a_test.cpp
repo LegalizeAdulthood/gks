@@ -916,6 +916,22 @@ TEST_F(TestHp1350a, replaysVisibleSegmentsInPriorityOrder)
 }
 class TestHp1351a : public TestHp1350a {};
 
+TEST_F(TestHp1351a, blanksAResidentFileWithoutReplayingTheDisplay)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing(GWSTYPE_HP1351A));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1000000));
+    Gpoint line[]{{0.1f, 0.1f}, {0.2f, 0.2f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, gsetvis(1000000, GINVISIBLE));
+
+    EXPECT_EQ("BF1,:", capture().substr(before));
+}
+
 TEST_F(TestHp1351a, isOutputOnly)
 {
     Gwscat category{};
@@ -1080,6 +1096,44 @@ std::vector<Gpoint> frameEndpoints(std::size_t count)
     }
     return points;
 }
+
+class TestHp1351aResidentFile : public TestHp1351aVectors,
+    public testing::WithParamInterface<std::size_t>
+{
+protected:
+    void openFile(Gint id)
+    {
+        Gsegattr attributes{};
+        attributes.seg = id;
+        attributes.vis = GVISIBLE;
+        ASSERT_TRUE(display->beginResidentSegment(attributes));
+    }
+
+};
+
+TEST_P(TestHp1351aResidentFile, respectsAutomaticRefreshPagesAndTheMemoryLimit)
+{
+    ASSERT_NO_FATAL_FAILURE(openFile(63));
+    path(frameEndpoints(GetParam()));
+
+    const bool closed = display->endResidentSegment();
+
+    ASSERT_EQ(GetParam() <= 8192, closed);
+    if (!closed)
+    {
+        EXPECT_TRUE(bytes.empty());
+        return;
+    }
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ(0u, bytes.find("NF63,:PE0,:"));
+    EXPECT_EQ(std::string::npos, bytes.find("FL"));
+    ASSERT_GE(bytes.size(), 3u);
+    EXPECT_EQ("SN:", bytes.substr(bytes.size() - 3));
+}
+
+INSTANTIATE_TEST_SUITE_P(RefreshPages, TestHp1351aResidentFile,
+    testing::Values(2560u, 2561u, 3073u, 8192u, 8193u));
 
 class TestHp1351aMemory : public TestHp1351aVectors,
     public testing::WithParamInterface<std::size_t>
@@ -1459,6 +1513,13 @@ protected:
         display->setColor(3, {1, 1, 1});
     }
 };
+
+TEST_F(TestHp1351aFileSpeed, leavesFileNamesDedicatedToIntensity)
+{
+    const bool usesResidentFiles = display->supportsResidentSegments();
+
+    EXPECT_FALSE(usesResidentFiles);
+}
 
 TEST_F(TestHp1351aFileSpeed, assignsTheDocumentedFileSpeedGroups)
 {
