@@ -96,19 +96,27 @@ std::optional<gks::GdpPath> gks::interpolatingGdp(Gint identifier, Gint count, c
             knots.push_back(point);
         }
     }
-    if (knots.size() < 2)
+    const bool closed = identifier == GGDP_CLOSED_CURVE;
+    if (closed && knots.size() > 1 && knots.front().x == knots.back().x
+        && knots.front().y == knots.back().y)
+    {
+        knots.pop_back();
+    }
+    if (knots.size() < (closed ? 3u : 2u))
     {
         return std::nullopt;
     }
 
     GdpPath path{};
     path.identifier = identifier;
-    for (std::size_t index = 0; index + 1 < knots.size(); ++index)
+    const std::size_t size = knots.size();
+    const std::size_t countSegments = closed ? size : size - 1;
+    for (std::size_t index = 0; index < countSegments; ++index)
     {
         const Gpoint start = knots[index];
-        const Gpoint end = knots[index + 1];
-        const Gpoint before = index == 0 ? start : knots[index - 1];
-        const Gpoint after = index + 2 == knots.size() ? end : knots[index + 2];
+        const Gpoint end = knots[(index + 1) % size];
+        const Gpoint before = !closed && index == 0 ? start : knots[(index + size - 1) % size];
+        const Gpoint after = !closed && index + 2 == size ? end : knots[(index + 2) % size];
         const auto control = [](Gpoint anchor, Gpoint first, Gpoint second) {
             return Gpoint{
                 static_cast<Gfloat>(anchor.x + (static_cast<double>(second.x) - first.x) / 6),

@@ -381,7 +381,8 @@ enum
     GGDP_SECTOR = 3,
     GGDP_CIRCLE = 4,
     GGDP_ELLIPSE = 5,
-    GGDP_OPEN_CURVE = 6
+    GGDP_OPEN_CURVE = 6,
+    GGDP_CLOSED_CURVE = 7
 };
 
 enum
@@ -1047,6 +1048,7 @@ Gint gcircle(const Gpoint *center, const Gpoint *circumference);
 // The two tips define perpendicular world-coordinate semiaxes.
 Gint gellipse(const Gpoint *center, const Gpoint *axisXTip, const Gpoint *axisYTip);
 Gint gopencurve(Gint count, const Gpoint *points);
+Gint gclosedcurve(Gint count, const Gpoint *points);
 Gint gpolyline(Gint numPoints, Gpoint *points);
 Gint gpolymarker(Gint numPoints, Gpoint *points);
 Gint gtext(Gpoint *start, const Gchar *text);

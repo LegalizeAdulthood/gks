@@ -1,5 +1,6 @@
 #include <TestGKSOpen.h>
 
+#include <gks/gdp.h>
 #include <gks/workstation.h>
 #include <error.h>
 
@@ -234,6 +235,48 @@ TEST_F(TestCurveGdp, clipsTheEndOfAnOpenCurve)
 
     ASSERT_EQ(1u, output->paths.size());
     EXPECT_FLOAT_EQ(0.0f, output->paths[0].back().x);
+}
+
+class TestClosedCurveInterior : public TestCurveGdp, public testing::WithParamInterface<Gflinter> {};
+
+TEST_P(TestClosedCurveInterior, closesTheInterpolatedBoundaryWithTheRequestedInterior)
+{
+    const Gpoint points[]{start, top, left};
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GetParam()));
+
+    ASSERT_EQ(GERROR_NONE, gclosedcurve(3, points));
+
+    ASSERT_EQ(1u, output->regions.size());
+    const gks::FillArea &region = output->regions[0];
+    EXPECT_EQ(GetParam(), region.interior);
+    ASSERT_GT(region.points.size(), 3u);
+    EXPECT_FLOAT_EQ(start.x, region.points.back().x);
+    EXPECT_FLOAT_EQ(start.y, region.points.back().y);
+}
+
+INSTANTIATE_TEST_SUITE_P(ClosedCurveInteriors, TestClosedCurveInterior, testing::Values(GHOLLOW, GSOLID));
+
+TEST_F(TestCurveGdp, requiresThreeKnotsToCloseAnInterpolant)
+{
+    const Gpoint points[]{start, top};
+
+    const Gint status = gclosedcurve(2, points);
+
+    EXPECT_EQ(GERROR_INVALID_NUM_POINTS, status);
+}
+
+TEST(ClosedCurveGeometry, matchesTangentsAcrossTheClosingJoin)
+{
+    const Gpoint points[]{{0.75f, 0.5f}, {0.5f, 0.75f}, {0.25f, 0.5f}, {0.5f, 0.25f}};
+
+    const std::optional<gks::GdpPath> path = gks::interpolatingGdp(GGDP_CLOSED_CURVE, 4, points);
+
+    ASSERT_TRUE(path);
+    ASSERT_EQ(4u, path->cubics.size());
+    const std::array<Gpoint, 4> &first = path->cubics.front();
+    const std::array<Gpoint, 4> &last = path->cubics.back();
+    EXPECT_FLOAT_EQ(first[1].x - first[0].x, last[3].x - last[2].x);
+    EXPECT_FLOAT_EQ(first[1].y - first[0].y, last[3].y - last[2].y);
 }
 
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};

@@ -2275,8 +2275,8 @@ Gint gemergencyclosegks(void)
 
 namespace
 {
-constexpr std::array<Gint, 6> supportedGdps{
-    GGDP_ARC, GGDP_CHORD, GGDP_SECTOR, GGDP_CIRCLE, GGDP_ELLIPSE, GGDP_OPEN_CURVE};
+constexpr std::array<Gint, 7> supportedGdps{
+    GGDP_ARC, GGDP_CHORD, GGDP_SECTOR, GGDP_CIRCLE, GGDP_ELLIPSE, GGDP_OPEN_CURVE, GGDP_CLOSED_CURVE};
 
 bool isOpenGdp(Gint id)
 {
@@ -7032,8 +7032,9 @@ static Gint submitGdp(Gint numPoints, const Gpoint *points, Gint gdpId, const Gg
         return reportError(GERROR_NOT_STATE_WSAC_SGOP, function, g_errFile);
     }
     const bool supported = std::find(supportedGdps.begin(), supportedGdps.end(), gdpId) != supportedGdps.end();
-    const Gint expected = gdpId == GGDP_CIRCLE ? 2 : 3;
-    const bool countValid = gdpId == GGDP_OPEN_CURVE ? numPoints >= 2 : numPoints == expected;
+    const Gint expected = gdpId == GGDP_CIRCLE || gdpId == GGDP_OPEN_CURVE ? 2 : 3;
+    const bool interpolation = gdpId == GGDP_OPEN_CURVE || gdpId == GGDP_CLOSED_CURVE;
+    const bool countValid = interpolation ? numPoints >= expected : numPoints == expected;
     if (numPoints < 0 || (supported && !countValid))
     {
         return reportError(GERROR_INVALID_NUM_POINTS, function, g_errFile);
@@ -7057,7 +7058,8 @@ static Gint submitGdp(Gint numPoints, const Gpoint *points, Gint gdpId, const Gg
     {
     case GGDP_CIRCLE: curve = gks::circleGdp(points); break;
     case GGDP_ELLIPSE: curve = gks::ellipseGdp(points); break;
-    case GGDP_OPEN_CURVE: curve = gks::interpolatingGdp(gdpId, numPoints, points); break;
+    case GGDP_OPEN_CURVE:
+    case GGDP_CLOSED_CURVE: curve = gks::interpolatingGdp(gdpId, numPoints, points); break;
     default: curve = gks::circularGdp(gdpId, points); break;
     }
     if (curve)
@@ -7098,6 +7100,11 @@ Gint ggdp(Gint numPoints, Gpoint *points, Gint gdpId, Ggdprec *data)
 Gint gopencurve(Gint count, const Gpoint *points)
 {
     return submitGdp(count, points, GGDP_OPEN_CURVE, nullptr);
+}
+
+Gint gclosedcurve(Gint count, const Gpoint *points)
+{
+    return submitGdp(count, points, GGDP_CLOSED_CURVE, nullptr);
 }
 
 namespace
