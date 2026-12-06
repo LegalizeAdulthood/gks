@@ -293,6 +293,7 @@ struct TekColorProfile
     std::string_view recoveryPrefix = "\x1f\x1f";
     std::string_view preservedPaletteMode{};
     std::string_view backgroundColorCommand{};
+    std::string_view dialogSetup{};
     bool printableAsciiGraphtext = false;
 };
 
@@ -367,6 +368,7 @@ constexpr TekColorProfile makeTek4113Profile(const std::array<Gcobundl, Count> &
     profile.printableAsciiGraphtext = true;
     profile.preservedPaletteMode = "\x1bTM100";
     profile.backgroundColorCommand = "\x1bTB";
+    profile.dialogSetup = "\x1bLI100";
     profile.dialogPlanes = gks::tek4113DialogPlanes;
     profile.graphicsPlanes = installedPlanes - profile.dialogPlanes;
     profile.segmentMemoryBytes = 0;
@@ -1727,6 +1729,7 @@ private:
             appendTekInteger(profile.dialogPlanes, output);
             // Assign the dialog to surface 2 and place it in front of view 1.
             output.append("\x1bLS2\x1bRN42112");
+            output.append(profile.dialogSetup);
         }
     }
 

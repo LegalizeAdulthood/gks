@@ -119,6 +119,15 @@ TEST_P(TestTek4113, reportsThePhysicalRasterSize)
     EXPECT_EQ(480, size.raster.y);
 }
 
+TEST_P(TestTek4113, advertisesInputAndOutput)
+{
+    Gwscat category = GOUTPUT;
+
+    ASSERT_EQ(GERROR_NONE, ginqwscategory(GetParam(), &category));
+
+    EXPECT_EQ(GOUTIN, category);
+}
+
 INSTANTIATE_TEST_SUITE_P(Profiles, TestTek4113,
     testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
 
