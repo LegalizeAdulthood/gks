@@ -330,6 +330,45 @@ TEST_F(TestTek4205ResidentSegments, deletesTheNativeSegmentByItsAllocatedId)
         (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
+TEST_F(TestTek4205ResidentSegments, hidesTheResidentSegmentWithoutResendingVectors)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsetvis(1000000, GINVISIBLE);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bSV;0\x1bKN!"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4205ResidentSegments, showsAnExistingResidentSegmentWithoutRedefiningIt)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    ASSERT_EQ(GERROR_NONE, gsetvis(1000000, GINVISIBLE));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsetvis(1000000, GVISIBLE);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bSV;1\x1bKN!"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4205ResidentSegments, defersVisibilityChangesWhenRegenerationIsSuppressed)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GSUPPRESSED));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsetvis(1000000, GINVISIBLE);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
 class TestTek4205PreservedSegments : public TestTek4205ResidentSegments
 {
 protected:

@@ -4071,15 +4071,17 @@ static bool segmentOnWorkstation(const Segment &segment, Gint wsId)
         != segment.workstations.end();
 }
 
-static bool editResidentPicture(GWSState &state, Gint name, gks::ResidentSegmentEditKind kind)
+static bool editResidentPicture(GWSState &state, const Segment &segment,
+    gks::ResidentSegmentEditKind kind)
 {
     if (state.deferral.irgmode != GALLOWED || !state.residentPictureCurrent
         || workstationNeedsRegeneration(state))
     {
         return false;
     }
-    const std::optional<Gint> id = state.residentSegmentIds.find(name);
-    return id && state.backend->editResidentSegment({kind, *id});
+    const Gsegattr &attributes = segment.attributes;
+    const std::optional<Gint> id = state.residentSegmentIds.find(attributes.seg);
+    return id && state.backend->editResidentSegment({kind, *id, attributes.vis});
 }
 
 static bool removeSegmentEntries(GWSState &state, const Segment &segment)
@@ -4093,7 +4095,7 @@ static bool removeSegmentEntries(GWSState &state, const Segment &segment)
         return false;
     }
     state.primitives.erase(removed, state.primitives.end());
-    if (!editResidentPicture(state, segment.attributes.seg, gks::ResidentSegmentEditKind::Delete))
+    if (!editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Delete))
     {
         state.redrawNeeded = true;
     }
@@ -4227,7 +4229,12 @@ static Gint regenerateAssociatedWorkstations(const Segment &segment, GFunction f
 {
     for (Gint wsId : segment.workstations)
     {
-        findWorkstation(wsId)->redrawNeeded = true;
+        GWSState &state = *findWorkstation(wsId);
+        if (function != GFN_SET_SEGMENT_VISIBILITY
+            || !editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Visibility))
+        {
+            state.redrawNeeded = true;
+        }
     }
     for (Gint wsId : segment.workstations)
     {

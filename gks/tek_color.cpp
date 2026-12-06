@@ -551,14 +551,24 @@ public:
     {
         const std::vector<Gint>::iterator segment =
             std::find(residentSegments.begin(), residentSegments.end(), edit.id);
-        if (edit.kind != gks::ResidentSegmentEditKind::Delete || segment == residentSegments.end())
+        if (segment == residentSegments.end())
         {
             return false;
         }
-        output.append("\x1bSK");
-        appendInteger(edit.id, output);
+        switch (edit.kind)
+        {
+        case gks::ResidentSegmentEditKind::Delete:
+            output.append("\x1bSK");
+            appendInteger(edit.id, output);
+            residentSegments.erase(segment);
+            break;
+        case gks::ResidentSegmentEditKind::Visibility:
+            output.append("\x1bSV");
+            appendInteger(edit.id, output);
+            appendInteger(edit.visibility == GVISIBLE ? 1 : 0, output);
+            break;
+        }
         output.append("\x1bKN!");
-        residentSegments.erase(segment);
         raster.invalidate();
         return true;
     }

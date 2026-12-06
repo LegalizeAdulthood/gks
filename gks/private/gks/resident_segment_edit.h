@@ -4,11 +4,12 @@
 
 namespace gks
 {
-enum class ResidentSegmentEditKind { Delete };
+enum class ResidentSegmentEditKind { Delete, Visibility };
 
 struct ResidentSegmentEdit
 {
     ResidentSegmentEditKind kind;
     Gint id;
+    Gsegvis visibility;
 };
 }
