@@ -652,8 +652,9 @@ TEST_P(TestTekResidentProfile, definesAndRenewsTheSegmentOnThisModel)
     const Gint status = gredrawsegws(wsId);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bKN!"}),
-        (terminal_test::TerminalBytes{readOutput().bytes.substr(after)}));
+    const terminal_test::TerminalBytes expected{
+        GetParam() == GWSTYPE_TEK4112 ? "\x1bKN1" : "\x1bKN!"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(after)}));
 }
 
 TEST_P(TestTekResidentProfile, rebuildsTheSegmentFromTheHostWhenTheClipChanges)
@@ -674,6 +675,24 @@ TEST_P(TestTekResidentProfile, rebuildsTheSegmentFromTheHostWhenTheClipChanges)
 INSTANTIATE_TEST_SUITE_P(Tek4107, TestTekResidentProfile, testing::Values(GWSTYPE_TEK4107));
 
 INSTANTIATE_TEST_SUITE_P(Tek4111, TestTekResidentProfile, testing::Values(GWSTYPE_TEK4111));
+
+INSTANTIATE_TEST_SUITE_P(Tek4112, TestTekResidentProfile, testing::Values(GWSTYPE_TEK4112));
+
+class TestTek4112Resident : public TestTekResidentProfile {};
+
+TEST_P(TestTek4112Resident, deletesByTheAllocatedTerminalIdAndRenewsViewOne)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gdelseg(1000000));
+
+    const terminal_test::TerminalBytes expected{"\x1bSK;\x1bKN1"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4112, TestTek4112Resident, testing::Values(GWSTYPE_TEK4112));
 
 INSTANTIATE_TEST_SUITE_P(Tek4207, TestTekResidentProfile,
     testing::Values(GWSTYPE_TEK4207));

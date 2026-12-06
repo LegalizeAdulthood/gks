@@ -307,6 +307,26 @@ TEST_F(TestTek4112Cells, readsKnownCellsFromAWriteOnlyCapture)
     EXPECT_EQ(3, pixel);
 }
 
+TEST_F(TestTek4112, replaysVectorDefinitionsBeyondTheResidentWireBudget)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(2));
+    std::vector<Gpoint> points(2048, {0.25f, 0.25f});
+    for (std::size_t index = 1; index < points.size(); index += 2)
+    {
+        points[index] = {0.5f, 0.5f};
+    }
+    ASSERT_EQ(GERROR_NONE, gpolyline(static_cast<Gint>(points.size()), points.data()));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string added = readOutput().bytes.substr(offset);
+    EXPECT_GT(added.size(), 8192u);
+    EXPECT_EQ(std::string::npos, added.find("\x1bSO"));
+}
+
 class TestTek4111Vectors : public terminal_test::TestTerminalCapture
 {
 protected:

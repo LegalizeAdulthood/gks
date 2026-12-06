@@ -283,6 +283,7 @@ struct TekColorProfile
     bool markerNeedsOverstrike = false;
     std::string_view panelSetup{};
     bool savePixelRuns = false;
+    Gint renewView = -1;
 };
 
 constexpr TekColorProfile tek4105{
@@ -329,6 +330,9 @@ constexpr TekColorProfile tek4112 = [] {
     profile.markerNeedsOverstrike = true;
     profile.nativeRasterCells = true;
     profile.savePixelRuns = true;
+    // Leave room for compiled definitions and other uses of the base 32 KiB RAM.
+    profile.segmentMemoryBytes = 8 * 1024;
+    profile.renewView = 1;
     profile.graphicTextSetup = "\x1bMQ2\x1bMF0";
     profile.sizedGraphicText = true;
     profile.panelSetup = "\x1bMS013";
@@ -727,7 +731,7 @@ public:
         {
             return false;
         }
-        output.append("\x1bKN!");
+        appendRenewView(output);
         return true;
     }
 
@@ -762,7 +766,7 @@ public:
             }
             break;
         }
-        output.append("\x1bKN!");
+        appendRenewView(output);
         raster.invalidate();
         return true;
     }
@@ -1249,10 +1253,16 @@ private:
         }
         if (output.size() != previousSize)
         {
-            output.append("\x1bKN!");
+            appendRenewView(output);
             raster.invalidate();
         }
         return true;
+    }
+
+    void appendRenewView(std::string &output) const
+    {
+        output.append("\x1bKN");
+        appendTekInteger(profile.renewView, output);
     }
 
     void deleteResidentSegments(std::string &output)
