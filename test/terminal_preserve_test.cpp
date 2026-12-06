@@ -22,7 +22,7 @@ TEST_F(TestTek4111Vectors, configuresOneRasterSizedView)
 {
     const terminal_test::TerminalBytes startup = readOutput();
     const terminal_test::TerminalBytes expected{
-        "\x1b%!0\x1bLV0\x1bRD14\x1bTM111\x1bRC1"
+        "\x1b%!0\x1bLV0\x1bRD14\x1bTM411\x1bRC1"
         "\x1bRV\x20\x60\x60\x20\x40\x33\x6e\x65\x39\x52"
         "\x1bRW\x20\x60\x60\x20\x40\x25\x6f\x1b?\x27\x5f"
         "\x1bMV0\x1bRA100"};
@@ -73,6 +73,140 @@ TEST_F(TestTek4111Vectors, clearsTheActiveViewWithPage)
 
     EXPECT_EQ((terminal_test::TerminalBytes{"\x1b\x0c"}),
         (terminal_test::TerminalBytes{readOutput().bytes.substr(startupLength)}));
+}
+
+TEST_F(TestTek4111Vectors, reportsTheRealizedFourBitColorChannels)
+{
+    Gcobundl requested{0.5f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 15, &requested));
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 15, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(8.0f / 15, realized.red);
+    EXPECT_FLOAT_EQ(4.0f / 15, realized.green);
+    EXPECT_FLOAT_EQ(11.0f / 15, realized.blue);
+}
+
+TEST_F(TestTek4111Vectors, sendsFourBitColorsAsMachineRgb)
+{
+    const std::size_t offset = readOutput().bytes.size();
+    Gcobundl requested{0.5f, 0.25f, 0.75f};
+    const terminal_test::TerminalBytes expected{"\x1bTG14?H8D4K;"};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 15, &requested));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+TEST_F(TestTek4111Vectors, drawsAnUnscaledMarkerWithDrawMarker)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_STAR));
+    Gpoint location{0.25f, 0.25f};
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &location));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const terminal_test::TerminalBytes expected{"\x1bML1\x1bMM3\x1bLH\x21\x60\x70\x21\x50"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+class TestTek4111GraphicText : public TestTek4111Vectors
+{
+protected:
+    Gpoint start{192.0f / 767, 192.0f / 767};
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4111Vectors::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        Gtxfp font{1, GP_STRING};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(9.0f / 767));
+    }
+};
+
+TEST_F(TestTek4111GraphicText, sizesNativeGraphicTextInTerminalSpace)
+{
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&start, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bMQ2\x1bMF0\x1bMN0\x1bMR00\x1bMC791\x1bMT1"
+        "\x1bLF\x21\x60\x70\x21\x50\x1bLT1A"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+TEST_F(TestTek4111GraphicText, reportsTheNativeGraphicTextCellExtent)
+{
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &start, "A", &extent));
+
+    EXPECT_FLOAT_EQ(199.0f / 767, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(201.0f / 767, extent.corner_3.y);
+}
+
+TEST_F(TestTek4111Vectors, drawsASolidTriangleAsAPanel)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Gpoint triangle[]{{0.25f, 0.25f}, {0.5f, 0.25f}, {0.25f, 0.5f}};
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(3, triangle));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string commands = readOutput().bytes.substr(offset);
+    EXPECT_EQ(0u, commands.find("\x1bML1\x1bMP!\x1bLP"));
+    ASSERT_GE(commands.size(), 3u);
+    EXPECT_EQ("\x1bLE", commands.substr(commands.size() - 3));
+}
+
+class TestTek4111Cells : public TestTek4111Vectors
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4111Vectors::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void drawCell()
+    {
+        Grect rectangle{{10.25f / 767, 21.25f / 767}, {12.25f / 767, 19.25f / 767}};
+        Gidim dimensions{1, 1};
+        Gint index = 15;
+        ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, &index));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_F(TestTek4111Cells, fillsIndexedCellsWithTheRasterRectangleCommand)
+{
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawCell());
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bRU1;4\x1bRR\x20\x63\x65\x20\x42\x20\x64\x65\x20\x43?"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+TEST_F(TestTek4111Cells, readsBackATransmittedIndexedCell)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCell());
+    const Gpoint point{11.0f / 767, 20.0f / 767};
+    Gint color = -1;
+
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &point, &color));
+
+    EXPECT_EQ(15, color);
 }
 
 struct ColorProfile

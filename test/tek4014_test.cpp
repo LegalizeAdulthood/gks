@@ -14,11 +14,13 @@
 #include <gks/tek_profile.h>
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
+#include <gks/tek4111.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
 #include <terminal_capture.h>
 
 #include <algorithm>
+#include <array>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -139,6 +141,57 @@ public:
         return {gks::TerminalReadStatus::Data, count};
     }
 };
+
+class TestTek4111PixelTransfer : public testing::Test
+{
+protected:
+    RequestByteStream *terminal = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+
+    void SetUp() override
+    {
+        std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+        terminal = sink.get();
+        workstation = gks::openTek4111WithSink(std::move(sink));
+        ASSERT_NE(nullptr, workstation);
+        terminal->output.clear();
+    }
+};
+
+TEST_F(TestTek4111PixelTransfer, readsFragmentedRowsFromThePixelViewport)
+{
+    terminal->reads = {"\x07\x0f", std::string{"\x01\0~", 3}};
+    std::array<Gint, 6> colors{-1, -1, -1, -1, -1, -1};
+
+    ASSERT_TRUE(workstation->readPixels({10, 21}, {2, 2}, colors.data(), 3));
+
+    EXPECT_EQ((std::array<Gint, 6>{7, 15, -1, 1, 0, -1}), colors);
+}
+
+TEST_F(TestTek4111PixelTransfer, copiesNormalizedPixelsToTheHostPort)
+{
+    terminal->reads = {"\x07~"};
+    Gint color = -1;
+
+    ASSERT_TRUE(workstation->readPixels({10, 21}, {1, 1}, &color, 1));
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bRU1;4\x1bRT110\x1bNT0\x1bNU0"
+        "\x1bRS\x20\x66\x65\x20\x42\x20\x66\x65\x20\x42"
+        "\x1bNE1G>\x1bJC4PX:103H0:\x1bNE0"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_F(TestTek4111PixelTransfer, leavesColorsUnchangedWhenTheTransferIsTruncated)
+{
+    terminal->reads = {"\x07"};
+    Gint color = -1;
+
+    const bool read = workstation->readPixels({10, 21}, {1, 1}, &color, 1);
+
+    ASSERT_FALSE(read);
+    EXPECT_EQ(-1, color);
+}
 
 class RequestTerminalProtocol : public gks::TerminalProtocol
 {

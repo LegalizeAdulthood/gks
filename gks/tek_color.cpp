@@ -230,6 +230,18 @@ ColorCoordinates toTektronixRgb(const Gcobundl &color)
     };
 }
 
+Gint tek4111Channel(Gfloat value)
+{
+    return static_cast<Gint>(std::lround(value * 15));
+}
+
+ColorCoordinates toTek4111MachineRgb(const Gcobundl &color)
+{
+    // Repeat each 4-bit channel across the 8-bit Machine RGB parameter.
+    return {17 * tek4111Channel(color.red), 17 * tek4111Channel(color.green),
+        17 * tek4111Channel(color.blue)};
+}
+
 struct TekColorProfile
 {
     Gint width;
@@ -252,6 +264,8 @@ struct TekColorProfile
     Gpoint normalizedViewport{};
     bool input = true;
     bool escapeCoordinateDel = false;
+    bool sizedGraphicText = false;
+    bool nativeRasterCells = false;
 };
 
 constexpr TekColorProfile tek4105{
@@ -268,7 +282,11 @@ constexpr TekColorProfile tek4111 = [] {
     TekColorProfile profile = tek4107;
     profile.width = gks::tek4111Width;
     profile.height = gks::tek4111Height;
-    profile.setup = "\x1bTM111\x1bRC1";
+    profile.setup = "\x1bTM411\x1bRC1";
+    profile.encodeColor = toTek4111MachineRgb;
+    profile.graphicTextSetup = "\x1bMQ2\x1bMF0";
+    profile.sizedGraphicText = true;
+    profile.nativeRasterCells = true;
     profile.paletteSurface = 1;
     profile.segmentMemoryBytes = 0;
     profile.nativeCurves = false;
@@ -510,6 +528,65 @@ public:
         return raster.read(upperLeft, dimensions, colors, stride);
     }
 
+    bool canReadPixelsFromStream(bool inputActive, bool outputPending) const override
+    {
+        return profile.nativeRasterCells && !preserving && !inputActive && !outputPending;
+    }
+
+    bool readPixelsFromStream(gks::TerminalByteSink &sink, Gipoint upperLeft,
+        Gipoint dimensions, Gint *colors, std::size_t stride) const override
+    {
+        if (!colors || upperLeft.x < 0 || upperLeft.y < 0 || upperLeft.y >= profile.height
+            || dimensions.x <= 0 || dimensions.y <= 0
+            || dimensions.x > profile.width - upperLeft.x || dimensions.y > upperLeft.y + 1
+            || stride < static_cast<std::size_t>(dimensions.x))
+        {
+            return false;
+        }
+        if (raster.read(upperLeft, dimensions, colors, stride))
+        {
+            return true;
+        }
+
+        std::string command;
+        appendPixelOperations(command);
+        if (pixelTransferFraming.select(true))
+        {
+            // Single-pixel steps left to right and top down, with no EOL bytes.
+            command.append("\x1bRT110\x1bNT0");
+        }
+        disableReportBypass(command);
+        const std::array<Gint, 4> bounds{upperLeft.x, upperLeft.y - dimensions.y + 1,
+            upperLeft.x + dimensions.x - 1, upperLeft.y};
+        if (pixelViewport.select(bounds))
+        {
+            command.append("\x1bRS");
+            appendAddress({static_cast<Gfloat>(bounds[0]), static_cast<Gfloat>(bounds[1])}, command);
+            appendAddress({static_cast<Gfloat>(bounds[2]), static_cast<Gfloat>(bounds[3])}, command);
+        }
+
+        // Use '~' as EOF. COPY PX:1 returns one normalized byte per pixel to H0:.
+        command.append("\x1bNE1G>\x1bJC4PX:103H0:");
+        const bool written = gks::writeTerminalBytes(sink, command);
+        completePixelTransferState(written);
+        const std::size_t width = static_cast<std::size_t>(dimensions.x);
+        std::string reply(width * dimensions.y + 1, '\0');
+        const bool received = written && readPixelReply(sink, reply);
+        const bool reset = gks::writeTerminalBytes(sink, "\x1bNE0");
+        if (!received || !reset)
+        {
+            return false;
+        }
+
+        for (Gint row = 0; row < dimensions.y; ++row)
+        {
+            const char *first = reply.data() + row * width;
+            std::transform(first, first + width, colors + row * stride,
+                [](unsigned char pixel) { return static_cast<Gint>(pixel & 0x0f); });
+        }
+        return true;
+    }
+
     void outputCompleted(bool written) override
     {
         residentOutputOffset.reset();
@@ -520,6 +597,8 @@ public:
         markerSymbol.outputCompleted(written);
         panelPattern.outputCompleted(written);
         curveSmoothness.outputCompleted(written);
+        machineRgb.outputCompleted(written);
+        completePixelTransferState(written);
         textState.initialized.outputCompleted(written);
         textState.rotation.outputCompleted(written);
         textState.height.outputCompleted(written);
@@ -773,9 +852,13 @@ public:
             }
             if (textState.height.select(layout->height))
             {
-                output->append("\x1bMC0");
+                const Gint spacing = profile.sizedGraphicText
+                    ? layout->height / profile.graphicGlyphHeight : 0;
+                const Gint width = profile.sizedGraphicText ? layout->pitch - spacing : 0;
+                output->append("\x1bMC");
+                appendInteger(width, *output);
                 appendInteger(layout->height, *output);
-                output->push_back('0');
+                appendInteger(spacing, *output);
             }
             if (textState.color.select(text.colorIndex))
             {
@@ -843,6 +926,12 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
+        if (profile.nativeRasterCells && !activeResidentId)
+        {
+            appendRasterCells(array, transform, output);
+            return;
+        }
+
         const Gfloat scale = gks::workstationScale(transform);
         const Grect &rectangle = array.rectangle;
         if (!(scale > 0) || !std::isfinite(scale)
@@ -904,6 +993,7 @@ public:
             if (preserving)
             {
                 paletteOverrides[index] = true;
+                selectPreservedPaletteMode(output);
             }
             appendPalette(index, 1, output);
         }
@@ -1196,6 +1286,64 @@ private:
         }
     }
 
+    static bool readPixelReply(gks::TerminalByteSink &sink, std::string &reply)
+    {
+        std::size_t offset = 0;
+        while (offset < reply.size())
+        {
+            const std::size_t remaining = reply.size() - offset;
+            const gks::TerminalReadResult read = sink.readSome(reply.data() + offset, remaining);
+            if (read.status != gks::TerminalReadStatus::Data || !read.count || read.count > remaining)
+            {
+                return false;
+            }
+            offset += read.count;
+        }
+        return reply.back() == '~';
+    }
+
+    void appendPixelOperations(std::string &output) const
+    {
+        if (pixelOperations.select(true))
+        {
+            // Surface 1, replace the old pixels, four bits per pixel.
+            output.append("\x1bRU1;4");
+        }
+    }
+
+    void disableReportBypass(std::string &output) const
+    {
+        if (ginBypassDisabled.select(true))
+        {
+            output.append("\x1bNU0");
+        }
+    }
+
+    void completePixelTransferState(bool written) const
+    {
+        pixelOperations.outputCompleted(written);
+        pixelTransferFraming.outputCompleted(written);
+        pixelViewport.outputCompleted(written);
+        ginBypassDisabled.outputCompleted(written);
+    }
+
+    void appendRasterCells(const gks::CellArray &array, const Gtran &transform,
+        std::string &output)
+    {
+        gks::forEachRasterCell(array, transform, {profile.width, profile.height},
+            [&](const gks::CellPixelRect &cell, Gint color)
+            {
+                appendPixelOperations(output);
+                const Gint bottom = profile.height - cell.bottom;
+                const Gint top = profile.height - cell.top;
+                output.append("\x1bRR");
+                appendAddress({static_cast<Gfloat>(cell.left), static_cast<Gfloat>(bottom)}, output);
+                appendAddress({static_cast<Gfloat>(cell.right - 1), static_cast<Gfloat>(top - 1)}, output);
+                appendInteger(color, output);
+                raster.fill(cell.left, bottom, cell.right, top, color);
+            });
+    }
+
     void appendCellPanel(const Grect &cell, Gint colorIndex, const Glimit &bounds,
         const Gtran &transform, Gfloat scale, std::string &output)
     {
@@ -1309,7 +1457,15 @@ private:
         }
     }
 
-    void configurePreservedSurface(std::string &output) const
+    void selectPreservedPaletteMode(std::string &output)
+    {
+        if (profile.encodeColor == toTek4111MachineRgb && machineRgb.select(true))
+        {
+            output.append("\x1bTM400");
+        }
+    }
+
+    void configurePreservedSurface(std::string &output)
     {
         // SELECT CODE enters TEK syntax without redefining the active view or surface.
         output.append("\x1b%!0");
@@ -1317,6 +1473,7 @@ private:
         {
             if (paletteOverrides[index])
             {
+                selectPreservedPaletteMode(output);
                 appendPalette(index, 1, output);
             }
         }
@@ -1390,6 +1547,11 @@ private:
     gks::TerminalAttribute<Gint> markerSymbol;
     gks::TerminalAttribute<Gint> panelPattern;
     gks::TerminalAttribute<bool> curveSmoothness;
+    gks::TerminalAttribute<bool> machineRgb;
+    mutable gks::TerminalAttribute<bool> pixelOperations;
+    mutable gks::TerminalAttribute<bool> pixelTransferFraming;
+    mutable gks::TerminalAttribute<std::array<Gint, 4>> pixelViewport;
+    mutable gks::TerminalAttribute<bool> ginBypassDisabled;
     struct GraphicTextState
     {
         gks::TerminalAttribute<bool> initialized;
@@ -1427,6 +1589,12 @@ Gcobundl gks::realizeTek4105Color(const Gcobundl &color)
         return static_cast<Gfloat>(lightness - amplitude * fraction);
     };
     return {component(0.0), component(8.0), component(4.0)};
+}
+
+Gcobundl gks::realizeTek4111Color(const Gcobundl &color)
+{
+    return {tek4111Channel(color.red) / 15.0f, tek4111Channel(color.green) / 15.0f,
+        tek4111Channel(color.blue) / 15.0f};
 }
 
 Gcobundl gks::realizeTek4205Color(const Gcobundl &color)
@@ -1493,6 +1661,12 @@ std::unique_ptr<gks::Workstation> gks::openTek4107WithSink(
     std::unique_ptr<TerminalByteSink> sink)
 {
     return openTekColor(std::move(sink), tek4107);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4111WithSink(
+    std::unique_ptr<TerminalByteSink> sink)
+{
+    return openTekColor(std::move(sink), tek4111);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4205(const Gconn *connection)

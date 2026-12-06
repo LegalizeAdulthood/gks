@@ -65,6 +65,11 @@ DEL coordinate bytes. The command reference lists other models for the
 extended coordinate mode switch. A 4111 firmware trace is needed before
 enabling it.
 
+A standard open on a duplex connection reads unknown pixels with the
+normalized pixel viewport transfer to the host port. Captures and
+preserving opens can read pixels known from GKS raster output.
+
+[Tektronix pixel data formats](https://w140.com/tekwiki/images/d/d7/070-5141-01.pdf#page=90)
 [Tektronix coordinate modes](https://w140.com/tekwiki/images/d/d7/070-5141-01.pdf#page=240)
 
 [Tektronix 4110/4120 command reference, 070-5141-01](https://w140.com/tekwiki/images/d/d7/070-5141-01.pdf#page=177)
