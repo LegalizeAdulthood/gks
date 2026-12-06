@@ -673,6 +673,85 @@ INSTANTIATE_TEST_SUITE_P(Tek4237, TestTekGdp, testing::Values(GWSTYPE_TEK4237));
 
 INSTANTIATE_TEST_SUITE_P(Tek4237EightPlane, TestTekGdp, testing::Values(GWSTYPE_TEK4237_8PLANE));
 
+class TestRegisGdp : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestRegisGdp() : TestTerminalCapture(GetParam()) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        if (GetParam() != GWSTYPE_VT330 && GetParam() != GWSTYPE_VT340)
+        {
+            // Earlier devices address two scan lines per GKS raster row.
+            Glimit window{0, 1, 0, 1};
+            Glimit viewport{0, 1, 0.25f, 0.75f};
+            ASSERT_EQ(GERROR_NONE, gsetwindow(1, &window));
+            ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+            ASSERT_EQ(GERROR_NONE, gselntran(1));
+        }
+    }
+
+    const Gpoint start{0.75f, 0.5f};
+    const Gpoint top{0.5f, 0.75f};
+    const Gpoint left{0.25f, 0.5f};
+    const Gpoint bottom{0.5f, 0.25f};
+    const Gpoint center{0.5f, 0.5f};
+};
+
+TEST_P(TestRegisGdp, encodesTheClockwiseArcAboutItsCenter)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, garc(&start, &bottom, &left));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, output.find("C(A-180C)["));
+}
+
+TEST_P(TestRegisGdp, addsTheOpenInterpolationEndpointPositions)
+{
+    const Gpoint knots[]{start, top, left, bottom};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gopencurve(4, knots));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, output.find("C(S)[]["));
+    EXPECT_NE(std::string::npos, output.find("[](E)"));
+}
+
+TEST_P(TestRegisGdp, closesTheNativeInterpolant)
+{
+    const Gpoint knots[]{start, top, left, bottom};
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gclosedcurve(4, knots));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, output.find("C(B)["));
+    EXPECT_NE(std::string::npos, output.find("(E)"));
+}
+
+TEST_P(TestRegisGdp, retainsTheSharedRendererForAnEllipse)
+{
+    const Gpoint firstAxis{0.75f, 0.5f};
+    const Gpoint secondAxis{0.5f, 0.625f};
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gellipse(&center, &firstAxis, &secondAxis));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("C["));
+    EXPECT_NE(std::string::npos, output.find("V["));
+}
+
+INSTANTIATE_TEST_SUITE_P(Vt125, TestRegisGdp, testing::Values(GWSTYPE_VT125));
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)

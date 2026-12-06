@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/gdp.h>
 #include <gks/marker.h>
 #include <gks/regis.h>
 #include <gks/polyline.h>
@@ -8,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <charconv>
+#include <limits>
 
 namespace
 {
@@ -63,10 +65,17 @@ struct RegisProfile
     bool fixedColors = false;
     Gint colorGroupWidth = 1;
     bool nativePointAndCircleMarkers = false;
+    bool nativeCurves = false;
+    bool curvedFills = false;
+    bool arcFills = false;
 };
 
-constexpr RegisProfile vt125{gks::vt125Width, gks::vt125Height,
-    gks::vt125Intensity, {0, 25, 50, 75}, false, InteractiveReport::None};
+constexpr RegisProfile vt125 = [] {
+    RegisProfile profile{gks::vt125Width, gks::vt125Height,
+        gks::vt125Intensity, {0, 25, 50, 75}, false, InteractiveReport::None};
+    profile.nativeCurves = true;
+    return profile;
+}();
 constexpr RegisProfile vt240{gks::vt240Width, gks::vt240Height,
     vt240Intensity, {0, 33, 67, 100}, true, InteractiveReport::KeyPrefixed};
 
@@ -97,6 +106,7 @@ constexpr RegisProfile vt340 = [] {
 
 constexpr RegisProfile gigi = [] {
     RegisProfile profile = vt125;
+    profile.nativeCurves = false;
     profile.width = gks::gigiWidth;
     profile.height = gks::gigiHeight;
     profile.intensity = gigiIntensity;
@@ -371,6 +381,25 @@ public:
             }
         }
         output.append(leaveRegis);
+    }
+
+    bool nativeGdpStroke(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::GdpStroke &stroke, const Glimit *clip, std::string &output) override
+    {
+        return stroke.width <= 1 && appendGdp(curve, transform, clip, stroke, false, output);
+    }
+
+    bool nativeGdpFill(const gks::GdpPath &curve, const Gtran &transform, const gks::FillArea &area,
+        std::string &output) override
+    {
+        const bool circularArcFill = curve.identifier == GGDP_CHORD || curve.identifier == GGDP_SECTOR;
+        if (area.interior != GHOLLOW && (area.interior != GSOLID || !profile.curvedFills
+                || (circularArcFill && !profile.arcFills)))
+        {
+            return false;
+        }
+        return appendGdp(curve, transform, area.clip ? &*area.clip : nullptr,
+            {GLN_SOLID, area.colorIndex, 1}, area.interior == GSOLID, output);
     }
 
     bool drawMarker(const Gpoint &point, Gint type, Gint colorIndex,
@@ -673,6 +702,96 @@ private:
             requestInteractivePosition(output);
         }
         return InputEvent{InputEventKind::Position, cursor};
+    }
+
+    std::optional<Gint> gdpDegrees(const gks::GdpPath &curve) const
+    {
+        if (curve.identifier == GGDP_ELLIPSE)
+        {
+            return std::nullopt;
+        }
+        const std::optional<gks::AxisAlignedGdp> ellipse = gks::axisAlignedGdp(curve);
+        if (!ellipse || std::abs(ellipse->radiusX - ellipse->radiusY * profile.scanLinePitch)
+                > 8 * std::numeric_limits<Gfloat>::epsilon() * ellipse->radiusX)
+        {
+            return std::nullopt;
+        }
+        constexpr double degreesPerRadian = 57.2957795130823208768;
+        const double angle = ellipse->sweep * degreesPerRadian;
+        const Gint degrees = static_cast<Gint>(std::lround(angle));
+        if (degrees == 0 || (profile.scanLinePitch > 1 && degrees % 10 != 0)
+            || std::abs(angle - degrees) > 0.01)
+        {
+            return std::nullopt;
+        }
+        return degrees;
+    }
+
+    bool appendGdp(const gks::GdpPath &curve, const Gtran &transform, const Glimit *clip,
+        const gks::GdpStroke &stroke, bool filled, std::string &output)
+    {
+        if (!profile.nativeCurves || !gks::gdpBoundsWithin(curve, transform.w)
+            || (clip && !gks::gdpBoundsWithin(curve, *clip)))
+        {
+            return false;
+        }
+        const bool cubic = !curve.cubics.empty();
+        const std::optional<Gint> degrees = cubic ? std::nullopt : gdpDegrees(curve);
+        if (!cubic && !degrees)
+        {
+            return false;
+        }
+        const bool closed = curve.identifier == GGDP_CLOSED_CURVE;
+        if (closed && curve.cubics.size() < 4)
+        {
+            return false;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        const auto pixel = [&](Gpoint point) { return gks::mapWorkstationPoint(point, transform, scale); };
+        const bool circle = curve.identifier == GGDP_CIRCLE;
+        const Gpoint start = cubic ? curve.cubics.front()[0] : circle ? curve.center : curve.start;
+        raster.invalidate();
+        beginVector(pixel(start), stroke.type, stroke.color, output);
+        if (filled)
+        {
+            output.append("F(");
+        }
+        if (cubic)
+        {
+            output.append(closed ? "C(B)" : "C(S)[]");
+            const std::size_t count = curve.cubics.size() - (closed ? 1 : 0);
+            for (std::size_t index = 0; index < count; ++index)
+            {
+                appendPosition(pixel(curve.cubics[index][3]), output);
+            }
+            output.append(closed ? "(E)" : "[](E)");
+        }
+        else if (circle)
+        {
+            output += 'C';
+            appendPosition(pixel(curve.start), output);
+        }
+        else
+        {
+            output.append("C(A" + std::to_string(*degrees) + "C)");
+            appendPosition(pixel(curve.center), output);
+            if (curve.identifier == GGDP_SECTOR || curve.identifier == GGDP_CHORD)
+            {
+                output += 'V';
+                if (curve.identifier == GGDP_SECTOR)
+                {
+                    appendPosition(pixel(curve.center), output);
+                }
+                appendPosition(pixel(curve.start), output);
+            }
+        }
+        if (filled)
+        {
+            output += ')';
+        }
+        output.append(leaveRegis);
+        return true;
     }
 
     void selectPattern(Gint lineType, std::string &output) const
