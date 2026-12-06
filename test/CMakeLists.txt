@@ -22,6 +22,7 @@ add_executable(test-gks
     svg_test.cpp
     png_test.cpp
     mx80_test.cpp
+    la34_test.cpp
     wmf_test.cpp
     postscript_test_output.h
     calcomp81_test.cpp
