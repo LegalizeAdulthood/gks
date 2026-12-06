@@ -98,6 +98,8 @@ public:
         [[maybe_unused]] std::string &output) { return false; }
     virtual bool endResidentSegment([[maybe_unused]] std::string &output) { return false; }
     virtual bool redisplayResidentSegments([[maybe_unused]] std::string &output) { return false; }
+    virtual bool editResidentSegment([[maybe_unused]] const ResidentSegmentEdit &edit,
+        [[maybe_unused]] std::string &output) { return false; }
     virtual void outputCompleted([[maybe_unused]] bool written) {}
     virtual void open(std::string &output) = 0;
     virtual bool openPreserving([[maybe_unused]] std::string &output) { return false; }

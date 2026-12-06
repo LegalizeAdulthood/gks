@@ -28,6 +28,7 @@
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 #include <gks/workstation.h>
+#include <gks/resident_segment_edit.h>
 #include <gks/tek4014.h>
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
@@ -1209,6 +1210,16 @@ public:
     }
 
     Gint at(Gint name) const { return ids.at(name); }
+
+    std::optional<Gint> find(Gint name) const
+    {
+        const std::map<Gint, Gint>::const_iterator entry = ids.find(name);
+        if (entry == ids.end())
+        {
+            return std::nullopt;
+        }
+        return entry->second;
+    }
 
     void rename(Gint oldName, Gint newName)
     {
@@ -4060,6 +4071,17 @@ static bool segmentOnWorkstation(const Segment &segment, Gint wsId)
         != segment.workstations.end();
 }
 
+static bool editResidentPicture(GWSState &state, Gint name, gks::ResidentSegmentEditKind kind)
+{
+    if (state.deferral.irgmode != GALLOWED || !state.residentPictureCurrent
+        || workstationNeedsRegeneration(state))
+    {
+        return false;
+    }
+    const std::optional<Gint> id = state.residentSegmentIds.find(name);
+    return id && state.backend->editResidentSegment({kind, *id});
+}
+
 static bool removeSegmentEntries(GWSState &state, const Segment &segment)
 {
     const std::vector<PictureEntry>::iterator removed = std::remove_if(
@@ -4071,8 +4093,11 @@ static bool removeSegmentEntries(GWSState &state, const Segment &segment)
         return false;
     }
     state.primitives.erase(removed, state.primitives.end());
+    if (!editResidentPicture(state, segment.attributes.seg, gks::ResidentSegmentEditKind::Delete))
+    {
+        state.redrawNeeded = true;
+    }
     state.residentSegmentIds.release(segment.attributes.seg);
-    state.redrawNeeded = true;
     return true;
 }
 
@@ -4126,22 +4151,26 @@ Gint gdelseg(Gint name)
 
     recordSegment(*segment, gks::MetafileItem::DeleteSegment, name);
     g_segments.erase(name);
-    for (Gint wsId : segment->workstations)
-    {
-        removeSegmentEntries(*findWorkstation(wsId), *segment);
-    }
+    std::vector<GWSState *> updates;
     for (Gint wsId : segment->workstations)
     {
         GWSState &state = *findWorkstation(wsId);
-        if (state.redrawNeeded && state.deferral.irgmode == GALLOWED)
+        const bool removed = removeSegmentEntries(state, *segment);
+        if ((removed || state.redrawNeeded) && state.deferral.irgmode == GALLOWED)
         {
-            if (const Gint error = updateWorkstation(state, true, function))
-            {
-                return error;
-            }
+            updates.push_back(&state);
         }
     }
-    return GERROR_NONE;
+    Gint result = GERROR_NONE;
+    for (GWSState *state : updates)
+    {
+        const Gint error = updateWorkstation(*state, true, function);
+        if (result == GERROR_NONE)
+        {
+            result = error;
+        }
+    }
+    return result;
 }
 
 Gint gdelsegws(Gint wsId, Gint name)

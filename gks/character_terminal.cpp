@@ -606,6 +606,11 @@ public:
         return !inputActive && !needsRecovery && protocol->redisplayResidentSegments(pending);
     }
 
+    bool editResidentSegment(const gks::ResidentSegmentEdit &edit) override
+    {
+        return !inputActive && !needsRecovery && protocol->editResidentSegment(edit, pending);
+    }
+
     void setViewport(const Glimit &viewport) override { protocol->setViewport(viewport); }
 
     bool clear(Gclrflag flag) override

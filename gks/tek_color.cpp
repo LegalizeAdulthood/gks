@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/resident_segment_edit.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
 #include <gks/tek4105.h>
@@ -524,8 +525,8 @@ public:
         // Set a distinct priority in the same order as the host replay.
         output.append("\x1bSS");
         appendInteger(activeResidentId, output);
-        appendInteger(residentSegmentCount, output);
-        ++residentSegmentCount;
+        appendInteger(static_cast<Gint>(residentSegments.size()), output);
+        residentSegments.push_back(activeResidentId);
         activeResidentId = 0;
         constexpr std::size_t standardSegmentMemory = 128 * 1024;
         if (output.size() - *residentOutputOffset <= standardSegmentMemory)
@@ -538,11 +539,27 @@ public:
 
     bool redisplayResidentSegments(std::string &output) override
     {
-        if (residentSegmentCount == 0)
+        if (residentSegments.empty())
         {
             return false;
         }
         output.append("\x1bKN!");
+        return true;
+    }
+
+    bool editResidentSegment(const gks::ResidentSegmentEdit &edit, std::string &output) override
+    {
+        const std::vector<Gint>::iterator segment =
+            std::find(residentSegments.begin(), residentSegments.end(), edit.id);
+        if (edit.kind != gks::ResidentSegmentEditKind::Delete || segment == residentSegments.end())
+        {
+            return false;
+        }
+        output.append("\x1bSK");
+        appendInteger(edit.id, output);
+        output.append("\x1bKN!");
+        residentSegments.erase(segment);
+        raster.invalidate();
         return true;
     }
 
@@ -775,7 +792,7 @@ public:
 
     void clear(std::string &output) override
     {
-        if (residentSegmentCount != 0 || activeResidentId != 0)
+        if (!residentSegments.empty() || activeResidentId != 0)
         {
             deleteResidentSegments(output);
         }
@@ -880,7 +897,7 @@ private:
     void deleteResidentSegments(std::string &output)
     {
         output.append("\x1bSK!");
-        residentSegmentCount = 0;
+        residentSegments.clear();
         activeResidentId = 0;
         residentOutputOffset.reset();
     }
@@ -1054,7 +1071,7 @@ private:
     std::vector<bool> paletteOverrides;
     bool preserving = false;
     bool residentMemoryOwned = false;
-    Gint residentSegmentCount = 0;
+    std::vector<Gint> residentSegments;
     Gint activeResidentId = 0;
     std::optional<std::size_t> residentOutputOffset;
     mutable gks::TerminalRasterShadow raster;

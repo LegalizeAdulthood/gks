@@ -304,6 +304,32 @@ TEST_F(TestTek4205ResidentSegments, renewsAnUnchangedPictureWithoutSendingItsVec
         (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
+TEST_F(TestTek4205ResidentSegments, retainsTheNativeIdWhenTheGksSegmentIsRenamed)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, grenameseg(1000000, 2000000));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gredrawsegws(wsId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bKN!"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4205ResidentSegments, deletesTheNativeSegmentByItsAllocatedId)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gdelseg(1000000);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bSK;\x1bKN!"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
 class TestTek4205PreservedSegments : public TestTek4205ResidentSegments
 {
 protected:

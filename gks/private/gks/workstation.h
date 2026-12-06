@@ -72,6 +72,7 @@ struct CellArray
 };
 
 class RequestInput;
+struct ResidentSegmentEdit;
 
 enum class ColorRead { Unavailable, Complete, Failed };
 
@@ -139,6 +140,7 @@ public:
     virtual bool beginResidentSegment([[maybe_unused]] const Gsegattr &attributes) { return false; }
     virtual bool endResidentSegment() { return false; }
     virtual bool redisplayResidentSegments() { return false; }
+    virtual bool editResidentSegment([[maybe_unused]] const ResidentSegmentEdit &edit) { return false; }
     virtual void setViewport([[maybe_unused]] const Glimit &viewport) {}
     virtual bool clear(Gclrflag flag) { return true; }
     virtual bool clearForRegeneration() { return clear(GALWAYS); }
