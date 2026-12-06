@@ -332,7 +332,7 @@ constexpr TekColorProfile withoutNativeCurves(TekColorProfile profile)
 }
 
 constexpr TekColorProfile tek4225 = [] {
-    TekColorProfile profile = withoutNativeCurves(tek4224);
+    TekColorProfile profile = tek4224;
     profile.width = gks::tek4225Width;
     profile.height = gks::tek4225Height;
     profile.initialPalette = gks::tek4225Colors.data();
