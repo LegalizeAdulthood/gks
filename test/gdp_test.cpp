@@ -1,6 +1,8 @@
 #include <TestGKSOpen.h>
 
 #include <gks/gdp.h>
+#include <gks/request_input.h>
+#include <gks/metafile.h>
 #include <gks/workstation.h>
 #include <error.h>
 
@@ -23,6 +25,26 @@ public:
         regions.push_back(area);
     }
 
+    bool drawGdp(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::GdpStroke &stroke, const Glimit *clip) override
+    {
+        if (!acceptCurves)
+        {
+            return false;
+        }
+        curves.push_back(curve);
+        return true;
+    }
+
+    bool writeMetafileItem(Gint type, std::string_view payload) override
+    {
+        items.push_back({static_cast<gks::MetafileItem>(type), std::string(payload)});
+        return true;
+    }
+
+    std::vector<gks::MetafileItemData> items;
+    bool acceptCurves = false;
+    std::vector<gks::GdpPath> curves;
     std::vector<std::vector<Gpoint>> paths;
     std::vector<gks::FillArea> regions;
 };
@@ -277,6 +299,148 @@ TEST(ClosedCurveGeometry, matchesTangentsAcrossTheClosingJoin)
     const std::array<Gpoint, 4> &last = path->cubics.back();
     EXPECT_FLOAT_EQ(first[1].x - first[0].x, last[3].x - last[2].x);
     EXPECT_FLOAT_EQ(first[1].y - first[0].y, last[3].y - last[2].y);
+}
+
+class TestCurveRetention : public TestCurveGdp
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestCurveGdp::SetUp());
+        output->acceptCurves = true;
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(ws, &viewport));
+        ASSERT_EQ(GERROR_NONE, gopenws(wiss, nullptr, GWSTYPE_WISS));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wiss));
+        ASSERT_EQ(GERROR_NONE, gcreateseg(segment));
+        ASSERT_EQ(GERROR_NONE, gsetpickid(43));
+        ASSERT_EQ(GERROR_NONE, garc(&start, &top, &left));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+        ASSERT_EQ(GERROR_NONE, gsetdet(segment, GDETECTABLE));
+        output->curves.clear();
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GSGOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gcloseseg());
+        }
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wiss));
+            EXPECT_EQ(GERROR_NONE, gclosews(wiss));
+        }
+        TestCurveGdp::TearDown();
+    }
+
+    static constexpr Gint wiss = 18;
+    static constexpr Gint segment = 8;
+};
+
+TEST_F(TestCurveRetention, redrawsTheOriginalConicWithTheCurrentSegmentTransform)
+{
+    const Gfloat matrix[2][3]{{0.5f, 0, 0.125f}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(segment, matrix));
+    output->curves.clear();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(ws));
+
+    ASSERT_EQ(1u, output->curves.size());
+    EXPECT_FLOAT_EQ(0.125f, output->curves[0].axisX.x);
+    EXPECT_FLOAT_EQ(0.375f, output->curves[0].center.x);
+}
+
+TEST_F(TestCurveRetention, copiesTheConicFromWissToTheNativeRenderer)
+{
+    const Gfloat matrix[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(segment, matrix));
+    output->curves.clear();
+
+    ASSERT_EQ(GERROR_NONE, gcopysegws(ws, segment));
+
+    ASSERT_EQ(1u, output->curves.size());
+    EXPECT_FLOAT_EQ(0.625f, output->curves[0].center.x);
+}
+
+TEST_F(TestCurveRetention, insertsTheConicWithTheRequestedTransform)
+{
+    const Gfloat matrix[2][3]{{1, 0, 0}, {0, 0.5f, 0}};
+
+    ASSERT_EQ(GERROR_NONE, ginsertseg(segment, matrix));
+
+    ASSERT_EQ(1u, output->curves.size());
+    EXPECT_FLOAT_EQ(0.125f, output->curves[0].axisY.y);
+}
+
+TEST_F(TestCurveRetention, picksTheTransformedArcWithItsOriginalIdentifier)
+{
+    const Gfloat matrix[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(segment, matrix));
+
+    const std::optional<Gpick> picked = gks::pickInputGeometry(ws, {62.5f, 75.0f});
+
+    ASSERT_TRUE(picked);
+    EXPECT_EQ(segment, picked->segment);
+    EXPECT_EQ(43, picked->identifier);
+}
+
+class TestCurveMetafile : public TestCurveGdp
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestCurveGdp::SetUp());
+        gks::setWorkstationFactoryForTest([this](const Gconn *connection)
+        {
+            std::unique_ptr<CurveRecorder> recorder = std::make_unique<CurveRecorder>();
+            archive = recorder.get();
+            return recorder;
+        });
+        const Gint status = gopenws(metafile, "gdp archive", GWSTYPE_GKSM_OUTPUT);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        opened = true;
+        ASSERT_EQ(GERROR_NONE, gactivatews(metafile));
+        active = true;
+    }
+
+    void TearDown() override
+    {
+        if (active)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(metafile));
+        }
+        if (opened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(metafile));
+        }
+        TestCurveGdp::TearDown();
+    }
+
+    static constexpr Gint metafile = 19;
+    CurveRecorder *archive = nullptr;
+    bool opened = false;
+    bool active = false;
+};
+
+TEST_F(TestCurveMetafile, replaysTheArcUsingAnExistingPolylineRecord)
+{
+    ASSERT_EQ(GERROR_NONE, garc(&start, &top, &left));
+    const auto record = std::find_if(archive->items.begin(), archive->items.end(),
+        [](const gks::MetafileItemData &item) { return item.type == gks::MetafileItem::Polyline; });
+    ASSERT_NE(archive->items.end(), record);
+    const gks::MetafileItemData item = *record;
+    const Ggksmit info{static_cast<Gint>(item.type), static_cast<Gint>(item.payload.size())};
+    output->paths.clear();
+
+    ASSERT_EQ(GERROR_NONE, ginterpret(&info, item.payload.data()));
+
+    ASSERT_EQ(1u, output->paths.size());
+    const std::vector<Gpoint> &path = output->paths[0];
+    EXPECT_TRUE(std::any_of(path.begin(), path.end(), [this](Gpoint point) {
+        return point.x == top.x && point.y == top.y;
+    }));
 }
 
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};

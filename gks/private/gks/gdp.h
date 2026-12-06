@@ -8,6 +8,13 @@
 
 namespace gks
 {
+struct GdpStroke
+{
+    Gint type;
+    Gint color;
+    Gfloat width;
+};
+
 struct GdpPath
 {
     Gint identifier;

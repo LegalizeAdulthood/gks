@@ -3703,6 +3703,11 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolyline &line,
         {
             return;
         }
+        if (backend.drawGdp(*line.curve, transform, {line.lineType, line.colorIndex, width},
+                line.clip ? &*line.clip : nullptr))
+        {
+            return;
+        }
         const std::vector<Gpoint> points = gks::flattenGdp(*line.curve, scale);
         const Glimit &bounds = line.clip ? *line.clip : transform.w;
         gks::forEachClippedPolyline(points, bounds, [&](const std::vector<Gpoint> &path) {
@@ -3779,6 +3784,10 @@ void drawPrimitive(gks::Workstation &backend, const gks::FillArea &area, const G
     {
         const Gfloat scale = gks::workstationScale(transform);
         if (!(scale > 0) || !std::isfinite(scale) || !gks::finiteGdp(*area.curve))
+        {
+            return;
+        }
+        if (backend.fillGdp(*area.curve, transform, area))
         {
             return;
         }
@@ -6704,7 +6713,7 @@ bool residentPolylineFits(const GWSState &state, const PictureEntry &entry,
     const PrimitiveTransform &basis, const Glimit &window)
 {
     const RetainedPolyline *line = std::get_if<RetainedPolyline>(&entry.primitive);
-    if (!line)
+    if (!line || line->curve)
     {
         return false;
     }
@@ -8631,7 +8640,19 @@ struct PickMeasure
 bool hitsPrimitive(RetainedPolyline &line, const Gfloat matrix[2][3],
     const PickMeasure &measure, const Glimit &clip)
 {
-    transformSegmentPoints(line.points, matrix);
+    if (line.curve)
+    {
+        const std::shared_ptr<const gks::GdpPath> curve = transformGdp(*line.curve, matrix);
+        if (!gks::finiteGdp(*curve))
+        {
+            return false;
+        }
+        line.points = gks::flattenGdp(*curve, measure.scale);
+    }
+    else
+    {
+        transformSegmentPoints(line.points, matrix);
+    }
     bool hit = false;
     gks::forEachClippedPolyline(line.points, clip, [&](const std::vector<Gpoint> &path) {
         for (size_t index = 1; index < path.size() && !hit; ++index)
@@ -8682,7 +8703,19 @@ bool hitsPrimitive(RetainedPolymarker &markers, const Gfloat matrix[2][3],
 bool hitsPrimitive(gks::FillArea &area, const Gfloat matrix[2][3],
     const PickMeasure &measure, [[maybe_unused]] const Glimit &clip)
 {
-    transformSegmentPoints(area.points, matrix);
+    if (area.curve)
+    {
+        const std::shared_ptr<const gks::GdpPath> curve = transformGdp(*area.curve, matrix);
+        if (!gks::finiteGdp(*curve))
+        {
+            return false;
+        }
+        area.points = gks::flattenGdp(*curve, measure.scale);
+    }
+    else
+    {
+        transformSegmentPoints(area.points, matrix);
+    }
     return pickPolygon(area.points, measure.point, measure.aperture, area.interior != GHOLLOW);
 }
 

@@ -29,6 +29,7 @@ struct IndexedPattern
 };
 
 struct GdpPath;
+struct GdpStroke;
 
 struct FillArea
 {
@@ -105,6 +106,14 @@ public:
     virtual std::size_t drawDotBatch([[maybe_unused]] const Gpoint *centers,
         [[maybe_unused]] std::size_t count, [[maybe_unused]] const Gtran &transform,
         [[maybe_unused]] const Glimit *clip, [[maybe_unused]] Gint colorIndex) { return 0; }
+    virtual bool drawGdp([[maybe_unused]] const GdpPath &curve,
+        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] const GdpStroke &stroke,
+        [[maybe_unused]] const Glimit *clip) { return false; }
+    virtual bool fillGdp([[maybe_unused]] const GdpPath &curve,
+        [[maybe_unused]] const Gtran &transform, [[maybe_unused]] const FillArea &area)
+    {
+        return false;
+    }
     virtual void fillArea([[maybe_unused]] const FillArea &area,
         [[maybe_unused]] const Gtran &transform) {}
     virtual void cellArray([[maybe_unused]] const CellArray &array,
