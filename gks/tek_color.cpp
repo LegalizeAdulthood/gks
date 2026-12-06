@@ -15,6 +15,7 @@
 #include <gks/tek_parameters.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <map>
 #include <optional>
@@ -282,6 +283,7 @@ struct TekColorProfile
     bool input = true;
     bool markerNeedsOverstrike = false;
     std::string_view panelSetup{};
+    bool savePixelRuns = false;
 };
 
 constexpr TekColorProfile tek4105{
@@ -326,6 +328,8 @@ constexpr TekColorProfile tek4112 = [] {
     profile.input = false;
     profile.dashedLineStyle = 4;
     profile.markerNeedsOverstrike = true;
+    profile.nativeRasterCells = true;
+    profile.savePixelRuns = true;
     profile.graphicTextSetup = "\x1bMQ2\x1bMF0";
     profile.sizedGraphicText = true;
     profile.panelSetup = "\x1bMS013";
@@ -587,8 +591,12 @@ public:
         appendPixelOperations(command);
         if (pixelTransferFraming.select(true))
         {
-            // Single-pixel steps left to right and top down, with no EOL bytes.
-            command.append("\x1bRT110\x1bNT0");
+            // Original SAVE walks pixel rows by definition. COPY uses writing factors.
+            if (!profile.savePixelRuns)
+            {
+                command.append("\x1bRT110");
+            }
+            command.append("\x1bNT0");
         }
         disableReportBypass(command);
         const std::array<Gint, 4> bounds{upperLeft.x, upperLeft.y - dimensions.y + 1,
@@ -600,19 +608,24 @@ public:
             appendAddress({static_cast<Gfloat>(bounds[2]), static_cast<Gfloat>(bounds[3])}, command);
         }
 
-        // Use '~' as EOF. COPY PX:1 returns one normalized byte per pixel to H0:.
-        command.append("\x1bNE1G>\x1bJC4PX:103H0:");
+        appendPixelReadCommand(command);
         const bool written = gks::writeTerminalBytes(sink, command);
         completePixelTransferState(written);
         const std::size_t width = static_cast<std::size_t>(dimensions.x);
-        std::string reply(width * dimensions.y + 1, '\0');
-        const bool received = written && readPixelReply(sink, reply);
+        const std::size_t area = width * dimensions.y;
+        std::string reply;
+        const bool received = written && (profile.savePixelRuns
+            ? readSavedPixelRuns(sink, area, reply) : readPixelReply(sink, area, reply));
         const bool reset = gks::writeTerminalBytes(sink, "\x1bNE0");
         if (!received || !reset)
         {
             return false;
         }
 
+        if (profile.savePixelRuns)
+        {
+            return decodeSavedPixelRuns(reply, dimensions, colors, stride);
+        }
         for (Gint row = 0; row < dimensions.y; ++row)
         {
             const char *first = reply.data() + row * width;
@@ -1348,8 +1361,104 @@ private:
         }
     }
 
-    static bool readPixelReply(gks::TerminalByteSink &sink, std::string &reply)
+    void appendPixelReadCommand(std::string &output) const
     {
+        if (profile.savePixelRuns)
+        {
+            // The original 4112 saves its pixel viewport as one or more RL commands.
+            output.append("\x1bNE1A>\x1bJV");
+            gks::appendTekString("RUN", output);
+            appendTekInteger(-1, output);
+            gks::appendTekString({}, output);
+            gks::appendTekString("H0:", output);
+        }
+        else
+        {
+            // COPY PX:1 returns one normalized byte per pixel to H0:.
+            output.append("\x1bNE1G>\x1bJC4PX:103H0:");
+        }
+    }
+
+    static bool readSavedPixelRuns(gks::TerminalByteSink &sink, std::size_t pixels,
+        std::string &reply)
+    {
+        // Allow one full int+ and RL header per pixel, plus framing.
+        const std::size_t limit = pixels * 8 + 16;
+        std::array<char, 256> chunk{};
+        constexpr std::chrono::seconds idleLimit{2};
+        std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + idleLimit;
+        while (reply.size() < limit && std::chrono::steady_clock::now() < deadline)
+        {
+            const gks::TerminalReadResult read = sink.readSome(chunk.data(), chunk.size());
+            if (read.status == gks::TerminalReadStatus::Timeout)
+            {
+                continue;
+            }
+            if (read.status != gks::TerminalReadStatus::Data || !read.count || read.count > chunk.size())
+            {
+                return false;
+            }
+            deadline = std::chrono::steady_clock::now() + idleLimit;
+            const std::string_view received(chunk.data(), read.count);
+            const std::size_t eof = received.find('\x1e');
+            reply.append(received.substr(0, eof));
+            if (eof != std::string_view::npos)
+            {
+                return reply.size() <= limit;
+            }
+        }
+        return false;
+    }
+
+    bool decodeSavedPixelRuns(std::string_view reply, Gipoint dimensions,
+        Gint *colors, std::size_t stride) const
+    {
+        const std::size_t width = static_cast<std::size_t>(dimensions.x);
+        std::vector<Gint> pixels(width * dimensions.y);
+        std::size_t offset = 0;
+        const unsigned int mask = (1u << profile.graphicsPlanes) - 1;
+        while (!reply.empty())
+        {
+            if (reply.substr(0, 3) != "\x1bRL")
+            {
+                return false;
+            }
+            reply.remove_prefix(3);
+            const std::optional<unsigned int> runs = gks::takeTekUnsigned(reply);
+            if (!runs || *runs > reply.size())
+            {
+                return false;
+            }
+            for (unsigned int run = 0; run < *runs; ++run)
+            {
+                const std::optional<unsigned int> code = gks::takeTekUnsigned(reply);
+                if (!code)
+                {
+                    return false;
+                }
+                const std::size_t count = *code >> profile.graphicsPlanes;
+                if (count > pixels.size() - offset)
+                {
+                    return false;
+                }
+                std::fill_n(pixels.data() + offset, count, static_cast<Gint>(*code & mask));
+                offset += count;
+            }
+        }
+        if (offset != pixels.size())
+        {
+            return false;
+        }
+        for (Gint row = 0; row < dimensions.y; ++row)
+        {
+            std::copy_n(pixels.data() + row * width, width, colors + row * stride);
+        }
+        return true;
+    }
+
+    static bool readPixelReply(gks::TerminalByteSink &sink, std::size_t pixels, std::string &reply)
+    {
+        reply.resize(pixels + 1);
         std::size_t offset = 0;
         while (offset < reply.size())
         {
@@ -1368,8 +1477,9 @@ private:
     {
         if (pixelOperations.select(true))
         {
-            // Surface 1, replace the old pixels, four bits per pixel.
-            output.append("\x1bRU1;4");
+            // Select surface 1 and replace its pixels.
+            output.append("\x1bRU1;");
+            appendTekInteger(profile.graphicsPlanes ? profile.graphicsPlanes : 4, output);
         }
     }
 
@@ -1786,6 +1896,12 @@ std::unique_ptr<gks::Workstation> gks::openTek4111WithSink(
     std::unique_ptr<TerminalByteSink> sink)
 {
     return openTekColor(std::move(sink), tek4111);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4112WithSink(
+    std::unique_ptr<TerminalByteSink> sink)
+{
+    return openTekColor(std::move(sink), tek4112);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4205(const Gconn *connection)

@@ -265,6 +265,48 @@ TEST_F(TestTek4112Panels, fillsClippedSolidPanelsWithTheSharedFallback)
     EXPECT_NE(std::string::npos, output.find("\x1bLG"));
 }
 
+class TestTek4112Cells : public TestTek4112
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4112::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void drawCell()
+    {
+        Grect rectangle{{10.25f / 479, 21.25f / 479}, {12.25f / 479, 19.25f / 479}};
+        Gidim dimensions{1, 1};
+        Gint index = 3;
+        ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, &index));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_F(TestTek4112Cells, fillsBothInclusiveRasterCornersOnTheGraphicsSurface)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawCell());
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bRU1;2\x1bRR\x20\x63\x65\x20\x42\x20\x64\x65\x20\x43"
+        "3"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4112Cells, readsKnownCellsFromAWriteOnlyCapture)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCell());
+    const Gpoint position{11.0f / 479, 20.0f / 479};
+    Gint pixel = -1;
+
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &position, &pixel));
+
+    EXPECT_EQ(3, pixel);
+}
+
 class TestTek4111Vectors : public terminal_test::TestTerminalCapture
 {
 protected:

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -22,6 +23,31 @@ inline void appendTekInteger(int value, std::string &output)
         }
     }
     output.push_back(static_cast<char>((value < 0 ? 0x20 : 0x30) | (magnitude & 0x0f)));
+}
+
+inline std::optional<unsigned int> takeTekUnsigned(std::string_view &bytes)
+{
+    unsigned int value = 0;
+    for (int group = 0; group < 3 && !bytes.empty(); ++group)
+    {
+        unsigned char byte = bytes.front();
+        bytes.remove_prefix(1);
+        if (byte == '\x1b' && !bytes.empty() && bytes.front() == '?')
+        {
+            bytes.remove_prefix(1);
+            byte = '\x7f';
+        }
+        if (byte >= 0x30 && byte <= 0x3f)
+        {
+            return (value << 4) | (byte & 0x0f);
+        }
+        if (byte < 0x40 || byte > 0x7f)
+        {
+            break;
+        }
+        value = (value << 6) | (byte & 0x3f);
+    }
+    return std::nullopt;
 }
 
 inline void appendTekString(std::string_view value, std::string &output)
