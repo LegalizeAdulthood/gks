@@ -69,6 +69,16 @@ framing, acknowledgments and retransmission and is not enabled.
 [Original 4110 Series Command Reference](https://bitsavers.org/pdf/tektronix/411x/061-2566-03_4110_Series_Command_Reference_Nov1982.pdf)
 [4110 Series Host Programmers Manual](https://bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf)
 
+## Tektronix 4112 workstation
+
+The 4112 uses a 640 by 480 monochrome raster and accepts 12-bit
+terminal addresses. Standard open gives two of the three bit planes to
+graphics and one to a dialog overlay. The graphics surface exposes four
+indices. The driver maps RGB requests to the original 4112 gray levels.
+
+[4112 raster and address space](https://w140.com/tekwiki/images/2/20/061-2566-03.pdf#page=643)
+[4112 gray-level bands](https://w140.com/tekwiki/images/2/20/061-2566-03.pdf#page=614)
+
 ## Tektronix 4111 workstation
 
 The 4111 profile uses a 1024 by 768 raster with 16 indexed colors. The

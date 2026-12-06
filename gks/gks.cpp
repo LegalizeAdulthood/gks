@@ -36,6 +36,7 @@
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
 #include <gks/tek4111.h>
+#include <gks/tek4112.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
 #include <gks/tek_color_open.h>
@@ -610,6 +611,19 @@ WorkstationType tek4111WorkstationType()
         gks::tek4107Colors, gks::realizeTek4111Color);
 }
 
+WorkstationType tek4112WorkstationType()
+{
+    constexpr Gint colors = static_cast<Gint>(gks::tek4112Colors.size());
+    WorkstationType type = polylineWorkstation(GWSTYPE_TEK4112, gks::tek4112Width,
+        gks::tek4112Height, [](const Gconn *connection) {
+            return gks::openTekColorForModel(connection, GWSTYPE_TEK4112);
+        }, {colors, GMONOCHROME, colors}, gks::tek4112Colors.data());
+    type.category = GOUTPUT;
+    type.inputDevices = {};
+    type.realizeColor = gks::realizeTek4112Color;
+    return type;
+}
+
 WorkstationType hp2393aWorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2393A, gks::hp2393aWidth,
@@ -1105,6 +1119,7 @@ static const WorkstationType g_workstationTypes[] =
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4107, gks::tek4107Width, gks::tek4107Height,
         gks::openTek4107, gks::tek4107Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
     withPreservingOpen(tek4111WorkstationType(), gks::openTekColorPreserving),
+    withPreservingOpen(tek4112WorkstationType(), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
         gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4208, gks::tek4207Width, gks::tek4207Height,

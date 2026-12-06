@@ -66,6 +66,46 @@ TEST(Tek4110Encoding, keepsPackedCommandBytesTogetherAcrossShortWrites)
         (terminal_test::TerminalBytes{sink.received}));
 }
 
+class TestTek4112 : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4112() : TestTerminalCapture(GWSTYPE_TEK4112) {}
+};
+
+TEST_F(TestTek4112, setsThePhysicalRasterWindowInsideTheNormalizedViewport)
+{
+    const terminal_test::TerminalBytes expected{
+        "\x1bRV\x20\x60\x60\x20\x40\x37\x6f\x1b?\x3f\x5f"
+        "\x1bRW\x20\x60\x60\x20\x40\x23\x6f\x77\x24\x5f"};
+    const std::string output = readOutput().bytes;
+
+    const std::size_t viewport = output.find("\x1bRV");
+
+    ASSERT_NE(std::string::npos, viewport);
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{output.substr(viewport, expected.bytes.size())}));
+}
+
+TEST_F(TestTek4112, assignsTheThirdPlaneToTheDialogOverlay)
+{
+    const std::string startup = readOutput().bytes;
+
+    const std::size_t surfaces = startup.find("\x1bRD221");
+
+    ASSERT_NE(std::string::npos, surfaces);
+    EXPECT_NE(std::string::npos, startup.find("\x1bLS2", surfaces));
+}
+
+TEST_F(TestTek4112, clearsTheViewWithPage)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b\x0c"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
 class TestTek4111Vectors : public terminal_test::TestTerminalCapture
 {
 protected:

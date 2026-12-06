@@ -324,7 +324,8 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
         GWSTYPE_PNG,
 #endif
         GWSTYPE_MX80, GWSTYPE_LA34, GWSTYPE_HP1350A, GWSTYPE_HP1351A,
-        GWSTYPE_TEK4107, GWSTYPE_TEK4111, GWSTYPE_TEK4207, GWSTYPE_TEK4208,
+        GWSTYPE_TEK4107, GWSTYPE_TEK4111, GWSTYPE_TEK4112, GWSTYPE_TEK4207,
+        GWSTYPE_TEK4208,
         GWSTYPE_TEK4209, GWSTYPE_TEK4224, GWSTYPE_TEK4225, GWSTYPE_TEK4235,
         GWSTYPE_TEK4235_8PLANE, GWSTYPE_TEK4236, GWSTYPE_TEK4237,
         GWSTYPE_TEK4237_8PLANE, GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241,
@@ -393,6 +394,27 @@ TEST_F(TestGKSOpen, reportsTheTektronix4111RasterAddressability)
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ(1024, size.raster.x);
     EXPECT_EQ(768, size.raster.y);
+}
+
+TEST_F(TestGKSOpen, reportsTheTektronix4112RasterAddressability)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_TEK4112, &size));
+
+    EXPECT_EQ(640, size.raster.x);
+    EXPECT_EQ(480, size.raster.y);
+}
+
+TEST_F(TestGKSOpen, reportsTheTektronix4112GraphicsSurfaceIndices)
+{
+    Gcofac facilities{};
+    Gint predefined = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorfacil(GWSTYPE_TEK4112, 0, &predefined, &facilities));
+
+    EXPECT_EQ(4, facilities.colors);
+    EXPECT_EQ(GMONOCHROME, facilities.coavail);
 }
 
 TEST_F(TestGKSOpen, reportsSixteenTektronix4111ColorIndices)

@@ -6,6 +6,7 @@
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
 #include <gks/tek4111.h>
+#include <gks/tek4112.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
@@ -230,6 +231,27 @@ ColorCoordinates toTek4111MachineRgb(const Gcobundl &color)
         17 * tek4111Channel(color.blue)};
 }
 
+Gint tek4112Gray(const Gcobundl &color)
+{
+    // The 4112 column of Figure 4-22 gives the input ranges for its gray inks.
+    constexpr std::array<Gint, 15> minimums{0, 7, 14, 21, 27, 34, 41, 48,
+        54, 61, 68, 75, 81, 88, 95};
+    const Gint percent = static_cast<Gint>(std::lround(
+        100 * (0.30 * color.red + 0.59 * color.green + 0.11 * color.blue)));
+    const auto upper = std::upper_bound(minimums.begin(), minimums.end(), percent);
+    if (upper == minimums.end())
+    {
+        return 100;
+    }
+    return upper == minimums.begin() + 1 ? 0 : (*(upper - 1) + *upper - 1) / 2;
+}
+
+ColorCoordinates toTek4112Gray(const Gcobundl &color)
+{
+    const Gint gray = tek4112Gray(color);
+    return {gray, gray, gray};
+}
+
 struct TekColorProfile
 {
     Gint width;
@@ -254,6 +276,10 @@ struct TekColorProfile
     bool escapeCoordinateDel = false;
     bool sizedGraphicText = false;
     bool nativeRasterCells = false;
+    bool grayPalette = false;
+    Gint graphicsPlanes = 0;
+    Gint dialogPlanes = 0;
+    bool input = true;
 };
 
 constexpr TekColorProfile tek4105{
@@ -283,6 +309,19 @@ constexpr TekColorProfile tek4111 = [] {
     profile.normalizedViewport = {3274.0f, 2455.0f};
     profile.ginBypassConfigurable = true;
     profile.escapeCoordinateDel = true;
+    return profile;
+}();
+
+constexpr TekColorProfile tek4112 = [] {
+    TekColorProfile profile{gks::tek4112Width, gks::tek4112Height, gks::tek4112Colors.data(),
+        static_cast<Gint>(gks::tek4112Colors.size()), "", "\x1bRC1", "",
+        toTek4112Gray, 7, 9, {}};
+    profile.normalizedViewport = {4095.0f, 3071.0f};
+    profile.escapeCoordinateDel = true;
+    profile.grayPalette = true;
+    profile.graphicsPlanes = gks::tek4112GraphicsPlanes;
+    profile.dialogPlanes = gks::tek4112DialogPlanes;
+    profile.input = false;
     return profile;
 }();
 
@@ -596,7 +635,7 @@ public:
 
     void open(std::string &output) override
     {
-        configure(output, profile.initializeSurface);
+        configure(output, true);
     }
 
     bool openPreserving(std::string &output) override
@@ -725,7 +764,7 @@ public:
         }
         else
         {
-            configure(output, {});
+            configure(output, false);
         }
     }
 
@@ -1495,14 +1534,36 @@ private:
         }
     }
 
-    void configure(std::string &output, std::string_view initializeSurface)
+    void configureSurfaces(std::string &output) const
+    {
+        if (!profile.graphicsPlanes)
+        {
+            output.append(profile.initializeSurface);
+            return;
+        }
+
+        output.append("\x1bRD");
+        appendTekInteger(profile.dialogPlanes ? 2 : 1, output);
+        appendTekInteger(profile.graphicsPlanes, output);
+        if (profile.dialogPlanes)
+        {
+            appendTekInteger(profile.dialogPlanes, output);
+            // Assign the dialog to surface 2 and place it in front of view 1.
+            output.append("\x1bLS2\x1bRN42112");
+        }
+    }
+
+    void configure(std::string &output, bool initializeSurface)
     {
         output.append("\x1b%!0\x1bLV0");
-        if (interactive)
+        if (interactive || profile.graphicsPlanes)
         {
             output.append("\x1bKA0");
         }
-        output.append(initializeSurface);
+        if (initializeSurface)
+        {
+            configureSurfaces(output);
+        }
         output.append(profile.setup);
         if (profile.normalizedViewport.x > 0)
         {
@@ -1526,16 +1587,30 @@ private:
 
     void appendPalette(Gint first, Gint count, std::string &output) const
     {
-        output.append("\x1bTG");
+        const Gint end = first + count;
+        if (profile.grayPalette && first == 0)
+        {
+            output.append("\x1bRB");
+            appendTekInteger(profile.encodeColor(palette[first]).first, output);
+            ++first;
+        }
+        if (first == end)
+        {
+            return;
+        }
+        output.append(profile.grayPalette ? "\x1bRG" : "\x1bTG");
         appendTekInteger(profile.paletteSurface, output);
-        appendTekInteger(4 * count, output);
-        for (Gint index = first; index < first + count; ++index)
+        appendTekInteger((profile.grayPalette ? 2 : 4) * (end - first), output);
+        for (Gint index = first; index < end; ++index)
         {
             const ColorCoordinates color = profile.encodeColor(palette[index]);
             appendTekInteger(index, output);
             appendTekInteger(color.first, output);
-            appendTekInteger(color.second, output);
-            appendTekInteger(color.third, output);
+            if (!profile.grayPalette)
+            {
+                appendTekInteger(color.second, output);
+                appendTekInteger(color.third, output);
+            }
         }
     }
 
@@ -1588,7 +1663,7 @@ std::unique_ptr<gks::Workstation> openTekColor(
     std::unique_ptr<gks::TerminalByteSink> sink, const TekColorProfile &profile,
     gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard)
 {
-    const bool interactive = sink && sink->supportsRead();
+    const bool interactive = profile.input && sink && sink->supportsRead();
     return gks::openCharacterTerminal(std::move(sink),
         std::make_unique<TekColorProtocol>(profile, interactive), std::nullopt, mode);
 }
@@ -1615,6 +1690,12 @@ Gcobundl gks::realizeTek4111Color(const Gcobundl &color)
         tek4111Channel(color.blue) / 15.0f};
 }
 
+Gcobundl gks::realizeTek4112Color(const Gcobundl &color)
+{
+    const Gfloat gray = tek4112Gray(color) / 100.0f;
+    return {gray, gray, gray};
+}
+
 Gcobundl gks::realizeTek4205Color(const Gcobundl &color)
 {
     const ColorCoordinates encoded = toTektronixRgb(color);
@@ -1630,6 +1711,7 @@ const TekColorProfile *colorProfileForModel(Gwstype type)
     case GWSTYPE_TEK4105: return &tek4105;
     case GWSTYPE_TEK4107: return &tek4107;
     case GWSTYPE_TEK4111: return &tek4111;
+    case GWSTYPE_TEK4112: return &tek4112;
     case GWSTYPE_TEK4205: return &tek4205;
     case GWSTYPE_TEK4207: return &tek4207;
     case GWSTYPE_TEK4208: return &tek4208;
