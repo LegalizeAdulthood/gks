@@ -357,7 +357,7 @@ constexpr TekColorProfile tek4237 = [] {
 }();
 
 constexpr TekColorProfile tek4235EightPlane = tek4225;
-constexpr TekColorProfile tek4236 = withoutNativeCurves(tek4225);
+constexpr TekColorProfile tek4236 = tek4225;
 constexpr TekColorProfile tek4237EightPlane = withoutNativeCurves(tek4225);
 
 struct GraphicTextLayout
