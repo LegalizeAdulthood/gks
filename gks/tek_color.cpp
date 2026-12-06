@@ -11,6 +11,7 @@
 #include <gks/tek4207.h>
 #include <gks/tek_color_open.h>
 #include <gks/tek_gin.h>
+#include <gks/tek_parameters.h>
 
 #include <algorithm>
 #include <cmath>
@@ -142,28 +143,15 @@ constexpr std::array<Gcobundl, gks::tek4237ColorCount> gks::tek4237Colors = [] {
 
 namespace
 {
-void appendInteger(int value, std::string &output)
-{
-    // The upper groups carry six magnitude bits; the last also carries the sign.
-    const int magnitude = std::abs(value);
-    if (magnitude >= 1024)
-    {
-        output.push_back(static_cast<char>(0x40 | (magnitude >> 10)));
-    }
-    if (magnitude >= 16)
-    {
-        output.push_back(static_cast<char>(0x40 | ((magnitude >> 4) & 0x3f)));
-    }
-    output.push_back(static_cast<char>((value < 0 ? 0x20 : 0x30) | (magnitude & 0x0f)));
-}
+using gks::appendTekInteger;
 
 void appendSegmentReal(double value, std::string &output)
 {
     const double integer = std::round(value);
     if (std::abs(value - integer) < 1e-10)
     {
-        appendInteger(static_cast<int>(integer), output);
-        appendInteger(0, output);
+        appendTekInteger(static_cast<int>(integer), output);
+        appendTekInteger(0, output);
         return;
     }
 
@@ -176,8 +164,8 @@ void appendSegmentReal(double value, std::string &output)
         mantissa /= 2;
         ++exponent;
     }
-    appendInteger(mantissa, output);
-    appendInteger(exponent, output);
+    appendTekInteger(mantissa, output);
+    appendTekInteger(exponent, output);
 }
 
 struct ColorCoordinates
@@ -642,7 +630,7 @@ public:
         output.append("\x1bSP");
         appendAddress(residentPivot(), output);
         output.append("\x1bSO");
-        appendInteger(attributes.seg, output);
+        appendTekInteger(attributes.seg, output);
         activeResidentId = attributes.seg;
         residentUsesRasterCells = false;
         activeResidentDetectability = attributes.det;
@@ -659,9 +647,9 @@ public:
         output.append("\x1bSC");
         // Set a distinct priority in the same order as the host replay.
         output.append("\x1bSS");
-        appendInteger(activeResidentId, output);
+        appendTekInteger(activeResidentId, output);
         const Gint priority = static_cast<Gint>(residentSegments.size());
-        appendInteger(priority, output);
+        appendTekInteger(priority, output);
         residentSegments.emplace(activeResidentId, priority);
         appendResidentDetectability(activeResidentId, activeResidentDetectability, output);
         activeResidentId = 0;
@@ -694,13 +682,13 @@ public:
         {
         case gks::ResidentSegmentEditKind::Delete:
             output.append("\x1bSK");
-            appendInteger(edit.id, output);
+            appendTekInteger(edit.id, output);
             residentSegments.erase(segment);
             break;
         case gks::ResidentSegmentEditKind::Visibility:
             output.append("\x1bSV");
-            appendInteger(edit.id, output);
-            appendInteger(edit.visibility == GVISIBLE ? 1 : 0, output);
+            appendTekInteger(edit.id, output);
+            appendTekInteger(edit.visibility == GVISIBLE ? 1 : 0, output);
             break;
         case gks::ResidentSegmentEditKind::Priority:
             return setResidentPriorities(edit.priorityOrder, output);
@@ -818,7 +806,7 @@ public:
         if (markerSymbol.select(markerNumber))
         {
             output.append("\x1bMM");
-            appendInteger(markerNumber, output);
+            appendTekInteger(markerNumber, output);
         }
         output.append("\x1bLH");
         appendAddress(deviceCenter, output);
@@ -849,7 +837,7 @@ public:
             if (textState.rotation.select(layout->rotation))
             {
                 output->append("\x1bMR");
-                appendInteger(layout->rotation, *output);
+                appendTekInteger(layout->rotation, *output);
                 output->push_back('0');
             }
             if (textState.height.select(layout->height))
@@ -858,14 +846,14 @@ public:
                     ? layout->height / profile.graphicGlyphHeight : 0;
                 const Gint width = profile.sizedGraphicText ? layout->pitch - spacing : 0;
                 output->append("\x1bMC");
-                appendInteger(width, *output);
-                appendInteger(layout->height, *output);
-                appendInteger(spacing, *output);
+                appendTekInteger(width, *output);
+                appendTekInteger(layout->height, *output);
+                appendTekInteger(spacing, *output);
             }
             if (textState.color.select(text.colorIndex))
             {
                 output->append("\x1bMT");
-                appendInteger(text.colorIndex, *output);
+                appendTekInteger(text.colorIndex, *output);
             }
 
             // Position each glyph explicitly. The terminal's cursor
@@ -875,8 +863,8 @@ public:
             {
                 output->append("\x1bLF");
                 appendAddress(layout->at(x, 0), *output);
-                output->append("\x1bLT1");
-                output->push_back(character);
+                output->append("\x1bLT");
+                gks::appendTekString(std::string_view{&character, 1}, *output);
                 x += static_cast<Gfloat>(layout->pitch);
             }
         }
@@ -1128,8 +1116,8 @@ private:
     static void appendResidentDetectability(Gint id, Gsegdet detectability, std::string &output)
     {
         output.append("\x1bSD");
-        appendInteger(id, output);
-        appendInteger(detectability == GDETECTABLE ? 1 : 0, output);
+        appendTekInteger(id, output);
+        appendTekInteger(detectability == GDETECTABLE ? 1 : 0, output);
     }
 
     Gpoint residentPivot() const
@@ -1161,7 +1149,7 @@ private:
 
         const double angle = std::atan2(matrix.yx, matrix.xx) * 180 / std::acos(-1.0);
         output.append("\x1bSI");
-        appendInteger(edit.id, output);
+        appendTekInteger(edit.id, output);
         appendSegmentReal(scaleX, output);
         appendSegmentReal(scaleY, output);
         appendSegmentReal(angle, output);
@@ -1190,8 +1178,8 @@ private:
             if (current != priority)
             {
                 output.append("\x1bSS");
-                appendInteger(id, output);
-                appendInteger(priority, output);
+                appendTekInteger(id, output);
+                appendTekInteger(priority, output);
                 current = priority;
             }
         }
@@ -1283,11 +1271,11 @@ private:
             if (panelPattern.select(pattern))
             {
                 output.append("\x1bMP");
-                appendInteger(pattern, output);
+                appendTekInteger(pattern, output);
             }
             output.append("\x1bLP");
             appendAddress(addresses.points[0], output);
-            appendInteger(0, output);
+            appendTekInteger(0, output);
         }
         else
         {
@@ -1295,8 +1283,8 @@ private:
             appendAddress(addresses.points[0], output);
         }
         output.append("\x1bUC");
-        appendInteger(option, output);
-        appendInteger(addresses.count - 1, output);
+        appendTekInteger(option, output);
+        appendTekInteger(addresses.count - 1, output);
         for (Gint index = 1; index < addresses.count; ++index)
         {
             appendAddress(addresses.points[index], output);
@@ -1367,7 +1355,7 @@ private:
                 output.append("\x1bRR");
                 appendAddress({static_cast<Gfloat>(cell.left), static_cast<Gfloat>(bottom)}, output);
                 appendAddress({static_cast<Gfloat>(cell.right - 1), static_cast<Gfloat>(top - 1)}, output);
-                appendInteger(color, output);
+                appendTekInteger(color, output);
                 raster.fill(cell.left, bottom, cell.right, top, color);
             });
     }
@@ -1425,11 +1413,11 @@ private:
         {
             output.append("\x1bMP");
             // A nonpositive fill pattern selects a solid surface color.
-            appendInteger(pattern, output);
+            appendTekInteger(pattern, output);
         }
         output.append("\x1bLP");
         appendAddress(devicePoints.front(), output);
-        appendInteger(0, output);
+        appendTekInteger(0, output);
         appendDrawCommands(devicePoints, output);
         output.append("\x1bLE");
         usedPanel = true;
@@ -1463,7 +1451,7 @@ private:
         if (lineWidth.select(pixels))
         {
             output.append("\x1bMW");
-            appendInteger(pixels, output);
+            appendTekInteger(pixels, output);
         }
     }
 
@@ -1472,7 +1460,7 @@ private:
         if (lineStyle.select(style))
         {
             output.append("\x1bMV");
-            appendInteger(style, output);
+            appendTekInteger(style, output);
         }
     }
 
@@ -1481,7 +1469,7 @@ private:
         if (lineColor.select(colorIndex))
         {
             output.append("\x1bML");
-            appendInteger(colorIndex, output);
+            appendTekInteger(colorIndex, output);
         }
     }
 
@@ -1539,15 +1527,15 @@ private:
     void appendPalette(Gint first, Gint count, std::string &output) const
     {
         output.append("\x1bTG");
-        appendInteger(profile.paletteSurface, output);
-        appendInteger(4 * count, output);
+        appendTekInteger(profile.paletteSurface, output);
+        appendTekInteger(4 * count, output);
         for (Gint index = first; index < first + count; ++index)
         {
             const ColorCoordinates color = profile.encodeColor(palette[index]);
-            appendInteger(index, output);
-            appendInteger(color.first, output);
-            appendInteger(color.second, output);
-            appendInteger(color.third, output);
+            appendTekInteger(index, output);
+            appendTekInteger(color.first, output);
+            appendTekInteger(color.second, output);
+            appendTekInteger(color.third, output);
         }
     }
 

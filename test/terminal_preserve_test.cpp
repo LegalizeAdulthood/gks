@@ -1,8 +1,10 @@
+#include <gks/character_terminal.h>
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
 #include <gks/tek_coordinates.h>
+#include <gks/tek_parameters.h>
 
 #include <terminal_capture.h>
 
@@ -13,6 +15,57 @@
 
 namespace
 {
+TEST(Tek4110Encoding, writesTheSameFullAddressAsTheOriginalTekProtocol)
+{
+    std::string output;
+
+    gks::appendTekCoordinate(53, 1000, true, false, output);
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"'az M"}), (terminal_test::TerminalBytes{output}));
+}
+
+TEST(Tek4110Encoding, packsTheSignAfterTheMagnitudeGroups)
+{
+    std::string output;
+
+    gks::appendTekInteger(-1025, output);
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"A@!"}), (terminal_test::TerminalBytes{output}));
+}
+
+TEST(Tek4110Encoding, prefixesStringsWithThePackedByteCount)
+{
+    std::string output;
+
+    gks::appendTekString("abcdefghijklmnop", output);
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"A0abcdefghijklmnop"}),
+        (terminal_test::TerminalBytes{output}));
+}
+
+TEST(Tek4110Encoding, keepsPackedCommandBytesTogetherAcrossShortWrites)
+{
+    class ShortWriter : public gks::TerminalByteSink
+    {
+    public:
+        std::string received;
+
+        gks::TerminalWriteResult writeSome(std::string_view bytes) override
+        {
+            const std::size_t count = std::min<std::size_t>(bytes.size(), 2);
+            received.append(bytes.substr(0, count));
+            return {count, false};
+        }
+    } sink;
+    std::string command = "\x1bLT";
+    gks::appendTekString("ABC", command);
+
+    ASSERT_TRUE(gks::writeTerminalBytes(sink, command));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bLT3ABC"}),
+        (terminal_test::TerminalBytes{sink.received}));
+}
+
 class TestTek4111Vectors : public terminal_test::TestTerminalCapture
 {
 protected:

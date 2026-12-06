@@ -53,6 +53,22 @@ Update leaves the current picture pending.
 
 [Epson MX-80 Type II operation manual](https://files.support.epson.com/pdf/mx802_/mx802_u1.pdf)
 
+## Tektronix 4110 command family
+
+The original 4112, 4113 and 4114 accept full five-byte 12-bit XY operands.
+The B-series manual describes the same base format and signed packed
+integers. Strings start with a packed byte count. The extended coordinate
+modes documented for other models require their own firmware profile.
+
+The driver uses straight TEK command streams. Configure the serial link's
+speed, parity, stop bits and flow control to match the terminal before
+opening a duplex connection. The terminal and serial link pace the stream.
+A file connection captures command bytes. Block mode requires its own
+framing, acknowledgments and retransmission and is not enabled.
+
+[Original 4110 Series Command Reference](https://bitsavers.org/pdf/tektronix/411x/061-2566-03_4110_Series_Command_Reference_Nov1982.pdf)
+[4110 Series Host Programmers Manual](https://bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf)
+
 ## Tektronix 4111 workstation
 
 The 4111 profile uses a 1024 by 768 raster with 16 indexed colors. The
