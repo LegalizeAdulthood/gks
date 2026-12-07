@@ -40,6 +40,7 @@
 #include <gks/tek4113.h>
 #include <gks/tek4114.h>
 #include <gks/tek4115.h>
+#include <gks/tek4116.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
 #include <gks/tek_color_open.h>
@@ -579,14 +580,21 @@ WorkstationType tekStorageWorkstationType(Gwstype id, Gint width, Gint height,
     return type;
 }
 
-WorkstationType tek4114WorkstationType()
+WorkstationType tek4110StorageWorkstationType(Gwstype id, Gint width, Gint height)
 {
-    WorkstationType type = tekStorageWorkstationType(GWSTYPE_TEK4114,
-        gks::tek4114Width, gks::tek4114Height, [](const Gconn *connection) {
-            return gks::openTekColorForModel(connection, GWSTYPE_TEK4114);
-        });
+    WorkstationType type = tekStorageWorkstationType(id, width, height,
+        [id](const Gconn *connection) { return gks::openTekColorForModel(connection, id); });
     type.description.lineFacilities.widths = 2;
     type.description.lineFacilities.max_width = 2.0f;
+    return type;
+}
+
+WorkstationType tek4116WorkstationType()
+{
+    WorkstationType type = tek4110StorageWorkstationType(GWSTYPE_TEK4116,
+        gks::tek4116Width, gks::tek4116Height);
+    type.category = GOUTPUT;
+    type.inputDevices = {};
     return type;
 }
 
@@ -1156,13 +1164,15 @@ static const WorkstationType g_workstationTypes[] =
         gks::openTekColorPreserving),
     withPreservingOpen(tek4113WorkstationType(GWSTYPE_TEK4113_OPTION21, gks::tek4113Option21Colors),
         gks::openTekColorPreserving),
-    withPreservingOpen(tek4114WorkstationType(), gks::openTekColorPreserving),
+    withPreservingOpen(tek4110StorageWorkstationType(GWSTYPE_TEK4114,
+        gks::tek4114Width, gks::tek4114Height), gks::openTekColorPreserving),
     withPreservingOpen(tek4115WorkstationType(GWSTYPE_TEK4115, gks::tek4115Colors),
         gks::openTekColorPreserving),
     withPreservingOpen(tek4115WorkstationType(GWSTYPE_TEK4115_OPTION22, gks::tek4115Option22Colors),
         gks::openTekColorPreserving),
     withPreservingOpen(tek4115WorkstationType(GWSTYPE_TEK4115_OPTION23, gks::tek4115Option23Colors),
         gks::openTekColorPreserving),
+    tek4116WorkstationType(),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
         gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4208, gks::tek4207Width, gks::tek4207Height,

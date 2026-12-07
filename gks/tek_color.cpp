@@ -10,6 +10,7 @@
 #include <gks/tek4113.h>
 #include <gks/tek4114.h>
 #include <gks/tek4115.h>
+#include <gks/tek4116.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
@@ -394,23 +395,30 @@ constexpr TekColorProfile tek4113 = makeTek4113Profile(gks::tek4113Colors, gks::
 constexpr TekColorProfile tek4113Option21 = makeTek4113Profile(gks::tek4113Option21Colors,
     gks::tek4113Option21InstalledPlanes);
 
-constexpr std::array<Gcobundl, 2> tek4114Colors{{{0, 0, 0}, {1, 1, 1}}};
+constexpr std::array<Gcobundl, 2> tek4110StorageColors{{{0, 0, 0}, {1, 1, 1}}};
 
-constexpr TekColorProfile tek4114 = [] {
-    TekColorProfile profile{gks::tek4114Width, gks::tek4114Height, tek4114Colors.data(),
-        static_cast<Gint>(tek4114Colors.size()), "", "", "", nullptr, 40, 60, "\x1bMQ2\x1bMF0"};
+constexpr TekColorProfile makeTek4110StorageProfile(Gint width, Gint height,
+    std::size_t refreshBudgetBytes)
+{
+    TekColorProfile profile{width, height, tek4110StorageColors.data(),
+        static_cast<Gint>(tek4110StorageColors.size()), "", "", "", nullptr, 40, 60, "\x1bMQ2\x1bMF0"};
     profile.storageDisplay = true;
     profile.dashedLineStyle = 4;
     profile.maxLineWidth = 2;
     profile.ginBypassConfigurable = true;
-    // Keep a conservative wire budget for the terminal's refreshed picture.
-    profile.segmentMemoryBytes = 8 * 1024;
+    profile.segmentMemoryBytes = refreshBudgetBytes;
     profile.sizedGraphicText = true;
     profile.printableAsciiGraphtext = true;
     profile.escapeCoordinateDel = true;
     profile.recoveryPrefix = "\x1bKC";
     return profile;
-}();
+}
+
+// Keep a conservative wire budget for the 4114's refreshed picture.
+constexpr TekColorProfile tek4114 = makeTek4110StorageProfile(
+    gks::tek4114Width, gks::tek4114Height, 8 * 1024);
+constexpr TekColorProfile tek4116 = makeTek4110StorageProfile(
+    gks::tek4116Width, gks::tek4116Height, 0);
 
 template<std::size_t Count>
 constexpr TekColorProfile makeTek4115Profile(const std::array<Gcobundl, Count> &palette,
@@ -2190,6 +2198,7 @@ const TekColorProfile *colorProfileForModel(Gwstype type)
     case GWSTYPE_TEK4115: return &tek4115;
     case GWSTYPE_TEK4115_OPTION22: return &tek4115Option22;
     case GWSTYPE_TEK4115_OPTION23: return &tek4115Option23;
+    case GWSTYPE_TEK4116: return &tek4116;
     case GWSTYPE_TEK4205: return &tek4205;
     case GWSTYPE_TEK4207: return &tek4207;
     case GWSTYPE_TEK4208: return &tek4208;

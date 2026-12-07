@@ -84,6 +84,15 @@ use the 4115 dialog overlay for text entry.
 
 [4110 Series Host Programmer's Manual](https://bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf)
 
+## Tektronix 4116 workstation
+
+Select `GWSTYPE_TEK4116` for the 25-inch direct-view storage terminal.
+The terminal accepts 12-bit coordinates in both axes. GKS uses the
+4096-by-3120 visible rectangle for monochrome vector graphics.
+
+[4110 Series Host Programmer's Manual](https://www.bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf#page=19)
+[Tekniques display specifications](https://w140.com/tekwiki/images/7/7e/Tekniques_Vol_8_No_01.pdf#page=11)
+
 ## Tektronix 4114 workstation
 
 Select `GWSTYPE_TEK4114` for the 19-inch direct-view storage terminal.

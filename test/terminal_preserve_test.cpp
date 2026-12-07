@@ -280,6 +280,31 @@ TEST_F(TestTek4115PreservedPalette, changesOnlyTheColorCoordinateSystemBeforeUpd
         (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
+class TestTek4116 : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4116() : TestTerminalCapture(GWSTYPE_TEK4116) {}
+};
+
+TEST_F(TestTek4116, reportsItsVisibleAddressRange)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_TEK4116, &size));
+
+    EXPECT_EQ(4096, size.raster.x);
+    EXPECT_EQ(3120, size.raster.y);
+}
+
+TEST_F(TestTek4116, reportsAVectorDisplay)
+{
+    Gwsclass classification{};
+
+    ASSERT_EQ(GERROR_NONE, ginqwsclass(GWSTYPE_TEK4116, &classification));
+
+    EXPECT_EQ(GVECTOR, classification);
+}
+
 class TestTek4114 : public terminal_test::TestTerminalCapture
 {
 protected:
