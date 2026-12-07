@@ -787,6 +787,64 @@ INSTANTIATE_TEST_SUITE_P(Vt240, TestRegisCurvedFill, testing::Values(GWSTYPE_VT2
 INSTANTIATE_TEST_SUITE_P(Vt241, TestRegisGdp, testing::Values(GWSTYPE_VT241));
 INSTANTIATE_TEST_SUITE_P(Vt241, TestRegisCurvedFill, testing::Values(GWSTYPE_VT241));
 
+class TestVT240PolygonLimit : public TestRegisGdp
+{
+protected:
+    static std::vector<Gpoint> perimeter(Gint bottomCount)
+    {
+        constexpr Gfloat low = 0.1f;
+        constexpr Gfloat length = 0.8f;
+        std::vector<Gpoint> points;
+        for (Gint i = 0; i < bottomCount; ++i)
+        {
+            points.push_back({low + length * i / bottomCount, low});
+        }
+        for (Gint i = 0; i < 64; ++i)
+        {
+            const Gfloat offset = length * i / 64;
+            points.push_back({low + length, low + offset});
+        }
+        for (Gint i = 0; i < 64; ++i)
+        {
+            points.push_back({low + length - length * i / 64, low + length});
+        }
+        for (Gint i = 0; i < 64; ++i)
+        {
+            points.push_back({low, low + length - length * i / 64});
+        }
+        return points;
+    }
+};
+
+TEST_P(TestVT240PolygonLimit, fallsBackAboveThePhysicalVertexLimit)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    std::vector<Gpoint> polygon = perimeter(65);
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(static_cast<Gint>(polygon.size()), polygon.data()));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("F(V"));
+}
+
+TEST_P(TestVT240PolygonLimit, ignoresDuplicatesAndExplicitClosureAtTheVertexLimit)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    std::vector<Gpoint> polygon = perimeter(64);
+    polygon.insert(polygon.begin() + 1, polygon.front());
+    polygon.push_back(polygon.front());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(static_cast<Gint>(polygon.size()), polygon.data()));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, output.find("F(V"));
+}
+
+INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240PolygonLimit,
+    testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+
 class TestRegisSectorFill : public TestRegisGdp {};
 
 TEST_P(TestRegisSectorFill, fillsTheArcAndItsTwoRadialEdges)

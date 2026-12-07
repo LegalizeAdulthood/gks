@@ -68,6 +68,7 @@ struct RegisProfile
     bool nativeCurves = false;
     bool curvedFills = false;
     bool arcFills = false;
+    std::size_t polygonVertexLimit = 0;
 };
 
 constexpr RegisProfile vt125 = [] {
@@ -81,6 +82,7 @@ constexpr RegisProfile vt240 = [] {
         vt240Intensity, {0, 33, 67, 100}, true, InteractiveReport::KeyPrefixed};
     profile.nativeCurves = true;
     profile.curvedFills = true;
+    profile.polygonVertexLimit = 256;
     return profile;
 }();
 
@@ -94,6 +96,7 @@ constexpr RegisProfile vt241 = [] {
 constexpr RegisProfile vt330 = [] {
     RegisProfile profile = vt240;
     profile.arcFills = true;
+    profile.polygonVertexLimit = 0;
     profile.width = gks::vt330Width;
     profile.height = gks::vt330Height;
     profile.scanLinePitch = 1;
@@ -523,16 +526,38 @@ public:
         }
 
         const Gfloat scale = gks::workstationScale(transform);
+        std::vector<Gpoint> vertices;
+        vertices.reserve(area.points.size());
+        for (const Gpoint &point : area.points)
+        {
+            const Gpoint device = gks::mapWorkstationPoint(point, transform, scale);
+            if (profile.polygonVertexLimit)
+            {
+                const Gpoint pixel{std::round(device.x), std::round(device.y)};
+                if (vertices.empty() || !samePixel(vertices.back(), pixel))
+                {
+                    vertices.push_back(pixel);
+                }
+            }
+            else
+            {
+                vertices.push_back(device);
+            }
+        }
+        if (profile.polygonVertexLimit && !validNativeContour(vertices))
+        {
+            return false;
+        }
         raster.invalidate();
         output.append(profile.frame);
         selectIntensity(area.colorIndex, output);
         selectPattern(GLN_SOLID, output);
         output += 'P';
-        appendPosition(gks::mapWorkstationPoint(area.points.front(), transform, scale), output);
+        appendPosition(vertices.front(), output);
         output.append("F(V(B)");
-        for (std::size_t index = 1; index < area.points.size(); ++index)
+        for (std::size_t index = 1; index < vertices.size(); ++index)
         {
-            appendPosition(gks::mapWorkstationPoint(area.points[index], transform, scale), output);
+            appendPosition(vertices[index], output);
         }
         output.append("(E))");
         output.append(leaveRegis);
@@ -582,6 +607,24 @@ public:
     }
 
 private:
+    static bool samePixel(const Gpoint &first, const Gpoint &last)
+    {
+        return first.x == last.x && first.y == last.y;
+    }
+
+    bool validNativeContour(std::vector<Gpoint> &vertices) const
+    {
+        // V(E) closes the contour at its saved start.
+        if (vertices.size() > 1 && samePixel(vertices.front(), vertices.back()))
+        {
+            vertices.pop_back();
+        }
+        return vertices.size() >= 3 && vertices.size() <= profile.polygonVertexLimit
+            && std::any_of(vertices.begin() + 2, vertices.end(), [&](const Gpoint &point) {
+                return !samePixel(point, vertices[0]) && !samePixel(point, vertices[1]);
+            });
+    }
+
     void beginVector(const Gpoint &point, Gint lineType, Gint colorIndex,
         std::string &output) const
     {
