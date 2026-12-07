@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/character_terminal.h>
+#include <gks/tek_parameters.h>
 
 #include <cstdint>
 #include <limits>
@@ -8,6 +9,7 @@
 namespace gks
 {
 enum class TekGinTerminator { Optional, None, Cr, EotCr };
+enum class TekGinReport { Legacy, Extended, NativeLocator };
 
 class TekGin
 {
@@ -15,21 +17,28 @@ public:
     explicit TekGin(TekGinTerminator terminator = TekGinTerminator::Optional,
         bool wyseReports = false) : terminator(terminator), wyseReports(wyseReports) {}
     void begin(GFunction function, const Gpoint &scale, std::string &output,
-        bool cursorValuator = true, bool extendedCoordinates = false)
+        bool cursorValuator = true, TekGinReport format = TekGinReport::Legacy)
     {
         active = usesGraphicsCursor(function) || (cursorValuator && function == GFN_REQUEST_VALUATOR);
         stroke = function == GFN_REQUEST_STROKE;
         trigger = false;
         separatorExpected = false;
         coordinateScale = scale;
-        extendedCoordinateReport = extendedCoordinates;
+        report = format;
         if (active)
         {
-            output.append("\x1b\x1a");
+            arm(output);
         }
     }
 
     bool hasPendingTrigger() const { return trigger; }
+
+    static void appendNativeLocatorSignatures(std::string &output)
+    {
+        output.append("\x1bIS0");
+        appendTekInteger(locatorStart, output);
+        appendTekInteger(locatorEnd, output);
+    }
 
     std::optional<InputEvent> decode(std::string &bytes, std::string &output)
     {
@@ -56,8 +65,14 @@ public:
         {
             return decodeTerminalKey(bytes);
         }
+        const bool native = report == TekGinReport::NativeLocator;
+        if (native && bytes.front() == locatorEnd)
+        {
+            bytes.erase(0, 1);
+            return InputEvent{InputEventKind::Break, {}};
+        }
         const std::string_view trailing = suffix();
-        const std::size_t payloadSize = extendedCoordinateReport ? 13 : 5;
+        const std::size_t payloadSize = native ? 8 : report == TekGinReport::Extended ? 13 : 5;
         const std::size_t size = payloadSize + trailing.size();
         if (bytes.size() < size)
         {
@@ -67,15 +82,19 @@ public:
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
-        const std::string_view coordinates = std::string_view{bytes}.substr(1, payloadSize - 1);
-        const std::optional<Gpoint> position = extendedCoordinateReport
-            ? decodeExtendedPosition(coordinates) : decodePosition(coordinates);
+        const std::optional<Gpoint> position = decodeReport(
+            std::string_view{bytes}.substr(0, payloadSize));
         if (!position)
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
         // A printable terminator is unambiguous even with a CR report suffix.
-        const unsigned char key = bytes.front();
+        const unsigned char key = bytes[native ? 1 : 0];
+        if (native && (key == '\x03' || key == '\x1b'))
+        {
+            bytes.erase(0, size);
+            return InputEvent{InputEventKind::Break, {}};
+        }
         trigger = !stroke || key == '.' || (wyseReports && key == 0xf1);
         bytes.erase(0, size);
         if (wyseReports)
@@ -85,16 +104,14 @@ public:
         if (!trigger)
         {
             separatorExpected = terminator == TekGinTerminator::Optional;
-            output.append("\x1b\x1a");
+            arm(output);
         }
         return InputEvent{InputEventKind::Position, *position};
     }
 
     std::optional<Gpoint> decodePosition(std::string_view bytes) const
     {
-        if (bytes.size() != 4 || !std::all_of(bytes.begin(), bytes.end(), [](char value) {
-                return value >= 0x20 && value <= 0x3f;
-            }))
+        if (bytes.size() != 4 || !std::all_of(bytes.begin(), bytes.end(), isCoordinateGroup))
         {
             return std::nullopt;
         }
@@ -103,6 +120,44 @@ public:
     }
 
 private:
+    static constexpr char locatorStart = 'L';
+    static constexpr char locatorEnd = 'Z';
+
+    void arm(std::string &output) const
+    {
+        output.append(report == TekGinReport::NativeLocator ? "\x1bIE01" : "\x1b\x1a");
+    }
+
+    std::optional<Gpoint> decodeReport(std::string_view frame) const
+    {
+        switch (report)
+        {
+        case TekGinReport::Legacy: return decodePosition(frame.substr(1));
+        case TekGinReport::Extended: return decodeExtendedPosition(frame.substr(1));
+        case TekGinReport::NativeLocator: return decodeNativeLocator(frame);
+        }
+        return std::nullopt;
+    }
+
+    static std::optional<Gpoint> decodeNativeLocator(std::string_view frame)
+    {
+        if (frame.front() != locatorStart || frame.back() != locatorEnd)
+        {
+            return std::nullopt;
+        }
+        // Native XY reports use the same coordinate groups as the wire address,
+        // but all five characters use the 0x20 tag and expose the low two bits.
+        const std::string_view xy = frame.substr(2, 5);
+        if (!std::all_of(xy.begin(), xy.end(), isCoordinateGroup))
+        {
+            return std::nullopt;
+        }
+        const int extra = xy[1] & 0x0f;
+        const int x = 4 * address(xy[3], xy[4]) + (extra & 3);
+        const int y = 4 * address(xy[0], xy[2]) + (extra >> 2);
+        return Gpoint{static_cast<Gfloat>(x), static_cast<Gfloat>(y)};
+    }
+
     static std::optional<std::int32_t> extendedReportInteger(std::string_view bytes)
     {
         // UX16 uses five six-bit groups offset by 32, then a signed low nibble.
@@ -155,6 +210,11 @@ private:
         }
     }
 
+    static bool isCoordinateGroup(char value)
+    {
+        return value >= 0x20 && value <= 0x3f;
+    }
+
     static int address(char high, char low)
     {
         return (high - 0x20) * 32 + low - 0x20;
@@ -167,6 +227,6 @@ private:
     bool stroke = false;
     bool trigger = false;
     bool separatorExpected = false;
-    bool extendedCoordinateReport = false;
+    TekGinReport report = TekGinReport::Legacy;
 };
 }

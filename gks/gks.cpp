@@ -589,15 +589,6 @@ WorkstationType tek4110StorageWorkstationType(Gwstype id, Gint width, Gint heigh
     return type;
 }
 
-WorkstationType tek4116WorkstationType()
-{
-    WorkstationType type = tek4110StorageWorkstationType(GWSTYPE_TEK4116,
-        gks::tek4116Width, gks::tek4116Height);
-    type.category = GOUTPUT;
-    type.inputDevices = {};
-    return type;
-}
-
 gks::FillFacilities tekColorFillFacilities()
 {
     static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
@@ -1172,7 +1163,8 @@ static const WorkstationType g_workstationTypes[] =
         gks::openTekColorPreserving),
     withPreservingOpen(tek4115WorkstationType(GWSTYPE_TEK4115_OPTION23, gks::tek4115Option23Colors),
         gks::openTekColorPreserving),
-    withPreservingOpen(tek4116WorkstationType(), gks::openTekColorPreserving),
+    withPreservingOpen(tek4110StorageWorkstationType(GWSTYPE_TEK4116,
+        gks::tek4116Width, gks::tek4116Height), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
         gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4208, gks::tek4207Width, gks::tek4207Height,

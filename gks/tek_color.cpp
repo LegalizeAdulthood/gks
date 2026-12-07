@@ -313,6 +313,7 @@ struct TekColorProfile
     bool selectableCoordinateMode = false;
     bool graphTextPathSelectable = true;
     bool extendedPixelRuns = false;
+    gks::TekGinReport ginReport = gks::TekGinReport::Legacy;
 };
 
 constexpr TekColorProfile tek4105{
@@ -423,6 +424,7 @@ constexpr TekColorProfile tek4116 = [] {
     TekColorProfile profile = makeTek4110StorageProfile(
         gks::tek4116Width, gks::tek4116Height, tek4110StorageRefreshBudgetBytes);
     profile.queryResidentMemory = true;
+    profile.ginReport = gks::TekGinReport::NativeLocator;
     return profile;
 }();
 
@@ -828,6 +830,7 @@ public:
         panelMode.outputCompleted(written);
         curveSmoothness.outputCompleted(written);
         paletteInputMode.outputCompleted(written);
+        ginSignatures.outputCompleted(written);
         completePixelTransferState(written);
         textState.initialized.outputCompleted(written);
         textState.rotation.outputCompleted(written);
@@ -1335,9 +1338,22 @@ public:
             disableReportBypass(output);
         }
         graphicsInputArmed = graphics;
-        // The 4010 report drops the two low bits in UX03. UX16 reports the window units.
-        const Gfloat scale = extendedCoordinates ? 1.0f : 4.0f;
-        gin.begin(prompt.function, {scale, scale}, output, false, extendedCoordinates);
+        const gks::TekGinReport report = extendedCoordinates ? gks::TekGinReport::Extended
+            : profile.ginReport;
+        if (graphics && report == gks::TekGinReport::NativeLocator)
+        {
+            if (ginSignatures.select(true))
+            {
+                gks::TekGin::appendNativeLocatorSignatures(output);
+            }
+            if (pixelTransferFraming.select(true))
+            {
+                output.append("\x1bNT0");
+            }
+        }
+        // The 4010 report drops the two low bits. Newer reports use window units.
+        const Gfloat scale = report == gks::TekGinReport::Legacy ? 4.0f : 1.0f;
+        gin.begin(prompt.function, {scale, scale}, output, false, report);
         if (!dialogActive)
         {
             return;
@@ -2171,6 +2187,7 @@ private:
     mutable gks::TerminalAttribute<bool> pixelTransferFraming;
     mutable gks::TerminalAttribute<std::array<Gint, 4>> pixelViewport;
     mutable gks::TerminalAttribute<bool> ginBypassDisabled;
+    gks::TerminalAttribute<bool> ginSignatures;
     struct GraphicTextState
     {
         gks::TerminalAttribute<bool> initialized;

@@ -94,6 +94,8 @@ waits for a status report before drawing resumes. Small vector segments
 use the refreshed display. Duplex connections check the largest free
 contiguous memory block and keep an 8 KiB encoded refresh budget. The host
 erases and replays segments that must be drawn into storage mode.
+Duplex connections use native 12-bit thumbwheel reports for graphic
+input and the refreshed dialog for keyboard entry.
 
 [4110 Series Host Programmer's Manual](https://www.bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf#page=19)
 [Tekniques display specifications](https://w140.com/tekwiki/images/7/7e/Tekniques_Vol_8_No_01.pdf#page=11)
