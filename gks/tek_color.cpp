@@ -302,6 +302,7 @@ struct TekColorProfile
     bool savePixelRuns = false;
     Gint renewView = -1;
     std::string_view recoveryPrefix = "\x1f\x1f";
+    std::string_view preservedRecoveryPrefix = "\x1f\x1f";
     std::string_view preservedPaletteMode{};
     std::string_view backgroundColorCommand{};
     std::string_view dialogSetup{};
@@ -431,6 +432,7 @@ constexpr TekColorProfile makeTek4115Profile(const std::array<Gcobundl, Count> &
     profile.nativeRasterCells = true;
     profile.savePixelRuns = true;
     profile.extendedPixelRuns = true;
+    profile.preservedRecoveryPrefix = "\x1bKC";
     profile.graphTextPathSelectable = false;
     // Leave room for compiled definitions and the terminal's other consumers.
     profile.segmentMemoryBytes = 8 * 1024;
@@ -939,7 +941,7 @@ public:
 
     void resynchronize(std::string &output) override
     {
-        output.append(preserving ? "\x1f\x1f" : profile.recoveryPrefix);
+        output.append(preserving ? profile.preservedRecoveryPrefix : profile.recoveryPrefix);
         if (residentMemoryOwned)
         {
             deleteResidentSegments(output);
@@ -2232,11 +2234,11 @@ std::unique_ptr<gks::Workstation> gks::openTek4113WithSink(
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4115WithSink(std::unique_ptr<TerminalByteSink> sink,
-    Gwstype type, bool extendedCoordinates)
+    Gwstype type, bool extendedCoordinates, TerminalOpenMode mode)
 {
     const TekColorProfile *profile = colorProfileForModel(type);
     return profile && profile->selectableCoordinateMode
-        ? openTekColor(std::move(sink), *profile, TerminalOpenMode::Standard, extendedCoordinates)
+        ? openTekColor(std::move(sink), *profile, mode, extendedCoordinates)
         : nullptr;
 }
 

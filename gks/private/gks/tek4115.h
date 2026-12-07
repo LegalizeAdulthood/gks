@@ -82,7 +82,8 @@ inline constexpr std::array<std::array<Gint, 3>, 256> tek4115RgbPercent{{
 
 Gcobundl realizeTek4115Color(const Gcobundl &color);
 std::unique_ptr<Workstation> openTek4115WithSink(std::unique_ptr<TerminalByteSink> sink,
-    Gwstype type, bool extendedCoordinates = false);
+    Gwstype type, bool extendedCoordinates = false,
+    TerminalOpenMode mode = TerminalOpenMode::Standard);
 
 template<Gint Planes>
 constexpr std::array<Gcobundl, 1 << Planes> makeTek4115Colors()

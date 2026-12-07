@@ -78,15 +78,20 @@ protected:
     static constexpr Gint wsId = 17;
     RequestByteStream *terminal = nullptr;
 
+    explicit TestTek4115Input(bool preserve = false) : preserve(preserve) {}
+
     void SetUp() override
     {
         TestGKSOpen::SetUp();
         gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
             std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
             terminal = sink.get();
-            return gks::openTek4115WithSink(std::move(sink), GWSTYPE_TEK4115, GetParam());
+            const gks::TerminalOpenMode mode = preserve ? gks::TerminalOpenMode::PreservePicture
+                : gks::TerminalOpenMode::Standard;
+            return gks::openTek4115WithSink(std::move(sink), GWSTYPE_TEK4115, GetParam(), mode);
         });
-        const Gint status = gopenws(wsId, nullptr, GWSTYPE_TEK4115);
+        const Gint status = preserve ? terminal_test::openPreserving(wsId, GWSTYPE_TEK4115, "scripted")
+            : gopenws(wsId, nullptr, GWSTYPE_TEK4115);
         gks::setWorkstationFactoryForTest({});
         ASSERT_EQ(GERROR_NONE, status);
         Glimit viewport{0, 96, 0, 96};
@@ -113,6 +118,9 @@ protected:
         // Report terminal coordinates (48, 72) in the mode selected by UX.
         return std::string(1, key) + (GetParam() ? "    #0    $8" : " , 2");
     }
+
+private:
+    const bool preserve;
 };
 
 TEST_P(TestTek4115Input, transformsAFragmentedGinReportToWorldCoordinates)
@@ -232,6 +240,54 @@ TEST_P(TestTek4115Input, queuesAnEventWithTheCurrentGinPosition)
 }
 
 INSTANTIATE_TEST_SUITE_P(Modes, TestTek4115Input, testing::Bool());
+
+class TestTek4115PreservingStream : public TestTek4115Input
+{
+protected:
+    TestTek4115PreservingStream() : TestTek4115Input(true) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4115Input::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    Gint drawVector()
+    {
+        Gpoint points[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+        return gpolyline(2, points);
+    }
+};
+
+TEST_P(TestTek4115PreservingStream, cancelsTheInterruptedCommandBeforeRecoveringTheParser)
+{
+    terminal->failNextWrite = true;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, drawVector());
+    terminal->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string_view expected = GetParam() ? "\x1bKC\x1b%!0\x1bUX16"
+        : "\x1bKC\x1b%!0\x1bUX03";
+    EXPECT_EQ((terminal_test::TerminalBytes{std::string{expected}}),
+        (terminal_test::TerminalBytes{terminal->output.substr(0, expected.size())}));
+}
+
+TEST_P(TestTek4115PreservingStream, leavesTheInheritedViewAndPictureIntactDuringRecovery)
+{
+    terminal->failNextWrite = true;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, drawVector());
+    terminal->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(std::string::npos, terminal->output.find("\x1bRD"));
+    EXPECT_EQ(std::string::npos, terminal->output.find("\x1bRV"));
+    EXPECT_EQ(std::string::npos, terminal->output.find("\x1bRW"));
+    EXPECT_EQ(std::string::npos, terminal->output.find("\x1b\x0c"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Modes, TestTek4115PreservingStream, testing::Bool());
 
 class TestTek4115Drawing : public terminal_test::TestTerminalCapture
 {

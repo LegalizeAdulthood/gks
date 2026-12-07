@@ -229,6 +229,37 @@ TEST_P(TestTek4115Coordinates, clipsTheVectorBeforePackingItsCoordinates)
     EXPECT_EQ(expected, (terminal_test::TerminalBytes{output.substr(move)}));
 }
 
+TEST_P(TestTek4115Coordinates, clearsTheActiveViewWithoutChangingCoordinateMode)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b\x0c"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestTek4115Coordinates, reusesTheCurrentLineAttributes)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinewidth(2));
+    Gpoint points[]{{0, 0.5f}, {1, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(0u, output.find("\x1bLF"));
+    EXPECT_EQ(std::string::npos, output.find("\x1bML"));
+    EXPECT_EQ(std::string::npos, output.find("\x1bMV"));
+    EXPECT_EQ(std::string::npos, output.find("\x1bMW"));
+}
+
 INSTANTIATE_TEST_SUITE_P(Modes, TestTek4115Coordinates, testing::Bool());
 
 class TestTek4115PreservedPalette : public terminal_test::TestTerminalCapture
@@ -1366,11 +1397,11 @@ TEST_F(TestTek4111Vectors, replaysAVectorSegmentThatExceedsTheResidentBudget)
     EXPECT_EQ(std::string::npos, commands.find("\x1bSO"));
 }
 
-class TestTekRasterReplay : public terminal_test::TestTerminalCapture,
-    public testing::WithParamInterface<Gwstype>
+class TestTekRasterReplayBase : public terminal_test::TestTerminalCapture
 {
 protected:
-    TestTekRasterReplay() : TestTerminalCapture(GetParam()) {}
+    explicit TestTekRasterReplayBase(Gwstype type, std::string_view prefix = {})
+        : TestTerminalCapture(type, false, prefix) {}
     static constexpr Gint recorder = 2;
     std::string metafile;
     bool metafileOpen = false;
@@ -1433,6 +1464,13 @@ protected:
     }
 };
 
+class TestTekRasterReplay : public TestTekRasterReplayBase,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestTekRasterReplay() : TestTekRasterReplayBase(GetParam()) {}
+};
+
 TEST_P(TestTekRasterReplay, replaysTheSameVectorsFromGksm)
 {
     const std::size_t directStart = readOutput().bytes.size();
@@ -1458,6 +1496,44 @@ INSTANTIATE_TEST_SUITE_P(Tek4112, TestTekRasterReplay, testing::Values(GWSTYPE_T
 
 INSTANTIATE_TEST_SUITE_P(Tek4113, TestTekRasterReplay,
     testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
+
+class TestTek4115Replay : public TestTekRasterReplayBase,
+    public testing::WithParamInterface<bool>
+{
+protected:
+    TestTek4115Replay() : TestTekRasterReplayBase(GWSTYPE_TEK4115, GetParam() ? "tek32:" : "") {}
+};
+
+TEST_P(TestTek4115Replay, replaysClippedVectorsAndNativeTextInTheSameOrder)
+{
+    const std::size_t directStart = readOutput().bytes.size();
+    ASSERT_NO_FATAL_FAILURE(beginRecording());
+    Glimit clip{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    Gpoint points[]{{0.0f, 0.5f}, {1.0f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(9.0f / 1023));
+    Gpoint label{0.5f, 0.625f};
+    ASSERT_EQ(GERROR_NONE, gtext(&label, "GKS"));
+    ASSERT_NO_FATAL_FAILURE(finishRecording());
+    const terminal_test::TerminalBytes direct{readOutput().bytes.substr(directStart)};
+    ASSERT_NE(std::string::npos, direct.bytes.find("\x1bLG"));
+    ASSERT_NE(std::string::npos, direct.bytes.find("\x1bLT"));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    const std::size_t replayStart = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(replay());
+
+    EXPECT_EQ(direct, (terminal_test::TerminalBytes{readOutput().bytes.substr(replayStart)}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Modes, TestTek4115Replay, testing::Bool());
 
 class TestTek4114Replay : public TestTekRasterReplay {};
 
