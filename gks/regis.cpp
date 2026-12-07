@@ -69,6 +69,7 @@ struct RegisProfile
     bool curvedFills = false;
     bool arcFills = false;
     std::size_t polygonVertexLimit = 0;
+    Gint sixelColors = 0;
 };
 
 constexpr RegisProfile vt125 = [] {
@@ -83,11 +84,13 @@ constexpr RegisProfile vt240 = [] {
     profile.nativeCurves = true;
     profile.curvedFills = true;
     profile.polygonVertexLimit = 256;
+    profile.sixelColors = 2;
     return profile;
 }();
 
 constexpr RegisProfile vt241 = [] {
     RegisProfile profile = vt240;
+    profile.sixelColors = 0;
     profile.colorDefaults = gks::vt241Colors.data();
     profile.realizeColor = gks::realizeVT241Color;
     return profile;
@@ -97,6 +100,7 @@ constexpr RegisProfile vt330 = [] {
     RegisProfile profile = vt240;
     profile.arcFills = true;
     profile.polygonVertexLimit = 0;
+    profile.sixelColors = 0;
     profile.width = gks::vt330Width;
     profile.height = gks::vt330Height;
     profile.scanLinePitch = 1;
@@ -574,6 +578,10 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
+        if (profile.sixelColors && appendSixelImage(array, transform, output))
+        {
+            return;
+        }
         const Gint bottomRow = profile.height - 1;
         const Gfloat scale = gks::workstationScale(transform);
         if (!(scale > 0) || !std::isfinite(scale))
@@ -600,13 +608,128 @@ public:
                     appendVector({{static_cast<Gfloat>(cell->left), y},
                         {static_cast<Gfloat>(cell->right - 1), y}}, GLN_SOLID, color, output);
                 }
-                raster.fill(cell->left, bottomRow - cell->bottom + 1, cell->right,
-                    bottomRow - cell->top + 1, color, profile.colorGroupWidth);
+                rememberCell(*cell, color);
             }
         }
     }
 
 private:
+    void rememberCell(const gks::CellPixelRect &cell, Gint index)
+    {
+        raster.fill(cell.left, profile.height - cell.bottom, cell.right,
+            profile.height - cell.top, index, profile.colorGroupWidth);
+    }
+
+    static void appendSixelRun(Gint count, char sixel, std::string &output)
+    {
+        while (count > 3)
+        {
+            const Gint repeat = std::min(count, 255);
+            output += '!';
+            output += std::to_string(repeat);
+            output += sixel;
+            count -= repeat;
+        }
+        output.append(static_cast<std::size_t>(count), sixel);
+    }
+
+    void appendSixelPlane(const std::vector<Gint> &pixels, Gint band,
+        Gint left, Gint right, Gint color, std::string &plane) const
+    {
+        Gint count = left;
+        char current = '?';
+        for (Gint x = left; x < right; ++x)
+        {
+            unsigned int mask = 0;
+            for (Gint bit = 0; bit < 6; ++bit)
+            {
+                if (pixels[(band + bit) * profile.width + x] == color)
+                {
+                    mask |= 1u << bit;
+                }
+            }
+            const char next = static_cast<char>('?' + mask);
+            if (next != current)
+            {
+                appendSixelRun(count, current, plane);
+                current = next;
+                count = 0;
+            }
+            ++count;
+        }
+        // Trailing transparent columns need no transmission.
+        if (current != '?')
+        {
+            appendSixelRun(count, current, plane);
+        }
+    }
+
+    bool appendSixelImage(const gks::CellArray &array, const Gtran &transform,
+        std::string &output)
+    {
+        std::vector<std::pair<gks::CellPixelRect, Gint>> cells;
+        gks::CellPixelRect image{profile.width, profile.height, 0, 0};
+        bool indexed = true;
+        gks::forEachRasterCell(array, transform, {profile.width, profile.height},
+            [&](const gks::CellPixelRect &cell, Gint color)
+            {
+                indexed = indexed && color >= 0 && color < profile.sixelColors;
+                cells.emplace_back(cell, color);
+                image.left = std::min(image.left, cell.left);
+                image.top = std::min(image.top, cell.top);
+                image.right = std::max(image.right, cell.right);
+                image.bottom = std::max(image.bottom, cell.bottom);
+            });
+        if (cells.empty() || !indexed || image.top % 6 || image.bottom % 6)
+        {
+            return false;
+        }
+
+        std::vector<Gint> pixels(static_cast<std::size_t>(profile.width) * profile.height, -1);
+        for (const std::pair<gks::CellPixelRect, Gint> &entry : cells)
+        {
+            const gks::CellPixelRect &cell = entry.first;
+            for (Gint row = cell.top; row < cell.bottom; ++row)
+            {
+                std::fill_n(pixels.begin() + row * profile.width + cell.left,
+                    cell.right - cell.left, entry.second);
+            }
+            rememberCell(cell, entry.second);
+        }
+
+        // A 1:1 physical pixel aspect and transparent background leave
+        // earlier graphics intact while addressing from the display origin.
+        output.append("\x1bP1;1q");
+        output.append(static_cast<std::size_t>(image.top / 6), '-');
+        for (Gint band = image.top; band < image.bottom; band += 6)
+        {
+            bool previousPlane = false;
+            for (Gint color = 0; color < profile.sixelColors; ++color)
+            {
+                std::string plane;
+                appendSixelPlane(pixels, band, image.left, image.right, color, plane);
+                if (!plane.empty())
+                {
+                    if (previousPlane)
+                    {
+                        output += '$';
+                    }
+                    output += '#' + std::to_string(color);
+                    output += plane;
+                    previousPlane = true;
+                }
+            }
+            if (band + 6 < image.bottom)
+            {
+                output += '-';
+            }
+        }
+        output.append(leaveRegis);
+        intensity = {};
+        pattern = {};
+        return true;
+    }
+
     static bool samePixel(const Gpoint &first, const Gpoint &last)
     {
         return first.x == last.x && first.y == last.y;

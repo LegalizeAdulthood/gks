@@ -827,6 +827,59 @@ TEST_P(TestVT240CurvedFill, usesAFlattenedContourForAnInterpolantWithoutABound)
 INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240CurvedFill,
     testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
 
+class TestVT240Sixel : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestVT240Sixel() : TestTerminalCapture(GetParam()) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        Glimit viewport{0, 239, 0, 239};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    static Gpoint fromScan(Gfloat x, Gfloat scan)
+    {
+        return {(x - 0.25f) / 239, (239.25f - scan) / 239};
+    }
+};
+
+TEST_P(TestVT240Sixel, emitsTwoIndexedColorsInTopDownBands)
+{
+    Grect area{fromScan(4, 6), fromScan(12, 18)};
+    Gidim dimensions{2, 4};
+    Gint indices[]{0, 1, 1, 1, 1, 0, 1, 1};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&area, &dimensions, indices));
+
+    const terminal_test::TerminalBytes image{readOutput().bytes.substr(before)};
+    EXPECT_EQ((terminal_test::TerminalBytes{
+        "\x1bP1;1q-#0!4?!4F$#1!4?!4w!4~-#0!8?!4F$#1!4?!4~!4w\x1b\\"}),
+        image);
+}
+
+TEST_P(TestVT240Sixel, restoresReGISWriteAttributesAfterSixels)
+{
+    Grect area{fromScan(4, 6), fromScan(12, 12)};
+    Gidim dimensions{1, 1};
+    Gint index = 1;
+    Gpoint line[]{fromScan(4, 18), fromScan(12, 18)};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gcellarray(&area, &dimensions, &index));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(
+        "\x1bP1pW(I1)W(P11111111)P", before));
+}
+
+INSTANTIATE_TEST_SUITE_P(VT240, TestVT240Sixel, testing::Values(GWSTYPE_VT240));
+
 class TestVT240PolygonLimit : public TestRegisGdp
 {
 protected:
