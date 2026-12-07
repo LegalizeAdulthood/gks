@@ -2,6 +2,9 @@
 
 #include <gks/character_terminal.h>
 
+#include <cstdint>
+#include <limits>
+
 namespace gks
 {
 enum class TekGinTerminator { Optional, None, Cr, EotCr };
@@ -12,13 +15,14 @@ public:
     explicit TekGin(TekGinTerminator terminator = TekGinTerminator::Optional,
         bool wyseReports = false) : terminator(terminator), wyseReports(wyseReports) {}
     void begin(GFunction function, const Gpoint &scale, std::string &output,
-        bool cursorValuator = true)
+        bool cursorValuator = true, bool extendedCoordinates = false)
     {
         active = usesGraphicsCursor(function) || (cursorValuator && function == GFN_REQUEST_VALUATOR);
         stroke = function == GFN_REQUEST_STROKE;
         trigger = false;
         separatorExpected = false;
         coordinateScale = scale;
+        extendedCoordinateReport = extendedCoordinates;
         if (active)
         {
             output.append("\x1b\x1a");
@@ -53,16 +57,19 @@ public:
             return decodeTerminalKey(bytes);
         }
         const std::string_view trailing = suffix();
-        const std::size_t size = 5 + trailing.size();
+        const std::size_t payloadSize = extendedCoordinateReport ? 13 : 5;
+        const std::size_t size = payloadSize + trailing.size();
         if (bytes.size() < size)
         {
             return std::nullopt;
         }
-        if (bytes.compare(5, trailing.size(), trailing) != 0)
+        if (bytes.compare(payloadSize, trailing.size(), trailing) != 0)
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
-        const std::optional<Gpoint> position = decodePosition(std::string_view(bytes).substr(1, 4));
+        const std::string_view coordinates = std::string_view{bytes}.substr(1, payloadSize - 1);
+        const std::optional<Gpoint> position = extendedCoordinateReport
+            ? decodeExtendedPosition(coordinates) : decodePosition(coordinates);
         if (!position)
         {
             return InputEvent{InputEventKind::Failed, {}};
@@ -96,6 +103,48 @@ public:
     }
 
 private:
+    static std::optional<std::int32_t> extendedReportInteger(std::string_view bytes)
+    {
+        // UX16 uses five six-bit groups offset by 32, then a signed low nibble.
+        const char low = bytes.back();
+        if (low < 0x20 || low > 0x3f)
+        {
+            return std::nullopt;
+        }
+
+        std::int64_t magnitude = 0;
+        bytes.remove_suffix(1);
+        for (const unsigned char high : bytes)
+        {
+            if (high < 0x20 || high > 0x5f)
+            {
+                return std::nullopt;
+            }
+            magnitude = (magnitude << 6) | (high - 0x20);
+        }
+
+        magnitude = (magnitude << 4) | (low & 0x0f);
+        const std::int64_t value = (low & 0x10) ? magnitude : -magnitude;
+        if (value < std::numeric_limits<std::int32_t>::min()
+            || value > std::numeric_limits<std::int32_t>::max())
+        {
+            return std::nullopt;
+        }
+        return static_cast<std::int32_t>(value);
+    }
+
+    std::optional<Gpoint> decodeExtendedPosition(std::string_view coordinates) const
+    {
+        const std::optional<std::int32_t> x = extendedReportInteger(coordinates.substr(0, 6));
+        const std::optional<std::int32_t> y = extendedReportInteger(coordinates.substr(6));
+        if (!x || !y)
+        {
+            return std::nullopt;
+        }
+        return Gpoint{static_cast<Gfloat>(*x) * coordinateScale.x,
+            static_cast<Gfloat>(*y) * coordinateScale.y};
+    }
+
     std::string_view suffix() const
     {
         switch (terminator)
@@ -118,5 +167,6 @@ private:
     bool stroke = false;
     bool trigger = false;
     bool separatorExpected = false;
+    bool extendedCoordinateReport = false;
 };
 }

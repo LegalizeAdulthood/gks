@@ -1299,7 +1299,9 @@ public:
             disableReportBypass(output);
         }
         graphicsInputArmed = graphics;
-        gin.begin(prompt.function, {4.0f, 4.0f}, output, false);
+        // The 4010 report drops the two low bits in UX03. UX16 reports the window units.
+        const Gfloat scale = extendedCoordinates ? 1.0f : 4.0f;
+        gin.begin(prompt.function, {scale, scale}, output, false, extendedCoordinates);
         if (!dialogActive)
         {
             return;

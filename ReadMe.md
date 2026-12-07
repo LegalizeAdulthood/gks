@@ -79,7 +79,8 @@ installed planes available on the graphics surface.
 The default connection uses 12-bit coordinates. Prefix the connection
 with `tek32:` to select signed 32-bit operands. Both modes use a terminal
 window in pixel-sized units and retain the same GKS viewport and physical
-raster bounds.
+raster bounds. Duplex connections accept input in the selected mode and
+use the 4115 dialog overlay for text entry.
 
 [4110 Series Host Programmer's Manual](https://bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf)
 

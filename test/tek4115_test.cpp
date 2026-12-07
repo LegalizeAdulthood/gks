@@ -71,6 +71,167 @@ TEST_P(TestTek4115Pixels, leavesTheDestinationUnchangedOnAnInvalidReply)
 
 INSTANTIATE_TEST_SUITE_P(Modes, TestTek4115Pixels, testing::Bool());
 
+class TestTek4115Input : public TestGKSOpen, public testing::WithParamInterface<bool>
+{
+protected:
+    static constexpr Gint wsId = 17;
+    RequestByteStream *terminal = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+            terminal = sink.get();
+            return gks::openTek4115WithSink(std::move(sink), GWSTYPE_TEK4115, GetParam());
+        });
+        const Gint status = gopenws(wsId, nullptr, GWSTYPE_TEK4115);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        Glimit viewport{0, 96, 0, 96};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        terminal->output.clear();
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+
+        TestGKSOpen::TearDown();
+    }
+
+    std::string cursorReport(char key) const
+    {
+        // Report terminal coordinates (48, 72) in the mode selected by UX.
+        return std::string(1, key) + (GetParam() ? "    #0    $8" : " , 2");
+    }
+};
+
+TEST_P(TestTek4115Input, transformsAFragmentedGinReportToWorldCoordinates)
+{
+    const std::string report = cursorReport('a');
+    terminal->reads = {report.substr(0, 2), "", report.substr(2)};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.75f, result.loc.position.y);
+}
+
+TEST_P(TestTek4115Input, disarmsGinAfterACancelledRequest)
+{
+    terminal->reads = {"\x03"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_EQ(GNONE, result.status);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1bKC"));
+}
+
+TEST_P(TestTek4115Input, terminatesStrokeInputUsingTheReportKey)
+{
+    terminal->reads = {cursorReport('a'), cursorReport('.')};
+    Gpoint points[3]{};
+    Gqstroke result{};
+
+    ASSERT_EQ(GERROR_NONE, greqstroke(wsId, 1, points, 3, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_EQ(2u, result.count);
+}
+
+TEST_P(TestTek4115Input, displaysStringPromptsInTheDialogOverlay)
+{
+    terminal->reads = {"ok\r"};
+    char value[8]{};
+    Gistat status = GNONE;
+
+    ASSERT_EQ(GERROR_NONE, greqstring(wsId, 1, value, sizeof(value), &status));
+
+    ASSERT_EQ(GOK, status);
+    EXPECT_STREQ("ok", value);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1bKA1\x1f\x1bLV1\rString: "));
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1bLV0\x1bKA0\x1f"));
+}
+
+TEST_P(TestTek4115Input, readsAValuatorEnteredInTheDialog)
+{
+    terminal->reads = {"0.25\r"};
+    Gqval value{};
+
+    ASSERT_EQ(GERROR_NONE, greqval(wsId, 1, &value));
+
+    ASSERT_EQ(GOK, value.status);
+    EXPECT_FLOAT_EQ(0.25f, value.value);
+}
+
+TEST_P(TestTek4115Input, readsAChoiceEnteredInTheDialog)
+{
+    terminal->reads = {"3\r"};
+    Gchoice choice{};
+
+    ASSERT_EQ(GERROR_NONE, greqchoice(wsId, 1, &choice));
+
+    ASSERT_EQ(GC_OK, choice.status);
+    EXPECT_EQ(3, choice.choice);
+}
+
+TEST_P(TestTek4115Input, picksTheRetainedSegmentAtTheGinPosition)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(41));
+    Gpoint points[]{{0, 0.75f}, {1, 0.75f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gsetdet(41, GDETECTABLE));
+    terminal->reads = {cursorReport('a')};
+    Gqpick result{};
+
+    ASSERT_EQ(GERROR_NONE, greqpick(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_EQ(41, result.pick.segment);
+}
+
+TEST_P(TestTek4115Input, samplesTheCurrentGinPosition)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    terminal->reads = {cursorReport('a')};
+    Gloc result{};
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &result));
+
+    EXPECT_FLOAT_EQ(0.5f, result.position.x);
+    EXPECT_FLOAT_EQ(0.75f, result.position.y);
+}
+
+TEST_P(TestTek4115Input, queuesAnEventWithTheCurrentGinPosition)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GNOECHO));
+    terminal->reads = {cursorReport('a')};
+    Gevent event{};
+    Gloc result{};
+
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+    ASSERT_EQ(GERROR_NONE, ggetloc(&result));
+
+    ASSERT_EQ(GLOCATOR, event.inputClass);
+    EXPECT_FLOAT_EQ(0.5f, result.position.x);
+    EXPECT_FLOAT_EQ(0.75f, result.position.y);
+}
+
+INSTANTIATE_TEST_SUITE_P(Modes, TestTek4115Input, testing::Bool());
+
 class TestTek4115Drawing : public terminal_test::TestTerminalCapture
 {
 protected:
