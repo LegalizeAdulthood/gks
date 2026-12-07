@@ -74,6 +74,8 @@ struct CalcompDrumModel
     Gpoint meters() const;
 };
 
+inline constexpr Gint calcompDrumMaximumWidth = 8;
+
 inline constexpr CalcompDrumModel calcomp565Amsterdam{
     565, {2794, 365760}, 100, calcomp565AmsterdamTiming};
 
@@ -110,6 +112,7 @@ public:
     bool draw(const std::vector<Gpoint> &points, const Glimit &bounds,
         CalcompDrumCommandSink &sink);
     bool raisePen(CalcompDrumCommandSink &sink);
+    bool dab(Gpoint point, const Glimit &bounds, CalcompDrumCommandSink &sink);
 
 private:
     bool drawClippedPath(const std::vector<Gpoint> &points, CalcompDrumCommandSink &sink);

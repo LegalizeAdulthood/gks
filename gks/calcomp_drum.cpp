@@ -1,5 +1,6 @@
 #include <gks/calcomp_drum.h>
 #include <gks/plotter_capture.h>
+#include <gks/plotter_raster.h>
 #include <gks/plotter_sheet.h>
 #include <gks/polyline.h>
 
@@ -132,22 +133,73 @@ public:
         path.raisePen(buffer);
     }
 
-    void polyline(const std::vector<Gpoint> &points, [[maybe_unused]] Gint lineType,
+    void polyline(const std::vector<Gpoint> &points, Gint lineType,
         Gint color, std::string &output, [[maybe_unused]] Gfloat width) override
     {
         if (color != 1 || !canWrite())
         {
             return;
         }
-        const Glimit bounds{0, static_cast<Gfloat>(model.travel.x),
-            0, static_cast<Gfloat>(model.travel.y)};
-        DrumCommandBuffer buffer(output);
-        const std::size_t previous = output.size();
-        path.draw(points, bounds, buffer);
-        if (output.size() != previous)
+        gks::forEachClippedPolyline(points, drawingBounds(), [&](const std::vector<Gpoint> &clipped) {
+            gks::forEachDashedPolyline(clipped, lineType, [&](const std::vector<Gpoint> &run) {
+                plot(run, color, output);
+            }, static_cast<Gfloat>(nib()));
+        });
+    }
+
+    bool drawMarker(const Gpoint &point, Gint type, Gint color, std::string &output) override
+    {
+        if (type != GMK_DOT)
         {
-            job.mark();
+            return false;
         }
+        if (color == 1 && canWrite())
+        {
+            DrumCommandBuffer buffer(output);
+            const std::size_t before = output.size();
+            path.dab(point, drawingBounds(), buffer);
+            markIfChanged(before, output);
+        }
+        return true;
+    }
+
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform,
+        std::string &output) override
+    {
+        if (canWrite())
+        {
+            gks::plotIndexedCells(array, transform, model.raster(), nib(),
+                [&](const std::vector<Gpoint> &run, Gint color) { plot(run, color, output); },
+                [&](Gpoint point, Gint color) { drawMarker(point, GMK_DOT, color, output); });
+        }
+    }
+
+    bool supportsStrokeText() const override { return true; }
+    bool supportsVectorFill() const override { return true; }
+
+    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
+        std::string &output) override
+    {
+        if (area.interior != GSOLID)
+        {
+            return false;
+        }
+        if (area.colorIndex == 1 && canWrite())
+        {
+            gks::forEachPlotterFillSpan(area, transform, nib(),
+                [&](const std::vector<Gpoint> &span) { plot(span, area.colorIndex, output); });
+        }
+        return true;
+    }
+
+    bool usesSoftwareLineWidths() const override { return true; }
+
+    bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
+    {
+        return gks::strokePlotterPolyline(points, transform, lineType, width, clip,
+            model.raster(), nib(), gks::calcompDrumMaximumWidth,
+            [&](const std::vector<Gpoint> &run) { plot(run, color, output); });
     }
 
     void outputCompleted(bool written) override
@@ -181,6 +233,33 @@ public:
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
+    Glimit drawingBounds() const
+    {
+        return {0, static_cast<Gfloat>(model.travel.x), 0, static_cast<Gfloat>(model.travel.y)};
+    }
+
+    Gint nib() const { return std::max(1, 254 / model.stepMicrometers); }
+
+    void plot(const std::vector<Gpoint> &points, Gint color, std::string &output)
+    {
+        if (color != 1 || !canWrite())
+        {
+            return;
+        }
+        DrumCommandBuffer buffer(output);
+        const std::size_t before = output.size();
+        path.draw(points, drawingBounds(), buffer);
+        markIfChanged(before, output);
+    }
+
+    void markIfChanged(std::size_t before, const std::string &output)
+    {
+        if (output.size() != before)
+        {
+            job.mark();
+        }
+    }
+
     const gks::CalcompDrumModel model;
     gks::CalcompDrumPath path;
     gks::CalcompDrumPath transmittedPath;
@@ -249,6 +328,21 @@ bool gks::CalcompDrumPath::drawClippedPath(const std::vector<Gpoint> &points,
     }
     return setPen(true, sink) && std::all_of(firstMovement, points.end(),
         [&](Gpoint point) { return moveTo(quantize(point), sink); });
+}
+
+bool gks::CalcompDrumPath::dab(Gpoint point, const Glimit &bounds, CalcompDrumCommandSink &sink)
+{
+    if (!(point.x >= bounds.xmin && point.x <= bounds.xmax
+        && point.y >= bounds.ymin && point.y <= bounds.ymax))
+    {
+        return true;
+    }
+    const Gipoint target = quantize(point);
+    if (!samePoint(position, target) && (!raisePen(sink) || !moveTo(target, sink)))
+    {
+        return false;
+    }
+    return setPen(true, sink) && raisePen(sink);
 }
 
 bool gks::CalcompDrumPath::raisePen(CalcompDrumCommandSink &sink)

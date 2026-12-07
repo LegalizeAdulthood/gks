@@ -97,6 +97,8 @@ model, and step in micrometers. `OUT` sets the six adapter output bits using a
 decimal mask, and `WAIT` holds that state for the given microseconds. The
 file records timing for an external adapter. GKS opens no hardware connection
 for this workstation. Closing raises the pen and leaves the carriage in place.
+Use color index 1 for ink and index 0 for paper. A clear discards queued
+output. To replace a transmitted plot, start a new recording.
 
 [Amsterdam CalComp 565](https://ub.fnwi.uva.nl/computermuseum/calcomp565.html)
 [CDC plotter specifications](https://bitsavers.org/pdf/cdc/3x00/periphIntf/60108800M_3000_Series_Peripheral_Equipment_Reference_Volume_2_Jan68.pdf#page=54)

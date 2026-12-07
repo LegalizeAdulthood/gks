@@ -760,6 +760,11 @@ WorkstationType calcompDrumWorkstationType(Gwstype id, gks::CalcompDrumModel mod
     WorkstationType type = polylineWorkstation(id, size.x, size.y,
         [model](const Gconn *connection) { return gks::openCalcompDrum(connection, model); },
         {2, GMONOCHROME, 2}, paperAndInk);
+    describeFill(type, gks::tek4014FillFacilities());
+    type.description.textFacilities = gks::terminalTextFacilities();
+    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.lineFacilities.widths = gks::calcompDrumMaximumWidth;
+    type.description.lineFacilities.max_width = gks::calcompDrumMaximumWidth;
     type.defaultDeferral = {GASTI, GSUPPRESSED};
     type.description.displaySpaceSize = {GDC_METERS, model.meters(), size};
     type.category = GOUTPUT;

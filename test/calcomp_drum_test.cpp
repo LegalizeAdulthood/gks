@@ -7,6 +7,10 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -397,6 +401,286 @@ TEST_F(TestCalcompDrumGks, raisesThePenWhenClosingAMarkedPlot)
     EXPECT_EQ("OUT 16\nWAIT 1000\nOUT 0\nWAIT 3000\nWAIT 100000\n",
         readOutput().bytes.substr(before));
 }
+
+class TestCalcompDrumOutput : public TestCalcompDrumGks,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestCalcompDrumOutput() : TestCalcompDrumGks(GetParam()) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestCalcompDrumGks::SetUp());
+        setDrawingViewport();
+    }
+
+    void setDrawingViewport()
+    {
+        Glimit viewport{0, 64, 0, 64};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    static std::size_t countSignal(std::string_view output, unsigned int mask)
+    {
+        const std::string command = "OUT " + std::to_string(mask) + "\n";
+        std::size_t count = 0;
+        for (std::size_t at = output.find(command); at != std::string_view::npos;
+            at = output.find(command, at + command.size()))
+        {
+            ++count;
+        }
+        return count;
+    }
+};
+
+TEST_P(TestCalcompDrumOutput, clipsPolylinesBeforeGeneratingSteps)
+{
+    Glimit clip{0.25f, 0.75f, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    Gpoint points[]{{0, 0.5f}, {1, 0.5f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string output = readOutput().bytes.substr(before);
+    const std::size_t ink = output.find("OUT 32\n");
+    ASSERT_NE(std::string::npos, ink);
+    EXPECT_EQ(32u, countSignal(std::string_view{output}.substr(ink), 1));
+}
+
+TEST_P(TestCalcompDrumOutput, drawsADotByDabbingThePen)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    Gpoint point{0.5f, 0.5f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string output = readOutput().bytes.substr(before);
+    const std::size_t lowered = output.find("OUT 32\n");
+    ASSERT_NE(std::string::npos, lowered);
+    EXPECT_NE(std::string::npos, output.find("OUT 16\n", lowered));
+}
+
+TEST_P(TestCalcompDrumOutput, strokesTextThroughTheMovementEncoder)
+{
+    Gtxfp font{1, GP_STROKE};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.25f));
+    Gpoint label{0.25f, 0.25f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&label, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_GT(countSignal(readOutput().bytes.substr(before), 32), 0u);
+}
+
+TEST_P(TestCalcompDrumOutput, fillsAnAreaWithMultiplePenSpans)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.6f, 0.65f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(3, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_GT(countSignal(readOutput().bytes.substr(before), 32), 2u);
+}
+
+TEST_P(TestCalcompDrumOutput, drawsIndexedCellsWithTheInstalledPen)
+{
+    Grect rectangle{{0.25f, 0.75f}, {0.75f, 0.25f}};
+    Gidim dimension{2, 1};
+    Gint indices[]{1, 0};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimension, indices));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_GT(countSignal(readOutput().bytes.substr(before), 32), 0u);
+}
+
+TEST_P(TestCalcompDrumOutput, dashesWithPenUpTravelBetweenInkRuns)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DOTTED));
+    Gpoint points[]{{0, 0.5f}, {1, 0.5f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_GT(countSignal(readOutput().bytes.substr(before), 16), 1u);
+}
+
+TEST_P(TestCalcompDrumOutput, replaysAnUnsentSegmentInTheCurrentViewport)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(7));
+    Gpoint points[]{{0, 0}, {0.5f, 0}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    Glimit viewport{0, 16, 0, 16};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    EXPECT_EQ(8u, countSignal(readOutput().bytes.substr(before), 1));
+}
+
+TEST_P(TestCalcompDrumOutput, refusesToClearTransmittedInk)
+{
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const Gint result = gclearws(wsId, GALWAYS);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+}
+
+TEST_P(TestCalcompDrumOutput, reportsTheAvailablePenLineWidths)
+{
+    Glnfac facilities{};
+    Gint count = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqlinefacil(GetParam(), 0, &count, &facilities));
+
+    EXPECT_EQ(8, facilities.widths);
+    EXPECT_FLOAT_EQ(8, facilities.max_width);
+}
+
+TEST_P(TestCalcompDrumOutput, reportsTheFixedInkColor)
+{
+    Gcobundl requested{1, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &requested));
+    Gcobundl realized{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 1, GREALIZED, &realized));
+
+    EXPECT_FLOAT_EQ(0, realized.red);
+    EXPECT_FLOAT_EQ(0, realized.green);
+    EXPECT_FLOAT_EQ(0, realized.blue);
+}
+
+TEST_P(TestCalcompDrumOutput, doesNotAdvertisePixelReadback)
+{
+    const Gpoint point{0.5f, 0.5f};
+    Gint index = -1;
+
+    const Gint result = ginqpixel(wsId, &point, &index);
+
+    EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, result);
+}
+
+INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumOutput, testing::Values(GWSTYPE_CALCOMP565));
+
+class TestCalcompDrumReplay : public TestCalcompDrumOutput
+{
+protected:
+    static constexpr Gint recorder = 18;
+    std::string metafile;
+    std::string replayPath;
+    bool recorderOpen = false;
+    bool recorderActive = false;
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestCalcompDrumOutput::SetUp());
+        metafile = path + ".gksm";
+        replayPath = path + ".replay";
+    }
+
+    void drawScene()
+    {
+        ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+        Gpoint point{0.5f, 0.5f};
+        ASSERT_EQ(GERROR_NONE, gpolymarker(1, &point));
+        ASSERT_NO_FATAL_FAILURE(drawLine());
+        Gtxfp font{1, GP_STROKE};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.125f));
+        Gpoint label{0.125f, 0.5f};
+        ASSERT_EQ(GERROR_NONE, gtext(&label, "A"));
+    }
+
+    void finishPlot()
+    {
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+        ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+    }
+
+    void recordScene()
+    {
+        ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_OUTPUT));
+        recorderOpen = true;
+        ASSERT_EQ(GERROR_NONE, gactivatews(recorder));
+        recorderActive = true;
+        ASSERT_NO_FATAL_FAILURE(drawScene());
+        ASSERT_EQ(GERROR_NONE, gdeactivatews(recorder));
+        recorderActive = false;
+        ASSERT_EQ(GERROR_NONE, gclosews(recorder));
+        recorderOpen = false;
+        ASSERT_NO_FATAL_FAILURE(finishPlot());
+    }
+
+    void replayScene()
+    {
+        ASSERT_EQ(GERROR_NONE, gopenws(wsId, replayPath.c_str(), GetParam()));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_NO_FATAL_FAILURE(setDrawingViewport());
+        ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_INPUT));
+        recorderOpen = true;
+        Ggksmit item{};
+        ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
+        while (item.type != 0)
+        {
+            std::vector<Gchar> record(item.length);
+            ASSERT_EQ(GERROR_NONE, greadgksm(recorder, item.length, record.data()));
+            ASSERT_EQ(GERROR_NONE, ginterpret(&item, record.data()));
+            ASSERT_EQ(GERROR_NONE, ggetgksm(recorder, &item));
+        }
+        ASSERT_EQ(GERROR_NONE, gclosews(recorder));
+        recorderOpen = false;
+        ASSERT_NO_FATAL_FAILURE(finishPlot());
+    }
+
+    void TearDown() override
+    {
+        if (recorderActive)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(recorder));
+        }
+        if (recorderOpen)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(recorder));
+        }
+        std::filesystem::remove(metafile);
+        std::filesystem::remove(replayPath);
+        TestCalcompDrumOutput::TearDown();
+    }
+};
+
+TEST_P(TestCalcompDrumReplay, recordsTheSameAdapterSignalsForDirectDrawingAndGksmReplay)
+{
+    ASSERT_NO_FATAL_FAILURE(recordScene());
+    const std::string direct = readOutput().bytes;
+    ASSERT_GT(countSignal(direct, 32), 0u);
+
+    ASSERT_NO_FATAL_FAILURE(replayScene());
+
+    std::ifstream input(replayPath, std::ios::binary);
+    ASSERT_TRUE(input.is_open());
+    const std::string replay{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>{}};
+    EXPECT_EQ(direct, replay);
+}
+
+INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumReplay, testing::Values(GWSTYPE_CALCOMP565));
 
 class TestCalcompDrumWriteFailure : public TestGKSOpen
 {
