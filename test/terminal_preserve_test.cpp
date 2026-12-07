@@ -370,6 +370,52 @@ TEST_F(TestTek4116Drawing, fillsWithStoredVectors)
     EXPECT_EQ(std::string::npos, output.find("\x1bLP"));
 }
 
+class TestTek4116LargeSegment : public TestTek4116Drawing
+{
+protected:
+    static constexpr Gint segment = 410;
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4116Drawing::SetUp());
+        ASSERT_EQ(GERROR_NONE, gcreateseg(segment));
+        std::vector<Gpoint> path(1600, {0.25f, 0.25f});
+        for (std::size_t i = 1; i < path.size(); i += 2)
+        {
+            path[i] = {0.75f, 0.75f};
+        }
+        ASSERT_EQ(GERROR_NONE, gpolyline(static_cast<Gint>(path.size()), path.data()));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+    }
+};
+
+TEST_F(TestTek4116LargeSegment, drawsInStorageWhenTheRefreshBudgetIsUnavailable)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, output.find("\x1bLG"));
+    EXPECT_EQ(std::string::npos, output.find("\x1bSO"));
+    EXPECT_EQ(std::string::npos, output.find("\x1bSM\"2"));
+}
+
+TEST_F(TestTek4116LargeSegment, erasesAndReplaysStoredGraphicsWhenTheSegmentMoves)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const Gfloat translate[2][3]{{1, 0, 0.0625f}, {0, 1, 0}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(segment, translate));
+
+    const std::string output = readOutput().bytes.substr(before);
+    const std::size_t page = output.find("\x1b\x0c");
+    ASSERT_NE(std::string::npos, page);
+    EXPECT_NE(std::string::npos, output.find("\x1bLG", page));
+}
+
 class TestTek4116Preserve : public terminal_test::TestTerminalCapture
 {
 protected:

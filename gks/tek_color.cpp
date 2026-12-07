@@ -308,6 +308,7 @@ struct TekColorProfile
     std::string_view backgroundColorCommand{};
     std::string_view dialogSetup{};
     bool storageDisplay = false;
+    bool queryResidentMemory = false;
     bool printableAsciiGraphtext = false;
     bool selectableCoordinateMode = false;
     bool graphTextPathSelectable = true;
@@ -414,11 +415,16 @@ constexpr TekColorProfile makeTek4110StorageProfile(Gint width, Gint height,
     return profile;
 }
 
-// Keep a conservative wire budget for the 4114's refreshed picture.
+// Keep a conservative wire budget for the refreshed picture.
+constexpr std::size_t tek4110StorageRefreshBudgetBytes = 8 * 1024;
 constexpr TekColorProfile tek4114 = makeTek4110StorageProfile(
-    gks::tek4114Width, gks::tek4114Height, 8 * 1024);
-constexpr TekColorProfile tek4116 = makeTek4110StorageProfile(
-    gks::tek4116Width, gks::tek4116Height, 0);
+    gks::tek4114Width, gks::tek4114Height, tek4110StorageRefreshBudgetBytes);
+constexpr TekColorProfile tek4116 = [] {
+    TekColorProfile profile = makeTek4110StorageProfile(
+        gks::tek4116Width, gks::tek4116Height, tek4110StorageRefreshBudgetBytes);
+    profile.queryResidentMemory = true;
+    return profile;
+}();
 
 template<std::size_t Count>
 constexpr TekColorProfile makeTek4115Profile(const std::array<Gcobundl, Count> &palette,
@@ -699,6 +705,7 @@ public:
     TekColorProtocol(const TekColorProfile &profile, bool interactive, bool extendedCoordinates)
         : profile(profile), interactive(interactive), extendedCoordinates(extendedCoordinates),
           palette(profile.initialPalette, profile.initialPalette + profile.colorCount),
+          residentBudget(profile.segmentMemoryBytes),
           raster(profile.storageDisplay ? 0 : profile.width, profile.storageDisplay ? 0 : profile.height)
     {
     }
@@ -781,6 +788,13 @@ public:
 
     bool writeOutput(gks::TerminalByteSink &sink, std::string_view bytes) override
     {
+        if (awaitingResidentMemory)
+        {
+            awaitingResidentMemory = false;
+            const bool written = gks::writeTerminalBytes(sink, bytes);
+            residentBudget = written ? readResidentMemory(sink, residentBudget) : 0;
+            return written;
+        }
         if (!pageBoundary)
         {
             return gks::writeTerminalBytes(sink, bytes);
@@ -824,6 +838,17 @@ public:
     void open(std::string &output) override
     {
         configure(output, true);
+        if (profile.queryResidentMemory && interactive)
+        {
+            if (pixelTransferFraming.select(true))
+            {
+                output.append("\x1bNT0");
+            }
+            disableReportBypass(output);
+            // Omit the non-GIN report signature, then query free segment memory.
+            output.append("\x1bIS#00\x1bIQ2M");
+            awaitingResidentMemory = true;
+        }
     }
 
     bool openPreserving(std::string &output) override
@@ -836,7 +861,7 @@ public:
 
     std::optional<gks::ResidentSegmentIdRange> residentSegmentIds() const override
     {
-        if (profile.segmentMemoryBytes == 0 || preserving)
+        if (residentBudget == 0 || preserving)
         {
             return std::nullopt;
         }
@@ -893,7 +918,7 @@ public:
             markerSymbol = {};
             textState = {};
         }
-        if (!residentUsesRasterCells && output.size() - *residentOutputOffset <= profile.segmentMemoryBytes)
+        if (!residentUsesRasterCells && output.size() - *residentOutputOffset <= residentBudget)
         {
             return true;
         }
@@ -1607,12 +1632,13 @@ private:
         }
     }
 
-    bool readPageStatus(gks::TerminalByteSink &sink) const
+    template<std::size_t Size>
+    static bool readFixedReport(gks::TerminalByteSink &sink, std::array<char, Size> &report,
+        std::chrono::seconds timeout)
     {
-        std::array<char, 5> report{};
         std::size_t used = 0;
         const std::chrono::steady_clock::time_point deadline =
-            std::chrono::steady_clock::now() + std::chrono::seconds{5};
+            std::chrono::steady_clock::now() + timeout;
         while (used < report.size() && std::chrono::steady_clock::now() < deadline)
         {
             const std::size_t remaining = report.size() - used;
@@ -1627,8 +1653,39 @@ private:
             }
             used += read.count;
         }
-        return used == report.size() && report.front() >= ' ' && report.front() <= '?'
+        return used == report.size();
+    }
+
+    bool readPageStatus(gks::TerminalByteSink &sink) const
+    {
+        std::array<char, 5> report{};
+        return readFixedReport(sink, report, std::chrono::seconds{5})
+            && report.front() >= ' ' && report.front() <= '?'
             && gin.decodePosition(std::string_view{report.data() + 1, 4}).has_value();
+    }
+
+    static std::optional<std::size_t> decodeMemoryBlocks(std::string_view bytes)
+    {
+        if (bytes[0] < ' ' || bytes[0] > '_' || bytes[1] < ' ' || bytes[1] > '_'
+            || bytes[2] < '0' || bytes[2] > '?')
+        {
+            return std::nullopt;
+        }
+        return (bytes[0] - ' ') * 1024 + (bytes[1] - ' ') * 16 + (bytes[2] - '0');
+    }
+
+    static std::size_t readResidentMemory(gks::TerminalByteSink &sink, std::size_t budget)
+    {
+        std::array<char, 8> report{};
+        if (!readFixedReport(sink, report, std::chrono::seconds{2})
+            || report[0] != '2' || report[1] != 'M')
+        {
+            return 0;
+        }
+        const std::optional<std::size_t> available = decodeMemoryBlocks({report.data() + 2, 3});
+        const std::optional<std::size_t> contiguous = decodeMemoryBlocks({report.data() + 5, 3});
+        // The 4110 command reference reports both quantities in 16-byte units.
+        return std::min({budget, available.value_or(0) * 16, contiguous.value_or(0) * 16});
     }
 
     static bool readSavedPixelRuns(gks::TerminalByteSink &sink, std::size_t pixels,
@@ -2088,6 +2145,8 @@ private:
     bool extendedCoordinates;
     std::vector<Gcobundl> palette;
     std::vector<bool> paletteOverrides;
+    std::size_t residentBudget;
+    bool awaitingResidentMemory = false;
     bool preserving = false;
     bool residentMemoryOwned = false;
     std::map<Gint, Gint> residentSegments;

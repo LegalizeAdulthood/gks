@@ -684,9 +684,9 @@ INSTANTIATE_TEST_SUITE_P(Tek4113, TestTekResidentProfile,
 
 INSTANTIATE_TEST_SUITE_P(Tek4115, TestTekResidentProfile, testing::Values(GWSTYPE_TEK4115));
 
-class TestTek4114Resident : public TestTekResidentProfile {};
+class TestTek4110StorageResident : public TestTekResidentProfile {};
 
-TEST_P(TestTek4114Resident, restoresStorageModeAfterDefiningARefreshedSegment)
+TEST_P(TestTek4110StorageResident, restoresStorageModeAfterDefiningARefreshedSegment)
 {
     const std::size_t before = readOutput().bytes.size();
 
@@ -702,7 +702,7 @@ TEST_P(TestTek4114Resident, restoresStorageModeAfterDefiningARefreshedSegment)
     EXPECT_NE(std::string::npos, output.find("\x1bSM\"1", close));
 }
 
-TEST_P(TestTek4114Resident, removesARefreshedSegmentWithoutErasingTheTube)
+TEST_P(TestTek4110StorageResident, removesARefreshedSegmentWithoutErasingTheTube)
 {
     ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
     ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
@@ -714,7 +714,7 @@ TEST_P(TestTek4114Resident, removesARefreshedSegmentWithoutErasingTheTube)
         (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
-TEST_P(TestTek4114Resident, movesARefreshedSegmentWithoutErasingTheTube)
+TEST_P(TestTek4110StorageResident, movesARefreshedSegmentWithoutErasingTheTube)
 {
     ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
     ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
@@ -728,7 +728,7 @@ TEST_P(TestTek4114Resident, movesARefreshedSegmentWithoutErasingTheTube)
     EXPECT_EQ(std::string::npos, output.find("\x1b\x0c"));
 }
 
-TEST_P(TestTek4114Resident, pagesAndReplaysWhenTheSegmentClipChanges)
+TEST_P(TestTek4110StorageResident, pagesAndReplaysWhenTheSegmentClipChanges)
 {
     ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
     ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
@@ -744,7 +744,8 @@ TEST_P(TestTek4114Resident, pagesAndReplaysWhenTheSegmentClipChanges)
     EXPECT_EQ(std::string::npos, output.find("\x1bSI"));
 }
 
-INSTANTIATE_TEST_SUITE_P(Tek4114, TestTek4114Resident, testing::Values(GWSTYPE_TEK4114));
+INSTANTIATE_TEST_SUITE_P(StorageModels, TestTek4110StorageResident,
+    testing::Values(GWSTYPE_TEK4114, GWSTYPE_TEK4116));
 
 class TestTek4112Resident : public TestTekResidentProfile {};
 
