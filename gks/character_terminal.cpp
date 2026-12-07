@@ -291,6 +291,24 @@ public:
 
     gks::TerminalProtocol &terminalProtocol() { return *protocol; }
 
+    GError setDisplayView(const Gdisplayview &view)
+    {
+        gks::TerminalDisplayView *native = dynamic_cast<gks::TerminalDisplayView *>(protocol.get());
+        if (!native)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        const std::size_t before = pending.size();
+        prepareOutput();
+        const GError error = native->setDisplayView(view, pending);
+        if (error != GERROR_NONE)
+        {
+            return error;
+        }
+        return before == pending.size() || update()
+            ? GERROR_NONE : GERROR_IO_ERROR_WHILE_WRITING_WS;
+    }
+
     bool open(gks::TerminalOpenMode mode)
     {
         if (mode == gks::TerminalOpenMode::PreservePicture)
@@ -1072,6 +1090,12 @@ gks::TerminalProtocol *gks::characterTerminalProtocol(Workstation &workstation)
 {
     CharacterTerminal *terminal = dynamic_cast<CharacterTerminal *>(&workstation);
     return terminal ? &terminal->terminalProtocol() : nullptr;
+}
+
+GError gks::setCharacterTerminalDisplayView(Workstation &workstation, const Gdisplayview &view)
+{
+    CharacterTerminal *terminal = dynamic_cast<CharacterTerminal *>(&workstation);
+    return terminal ? terminal->setDisplayView(view) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 std::unique_ptr<gks::Workstation> gks::openCharacterTerminal(

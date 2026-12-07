@@ -39,4 +39,14 @@ typedef struct Gdisplayextent
 
 typedef Gint Gdisplayretention;
 
+// Position a native framebuffer view using a Gdisplayview payload.
+// upperLeft is a memory pixel with upward Y. zoom is an integer
+// magnification for each axis. Drawing keeps its GKS transformation.
+#define GESC_DISPLAY_SET_VIEW (-20)
+typedef struct Gdisplayview
+{
+    Gipoint upperLeft;
+    Gipoint zoom;
+} Gdisplayview;
+
 #endif

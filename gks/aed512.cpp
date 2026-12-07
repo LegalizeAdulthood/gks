@@ -1,4 +1,5 @@
 #include <gks/aed512.h>
+#include <gks/display_escapes.h>
 #include <gks/terminal_control.h>
 #include <gks/terminal_escapes.h>
 #include <gks/aed_color.h>
@@ -130,7 +131,8 @@ struct AntialiasRamp
     std::array<Rgb, 16> colors{};
 };
 
-class AedProtocol : public gks::TerminalProtocol, public gks::TerminalNativePolyline
+class AedProtocol : public gks::TerminalProtocol, public gks::TerminalNativePolyline,
+    public gks::TerminalDisplayView
 {
 public:
     AedProtocol(gks::aed::Profile model, std::optional<gks::aed::TabletMapping> tablet)
@@ -179,8 +181,34 @@ public:
             {
                 ramp.reset();
             }
+            if (pendingDisplayView)
+            {
+                displayView = pendingDisplayView;
+            }
         }
+        pendingDisplayView.reset();
         releasingRamp = false;
+    }
+
+    GError setDisplayView(const Gdisplayview &view, std::string &output) override
+    {
+        if (view.zoom.x != 1 || view.zoom.y != 1
+            || view.upperLeft.x < 0 || view.upperLeft.x > profile.memory.x - profile.raster.x
+            || view.upperLeft.y < profile.raster.y - 1 || view.upperLeft.y >= profile.memory.y)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        const Gdisplayview current = displayView.value_or(defaultDisplayView());
+        const bool inheritedView = preserving && !displayView;
+        if (!inheritedView && view.upperLeft.x == current.upperLeft.x
+            && view.upperLeft.y == current.upperLeft.y)
+        {
+            return GERROR_NONE;
+        }
+        suspendCursor(output);
+        emitDisplayView(view, inheritedView, output);
+        pendingDisplayView = view;
+        return GERROR_NONE;
     }
 
     void open(std::string &output) override
@@ -190,8 +218,7 @@ public:
         {
             output.append("-\0", 2);
         }
-        output.append("&E\x01\x01g", 5);
-        gks::aed::appendPoint(output, {0, profile.raster.y - 1});
+        emitDisplayView(displayView.value_or(defaultDisplayView()), true, output);
         // Set background, write mask, and the four display read masks.
         output.append("[\0L\xffM\xff\xff\xff\xff", 9);
         selectIndexedDrawing(output);
@@ -1366,10 +1393,32 @@ private:
         }
     }
 
+    Gdisplayview defaultDisplayView() const
+    {
+        return {{0, profile.raster.y - 1}, {1, 1}};
+    }
+
+    static void emitDisplayView(const Gdisplayview &view, bool setZoom, std::string &output)
+    {
+        output.push_back('&'); // DPA
+        if (setZoom)
+        {
+            output.push_back('E'); // SZR
+            gks::aed::appendByte(output, view.zoom.x);
+            gks::aed::appendByte(output, view.zoom.y);
+        }
+        output.push_back('g'); // BSO
+        gks::aed::appendPoint(output, view.upperLeft);
+    }
+
     void configurePreserving(std::string &output)
     {
         // Enter the interpreter, choose the wire encoding, and enable writes.
         output.append("\x1bG1888NL\xff");
+        if (displayView)
+        {
+            emitDisplayView(*displayView, true, output);
+        }
         selectIndexedDrawing(output);
         selectLineStyle({255, 255}, output);
     }
@@ -1459,6 +1508,8 @@ private:
     }
 
     const gks::aed::Profile profile;
+    std::optional<Gdisplayview> displayView;
+    std::optional<Gdisplayview> pendingDisplayView;
     std::optional<Gaedantialias> antialiasing;
     std::optional<AntialiasRamp> ramp;
     bool releasingRamp = false;

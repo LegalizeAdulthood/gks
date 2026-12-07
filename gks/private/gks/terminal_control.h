@@ -1,9 +1,12 @@
 #pragma once
 
 #include <gks/gks.h>
+#include <gks/gkserror.h>
 
 #include <string>
 #include <vector>
+
+struct Gdisplayview;
 
 namespace gks
 {
@@ -11,6 +14,14 @@ class TerminalProtocol;
 class Workstation;
 
 TerminalProtocol *characterTerminalProtocol(Workstation &workstation);
+GError setCharacterTerminalDisplayView(Workstation &workstation, const Gdisplayview &view);
+
+class TerminalDisplayView
+{
+public:
+    virtual ~TerminalDisplayView() = default;
+    virtual GError setDisplayView(const Gdisplayview &view, std::string &output) = 0;
+};
 
 class TerminalNativePolyline
 {

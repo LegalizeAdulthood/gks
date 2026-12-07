@@ -45,6 +45,8 @@
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
 #include <gks/tek_color_open.h>
+#include <gks/display_escapes.h>
+#include <gks/terminal_control.h>
 #include <gks/terminal_escapes.h>
 #if defined(GKS_X11) || defined(GKS_WIN32) || defined(GKS_DIRECT2D)
 #include <gks/display_projection.h>
@@ -1915,6 +1917,33 @@ static const Record *escapePayload(const Gescin *input)
         ? static_cast<const Record *>(input->workstation.data) : nullptr;
 }
 
+template<typename Record>
+static Gint setWorkstationEscape(const Gescin *input, Gint *outputSize,
+    GError (*apply)(gks::Workstation &workstation, const Record &record))
+{
+    const Record *record = escapePayload<Record>(input);
+    if (!record)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    GWSState *state = nullptr;
+    const GError lookup = findEscapeWorkstation(input->workstation.wsId, state);
+    if (lookup != GERROR_NONE)
+    {
+        return reportError(lookup, GFN_ESCAPE, g_errFile);
+    }
+    const GError error = apply(*state->backend, *record);
+    if (error != GERROR_NONE)
+    {
+        return reportError(error, GFN_ESCAPE, g_errFile);
+    }
+    if (outputSize)
+    {
+        *outputSize = 0;
+    }
+    return GERROR_NONE;
+}
+
 static GError findFileWorkstation(Gint wsId, GWSState *&workstation)
 {
     const GError status = findEscapeWorkstation(wsId, workstation);
@@ -2397,26 +2426,11 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     }
     if (function == GESC_AED_SET_ANTIALIASING)
     {
-        const Gaedantialias *options = escapePayload<Gaedantialias>(inData);
-        if (!options)
-        {
-            return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
-        }
-        GWSState *state = findWorkstation(inData->workstation.wsId);
-        if (!state)
-        {
-            return reportError(GERROR_WS_NOT_OPEN, GFN_ESCAPE, g_errFile);
-        }
-        const GError error = gks::setAedAntialiasing(*state->backend, *options);
-        if (error != GERROR_NONE)
-        {
-            return reportError(error, GFN_ESCAPE, g_errFile);
-        }
-        if (escOutSize)
-        {
-            *escOutSize = 0;
-        }
-        return GERROR_NONE;
+        return setWorkstationEscape(inData, escOutSize, gks::setAedAntialiasing);
+    }
+    if (function == GESC_DISPLAY_SET_VIEW)
+    {
+        return setWorkstationEscape(inData, escOutSize, gks::setCharacterTerminalDisplayView);
     }
     if (function == GESC_TERMINAL_OPEN_PRESERVING)
     {

@@ -2,6 +2,7 @@
 #include <gks/aed_profile.h>
 #include <gks/aed_color.h>
 #include <gks/aed_wire.h>
+#include <gks/display_escapes.h>
 #include <gks/terminal_escapes.h>
 
 #include <TestGKSOpen.h>
@@ -283,6 +284,19 @@ TEST_F(TestAed767Gks, releasesAUsedAntialiasRampWhenClearingThePicture)
     ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
 
     EXPECT_NE(std::string::npos, stream->output.find(std::string("K\x80\x10\xff\0\0", 6)));
+}
+
+TEST_F(TestAed767Gks, pansTheFramebufferWithoutDrawing)
+{
+    const Gdisplayview view{{10, 580}, {1, 1}};
+    Gescin input{};
+    input.workstation = {wsId, &view, sizeof(view)};
+
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_DISPLAY_SET_VIEW, &input, 0, nullptr, nullptr));
+
+    std::string expected{"&g"};
+    gks::aed::appendPoint(expected, view.upperLeft);
+    EXPECT_EQ(expected, stream->output);
 }
 
 TEST_F(TestAed767Gks, inquiresRealizedRgbFromTheTerminal)
