@@ -9,6 +9,7 @@
 #include <gks/tek4112.h>
 #include <gks/tek4113.h>
 #include <gks/tek4114.h>
+#include <gks/tek4115.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
@@ -397,6 +398,33 @@ constexpr TekColorProfile tek4114 = [] {
     profile.recoveryPrefix = "\x1bKC";
     return profile;
 }();
+
+template<std::size_t Count>
+constexpr TekColorProfile makeTek4115Profile(const std::array<Gcobundl, Count> &palette,
+    Gint planes)
+{
+    TekColorProfile profile = tek4113;
+    profile.width = gks::tek4115Width;
+    profile.height = gks::tek4115Height;
+    profile.initialPalette = palette.data();
+    profile.colorCount = static_cast<Gint>(Count);
+    profile.setup = "\x1bUX03\x1bTM111\x1bRC1";
+    profile.encodeColor = toTektronixRgb;
+    profile.normalizedViewport = {4095.0f, 3276.0f};
+    profile.graphicsPlanes = planes;
+    profile.dialogPlanes = 0;
+    profile.dialogSetup = "\x1bLS1";
+    profile.nativeRasterCells = false;
+    profile.savePixelRuns = false;
+    profile.segmentMemoryBytes = 0;
+    return profile;
+}
+
+constexpr TekColorProfile tek4115 = makeTek4115Profile(gks::tek4115Colors, gks::tek4115Planes);
+constexpr TekColorProfile tek4115Option22 = makeTek4115Profile(gks::tek4115Option22Colors,
+    gks::tek4115Option22Planes);
+constexpr TekColorProfile tek4115Option23 = makeTek4115Profile(gks::tek4115Option23Colors,
+    gks::tek4115Option23Planes);
 
 constexpr TekColorProfile tek4205{
     gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
@@ -1925,8 +1953,8 @@ private:
             appendTekInteger(profile.dialogPlanes, output);
             // Assign the dialog to surface 2 and place it in front of view 1.
             output.append("\x1bLS2\x1bRN42112");
-            output.append(profile.dialogSetup);
         }
+        output.append(profile.dialogSetup);
     }
 
     void configure(std::string &output, bool initializeSurface)
@@ -2112,6 +2140,9 @@ const TekColorProfile *colorProfileForModel(Gwstype type)
     case GWSTYPE_TEK4113: return &tek4113;
     case GWSTYPE_TEK4113_OPTION21: return &tek4113Option21;
     case GWSTYPE_TEK4114: return &tek4114;
+    case GWSTYPE_TEK4115: return &tek4115;
+    case GWSTYPE_TEK4115_OPTION22: return &tek4115Option22;
+    case GWSTYPE_TEK4115_OPTION23: return &tek4115Option23;
     case GWSTYPE_TEK4205: return &tek4205;
     case GWSTYPE_TEK4207: return &tek4207;
     case GWSTYPE_TEK4208: return &tek4208;

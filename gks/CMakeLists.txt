@@ -100,6 +100,7 @@ add_library(gks
     private/gks/tek4112.h
     private/gks/tek4113.h
     private/gks/tek4114.h
+    private/gks/tek4115.h
     private/gks/tek_parameters.h
     private/gks/tek4205.h
     private/gks/text.h

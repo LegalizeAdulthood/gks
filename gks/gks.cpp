@@ -39,6 +39,7 @@
 #include <gks/tek4112.h>
 #include <gks/tek4113.h>
 #include <gks/tek4114.h>
+#include <gks/tek4115.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
 #include <gks/tek_color_open.h>
@@ -632,6 +633,17 @@ WorkstationType tek4113WorkstationType(Gwstype id, const std::array<Gcobundl, Co
         palette, gks::realizeTek4113Color);
 }
 
+template<std::size_t Count>
+WorkstationType tek4115WorkstationType(Gwstype id, const std::array<Gcobundl, Count> &palette)
+{
+    WorkstationType type = tekColorWorkstationType(id, gks::tek4115Width, gks::tek4115Height,
+        [id](const Gconn *connection) { return gks::openTekColorForModel(connection, id); },
+        palette, gks::realizeTek4205Color);
+    type.category = GOUTPUT;
+    type.inputDevices = {};
+    return type;
+}
+
 WorkstationType tek4112WorkstationType()
 {
     constexpr Gint colors = static_cast<Gint>(gks::tek4112Colors.size());
@@ -1148,6 +1160,12 @@ static const WorkstationType g_workstationTypes[] =
     withPreservingOpen(tek4113WorkstationType(GWSTYPE_TEK4113_OPTION21, gks::tek4113Option21Colors),
         gks::openTekColorPreserving),
     withPreservingOpen(tek4114WorkstationType(), gks::openTekColorPreserving),
+    withPreservingOpen(tek4115WorkstationType(GWSTYPE_TEK4115, gks::tek4115Colors),
+        gks::openTekColorPreserving),
+    withPreservingOpen(tek4115WorkstationType(GWSTYPE_TEK4115_OPTION22, gks::tek4115Option22Colors),
+        gks::openTekColorPreserving),
+    withPreservingOpen(tek4115WorkstationType(GWSTYPE_TEK4115_OPTION23, gks::tek4115Option23Colors),
+        gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
         gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4208, gks::tek4207Width, gks::tek4207Height,

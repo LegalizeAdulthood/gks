@@ -69,6 +69,15 @@ framing, acknowledgments and retransmission and is not enabled.
 [Original 4110 Series Command Reference](https://bitsavers.org/pdf/tektronix/411x/061-2566-03_4110_Series_Command_Reference_Nov1982.pdf)
 [4110 Series Host Programmers Manual](https://bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf)
 
+## Tektronix 4115 workstation
+
+Select `GWSTYPE_TEK4115`, `GWSTYPE_TEK4115_OPTION22`, or
+`GWSTYPE_TEK4115_OPTION23` for a 1280 by 1024 terminal with four, six,
+or eight graphics planes. The dedicated dialog overlay leaves all
+installed planes available on the graphics surface.
+
+[4110 Series Host Programmer's Manual](https://bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf)
+
 ## Tektronix 4114 workstation
 
 Select `GWSTYPE_TEK4114` for the 19-inch direct-view storage terminal.

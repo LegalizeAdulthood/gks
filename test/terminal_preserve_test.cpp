@@ -66,6 +66,51 @@ TEST(Tek4110Encoding, keepsPackedCommandBytesTogetherAcrossShortWrites)
         (terminal_test::TerminalBytes{sink.received}));
 }
 
+class TestTek4115 : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestTek4115() : TestTerminalCapture(GetParam()) {}
+};
+
+TEST_P(TestTek4115, reportsItsPhysicalRaster)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GetParam(), &size));
+
+    EXPECT_EQ(1280, size.raster.x);
+    EXPECT_EQ(1024, size.raster.y);
+}
+
+TEST_P(TestTek4115, reportsTheGraphicsSurfaceColorCapacity)
+{
+    Gcofac facilities{};
+    Gint predefined = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorfacil(GetParam(), 0, &predefined, &facilities));
+
+    const Gint expected = GetParam() == GWSTYPE_TEK4115 ? 16
+        : GetParam() == GWSTYPE_TEK4115_OPTION22 ? 64 : 256;
+    EXPECT_EQ(expected, facilities.colors);
+}
+
+TEST_P(TestTek4115, keepsAllInstalledPlanesOnTheGraphicsSurface)
+{
+    const std::string output = readOutput().bytes;
+    const std::string_view expected = GetParam() == GWSTYPE_TEK4115 ? "\x1bRD14\x1bLS1"
+        : GetParam() == GWSTYPE_TEK4115_OPTION22 ? "\x1bRD16\x1bLS1" : "\x1bRD18\x1bLS1";
+
+    const std::size_t at = output.find("\x1bRD");
+
+    ASSERT_NE(std::string::npos, at);
+    EXPECT_EQ((terminal_test::TerminalBytes{std::string{expected}}),
+        (terminal_test::TerminalBytes{output.substr(at, expected.size())}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Profiles, TestTek4115,
+    testing::Values(GWSTYPE_TEK4115, GWSTYPE_TEK4115_OPTION22, GWSTYPE_TEK4115_OPTION23));
+
 class TestTek4114 : public terminal_test::TestTerminalCapture
 {
 protected:
