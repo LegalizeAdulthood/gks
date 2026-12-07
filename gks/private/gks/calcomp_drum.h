@@ -76,8 +76,30 @@ struct CalcompDrumModel
 
 inline constexpr Gint calcompDrumMaximumWidth = 8;
 
-inline constexpr CalcompDrumModel calcomp565Amsterdam{
-    565, {2794, 365760}, 100, calcomp565AmsterdamTiming};
+// Match the Amsterdam pulse and pen settling times at each model's maximum
+// step rate. Round the period up so a 300 Hz profile never exceeds 300 Hz.
+constexpr CalcompDrumTiming calcompDrumTiming(Gint stepsPerSecond)
+{
+    return {calcomp565AmsterdamTiming.pulse,
+        std::chrono::microseconds{(1000000 + stepsPerSecond - 1) / stepsPerSecond},
+        calcomp565AmsterdamTiming.penSettling};
+}
+
+constexpr CalcompDrumModel makeCalcompDrumModel(Gint number, Gint widthMicrometers,
+    Gint stepMicrometers, CalcompDrumTiming timing)
+{
+    constexpr Gint rollMicrometers = 36576000;
+    return {number, {widthMicrometers / stepMicrometers, rollMicrometers / stepMicrometers},
+        stepMicrometers, timing};
+}
+
+inline constexpr Gint calcompDrumWideDrawingMicrometers = 749300;
+inline constexpr Gint calcompDrumNarrowDrawingMicrometers = 279400;
+
+inline constexpr CalcompDrumModel calcomp565Amsterdam = makeCalcompDrumModel(
+    565, calcompDrumNarrowDrawingMicrometers, 100, calcomp565AmsterdamTiming);
+inline constexpr CalcompDrumModel calcomp563Standard = makeCalcompDrumModel(
+    563, calcompDrumWideDrawingMicrometers, 254, calcompDrumTiming(200));
 
 std::unique_ptr<Workstation> openCalcompDrum(const Gconn *connection, CalcompDrumModel model);
 std::unique_ptr<Workstation> openCalcompDrumWithSink(std::unique_ptr<TerminalByteSink> sink,

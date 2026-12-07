@@ -267,14 +267,57 @@ private:
 };
 }
 
+namespace
+{
+bool parseDrumStepOption(std::string_view &address, gks::CalcompDrumModel &model)
+{
+    constexpr std::string_view prefix = "step=";
+    if (address.substr(0, prefix.size()) != prefix)
+    {
+        return true;
+    }
+    const std::size_t separator = address.find(':');
+    if (model.number != 563 || separator == std::string_view::npos)
+    {
+        return false;
+    }
+
+    struct StepOption
+    {
+        std::string_view name;
+        Gint micrometers;
+        Gint rate;
+    };
+    constexpr StepOption options[]{{"0.010in", 254, 200}, {"0.005in", 127, 300},
+        {"0.1mm", 100, 300}};
+    const std::string_view name = address.substr(prefix.size(), separator - prefix.size());
+    for (const StepOption &option : options)
+    {
+        if (option.name == name)
+        {
+            model = gks::makeCalcompDrumModel(model.number, gks::calcompDrumWideDrawingMicrometers,
+                option.micrometers, gks::calcompDrumTiming(option.rate));
+            address.remove_prefix(separator + 1);
+            return true;
+        }
+    }
+    return false;
+}
+}
+
 std::unique_ptr<gks::Workstation> gks::openCalcompDrum(const Gconn *connection,
     CalcompDrumModel model)
 {
-    if (!connection || !isPlotterCapturePath(connection))
+    if (!connection)
     {
         return nullptr;
     }
-    return openCalcompDrumWithSink(openTerminalByteStream(connection), model);
+    std::string_view address(connection);
+    if (!parseDrumStepOption(address, model) || !isPlotterCapturePath(address))
+    {
+        return nullptr;
+    }
+    return openCalcompDrumWithSink(openTerminalByteStream(address.data()), model);
 }
 
 std::unique_ptr<gks::Workstation> gks::openCalcompDrumWithSink(

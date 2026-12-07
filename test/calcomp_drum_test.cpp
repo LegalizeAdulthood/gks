@@ -577,7 +577,8 @@ TEST_P(TestCalcompDrumOutput, doesNotAdvertisePixelReadback)
     EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, result);
 }
 
-INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumOutput, testing::Values(GWSTYPE_CALCOMP565));
+INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumOutput,
+    testing::Values(GWSTYPE_CALCOMP565, GWSTYPE_CALCOMP563));
 
 class TestCalcompDrumReplay : public TestCalcompDrumOutput
 {
@@ -680,7 +681,101 @@ TEST_P(TestCalcompDrumReplay, recordsTheSameAdapterSignalsForDirectDrawingAndGks
     EXPECT_EQ(direct, replay);
 }
 
-INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumReplay, testing::Values(GWSTYPE_CALCOMP565));
+INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumReplay,
+    testing::Values(GWSTYPE_CALCOMP565, GWSTYPE_CALCOMP563));
+
+struct DrumModelSpec
+{
+    Gwstype type;
+    Gipoint raster;
+    Gfloat widthMeters;
+    unsigned int stepRest;
+};
+
+class TestCalcompDrumModel : public TestCalcompDrumGks,
+    public testing::WithParamInterface<DrumModelSpec>
+{
+protected:
+    TestCalcompDrumModel() : TestCalcompDrumGks(GetParam().type) {}
+};
+
+TEST_P(TestCalcompDrumModel, reportsTheModelDrawingEnvelope)
+{
+    Gdspsize size{};
+    const DrumModelSpec model = GetParam();
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(model.type, &size));
+
+    EXPECT_EQ(GDC_METERS, size.units);
+    EXPECT_EQ(model.raster.x, size.raster.x);
+    EXPECT_EQ(model.raster.y, size.raster.y);
+    EXPECT_FLOAT_EQ(model.widthMeters, size.device.x);
+    EXPECT_FLOAT_EQ(36.576f, size.device.y);
+}
+
+TEST_P(TestCalcompDrumModel, usesTheDocumentedMovementPeriod)
+{
+    const std::size_t before = readOutput().bytes.size();
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string expected = "OUT 9\nWAIT 1000\nOUT 0\nWAIT "
+        + std::to_string(GetParam().stepRest) + "\n";
+    EXPECT_EQ(0u, readOutput().bytes.substr(before).find(expected));
+}
+
+INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumModel, testing::Values(
+    DrumModelSpec{GWSTYPE_CALCOMP563, {2951, 144001}, 0.7493f, 4000}));
+
+struct Calcomp563Option
+{
+    const char *prefix;
+    Gipoint travel;
+    Gint stepMicrometers;
+    unsigned int stepRest;
+};
+
+class TestCalcomp563StepOption : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Calcomp563Option>
+{
+protected:
+    TestCalcomp563StepOption() : TestTerminalCapture(GWSTYPE_CALCOMP563, false, GetParam().prefix) {}
+};
+
+TEST_P(TestCalcomp563StepOption, usesTheSelectedGearingForTheOpenWorkstation)
+{
+    Gwsti transform{};
+    const Calcomp563Option option = GetParam();
+
+    ASSERT_EQ(GERROR_NONE, ginqwstran(wsId, &transform));
+
+    EXPECT_FLOAT_EQ(static_cast<Gfloat>(option.travel.x), transform.current.v.xmax);
+    EXPECT_FLOAT_EQ(static_cast<Gfloat>(option.travel.y), transform.current.v.ymax);
+}
+
+TEST_P(TestCalcomp563StepOption, recordsTheSelectedGearingAndPenTimingAtOpen)
+{
+    const std::string output = readOutput().bytes;
+    const Calcomp563Option option = GetParam();
+
+    const std::string expected = "CALCOMP-DRUM 1 563 " + std::to_string(option.stepMicrometers)
+        + "\nOUT 16\nWAIT 1000\nOUT 0\nWAIT " + std::to_string(option.stepRest) + "\nWAIT 100000\n";
+    EXPECT_EQ(expected, output);
+}
+
+INSTANTIATE_TEST_SUITE_P(Gearing, TestCalcomp563StepOption, testing::Values(
+    Calcomp563Option{"step=0.010in:", {2950, 144000}, 254, 4000},
+    Calcomp563Option{"step=0.005in:", {5900, 288000}, 127, 2334},
+    Calcomp563Option{"step=0.1mm:", {7493, 365760}, 100, 2334}));
+
+TEST(TestCalcomp563Connection, rejectsAnUnknownStepOption)
+{
+    const std::unique_ptr<gks::Workstation> workstation = gks::openCalcompDrum(
+        "step=0.02in:calcomp-unknown-step.tmp", gks::calcomp563Standard);
+
+    EXPECT_FALSE(workstation);
+}
 
 class TestCalcompDrumWriteFailure : public TestGKSOpen
 {

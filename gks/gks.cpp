@@ -1152,6 +1152,7 @@ static const WorkstationType g_workstationTypes[] =
     hpglWorkstationType(),
     calcomp81WorkstationType(),
     calcomp1043gtWorkstationType(),
+    calcompDrumWorkstationType(GWSTYPE_CALCOMP563, gks::calcomp563Standard),
     calcompDrumWorkstationType(GWSTYPE_CALCOMP565, gks::calcomp565Amsterdam),
     ibm7371WorkstationType(),
     ibm7372WorkstationType(),

@@ -84,13 +84,20 @@ use the 4115 dialog overlay for text entry.
 
 [4110 Series Host Programmer's Manual](https://bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf)
 
-## CalComp 565 drum plotter workstation
+## CalComp drum plotter workstations
 
 Use `GWSTYPE_CALCOMP565` with a regular file path to record commands for the
 Amsterdam adapter. The 565 profile uses 0.1 mm steps and a 250-step-per-second
 limit. Its addressable plotting envelope is 11 inches across the carriage and
 up to 120 feet along the paper. The origin assumes the operator has positioned
 the pen at the left edge of the usable plotting area with paper loaded.
+
+Use `GWSTYPE_CALCOMP563` for the 29.5-inch plotting width. It defaults to
+0.010-inch steps at 200 steps per second. Prefix the path with
+`step=0.005in:` or `step=0.1mm:` for the other documented gears, which
+run at up to 300 steps per second. `step=0.010in:` selects the default
+explicitly. The type inquiry reports the default and the open workstation
+uses the viewport for the selected gearing.
 
 The recording starts with `CALCOMP-DRUM 1 565 100`, identifying the format,
 model, and step in micrometers. `OUT` sets the six adapter output bits using a
@@ -100,6 +107,7 @@ for this workstation. Closing raises the pen and leaves the carriage in place.
 Use color index 1 for ink and index 0 for paper. A clear discards queued
 output. To replace a transmitted plot, start a new recording.
 
+[CalComp 563 instruction manual](https://www.pdp8online.com/pdp8cgi/query_docs/view.pl?id=190)
 [Amsterdam CalComp 565](https://ub.fnwi.uva.nl/computermuseum/calcomp565.html)
 [CDC plotter specifications](https://bitsavers.org/pdf/cdc/3x00/periphIntf/60108800M_3000_Series_Peripheral_Equipment_Reference_Volume_2_Jan68.pdf#page=54)
 
