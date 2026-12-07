@@ -84,12 +84,14 @@ use the 4115 dialog overlay for text entry.
 
 [4110 Series Host Programmer's Manual](https://bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf)
 
-## Tektronix 4220 workstation picture preservation
+## Tektronix 4220 and 4230 workstation picture preservation
 
 Use `GESC_TERMINAL_OPEN_PRESERVING` to keep the current view and
-palette. Before opening, select a full-screen view on surface 1
-with eight bit planes. Use a window from (0,0) to (1023,767) on the
-4224 or from (0,0) to (1279,1023) on the 4225.
+palette. Before opening, select a full-screen view on surface 1.
+Use a window from (0,0) to (1023,767) on the 4224, or from (0,0) to
+(1279,1023) on the 4225 and 4230 profiles. Match the surface's bit
+planes to the workstation type. The standard 4235 uses four planes,
+the standard 4237 uses twelve, and the remaining profiles use eight.
 
 On a duplex connection GKS queries the current view's surface and
 the surface definitions. Use three-character integer reports with

@@ -1834,6 +1834,13 @@ INSTANTIATE_TEST_SUITE_P(Tek422x, TestTekPreservedSurface, testing::Values(
     PreservedSurfaceProfile{GWSTYPE_TEK4224, '8'},
     PreservedSurfaceProfile{GWSTYPE_TEK4225, '8'}));
 
+INSTANTIATE_TEST_SUITE_P(Tek423x, TestTekPreservedSurface, testing::Values(
+    PreservedSurfaceProfile{GWSTYPE_TEK4235, '4'},
+    PreservedSurfaceProfile{GWSTYPE_TEK4235_8PLANE, '8'},
+    PreservedSurfaceProfile{GWSTYPE_TEK4236, '8'},
+    PreservedSurfaceProfile{GWSTYPE_TEK4237, '<'},
+    PreservedSurfaceProfile{GWSTYPE_TEK4237_8PLANE, '8'}));
+
 TEST_P(TestTekPreservedSurface, checksTheCurrentSurfaceWithoutChangingIt)
 {
     const std::string surfaceDefinition = std::string{"RD  1  "} + GetParam().planes + "\r";
@@ -1891,6 +1898,13 @@ TEST_P(TestTekPreservedSurface, selectsRgbOnlyWhenChangingAnEntryOfTheInheritedM
 INSTANTIATE_TEST_SUITE_P(Tek422x, TestTekColorPreserve, testing::Values(
     ColorProfile{GWSTYPE_TEK4224, {gks::tek4224Width, gks::tek4224Height}},
     ColorProfile{GWSTYPE_TEK4225, {gks::tek4225Width, gks::tek4225Height}}));
+
+INSTANTIATE_TEST_SUITE_P(Tek423x, TestTekColorPreserve, testing::Values(
+    ColorProfile{GWSTYPE_TEK4235, {gks::tek4225Width, gks::tek4225Height}},
+    ColorProfile{GWSTYPE_TEK4235_8PLANE, {gks::tek4225Width, gks::tek4225Height}},
+    ColorProfile{GWSTYPE_TEK4236, {gks::tek4225Width, gks::tek4225Height}},
+    ColorProfile{GWSTYPE_TEK4237, {gks::tek4225Width, gks::tek4225Height}},
+    ColorProfile{GWSTYPE_TEK4237_8PLANE, {gks::tek4225Width, gks::tek4225Height}}));
 
 TEST_P(TestTekColorPreserve, entersTekModeWithoutResettingThePicture)
 {

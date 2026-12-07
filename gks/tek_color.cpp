@@ -2355,8 +2355,10 @@ const TekColorProfile *colorProfileForModel(Gwstype type)
     case GWSTYPE_TEK4209: return &tek4209;
     case GWSTYPE_TEK4224: return &tek4224;
     case GWSTYPE_TEK4225: return &tek4225;
+    case GWSTYPE_TEK4235: return &tek4235;
     case GWSTYPE_TEK4235_8PLANE: return &tek4235EightPlane;
     case GWSTYPE_TEK4236: return &tek4236;
+    case GWSTYPE_TEK4237: return &tek4237;
     case GWSTYPE_TEK4237_8PLANE: return &tek4237EightPlane;
     default: return nullptr;
     }
