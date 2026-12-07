@@ -1,10 +1,13 @@
 #include <gks/calcomp_drum.h>
+#include <gks/plotter_capture.h>
+#include <gks/plotter_sheet.h>
 #include <gks/polyline.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 namespace
 {
@@ -48,6 +51,173 @@ bool gks::CalcompDrumAmsterdamAdapter::send(CalcompDrumCommand command)
     failed = true;
     io.setOutputs(0);
     return false;
+}
+
+Gpoint gks::CalcompDrumModel::meters() const
+{
+    const double stepMeters = stepMicrometers / 1000000.0;
+    return {static_cast<Gfloat>(travel.x * stepMeters), static_cast<Gfloat>(travel.y * stepMeters)};
+}
+
+namespace
+{
+class DrumCommandBuffer : public gks::CalcompDrumCommandSink
+{
+public:
+    explicit DrumCommandBuffer(std::string &commands) : commands(commands) {}
+
+    bool send(gks::CalcompDrumCommand command) override
+    {
+        commands.push_back(static_cast<char>(command));
+        return true;
+    }
+
+private:
+    std::string &commands;
+};
+
+class RecordingCalcompDrumIo : public gks::CalcompDrumDigitalIo
+{
+public:
+    explicit RecordingCalcompDrumIo(std::unique_ptr<gks::TerminalByteSink> sink)
+        : sink(std::move(sink)) {}
+
+    bool setOutputs(unsigned char mask) override
+    {
+        return gks::writeTerminalBytes(*sink, "OUT " + std::to_string(mask) + "\n");
+    }
+
+    bool wait(std::chrono::microseconds duration) override
+    {
+        return gks::writeTerminalBytes(*sink, "WAIT " + std::to_string(duration.count()) + "\n");
+    }
+
+private:
+    std::unique_ptr<gks::TerminalByteSink> sink;
+};
+
+class CalcompDrumStream : public gks::TerminalByteSink
+{
+public:
+    CalcompDrumStream(std::unique_ptr<gks::CalcompDrumDigitalIo> digitalIo,
+        gks::CalcompDrumTiming timing) : io(std::move(digitalIo)), adapter(*io, timing) {}
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        std::size_t written = 0;
+        for (const unsigned char byte : bytes)
+        {
+            if (!adapter.send(static_cast<gks::CalcompDrumCommand>(byte)))
+            {
+                return {written, true};
+            }
+            ++written;
+        }
+        return {written, false};
+    }
+
+private:
+    std::unique_ptr<gks::CalcompDrumDigitalIo> io;
+    gks::CalcompDrumAmsterdamAdapter adapter;
+};
+
+class CalcompDrumProtocol : public gks::TerminalProtocol
+{
+public:
+    explicit CalcompDrumProtocol(gks::CalcompDrumModel model) : model(model) {}
+
+    void open(std::string &output) override
+    {
+        DrumCommandBuffer buffer(output);
+        path.raisePen(buffer);
+    }
+
+    void polyline(const std::vector<Gpoint> &points, [[maybe_unused]] Gint lineType,
+        Gint color, std::string &output, [[maybe_unused]] Gfloat width) override
+    {
+        if (color != 1 || !canWrite())
+        {
+            return;
+        }
+        const Glimit bounds{0, static_cast<Gfloat>(model.travel.x),
+            0, static_cast<Gfloat>(model.travel.y)};
+        DrumCommandBuffer buffer(output);
+        const std::size_t previous = output.size();
+        path.draw(points, bounds, buffer);
+        if (output.size() != previous)
+        {
+            job.mark();
+        }
+    }
+
+    void outputCompleted(bool written) override
+    {
+        job.outputCompleted(written);
+        if (written)
+        {
+            transmittedPath = path;
+        }
+    }
+
+    bool canWrite() const override { return job.canWrite(); }
+    bool canClear() const override { return canWrite() && !job.marked(); }
+
+    void clear(std::string &output) override
+    {
+        output.clear();
+        path = transmittedPath;
+        job.discard();
+    }
+
+    void close(std::string &output) override
+    {
+        if (canWrite())
+        {
+            DrumCommandBuffer buffer(output);
+            path.raisePen(buffer);
+        }
+    }
+
+    void resynchronize([[maybe_unused]] std::string &output) override {}
+
+private:
+    const gks::CalcompDrumModel model;
+    gks::CalcompDrumPath path;
+    gks::CalcompDrumPath transmittedPath;
+    gks::PlotterSheet job;
+};
+}
+
+std::unique_ptr<gks::Workstation> gks::openCalcompDrum(const Gconn *connection,
+    CalcompDrumModel model)
+{
+    if (!connection || !isPlotterCapturePath(connection))
+    {
+        return nullptr;
+    }
+    return openCalcompDrumWithSink(openTerminalByteStream(connection), model);
+}
+
+std::unique_ptr<gks::Workstation> gks::openCalcompDrumWithSink(
+    std::unique_ptr<TerminalByteSink> sink, CalcompDrumModel model)
+{
+    if (!sink || !writeTerminalBytes(*sink, "CALCOMP-DRUM 1 " + std::to_string(model.number)
+        + " " + std::to_string(model.stepMicrometers) + "\n"))
+    {
+        return nullptr;
+    }
+    return openCalcompDrumWithIo(std::make_unique<RecordingCalcompDrumIo>(std::move(sink)), model);
+}
+
+std::unique_ptr<gks::Workstation> gks::openCalcompDrumWithIo(
+    std::unique_ptr<CalcompDrumDigitalIo> io, CalcompDrumModel model)
+{
+    if (!io)
+    {
+        return nullptr;
+    }
+    return openCharacterTerminal(std::make_unique<CalcompDrumStream>(std::move(io), model.timing),
+        std::make_unique<CalcompDrumProtocol>(model), model.raster());
 }
 
 bool gks::CalcompDrumPath::draw(const std::vector<Gpoint> &points, const Glimit &bounds,

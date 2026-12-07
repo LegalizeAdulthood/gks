@@ -8,6 +8,7 @@
 #include <gks/hpgl.h>
 #include <gks/calcomp81.h>
 #include <gks/calcomp1043gt.h>
+#include <gks/calcomp_drum.h>
 #include <gks/tek4661.h>
 #include <gks/tek4662.h>
 #include <gks/tek4663.h>
@@ -752,6 +753,21 @@ WorkstationType calcomp1043gtWorkstationType()
     return type;
 }
 
+WorkstationType calcompDrumWorkstationType(Gwstype id, gks::CalcompDrumModel model)
+{
+    static const Gcobundl paperAndInk[]{{1, 1, 1}, {0, 0, 0}};
+    const Gipoint size = model.raster();
+    WorkstationType type = polylineWorkstation(id, size.x, size.y,
+        [model](const Gconn *connection) { return gks::openCalcompDrum(connection, model); },
+        {2, GMONOCHROME, 2}, paperAndInk);
+    type.defaultDeferral = {GASTI, GSUPPRESSED};
+    type.description.displaySpaceSize = {GDC_METERS, model.meters(), size};
+    type.category = GOUTPUT;
+    type.classification = GVECTOR;
+    type.inputDevices = {};
+    return type;
+}
+
 WorkstationType hpglWorkstationType()
 {
     constexpr Gipoint size = gks::hpglRaster(gks::HpglPaper::A);
@@ -1131,6 +1147,7 @@ static const WorkstationType g_workstationTypes[] =
     hpglWorkstationType(),
     calcomp81WorkstationType(),
     calcomp1043gtWorkstationType(),
+    calcompDrumWorkstationType(GWSTYPE_CALCOMP565, gks::calcomp565Amsterdam),
     ibm7371WorkstationType(),
     ibm7372WorkstationType(),
     tek4661WorkstationType(),

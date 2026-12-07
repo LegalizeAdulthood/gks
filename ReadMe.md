@@ -84,6 +84,23 @@ use the 4115 dialog overlay for text entry.
 
 [4110 Series Host Programmer's Manual](https://bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf)
 
+## CalComp 565 drum plotter workstation
+
+Use `GWSTYPE_CALCOMP565` with a regular file path to record commands for the
+Amsterdam adapter. The 565 profile uses 0.1 mm steps and a 250-step-per-second
+limit. Its addressable plotting envelope is 11 inches across the carriage and
+up to 120 feet along the paper. The origin assumes the operator has positioned
+the pen at the left edge of the usable plotting area with paper loaded.
+
+The recording starts with `CALCOMP-DRUM 1 565 100`, identifying the format,
+model, and step in micrometers. `OUT` sets the six adapter output bits using a
+decimal mask, and `WAIT` holds that state for the given microseconds. The
+file records timing for an external adapter. GKS opens no hardware connection
+for this workstation. Closing raises the pen and leaves the carriage in place.
+
+[Amsterdam CalComp 565](https://ub.fnwi.uva.nl/computermuseum/calcomp565.html)
+[CDC plotter specifications](https://bitsavers.org/pdf/cdc/3x00/periphIntf/60108800M_3000_Series_Peripheral_Equipment_Reference_Volume_2_Jan68.pdf#page=54)
+
 ## Tektronix 4116 workstation
 
 Select `GWSTYPE_TEK4116` for the 25-inch direct-view storage terminal.

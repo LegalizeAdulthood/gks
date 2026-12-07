@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gks/gks.h>
+#include <gks/character_terminal.h>
 
 #include <chrono>
 #include <optional>
@@ -62,6 +62,25 @@ struct CalcompDrumTiming
 inline constexpr CalcompDrumTiming calcomp565AmsterdamTiming{
     std::chrono::milliseconds{1}, std::chrono::milliseconds{4}, std::chrono::milliseconds{100}};
 
+struct CalcompDrumModel
+{
+    Gint number;
+    Gipoint travel;
+    Gint stepMicrometers;
+    CalcompDrumTiming timing;
+
+    constexpr Gipoint raster() const { return {travel.x + 1, travel.y + 1}; }
+
+    Gpoint meters() const;
+};
+
+inline constexpr CalcompDrumModel calcomp565Amsterdam{
+    565, {2794, 365760}, 100, calcomp565AmsterdamTiming};
+
+std::unique_ptr<Workstation> openCalcompDrum(const Gconn *connection, CalcompDrumModel model);
+std::unique_ptr<Workstation> openCalcompDrumWithSink(std::unique_ptr<TerminalByteSink> sink,
+    CalcompDrumModel model);
+
 class CalcompDrumDigitalIo
 {
 public:
@@ -69,6 +88,9 @@ public:
     virtual bool setOutputs(unsigned char mask) = 0;
     virtual bool wait(std::chrono::microseconds duration) = 0;
 };
+
+std::unique_ptr<Workstation> openCalcompDrumWithIo(std::unique_ptr<CalcompDrumDigitalIo> io,
+    CalcompDrumModel model);
 
 class CalcompDrumAmsterdamAdapter : public CalcompDrumCommandSink
 {

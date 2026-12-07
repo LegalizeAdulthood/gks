@@ -1,4 +1,6 @@
 #include <gks/calcomp_drum.h>
+#include <request_byte_stream.h>
+#include <terminal_capture.h>
 
 #include <gtest/gtest.h>
 
@@ -308,6 +310,152 @@ TEST(TestCalcompDrumAmsterdamFailure, blocksFurtherMotionAfterAnUncertainStep)
 
     EXPECT_FALSE(written);
     EXPECT_TRUE(io.events.empty());
+}
+
+class TestCalcompDrumGks : public terminal_test::TestTerminalCapture
+{
+protected:
+    explicit TestCalcompDrumGks(Gwstype type = GWSTYPE_CALCOMP565)
+        : TestTerminalCapture(type) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        Glimit viewport{0, 4, 0, 4};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    void drawLine()
+    {
+        Gpoint points[]{{0.25f, 0.25f}, {0.5f, 0.25f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
+};
+
+TEST_F(TestCalcompDrumGks, advertisesAnOutputOnlyWorkstation)
+{
+    Gwscat category{};
+
+    ASSERT_EQ(GERROR_NONE, ginqwscategory(GWSTYPE_CALCOMP565, &category));
+
+    EXPECT_EQ(GOUTPUT, category);
+}
+
+TEST_F(TestCalcompDrumGks, reportsTheMetric565DrawingEnvelope)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_CALCOMP565, &size));
+
+    EXPECT_EQ(GDC_METERS, size.units);
+    EXPECT_EQ(2795, size.raster.x);
+    EXPECT_EQ(365761, size.raster.y);
+    EXPECT_FLOAT_EQ(0.2794f, size.device.x);
+    EXPECT_FLOAT_EQ(36.576f, size.device.y);
+}
+
+TEST_F(TestCalcompDrumGks, raisesThePenAtTheManuallyEstablishedOrigin)
+{
+    const std::string output = readOutput().bytes;
+
+    EXPECT_EQ("CALCOMP-DRUM 1 565 100\nOUT 16\nWAIT 1000\nOUT 0\nWAIT 3000\nWAIT 100000\n",
+        output);
+}
+
+TEST_F(TestCalcompDrumGks, recordsAPlotFromTheCurrentWorkstationViewport)
+{
+    const std::size_t before = readOutput().bytes.size();
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ("OUT 9\nWAIT 1000\nOUT 0\nWAIT 3000\n"
+        "OUT 32\nWAIT 1000\nOUT 0\nWAIT 3000\nWAIT 100000\n"
+        "OUT 1\nWAIT 1000\nOUT 0\nWAIT 3000\n", readOutput().bytes.substr(before));
+}
+
+TEST_F(TestCalcompDrumGks, discardsAPlotThatHasNotBeenTransmitted)
+{
+    const std::string before = readOutput().bytes;
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+
+    EXPECT_EQ(before, readOutput().bytes);
+}
+
+TEST_F(TestCalcompDrumGks, raisesThePenWhenClosingAMarkedPlot)
+{
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+
+    EXPECT_EQ("OUT 16\nWAIT 1000\nOUT 0\nWAIT 3000\nWAIT 100000\n",
+        readOutput().bytes.substr(before));
+}
+
+class TestCalcompDrumWriteFailure : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 17;
+    RequestByteStream *terminal = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+            terminal = sink.get();
+            return gks::openCalcompDrumWithSink(std::move(sink), gks::calcomp565Amsterdam);
+        });
+        const Gint opened = gopenws(wsId, nullptr, GWSTYPE_CALCOMP565);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, opened);
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        Glimit viewport{0, 4, 0, 4};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        Gpoint points[]{{0, 0}, {1, 0}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (getGksOpState() == GWSOP)
+        {
+            gclosews(wsId);
+        }
+
+        TestGKSOpen::TearDown();
+    }
+};
+
+TEST_F(TestCalcompDrumWriteFailure, reportsAnInterruptedRecordingToGks)
+{
+    terminal->failNextWrite = true;
+
+    const Gint result = gupdatews(wsId, GPERFORM);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+}
+
+TEST_F(TestCalcompDrumWriteFailure, avoidsReplayingRelativeMotionAfterAWriteError)
+{
+    terminal->failNextWrite = true;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gupdatews(wsId, GPERFORM));
+    terminal->output.clear();
+
+    const Gint result = gupdatews(wsId, GPERFORM);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, result);
+    EXPECT_TRUE(terminal->output.empty());
 }
 
 class TestCalcompDrumPen : public testing::TestWithParam<bool> {};
