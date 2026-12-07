@@ -9,6 +9,7 @@
 #include <gks/character_terminal.h>
 #include <gks/gdp.h>
 #include <gks/raster_pattern.h>
+#include <gks/stroke_text.h>
 #include <gks/terminal_stroke.h>
 
 #include <algorithm>
@@ -151,6 +152,12 @@ struct AedGlyphBitmap
     Gipoint size;
     Gint color;
     std::vector<unsigned char> bytes;
+};
+
+struct AedGlyphPlacement
+{
+    Position origin;
+    AedGlyphBitmap bitmap;
 };
 
 struct AntialiasRamp
@@ -448,6 +455,133 @@ public:
         const Gint radius = static_cast<Gint>(xRadius);
         return solid ? fillNativeCircle(center, radius, area.colorIndex, output)
                      : drawNativeMarker(center, area.colorIndex, radius, output);
+    }
+
+    bool drawCachedStrokeText(const gks::Text &text, const Gtran &transform,
+        Gextent &extent, std::string &output) const
+    {
+        if (!supportsGlyphCache() || text.font.prec != GP_STROKE || gks::usesGliFilledFont(text)
+            || text.path != GTP_RIGHT || (text.alignment.hor != GAH_LEFT
+                && text.alignment.hor != GAH_NORMAL)
+            || text.base.y != 0 || text.base.x <= 0 || text.up.x != 0 || text.up.y <= 0
+            || text.string.empty() || text.string.size() > 32)
+        {
+            return false;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return false;
+        }
+
+        std::vector<AedGlyphPlacement> placements;
+        gks::Text character = text;
+        for (Gchar value : text.string)
+        {
+            character.string.assign(1, value);
+            if (value != ' ')
+            {
+                std::optional<AedGlyphPlacement> glyph = rasterizeStrokeGlyph(character, transform, scale);
+                if (!glyph || !glyphFits(glyph->bitmap, glyph->origin))
+                {
+                    return false;
+                }
+                placements.push_back(std::move(*glyph));
+            }
+            character.anchor = gks::strokeTextExtent(character).concat;
+        }
+        if (placements.empty() || !canCacheGlyphs(placements))
+        {
+            return false;
+        }
+
+        for (const AedGlyphPlacement &glyph : placements)
+        {
+            drawGlyph(glyph.bitmap, glyph.origin, output);
+        }
+        extent = gks::strokeTextExtent(text);
+        return true;
+    }
+
+    std::optional<AedGlyphPlacement> rasterizeStrokeGlyph(const gks::Text &character,
+        const Gtran &transform, Gfloat scale) const
+    {
+        const auto inside = [](const Gpoint &vertex, const Glimit &bounds) {
+            return vertex.x >= bounds.xmin && vertex.x <= bounds.xmax
+                && vertex.y >= bounds.ymin && vertex.y <= bounds.ymax;
+        };
+        const Glimit raster{0, profile.raster.x - 1.0f, 0, profile.raster.y - 1.0f};
+        Position lower{profile.raster.x, profile.raster.y};
+        Position upper{};
+        bool clipped = false;
+        std::vector<std::vector<Position>> strokes;
+        gks::forEachTextStroke(character, [&](const std::vector<Gpoint> &path) {
+            if (clipped || path.size() < 2)
+            {
+                return;
+            }
+            std::vector<Position> &stroke = strokes.emplace_back();
+            stroke.reserve(path.size());
+            for (const Gpoint &vertex : path)
+            {
+                const Gpoint device = gks::mapWorkstationPoint(vertex, transform, scale);
+                if (!inside(device, raster) || !inside(vertex, transform.w)
+                    || (character.clip && !inside(vertex, *character.clip)))
+                {
+                    clipped = true;
+                    return;
+                }
+                const Position pixel = point(device);
+                lower = {std::min(lower[0], pixel[0]), std::min(lower[1], pixel[1])};
+                upper = {std::max(upper[0], pixel[0]), std::max(upper[1], pixel[1])};
+                stroke.push_back(pixel);
+            }
+        });
+
+        const Gipoint size{upper[0] - lower[0] + 1, upper[1] - lower[1] + 1};
+        if (clipped || strokes.empty() || size.x > 16 || size.y > 16)
+        {
+            return std::nullopt;
+        }
+
+        AedGlyphBitmap glyph(size, character.colorIndex);
+        for (const std::vector<Position> &stroke : strokes)
+        {
+            for (std::size_t index = 1; index < stroke.size(); ++index)
+            {
+                markGlyphStroke(glyph, lower, stroke[index - 1], stroke[index]);
+            }
+        }
+        return AedGlyphPlacement{lower, std::move(glyph)};
+    }
+
+    static void markGlyphStroke(AedGlyphBitmap &glyph, Position origin, Position start, Position end)
+    {
+        const Gint dx = end[0] - start[0];
+        const Gint dy = end[1] - start[1];
+        const Gint length = std::max(std::abs(dx), std::abs(dy));
+        for (Gint step = 0; step <= length; ++step)
+        {
+            const double fraction = static_cast<double>(step) / std::max(1, length);
+            const Gint x = static_cast<Gint>(std::lround(start[0] + dx * fraction)) - origin[0];
+            const Gint y = static_cast<Gint>(std::lround(start[1] + dy * fraction)) - origin[1];
+            glyph.mark(x, y);
+        }
+    }
+
+    bool canCacheGlyphs(const std::vector<AedGlyphPlacement> &placements) const
+    {
+        std::vector<const AedGlyphBitmap *> needed;
+        for (const AedGlyphPlacement &glyph : placements)
+        {
+            if (findGlyph(glyph.bitmap) == glyphs.cend()
+                && std::none_of(needed.begin(), needed.end(),
+                    [&](const AedGlyphBitmap *bitmap) { return bitmap->matches(glyph.bitmap); }))
+            {
+                needed.push_back(&glyph.bitmap);
+            }
+        }
+        return glyphs.size() + needed.size() <= glyphCapacity;
     }
 
     bool supportsGlyphCache() const
@@ -883,6 +1017,10 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
+        if (output && drawCachedStrokeText(text, transform, extent, *output))
+        {
+            return true;
+        }
         const std::optional<Label> label = realizeLabel(text, transform,
             {profile.raster.x, profile.raster.y}, extent);
         if (!label)

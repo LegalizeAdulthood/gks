@@ -205,6 +205,19 @@ TEST_F(TestAed1024, anchorsNativeTextAtTheSelectedMargin)
     EXPECT_NE(std::string::npos, stream->output.find("\rAB\x1bG3DDDNMAR0.0.SEN1888N"));
 }
 
+TEST_F(TestAed1024, drawsEligibleStrokeTextThroughCachedGlyphs)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    const gks::Text label{{900, 550}, {8, 0}, {0, 8}, "AA", std::nullopt,
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STROKE}, 2, 1, 0};
+    stream->output.clear();
+
+    workstation->drawText(label, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("8\x01\0\0\0", 5)));
+}
+
 TEST_F(TestAed1024, usesStrokesWhenTheAnchorIsOutsideTheNativeMarginRange)
 {
     const gks::Text label{{0, 550}, {8, 0}, {0, 8}, "AB", std::nullopt,
