@@ -48,8 +48,8 @@ protected:
     static constexpr Gint wsId = 17;
     std::string path;
 
-    explicit TestTerminalCapture(Gwstype type, bool preserve = false)
-        : type(type), preserve(preserve) {}
+    explicit TestTerminalCapture(Gwstype type, bool preserve = false, std::string_view prefix = {})
+        : type(type), preserve(preserve), prefix(prefix) {}
 
     void SetUp() override
     {
@@ -58,8 +58,9 @@ protected:
         std::string testName = std::string{test->test_suite_name()} + "-" + test->name();
         std::replace(testName.begin(), testName.end(), '/', '-');
         path = "terminal-capture-" + testName + ".bin";
-        const Gint status = preserve ? openPreserving(wsId, type, path.c_str())
-                                    : gopenws(wsId, path.c_str(), type);
+        const std::string connection = std::string{prefix} + path;
+        const Gint status = preserve ? openPreserving(wsId, type, connection.c_str())
+                                    : gopenws(wsId, connection.c_str(), type);
         ASSERT_EQ(GERROR_NONE, status);
     }
 
@@ -88,5 +89,6 @@ protected:
 private:
     Gwstype type;
     bool preserve;
+    std::string prefix;
 };
 }

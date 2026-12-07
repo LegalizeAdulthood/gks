@@ -1,12 +1,14 @@
 #pragma once
 
+#include <gks/gks.h>
+
 #include <optional>
 #include <string>
 #include <string_view>
 
 namespace gks
 {
-inline void appendTekInteger(int value, std::string &output)
+inline void appendTekInteger(int value, std::string &output, bool escapeDel = false)
 {
     const unsigned int magnitude = value < 0 ? 0u - static_cast<unsigned int>(value)
         : static_cast<unsigned int>(value);
@@ -19,10 +21,24 @@ inline void appendTekInteger(int value, std::string &output)
     {
         for (; shift >= 4; shift -= 6)
         {
-            output.push_back(static_cast<char>(0x40 | ((magnitude >> shift) & 0x3f)));
+            const char byte = static_cast<char>(0x40 | ((magnitude >> shift) & 0x3f));
+            if (escapeDel && byte == '\x7f')
+            {
+                output.append("\x1b?");
+            }
+            else
+            {
+                output.push_back(byte);
+            }
         }
     }
     output.push_back(static_cast<char>((value < 0 ? 0x20 : 0x30) | (magnitude & 0x0f)));
+}
+
+inline void appendTek4115Coordinate(Gipoint point, std::string &output)
+{
+    appendTekInteger(point.x, output, true);
+    appendTekInteger(point.y, output, true);
 }
 
 inline std::optional<unsigned int> takeTekUnsigned(std::string_view &bytes)

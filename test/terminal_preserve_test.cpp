@@ -111,6 +111,72 @@ TEST_P(TestTek4115, keepsAllInstalledPlanesOnTheGraphicsSurface)
 INSTANTIATE_TEST_SUITE_P(Profiles, TestTek4115,
     testing::Values(GWSTYPE_TEK4115, GWSTYPE_TEK4115_OPTION22, GWSTYPE_TEK4115_OPTION23));
 
+TEST(Tek4115Coordinates, encodesSigned32BitCoordinateLimits)
+{
+    std::string output;
+
+    gks::appendTek4115Coordinate({-2147483647 - 1, 2147483647}, output);
+
+    const terminal_test::TerminalBytes expected{"H@@@@ G\x1b?\x1b?\x1b?\x1b??"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{output}));
+}
+
+class TestTek4115Coordinates : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<bool>
+{
+protected:
+    TestTek4115Coordinates() : TestTerminalCapture(GWSTYPE_TEK4115, false,
+        GetParam() ? "tek32:" : "") {}
+};
+
+TEST_P(TestTek4115Coordinates, selectsTheParserModeForEachOpen)
+{
+    const std::string output = readOutput().bytes;
+    const std::string_view expected = GetParam() ? "\x1bUX16" : "\x1bUX03";
+
+    EXPECT_NE(std::string::npos, output.find(expected));
+}
+
+TEST_P(TestTek4115Coordinates, mapsTheNormalizedScreenToTheRasterWindow)
+{
+    const std::string output = readOutput().bytes;
+    const std::string_view expected = GetParam()
+        ? "\x1bRV00C\x1b??CL<\x1bRW00AO?\x1b??"
+        : "\x1bRV\x20\x60\x60\x20\x40\x39\x63\x73\x3f\x5f"
+          "\x1bRW\x20\x60\x60\x20\x40\x27\x6f\x1b?\x29\x5f";
+
+    const std::size_t viewport = output.find("\x1bRV");
+
+    ASSERT_NE(std::string::npos, viewport);
+    EXPECT_EQ((terminal_test::TerminalBytes{std::string{expected}}),
+        (terminal_test::TerminalBytes{output.substr(viewport, expected.size())}));
+}
+
+TEST_P(TestTek4115Coordinates, clipsTheVectorBeforePackingItsCoordinates)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Glimit clip{0.25f, 0.75f, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    Gpoint points[]{{0, 0.5f}, {1, 0.5f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string output = readOutput().bytes.substr(before);
+    const std::size_t move = output.find("\x1bLF");
+    const terminal_test::TerminalBytes expected{GetParam()
+        ? "\x1bLFP0\x60" "0\x1bLGo?\x60" "0"
+        : "\x1bLF\x24\x60\x60\x22\x40\x1bLG\x24\x63\x60\x25\x5f"};
+    ASSERT_NE(std::string::npos, move);
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{output.substr(move)}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Modes, TestTek4115Coordinates, testing::Bool());
+
 class TestTek4114 : public terminal_test::TestTerminalCapture
 {
 protected:

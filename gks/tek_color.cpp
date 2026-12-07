@@ -298,6 +298,7 @@ struct TekColorProfile
     std::string_view dialogSetup{};
     bool storageDisplay = false;
     bool printableAsciiGraphtext = false;
+    bool selectableCoordinateMode = false;
 };
 
 constexpr TekColorProfile tek4105{
@@ -408,7 +409,8 @@ constexpr TekColorProfile makeTek4115Profile(const std::array<Gcobundl, Count> &
     profile.height = gks::tek4115Height;
     profile.initialPalette = palette.data();
     profile.colorCount = static_cast<Gint>(Count);
-    profile.setup = "\x1bUX03\x1bTM111\x1bRC1";
+    profile.setup = "\x1bTM111\x1bRC1";
+    profile.selectableCoordinateMode = true;
     profile.encodeColor = toTektronixRgb;
     profile.normalizedViewport = {4095.0f, 3276.0f};
     profile.graphicsPlanes = planes;
@@ -669,8 +671,8 @@ Gint tekLineStyle(Gint lineType, Gint dashedLineStyle)
 class TekColorProtocol : public gks::TerminalProtocol
 {
 public:
-    explicit TekColorProtocol(const TekColorProfile &profile, bool interactive = false)
-        : profile(profile), interactive(interactive),
+    TekColorProtocol(const TekColorProfile &profile, bool interactive, bool extendedCoordinates)
+        : profile(profile), interactive(interactive), extendedCoordinates(extendedCoordinates),
           palette(profile.initialPalette, profile.initialPalette + profile.colorCount),
           raster(profile.storageDisplay ? 0 : profile.width, profile.storageDisplay ? 0 : profile.height)
     {
@@ -1844,7 +1846,14 @@ private:
     {
         const int x = static_cast<int>(std::lround(point.x));
         const int y = static_cast<int>(std::lround(point.y));
-        gks::appendTekCoordinate(x, y, true, profile.escapeCoordinateDel, output);
+        if (extendedCoordinates)
+        {
+            gks::appendTek4115Coordinate({x, y}, output);
+        }
+        else
+        {
+            gks::appendTekCoordinate(x, y, true, profile.escapeCoordinateDel, output);
+        }
     }
 
     void appendDrawCommands(const std::vector<Gpoint> &devicePoints, std::string &output) const
@@ -1923,10 +1932,19 @@ private:
         }
     }
 
+    void appendCoordinateMode(std::string &output) const
+    {
+        if (profile.selectableCoordinateMode)
+        {
+            output.append(extendedCoordinates ? "\x1bUX16" : "\x1bUX03");
+        }
+    }
+
     void configurePreservedSurface(std::string &output)
     {
         // SELECT CODE enters TEK syntax without redefining the active view or surface.
         output.append("\x1b%!0");
+        appendCoordinateMode(output);
         for (Gint index = 0; index < profile.colorCount; ++index)
         {
             if (paletteOverrides[index])
@@ -1972,6 +1990,7 @@ private:
         {
             output.append("\x1bKA0");
         }
+        appendCoordinateMode(output);
         if (initializeSurface)
         {
             configureSurfaces(output);
@@ -2038,6 +2057,7 @@ private:
     }
     const TekColorProfile &profile;
     bool interactive;
+    bool extendedCoordinates;
     std::vector<Gcobundl> palette;
     std::vector<bool> paletteOverrides;
     bool preserving = false;
@@ -2081,11 +2101,12 @@ private:
 };
 std::unique_ptr<gks::Workstation> openTekColor(
     std::unique_ptr<gks::TerminalByteSink> sink, const TekColorProfile &profile,
-    gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard)
+    gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard, bool extendedCoordinates = false)
 {
     const bool interactive = sink && sink->supportsRead();
     return gks::openCharacterTerminal(std::move(sink),
-        std::make_unique<TekColorProtocol>(profile, interactive), std::nullopt, mode);
+        std::make_unique<TekColorProtocol>(profile, interactive, extendedCoordinates),
+        std::nullopt, mode);
 }
 } // namespace
 
@@ -2158,7 +2179,15 @@ std::unique_ptr<gks::Workstation> openColorModel(const Gconn *connection, Gwstyp
     gks::TerminalOpenMode mode)
 {
     const TekColorProfile *profile = colorProfileForModel(type);
-    return profile ? openTekColor(gks::openTerminalByteStream(connection), *profile, mode) : nullptr;
+    if (!profile || !connection)
+    {
+        return nullptr;
+    }
+    constexpr std::string_view prefix = "tek32:";
+    const bool extended = profile->selectableCoordinateMode
+        && std::string_view{connection}.substr(0, prefix.size()) == prefix;
+    const Gconn *address = extended ? connection + prefix.size() : connection;
+    return openTekColor(gks::openTerminalByteStream(address), *profile, mode, extended);
 }
 }
 
