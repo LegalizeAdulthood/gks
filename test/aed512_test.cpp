@@ -431,6 +431,21 @@ TEST_F(TestAed512Requests, selectsNativeLocatorCrosshairEcho)
     EXPECT_NE(std::string::npos, stream->output.find(std::string("]+\0\xff", 4)));
 }
 
+TEST_F(TestAed512Requests, restoresTheCursorShapeWhenEventEchoEnds)
+{
+    const Gloc initial{0, {0.5f, 0.5f}};
+    const Gdefloc setup{3, {0, 96, 0, 96}, initial.position};
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GECHO));
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GREQUEST, GNOECHO));
+
+    EXPECT_EQ(std::string("d5]X\0\xff", 6), stream->output);
+}
+
 TEST_F(TestAed512Requests, collectsMultipleStrokePositions)
 {
     stream->replies = {"a", position({30, 40}), ".", position({48, 48})};

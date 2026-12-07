@@ -32,15 +32,9 @@ public:
         }
         if (echo)
         {
-            const Gchar shape = prompt.function == GFN_REQUEST_LOCATOR
+            activeShape = prompt.function == GFN_REQUEST_LOCATOR
                 && locatorPromptEchoType == 3 ? '+' : 'X';
-            cursorShapeUsed = cursorShapeUsed || shape != 'X';
-            if (cursorShapeUsed && cursorShape.select(shape))
-            {
-                output.push_back(']');
-                output.push_back(shape);
-                output.append("\0\xff", 2);
-            }
+            selectCursorShape(activeShape, output);
         }
         if (tablet)
         {
@@ -133,6 +127,10 @@ public:
             output.append("3\0", 2);
         }
         disarmEcho(output);
+        if (echo)
+        {
+            selectCursorShape('X', output);
+        }
         graphics = false;
         echo = false;
         key.reset();
@@ -162,6 +160,7 @@ public:
         {
             return false;
         }
+        selectCursorShape(activeShape, output);
         output.push_back('U');
         tracking = true;
         return true;
@@ -185,6 +184,17 @@ public:
     }
 
 private:
+    void selectCursorShape(Gchar shape, std::string &output)
+    {
+        cursorShapeUsed = cursorShapeUsed || shape != 'X';
+        if (cursorShapeUsed && cursorShape.select(shape))
+        {
+            output.push_back(']');
+            output.push_back(shape);
+            output.append("\0\xff", 2);
+        }
+    }
+
     static constexpr char tabletId = '\x1d';
 
     std::optional<InputEvent> decodeTablet(std::string &bytes, std::string &output)
@@ -228,6 +238,7 @@ private:
         }
         if (echo)
         {
+            selectCursorShape(activeShape, output);
             output.push_back('p');
             appendPoint(output, {static_cast<Gint>(point.x), static_cast<Gint>(point.y)});
             tracking = true;
@@ -284,6 +295,7 @@ private:
     TerminalAttribute<unsigned int> tabletSettings;
     TerminalAttribute<Gchar> cursorShape;
     bool cursorShapeUsed = false;
+    Gchar activeShape = 'X';
     Gint locatorPromptEchoType = 1;
     Glimit area{};
     const bool keyboardCursor;
