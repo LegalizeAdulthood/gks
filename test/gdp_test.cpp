@@ -1147,6 +1147,68 @@ TEST_P(TestVT240TextDirection, retainsStrokeForADiagonalGlyphBasis)
 INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240TextDirection,
     testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
 
+class TestVT240ItalicText : public TestVT240GraphicsText
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestVT240GraphicsText::SetUp());
+        Gtxfp italic{5, GP_STRING};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&italic));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.10f));
+    }
+};
+
+TEST_P(TestVT240ItalicText, selectsTheDocumentedNativeSlant)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("T(S1,D0,I-22)\"AB\"", before));
+}
+
+TEST_P(TestVT240ItalicText, reportsSlantOverhangWithoutChangingAdvance)
+{
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(0.17f, extent.corner_1.x);
+    EXPECT_FLOAT_EQ(0.43f, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(0.43f, extent.concat.x);
+}
+
+TEST_P(TestVT240ItalicText, usesStrokeWhenTheSlantWouldCrossTheClip)
+{
+    Glimit clip{0.20f, 1, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("I-22"));
+    EXPECT_NE(std::string::npos, output.find("V["));
+}
+
+TEST_P(TestVT240ItalicText, restoresUprightRenderingAfterItalicText)
+{
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+    Gtxfp upright{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&upright));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "CD"));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("T(S1,D0,I0)\"CD\"", before));
+}
+
+INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240ItalicText,
+    testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+
 class TestVT240PolygonLimit : public TestRegisGdp
 {
 protected:

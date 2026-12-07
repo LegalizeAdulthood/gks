@@ -4,6 +4,7 @@
 #include <gks/regis.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
+#include <gks/stroke_text.h>
 
 #include <algorithm>
 #include <array>
@@ -15,6 +16,7 @@ namespace
 {
 constexpr std::string_view enterRegis = "\x1bP1p";
 constexpr std::string_view leaveRegis = "\x1b\\";
+constexpr Gint vt240ItalicFont = 5; // The corresponding shared Roman italic stroke font.
 
 std::string_view linePattern(Gint lineType)
 {
@@ -567,8 +569,10 @@ public:
         const Gfloat height = std::hypot(text.up.x, text.up.y) * scale;
         const std::optional<RegisTextCell> cell = regisTextCell(profile, height);
         const std::optional<RegisTextAxes> axes = regisTextAxes(profile, text, height, scale);
-        if (text.font.font != 1 || text.font.prec != GP_STRING || text.alignment.ver != GAV_BOTTOM
+        const bool italic = profile.graphicsTextCells && text.font.font == vt240ItalicFont;
+        if ((text.font.font != 1 && !italic) || text.font.prec != GP_STRING || text.alignment.ver != GAV_BOTTOM
             || (!profile.graphicsTextCells && text.path != GTP_RIGHT) || !cell || !axes
+            || (italic && (text.path != GTP_RIGHT || axes->clockwiseDegrees != 0))
             || text.string.empty() || text.string.size() > 80
             || !std::all_of(text.string.begin(), text.string.end(),
                 [](char character) { return character >= ' ' && character <= '~'; }))
@@ -605,9 +609,16 @@ public:
             return {transform.w.xmin + (point.x - transform.v.xmin) / scale,
                 transform.w.ymin + (point.y - transform.v.ymin) / scale};
         };
+        // ReGIS pivots at the top left of the cell. Right italic can extend
+        // left at the bottom, so round the logical-row shear outward.
+        constexpr Gfloat tanItalicSlant = 0.414214f;
+        const Gfloat overhang = italic
+            ? std::ceil(tanItalicSlant * (cell->logicalHeight - profile.scanLinePitch)) : 0;
         const std::array<Gpoint, 4> corners{{
-            axes->at(origin, box.xmin, box.ymin), axes->at(origin, box.xmax, box.ymin),
-            axes->at(origin, box.xmax, box.ymax), axes->at(origin, box.xmin, box.ymax)
+            axes->at(origin, box.xmin - overhang, box.ymin),
+            axes->at(origin, box.xmax, box.ymin),
+            axes->at(origin, box.xmax, box.ymax),
+            axes->at(origin, box.xmin - overhang, box.ymax)
         }};
         const auto inBounds = [](const Gpoint &point, const Glimit &bounds)
         {
@@ -653,17 +664,19 @@ public:
             else if (!widths->standard)
             {
                 const std::string height = std::to_string(cell->logicalHeight);
+                const std::string slant = italic ? "I-22" : "I0";
                 output->append("T(S[" + std::to_string(widths->display) + "," + height
                     + "],U[" + std::to_string(widths->glyph) + "," + height
-                    + "],D0,I0)[" + std::to_string(widths->advance) + ",]");
+                    + "],D0," + slant + ")[" + std::to_string(widths->advance) + ",]");
             }
-            else if (cell->size == 1)
+            else if (cell->size == 1 && !italic)
             {
                 output->append(profile.textOptions);
             }
             else
             {
-                output->append("T(S" + std::to_string(cell->size) + ",D0,I0)");
+                const std::string slant = italic ? "I-22" : "I0";
+                output->append("T(S" + std::to_string(cell->size) + ",D0," + slant + ")");
             }
             *output += '"';
             for (char character : text.string)
@@ -1246,6 +1259,21 @@ std::unique_ptr<gks::Workstation> openRegisWithMode(
     return gks::openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(profile, interactive),
         std::nullopt, mode);
 }
+}
+
+Gtxfac gks::vt240TextFacilities()
+{
+    Gtxfac facilities = terminalTextFacilities();
+    static std::vector<Gtxfp> fonts = []
+    {
+        const Gtxfac regular = terminalTextFacilities();
+        std::vector<Gtxfp> list(regular.fp_list, regular.fp_list + regular.fps);
+        list.push_back({vt240ItalicFont, GP_STRING});
+        return list;
+    }();
+    facilities.fps = static_cast<Gint>(fonts.size());
+    facilities.fp_list = fonts.data();
+    return facilities;
 }
 
 Gint gks::vt125Intensity(const Gcobundl &color)

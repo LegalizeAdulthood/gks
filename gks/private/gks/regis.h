@@ -11,6 +11,7 @@ inline constexpr Gint vt125Width = 768;
 inline constexpr Gint vt125Height = 240;
 inline constexpr Gint vt240Width = 800;
 inline constexpr Gint vt240Height = 240;
+Gtxfac vt240TextFacilities();
 inline constexpr Gint vt330Width = 800;
 inline constexpr Gint vt330Height = 480;
 inline constexpr Gint gigiWidth = 768;

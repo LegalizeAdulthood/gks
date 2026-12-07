@@ -1110,7 +1110,8 @@ WorkstationType regisWorkstationType(Gwstype id, Gint width, Gint height,
     describeFill(type, tekColorFillFacilities());
     type.realizeColor = realizeColor;
     type.redrawOnColorChange = redrawOnColorChange;
-    type.description.textFacilities = gks::terminalTextFacilities();
+    type.description.textFacilities = id == GWSTYPE_VT240 || id == GWSTYPE_VT241
+        ? gks::vt240TextFacilities() : gks::terminalTextFacilities();
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     return type;
 }
