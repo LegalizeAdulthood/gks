@@ -2,6 +2,7 @@
 
 #include <gks/gks.h>
 
+#include <chrono>
 #include <optional>
 #include <vector>
 
@@ -50,6 +51,36 @@ inline bool sendCalcompDrumPen(bool lowered, CalcompDrumCommandSink &sink)
 {
     return sink.send(lowered ? CalcompDrumCommand::PenDown : CalcompDrumCommand::PenUp);
 }
+
+struct CalcompDrumTiming
+{
+    std::chrono::microseconds pulse;
+    std::chrono::microseconds stepPeriod;
+    std::chrono::microseconds penSettling;
+};
+
+inline constexpr CalcompDrumTiming calcomp565AmsterdamTiming{
+    std::chrono::milliseconds{1}, std::chrono::milliseconds{4}, std::chrono::milliseconds{100}};
+
+class CalcompDrumDigitalIo
+{
+public:
+    virtual ~CalcompDrumDigitalIo() = default;
+    virtual bool setOutputs(unsigned char mask) = 0;
+    virtual bool wait(std::chrono::microseconds duration) = 0;
+};
+
+class CalcompDrumAmsterdamAdapter : public CalcompDrumCommandSink
+{
+public:
+    CalcompDrumAmsterdamAdapter(CalcompDrumDigitalIo &io, CalcompDrumTiming timing);
+    bool send(CalcompDrumCommand command) override;
+
+private:
+    CalcompDrumDigitalIo &io;
+    CalcompDrumTiming timing;
+    bool failed = false;
+};
 
 class CalcompDrumPath
 {

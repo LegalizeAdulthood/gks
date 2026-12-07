@@ -3,6 +3,9 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
+#include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace gks
@@ -181,6 +184,130 @@ TEST_F(TestCalcompDrumPath, clipsAnObliquePathBeforeQuantizing)
         CalcompDrumCommand::PenUp, CalcompDrumCommand::PositiveY,
         CalcompDrumCommand::PenDown, CalcompDrumCommand::PositiveX};
     EXPECT_EQ(expected, adapter.commands);
+}
+
+enum class DrumIoOperation { Output, Wait };
+
+struct DrumIoEvent
+{
+    DrumIoOperation operation;
+    std::int64_t value;
+};
+
+bool operator==(const DrumIoEvent &left, const DrumIoEvent &right)
+{
+    return left.operation == right.operation && left.value == right.value;
+}
+
+void PrintTo(const DrumIoEvent &event, std::ostream *output)
+{
+    if (event.operation == DrumIoOperation::Output)
+    {
+        *output << "Set outputs to " << event.value;
+    }
+    else
+    {
+        *output << "Wait " << event.value << " us";
+    }
+}
+
+class RecordingDrumIo : public gks::CalcompDrumDigitalIo
+{
+public:
+    std::vector<DrumIoEvent> events;
+    bool failNextWait = false;
+
+    bool setOutputs(unsigned char mask) override
+    {
+        events.push_back({DrumIoOperation::Output, mask});
+        return true;
+    }
+
+    bool wait(std::chrono::microseconds duration) override
+    {
+        events.push_back({DrumIoOperation::Wait, duration.count()});
+        return !std::exchange(failNextWait, false);
+    }
+};
+
+struct AdapterCommand
+{
+    CalcompDrumCommand command;
+    unsigned char output;
+};
+
+class TestCalcompDrumAmsterdamMoves : public testing::TestWithParam<AdapterCommand> {};
+
+TEST_P(TestCalcompDrumAmsterdamMoves, pulsesTheAmsterdamOutputLines)
+{
+    RecordingDrumIo io;
+    gks::CalcompDrumAmsterdamAdapter adapter(io, gks::calcomp565AmsterdamTiming);
+    const AdapterCommand move = GetParam();
+
+    ASSERT_TRUE(adapter.send(move.command));
+
+    const std::vector<DrumIoEvent> expected{{DrumIoOperation::Output, move.output},
+        {DrumIoOperation::Wait, 1000}, {DrumIoOperation::Output, 0},
+        {DrumIoOperation::Wait, 3000}};
+    EXPECT_EQ(expected, io.events);
+}
+
+INSTANTIATE_TEST_SUITE_P(Directions, TestCalcompDrumAmsterdamMoves, testing::Values(
+    AdapterCommand{CalcompDrumCommand::NegativeXNegativeY, 0x06},
+    AdapterCommand{CalcompDrumCommand::NegativeX, 0x02},
+    AdapterCommand{CalcompDrumCommand::NegativeXPositiveY, 0x0a},
+    AdapterCommand{CalcompDrumCommand::NegativeY, 0x04},
+    AdapterCommand{CalcompDrumCommand::PositiveY, 0x08},
+    AdapterCommand{CalcompDrumCommand::PositiveXNegativeY, 0x05},
+    AdapterCommand{CalcompDrumCommand::PositiveX, 0x01},
+    AdapterCommand{CalcompDrumCommand::PositiveXPositiveY, 0x09}));
+
+class TestCalcompDrumAmsterdamPen : public testing::TestWithParam<AdapterCommand> {};
+
+TEST_P(TestCalcompDrumAmsterdamPen, waitsForThePenAfterItsPulse)
+{
+    RecordingDrumIo io;
+    gks::CalcompDrumAmsterdamAdapter adapter(io, gks::calcomp565AmsterdamTiming);
+    const AdapterCommand pen = GetParam();
+
+    ASSERT_TRUE(adapter.send(pen.command));
+
+    const std::vector<DrumIoEvent> expected{{DrumIoOperation::Output, pen.output},
+        {DrumIoOperation::Wait, 1000}, {DrumIoOperation::Output, 0},
+        {DrumIoOperation::Wait, 3000}, {DrumIoOperation::Wait, 100000}};
+    EXPECT_EQ(expected, io.events);
+}
+
+INSTANTIATE_TEST_SUITE_P(Positions, TestCalcompDrumAmsterdamPen, testing::Values(
+    AdapterCommand{CalcompDrumCommand::PenUp, 0x10},
+    AdapterCommand{CalcompDrumCommand::PenDown, 0x20}));
+
+TEST(TestCalcompDrumAmsterdamFailure, drivesTheOutputsIdleWhenAPulseIsInterrupted)
+{
+    RecordingDrumIo io;
+    io.failNextWait = true;
+    gks::CalcompDrumAmsterdamAdapter adapter(io, gks::calcomp565AmsterdamTiming);
+
+    const bool written = adapter.send(CalcompDrumCommand::PositiveX);
+
+    EXPECT_FALSE(written);
+    const std::vector<DrumIoEvent> expected{
+        {DrumIoOperation::Output, 1}, {DrumIoOperation::Wait, 1000}, {DrumIoOperation::Output, 0}};
+    EXPECT_EQ(expected, io.events);
+}
+
+TEST(TestCalcompDrumAmsterdamFailure, blocksFurtherMotionAfterAnUncertainStep)
+{
+    RecordingDrumIo io;
+    io.failNextWait = true;
+    gks::CalcompDrumAmsterdamAdapter adapter(io, gks::calcomp565AmsterdamTiming);
+    ASSERT_FALSE(adapter.send(CalcompDrumCommand::PositiveX));
+    io.events.clear();
+
+    const bool written = adapter.send(CalcompDrumCommand::PositiveY);
+
+    EXPECT_FALSE(written);
+    EXPECT_TRUE(io.events.empty());
 }
 
 class TestCalcompDrumPen : public testing::TestWithParam<bool> {};
