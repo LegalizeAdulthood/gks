@@ -70,7 +70,34 @@ struct RegisProfile
     bool arcFills = false;
     std::size_t polygonVertexLimit = 0;
     Gint sixelColors = 0;
+    bool graphicsTextCells = false;
 };
+
+struct RegisTextCell
+{
+    Gint size;
+    Gint displayWidth;
+    Gint glyphWidth;
+    Gint logicalHeight;
+};
+
+std::optional<RegisTextCell> regisTextCell(const RegisProfile &profile, Gfloat physicalHeight)
+{
+    // The original S1-only profiles share the documented size-1 metrics.
+    const Gint firstSize = profile.graphicsTextCells ? 0 : 1;
+    const Gint lastSize = profile.graphicsTextCells ? 16 : 1;
+    for (Gint size = firstSize; size <= lastSize; ++size)
+    {
+        const Gint widthScale = std::max(size, 1);
+        const Gint logicalHeight = size < 2 ? 10 * (size + 1) : 15 * size;
+        if (logicalHeight % profile.scanLinePitch == 0
+            && std::abs(physicalHeight - logicalHeight / profile.scanLinePitch) <= 0.0001f)
+        {
+            return RegisTextCell{size, 9 * widthScale, 8 * widthScale, logicalHeight};
+        }
+    }
+    return std::nullopt;
+}
 
 constexpr RegisProfile vt125 = [] {
     RegisProfile profile{gks::vt125Width, gks::vt125Height,
@@ -85,6 +112,7 @@ constexpr RegisProfile vt240 = [] {
     profile.curvedFills = true;
     profile.polygonVertexLimit = 256;
     profile.sixelColors = 4;
+    profile.graphicsTextCells = true;
     return profile;
 }();
 
@@ -100,6 +128,7 @@ constexpr RegisProfile vt330 = [] {
     profile.arcFills = true;
     profile.polygonVertexLimit = 0;
     profile.sixelColors = 0;
+    profile.graphicsTextCells = false;
     profile.width = gks::vt330Width;
     profile.height = gks::vt330Height;
     profile.scanLinePitch = 1;
@@ -442,13 +471,12 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        constexpr Gfloat cellWidth = 9.0f;
-        const Gfloat cellHeight = 20.0f / static_cast<Gfloat>(profile.scanLinePitch);
         const Gfloat scale = gks::workstationScale(transform);
+        const std::optional<RegisTextCell> cell = regisTextCell(profile, text.up.y * scale);
         if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
             || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
             || text.up.x != 0 || text.base.y != 0 || text.base.x != text.up.y
-            || std::abs(text.up.y * scale - cellHeight) > 0.0001f
+            || !cell
             || text.string.empty() || text.string.size() > 80
             || !std::all_of(text.string.begin(), text.string.end(),
                 [](char character) { return character >= ' ' && character <= '~'; }))
@@ -457,7 +485,8 @@ public:
         }
 
         Gpoint origin = gks::mapWorkstationPoint(text.anchor, transform, scale);
-        const Gfloat width = static_cast<Gfloat>(text.string.size()) * cellWidth;
+        const Gfloat cellHeight = static_cast<Gfloat>(cell->logicalHeight / profile.scanLinePitch);
+        const Gfloat width = static_cast<Gfloat>(text.string.size()) * cell->displayWidth;
         if (text.alignment.hor == GAH_CENTER)
         {
             origin.x -= width / 2;
@@ -490,7 +519,14 @@ public:
             selectPattern(GLN_SOLID, *output);
             *output += 'P';
             appendPosition({origin.x, origin.y + cellHeight - 1}, *output);
-            output->append(profile.textOptions);
+            if (cell->size == 1)
+            {
+                output->append(profile.textOptions);
+            }
+            else
+            {
+                output->append("T(S" + std::to_string(cell->size) + ",D0,I0)");
+            }
             *output += '"';
             for (char character : text.string)
             {

@@ -964,6 +964,64 @@ TEST_P(TestVT240ClippedSixel, remembersOnlyThePixelsWrittenAfterRetainedReplay)
 INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240ClippedSixel,
     testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
 
+class TestVT240GraphicsText : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestVT240GraphicsText() : TestTerminalCapture(GetParam()) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        Glimit viewport{0, 100, 0, 100};
+        Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.15f));
+    }
+
+    Gpoint anchor{0.25f, 0.25f};
+};
+
+TEST_P(TestVT240GraphicsText, drawsTheFifteenRowCellWithTheDocumentedSize)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(
+        "P[25,400]T(S2,D0,I0)\"AB\"", before));
+}
+
+TEST_P(TestVT240GraphicsText, reportsNumericMetricsForTheFifteenRowCell)
+{
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(0.25f, extent.corner_1.x);
+    EXPECT_FLOAT_EQ(0.25f, extent.corner_1.y);
+    EXPECT_FLOAT_EQ(0.61f, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(0.40f, extent.corner_3.y);
+    EXPECT_FLOAT_EQ(0.61f, extent.concat.x);
+}
+
+TEST_P(TestVT240GraphicsText, keepsStrokeTextForAnUnrepresentableSize)
+{
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.13f));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("\"AB\""));
+    EXPECT_NE(std::string::npos, output.find("V["));
+}
+
+INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240GraphicsText,
+    testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+
 class TestVT240PolygonLimit : public TestRegisGdp
 {
 protected:
