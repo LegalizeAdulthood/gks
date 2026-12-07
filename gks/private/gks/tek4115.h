@@ -80,6 +80,8 @@ inline constexpr std::array<std::array<Gint, 3>, 256> tek4115RgbPercent{{
     {33, 0, 9}, {45, 9, 0}, {25, 9, 0}, {13, 9, 0}
 }};
 
+Gcobundl realizeTek4115Color(const Gcobundl &color);
+
 template<Gint Planes>
 constexpr std::array<Gcobundl, 1 << Planes> makeTek4115Colors()
 {

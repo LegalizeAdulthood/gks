@@ -223,6 +223,15 @@ ColorCoordinates toTektronixRgb(const Gcobundl &color)
     };
 }
 
+ColorCoordinates toTek4115MachineRgb(const Gcobundl &color)
+{
+    return {
+        static_cast<Gint>(std::lround(color.red * 255.0)),
+        static_cast<Gint>(std::lround(color.green * 255.0)),
+        static_cast<Gint>(std::lround(color.blue * 255.0))
+    };
+}
+
 Gint fourBitRgbLevel(Gfloat value)
 {
     return static_cast<Gint>(std::lround(value * 15));
@@ -409,13 +418,14 @@ constexpr TekColorProfile makeTek4115Profile(const std::array<Gcobundl, Count> &
     profile.height = gks::tek4115Height;
     profile.initialPalette = palette.data();
     profile.colorCount = static_cast<Gint>(Count);
-    profile.setup = "\x1bTM111\x1bRC1";
+    profile.setup = "\x1bTM411\x1bRC1\x1bSM\"1";
+    profile.preservedPaletteMode = "\x1bTM400";
     profile.selectableCoordinateMode = true;
-    profile.encodeColor = toTektronixRgb;
+    profile.encodeColor = toTek4115MachineRgb;
     profile.normalizedViewport = {4095.0f, 3276.0f};
     profile.graphicsPlanes = planes;
     profile.dialogPlanes = 0;
-    profile.dialogSetup = "\x1bLS1";
+    profile.dialogSetup = "\x1bLS1\x1bLI100\x1bLM0";
     profile.nativeRasterCells = false;
     profile.savePixelRuns = false;
     profile.segmentMemoryBytes = 0;
@@ -2140,6 +2150,12 @@ Gcobundl gks::realizeTek4112Color(const Gcobundl &color)
 {
     const Gfloat gray = tek4112Gray(color) / 100.0f;
     return {gray, gray, gray};
+}
+
+Gcobundl gks::realizeTek4115Color(const Gcobundl &color)
+{
+    const ColorCoordinates encoded = toTek4115MachineRgb(color);
+    return {encoded.first / 255.0f, encoded.second / 255.0f, encoded.third / 255.0f};
 }
 
 Gcobundl gks::realizeTek4205Color(const Gcobundl &color)

@@ -108,6 +108,60 @@ TEST_P(TestTek4115, keepsAllInstalledPlanesOnTheGraphicsSurface)
         (terminal_test::TerminalBytes{output.substr(at, expected.size())}));
 }
 
+TEST_P(TestTek4115, configuresTheIndependentDialogOverlay)
+{
+    const std::string output = readOutput().bytes;
+
+    EXPECT_NE(std::string::npos, output.find("\x1bLS1\x1bLI100\x1bLM0"));
+}
+
+TEST_P(TestTek4115, usesSetWritingModeOnTheActiveView)
+{
+    const std::string output = readOutput().bytes;
+
+    EXPECT_NE(std::string::npos, output.find("\x1bTM411\x1bRC1\x1bSM\"1"));
+}
+
+TEST_P(TestTek4115, reportsThePredefinedColorForItsHighestIndex)
+{
+    const Gint index = GetParam() == GWSTYPE_TEK4115 ? 15
+        : GetParam() == GWSTYPE_TEK4115_OPTION22 ? 63 : 255;
+    Gcobundl color{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, index, GREALIZED, &color));
+
+    const Gcobundl expected = index == 15 ? Gcobundl{171.f, 171.f, 171.f}
+        : index == 63 ? Gcobundl{255.f, 128.f, 102.f} : Gcobundl{33.f, 23.f, 0.f};
+    EXPECT_FLOAT_EQ(expected.red / 255, color.red);
+    EXPECT_FLOAT_EQ(expected.green / 255, color.green);
+    EXPECT_FLOAT_EQ(expected.blue / 255, color.blue);
+}
+
+TEST_P(TestTek4115, reportsRealizedMachineRgb)
+{
+    Gcobundl requested{0.5f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &requested));
+    Gcobundl color{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 2, GREALIZED, &color));
+
+    EXPECT_FLOAT_EQ(128.f / 255, color.red);
+    EXPECT_FLOAT_EQ(64.f / 255, color.green);
+    EXPECT_FLOAT_EQ(191.f / 255, color.blue);
+}
+
+TEST_P(TestTek4115, writesMachineRgbToTheActiveColorMap)
+{
+    Gcobundl requested{0.5f, 0.25f, 0.75f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &requested));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bTG142H0D0K?"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
 INSTANTIATE_TEST_SUITE_P(Profiles, TestTek4115,
     testing::Values(GWSTYPE_TEK4115, GWSTYPE_TEK4115_OPTION22, GWSTYPE_TEK4115_OPTION23));
 
@@ -176,6 +230,24 @@ TEST_P(TestTek4115Coordinates, clipsTheVectorBeforePackingItsCoordinates)
 }
 
 INSTANTIATE_TEST_SUITE_P(Modes, TestTek4115Coordinates, testing::Bool());
+
+class TestTek4115PreservedPalette : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4115PreservedPalette() : TestTerminalCapture(GWSTYPE_TEK4115, true) {}
+};
+
+TEST_F(TestTek4115PreservedPalette, changesOnlyTheColorCoordinateSystemBeforeUpdatingTheMap)
+{
+    Gcobundl blue{0, 0, 1};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &blue));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bTM400\x1bTB00O?"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
 
 class TestTek4114 : public terminal_test::TestTerminalCapture
 {
