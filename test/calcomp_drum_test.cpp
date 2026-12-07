@@ -47,6 +47,12 @@ struct DrumStep
     CalcompDrumCommand expected;
 };
 
+void PrintTo(const DrumStep &step, std::ostream *output)
+{
+    *output << "Delta (" << step.delta.x << ", " << step.delta.y << ") as ";
+    gks::PrintTo(step.expected, output);
+}
+
 class TestCalcompDrumStep : public testing::TestWithParam<DrumStep> {};
 
 TEST_P(TestCalcompDrumStep, emitsASingleMovementCommand)
@@ -114,12 +120,23 @@ protected:
     }
 };
 
+struct OctantEndpoint
+{
+    Gint x;
+    Gint y;
+};
+
+void PrintTo(const OctantEndpoint &point, std::ostream *output)
+{
+    *output << '(' << point.x << ", " << point.y << ')';
+}
+
 class TestCalcompDrumOctant : public TestCalcompDrumPath,
-    public testing::WithParamInterface<Gipoint> {};
+    public testing::WithParamInterface<OctantEndpoint> {};
 
 TEST_P(TestCalcompDrumOctant, reachesTheEndpointInEveryDirection)
 {
-    const Gipoint finish = GetParam();
+    const OctantEndpoint finish = GetParam();
     const Gpoint start{10, 10};
     const Gpoint end{static_cast<Gfloat>(finish.x), static_cast<Gfloat>(finish.y)};
 
@@ -132,7 +149,7 @@ TEST_P(TestCalcompDrumOctant, reachesTheEndpointInEveryDirection)
 
 TEST_P(TestCalcompDrumOctant, reachesTheEndpointWhenThePathIsReversed)
 {
-    const Gipoint start = GetParam();
+    const OctantEndpoint start = GetParam();
     const std::vector<Gpoint> points{{static_cast<Gfloat>(start.x),
         static_cast<Gfloat>(start.y)}, {10, 10}};
 
@@ -144,8 +161,8 @@ TEST_P(TestCalcompDrumOctant, reachesTheEndpointWhenThePathIsReversed)
 }
 
 INSTANTIATE_TEST_SUITE_P(Directions, TestCalcompDrumOctant, testing::Values(
-    Gipoint{15, 12}, Gipoint{12, 15}, Gipoint{8, 15}, Gipoint{5, 12},
-    Gipoint{5, 8}, Gipoint{8, 5}, Gipoint{12, 5}, Gipoint{15, 8}));
+    OctantEndpoint{15, 12}, OctantEndpoint{12, 15}, OctantEndpoint{8, 15}, OctantEndpoint{5, 12},
+    OctantEndpoint{5, 8}, OctantEndpoint{8, 5}, OctantEndpoint{12, 5}, OctantEndpoint{15, 8}));
 
 TEST_F(TestCalcompDrumPath, raisesThePenWhenStartingADisconnectedPath)
 {
@@ -241,6 +258,12 @@ struct AdapterCommand
     CalcompDrumCommand command;
     unsigned char output;
 };
+
+void PrintTo(const AdapterCommand &command, std::ostream *output)
+{
+    gks::PrintTo(command.command, output);
+    *output << " uses output mask " << static_cast<unsigned int>(command.output);
+}
 
 class TestCalcompDrumAmsterdamMoves : public testing::TestWithParam<AdapterCommand> {};
 
@@ -578,7 +601,7 @@ TEST_P(TestCalcompDrumOutput, doesNotAdvertisePixelReadback)
 }
 
 INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumOutput,
-    testing::Values(GWSTYPE_CALCOMP565, GWSTYPE_CALCOMP563, GWSTYPE_CALCOMP564));
+    testing::Values(GWSTYPE_CALCOMP565, GWSTYPE_CALCOMP563, GWSTYPE_CALCOMP564, GWSTYPE_CALCOMP566));
 
 class TestCalcompDrumReplay : public TestCalcompDrumOutput
 {
@@ -682,7 +705,7 @@ TEST_P(TestCalcompDrumReplay, recordsTheSameAdapterSignalsForDirectDrawingAndGks
 }
 
 INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumReplay,
-    testing::Values(GWSTYPE_CALCOMP565, GWSTYPE_CALCOMP563, GWSTYPE_CALCOMP564));
+    testing::Values(GWSTYPE_CALCOMP565, GWSTYPE_CALCOMP563, GWSTYPE_CALCOMP564, GWSTYPE_CALCOMP566));
 
 struct DrumModelSpec
 {
@@ -691,6 +714,12 @@ struct DrumModelSpec
     Gfloat widthMeters;
     unsigned int stepRest;
 };
+
+void PrintTo(const DrumModelSpec &spec, std::ostream *output)
+{
+    *output << "Workstation " << spec.type << ", " << spec.raster.x << " x " << spec.raster.y
+        << " steps, " << spec.stepRest << " us idle";
+}
 
 class TestCalcompDrumModel : public TestCalcompDrumGks,
     public testing::WithParamInterface<DrumModelSpec>
@@ -727,7 +756,8 @@ TEST_P(TestCalcompDrumModel, usesTheDocumentedMovementPeriod)
 
 INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumModel, testing::Values(
     DrumModelSpec{GWSTYPE_CALCOMP563, {2951, 144001}, 0.7493f, 4000},
-    DrumModelSpec{GWSTYPE_CALCOMP564, {5901, 288001}, 0.7493f, 2334}));
+    DrumModelSpec{GWSTYPE_CALCOMP564, {5901, 288001}, 0.7493f, 2334},
+    DrumModelSpec{GWSTYPE_CALCOMP566, {2201, 288001}, 0.2794f, 2334}));
 
 struct Calcomp563Option
 {
@@ -736,6 +766,11 @@ struct Calcomp563Option
     Gint stepMicrometers;
     unsigned int stepRest;
 };
+
+void PrintTo(const Calcomp563Option &option, std::ostream *output)
+{
+    *output << option.stepMicrometers << " um steps, " << option.stepRest << " us idle";
+}
 
 class TestCalcomp563StepOption : public terminal_test::TestTerminalCapture,
     public testing::WithParamInterface<Calcomp563Option>

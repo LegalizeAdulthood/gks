@@ -102,6 +102,9 @@ uses the viewport for the selected gearing.
 Use `GWSTYPE_CALCOMP564` for the 29.5-inch plotter with fixed 0.005-inch
 steps at up to 300 steps per second.
 
+Use `GWSTYPE_CALCOMP566` for the 11-inch plotting width with fixed
+0.005-inch steps at up to 300 steps per second.
+
 The recording starts with `CALCOMP-DRUM 1 565 100`, identifying the format,
 model, and step in micrometers. `OUT` sets the six adapter output bits using a
 decimal mask, and `WAIT` holds that state for the given microseconds. The
@@ -112,6 +115,7 @@ output. To replace a transmitted plot, start a new recording.
 
 [CalComp 563 instruction manual](https://www.pdp8online.com/pdp8cgi/query_docs/view.pl?id=190)
 [Amsterdam CalComp 565](https://ub.fnwi.uva.nl/computermuseum/calcomp565.html)
+[CalComp 566 instruction manual](https://bitsavers.org/pdf/calcomp/Model_566_Plotter_Instruction_Manual_1963.pdf#page=8)
 [CDC plotter specifications](https://bitsavers.org/pdf/cdc/3x00/periphIntf/60108800M_3000_Series_Peripheral_Equipment_Reference_Volume_2_Jan68.pdf#page=54)
 
 ## Tektronix 4116 workstation

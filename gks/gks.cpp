@@ -1155,6 +1155,7 @@ static const WorkstationType g_workstationTypes[] =
     calcompDrumWorkstationType(GWSTYPE_CALCOMP563, gks::calcomp563Standard),
     calcompDrumWorkstationType(GWSTYPE_CALCOMP564, gks::calcomp564Standard),
     calcompDrumWorkstationType(GWSTYPE_CALCOMP565, gks::calcomp565Amsterdam),
+    calcompDrumWorkstationType(GWSTYPE_CALCOMP566, gks::calcomp566Standard),
     ibm7371WorkstationType(),
     ibm7372WorkstationType(),
     tek4661WorkstationType(),
