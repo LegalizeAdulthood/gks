@@ -3,6 +3,7 @@
 #include <gks/gks.h>
 
 #include <optional>
+#include <vector>
 
 namespace gks
 {
@@ -49,4 +50,20 @@ inline bool sendCalcompDrumPen(bool lowered, CalcompDrumCommandSink &sink)
 {
     return sink.send(lowered ? CalcompDrumCommand::PenDown : CalcompDrumCommand::PenUp);
 }
+
+class CalcompDrumPath
+{
+public:
+    bool draw(const std::vector<Gpoint> &points, const Glimit &bounds,
+        CalcompDrumCommandSink &sink);
+    bool raisePen(CalcompDrumCommandSink &sink);
+
+private:
+    bool drawClippedPath(const std::vector<Gpoint> &points, CalcompDrumCommandSink &sink);
+    bool setPen(bool lowered, CalcompDrumCommandSink &sink);
+    bool moveTo(Gipoint target, CalcompDrumCommandSink &sink);
+
+    Gipoint position{0, 0};
+    std::optional<bool> penLowered;
+};
 }

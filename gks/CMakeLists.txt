@@ -14,6 +14,8 @@ add_library(gks
     hpgl.cpp
     calcomp81.cpp
     private/gks/calcomp81.h
+    calcomp_drum.cpp
+    private/gks/calcomp_drum.h
     calcomp1043gt.cpp
     private/gks/calcomp1043gt.h
     private/gks/plotter_capture.h
