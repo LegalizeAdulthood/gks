@@ -124,6 +124,35 @@ Rgb encodeColor(const Gcobundl &color)
     return {convert(color.red), convert(color.green), convert(color.blue)};
 }
 
+struct AedGlyphBitmap
+{
+    AedGlyphBitmap(Gipoint dimensions, Gint index)
+        : size(dimensions), color(index),
+          bytes((static_cast<std::size_t>(size.x) * size.y + 7) / 8) {}
+
+    void mark(Gint x, Gint y)
+    {
+        const std::size_t bit = static_cast<std::size_t>(y) * size.x + x;
+        bytes[bit / 8] |= static_cast<unsigned char>(0x80 >> (bit % 8));
+    }
+
+    bool marked(Gint x, Gint y) const
+    {
+        const std::size_t bit = static_cast<std::size_t>(y) * size.x + x;
+        return (bytes[bit / 8] & (0x80 >> (bit % 8))) != 0;
+    }
+
+    bool matches(const AedGlyphBitmap &other) const
+    {
+        return size.x == other.size.x && size.y == other.size.y
+            && color == other.color && bytes == other.bytes;
+    }
+
+    Gipoint size;
+    Gint color;
+    std::vector<unsigned char> bytes;
+};
+
 struct AntialiasRamp
 {
     Gint firstIndex;
@@ -357,6 +386,22 @@ public:
     bool drawMarker(const Gpoint &center, Gint type, Gint color, std::string &output) override
     {
         constexpr Gint radius = static_cast<Gint>(gks::nominalMarkerRadius);
+        if (type == GMK_PLUS && supportsGlyphCache())
+        {
+            const Position middle = point(center);
+            const Position origin{middle[0] - radius, middle[1] - radius};
+            AedGlyphBitmap glyph({2 * radius + 1, 2 * radius + 1}, color);
+            for (Gint offset = 0; offset < glyph.size.x; ++offset)
+            {
+                glyph.mark(radius, offset);
+                glyph.mark(offset, radius);
+            }
+            if (glyphFits(glyph, origin) && canCacheGlyph(glyph))
+            {
+                drawGlyph(glyph, origin, output);
+                return true;
+            }
+        }
         if (type != GMK_DOT && type != GMK_CIRCLE)
         {
             return false;
@@ -403,6 +448,63 @@ public:
         const Gint radius = static_cast<Gint>(xRadius);
         return solid ? fillNativeCircle(center, radius, area.colorIndex, output)
                      : drawNativeMarker(center, area.colorIndex, radius, output);
+    }
+
+    bool supportsGlyphCache() const
+    {
+        return profile.model == gks::aed::Model::Aed1024 && !preserving;
+    }
+
+    bool glyphFits(const AedGlyphBitmap &glyph, Position origin) const
+    {
+        const Position upper{origin[0] + glyph.size.x - 1, origin[1] + glyph.size.y - 1};
+        // A DSF mask can add planes to an existing pixel. Require a zero underlay.
+        return glyph.color > 0 && glyph.color <= 255 && uniformColor(origin, upper) == 0;
+    }
+
+    std::vector<AedGlyphBitmap>::const_iterator findGlyph(const AedGlyphBitmap &glyph) const
+    {
+        return std::find_if(glyphs.cbegin(), glyphs.cend(),
+            [&](const AedGlyphBitmap &candidate) { return candidate.matches(glyph); });
+    }
+
+    bool canCacheGlyph(const AedGlyphBitmap &glyph) const
+    {
+        return glyphs.size() < glyphCapacity || findGlyph(glyph) != glyphs.cend();
+    }
+
+    void drawGlyph(const AedGlyphBitmap &glyph, Position origin, std::string &output) const
+    {
+        suspendCursor(output);
+        const std::vector<AedGlyphBitmap>::const_iterator found = findGlyph(glyph);
+        const Gint slot = static_cast<Gint>(found - glyphs.cbegin()) + 1;
+        if (found == glyphs.cend())
+        {
+            glyphs.push_back(glyph);
+            output.push_back('7'); // DSF
+            gks::aed::appendByte(output, slot);
+            gks::aed::appendByte(output, glyph.size.x);
+            gks::aed::appendByte(output, glyph.size.y);
+            gks::aed::appendByte(output, glyph.color);
+            output.append(glyph.bytes.begin(), glyph.bytes.end());
+            output.push_back('\0');
+        }
+
+        move(origin, output);
+        output.push_back('8'); // WSF
+        gks::aed::appendByte(output, slot);
+        output.append(3, '\0'); // no cursor advance, then end the string
+        for (Gint y = 0; y < glyph.size.y; ++y)
+        {
+            for (Gint x = 0; x < glyph.size.x; ++x)
+            {
+                if (glyph.marked(x, y))
+                {
+                    shadow.fill(origin[0] + x, origin[1] + y,
+                        origin[0] + x + 1, origin[1] + y + 1, glyph.color);
+                }
+            }
+        }
     }
 
     bool fillNativeCircle(const Gpoint &center, Gint radius, Gint color, std::string &output)
@@ -1514,6 +1616,8 @@ private:
         }
     }
 
+    static constexpr std::size_t glyphCapacity = 16;
+    mutable std::vector<AedGlyphBitmap> glyphs;
     const gks::aed::Profile profile;
     std::optional<Gdisplayview> displayView;
     std::optional<Gdisplayview> pendingDisplayView;

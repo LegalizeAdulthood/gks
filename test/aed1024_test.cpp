@@ -175,6 +175,20 @@ TEST_F(TestAed1024, continuesVectorsFromTheEndOfTheDotBatch)
     EXPECT_EQ(std::string("A\x32\x04\x0c", 4), stream->output);
 }
 
+TEST_F(TestAed1024, reusesTheBitmapDefinitionForAMarker)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    ASSERT_TRUE(workstation->drawMarker({900, 555}, pixels, nullptr, GMK_PLUS, 1, 2, 3));
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({920, 555}, pixels, nullptr, GMK_PLUS, 1, 2, 3));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find(std::string("7\x01", 2)));
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("8\x01\0\0\0", 5)));
+}
+
 TEST_F(TestAed1024, anchorsNativeTextAtTheSelectedMargin)
 {
     const gks::Text label{{900, 550}, {8, 0}, {0, 8}, "AB", std::nullopt,
