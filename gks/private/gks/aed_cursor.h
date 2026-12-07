@@ -3,6 +3,7 @@
 #include <gks/aed_tablet.h>
 #include <gks/aed_wire.h>
 #include <gks/character_terminal.h>
+#include <gks/display_escapes.h>
 
 #include <cmath>
 #include <utility>
@@ -18,6 +19,19 @@ public:
           keyboardCursor(useKeyboardCursor) {}
 
     void setLocatorPromptEchoType(Gint type) { locatorPromptEchoType = type; }
+
+    void setDisplayView(const Gdisplayview &view)
+    {
+        if (view.upperLeft.x == 0 && view.upperLeft.y == raster.y - 1
+            && view.zoom.x == 1 && view.zoom.y == 1)
+        {
+            displayView.reset();
+        }
+        else
+        {
+            displayView = view;
+        }
+    }
 
     void begin(const InputPrompt &prompt, std::string &output)
     {
@@ -260,8 +274,9 @@ private:
 
     bool inRaster(Gpoint point) const
     {
-        return point.x >= 0 && point.x <= raster.x - 1.0f
-            && point.y >= 0 && point.y <= raster.y - 1.0f;
+        const Gipoint bounds = displayView ? memory : raster;
+        return point.x >= 0 && point.x <= bounds.x - 1.0f
+            && point.y >= 0 && point.y <= bounds.y - 1.0f;
     }
 
     bool usesMemoryPosition() const { return echo || keyboardCursor; }
@@ -275,11 +290,20 @@ private:
             {
                 return std::nullopt;
             }
-            return Gpoint{std::min(point.x, raster.x - 1.0f), std::min(point.y, raster.y - 1.0f)};
+            // RCP already reports memory coordinates.
+            return displayView ? point
+                : Gpoint{std::min(point.x, raster.x - 1.0f), std::min(point.y, raster.y - 1.0f)};
         }
         if (position.x > 511 || position.y > 511)
         {
             return std::nullopt;
+        }
+        if (displayView)
+        {
+            const Gint x = static_cast<Gint>(std::lround(point.x * (raster.x - 1) / 511));
+            const Gint y = static_cast<Gint>(std::lround((511 - point.y) * (raster.y - 1) / 511));
+            return Gpoint{static_cast<Gfloat>(displayView->upperLeft.x + x / displayView->zoom.x),
+                static_cast<Gfloat>(displayView->upperLeft.y - y / displayView->zoom.y)};
         }
         const Glimit bounds = area.xmax > area.xmin && area.ymax > area.ymin ? area
             : Glimit{0, raster.x - 1.0f, 0, raster.y - 1.0f};
@@ -289,6 +313,7 @@ private:
 
     Gipoint raster;
     Gipoint memory;
+    std::optional<Gdisplayview> displayView;
     std::optional<TabletMapping> tablet;
     std::optional<TabletMode> tabletMode;
     TerminalAttribute<bool> tabletCalibration;

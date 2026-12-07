@@ -184,6 +184,7 @@ public:
             if (pendingDisplayView)
             {
                 displayView = pendingDisplayView;
+                cursor.setDisplayView(*displayView);
             }
         }
         pendingDisplayView.reset();

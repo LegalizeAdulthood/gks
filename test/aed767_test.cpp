@@ -312,6 +312,27 @@ TEST_F(TestAed767Gks, setsIndependentIntegerZoom)
     EXPECT_EQ(expected, stream->output);
 }
 
+TEST_F(TestAed767Gks, mapsUnechoedJoystickAxesThroughTheZoomedView)
+{
+    const Gdisplayview view{{10, 580}, {2, 2}};
+    Gescin input{};
+    input.workstation = {wsId, &view, sizeof(view)};
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_DISPLAY_SET_VIEW, &input, 0, nullptr, nullptr));
+    Glimit viewport{0, 400, 0, 400};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GREQUEST, GNOECHO));
+    std::string axes;
+    gks::aed::appendPoint(axes, {511, 0});
+    stream->replies = {"a", axes};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.9825f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.7325f, result.loc.position.y);
+}
+
 TEST_F(TestAed767Gks, inquiresRealizedRgbFromTheTerminal)
 {
     stream->replies = {std::string("\xff", 1), std::string("\x80\0K", 3)};
