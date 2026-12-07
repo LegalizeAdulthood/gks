@@ -84,6 +84,19 @@ use the 4115 dialog overlay for text entry.
 
 [4110 Series Host Programmer's Manual](https://bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf)
 
+## Tektronix 4220 workstation picture preservation
+
+Use `GESC_TERMINAL_OPEN_PRESERVING` to keep the current view and
+palette. Before opening, select a full-screen view on surface 1
+with eight bit planes. Use a window from (0,0) to (1023,767) on the
+4224 or from (0,0) to (1279,1023) on the 4225.
+
+On a duplex connection GKS queries the current view's surface and
+the surface definitions. Use three-character integer reports with
+a carriage return or line feed as the report terminator. GKS rejects
+incompatible or missing reports. For an output-only connection the
+caller supplies the matching terminal setup.
+
 ## CalComp drum plotter workstations
 
 Use `GWSTYPE_CALCOMP565` with a regular file path to record commands for the

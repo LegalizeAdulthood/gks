@@ -3,13 +3,16 @@
 #include <gks/tek4107.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
+#include <gks/tek_color_open.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek_parameters.h>
 
+#include <request_byte_stream.h>
 #include <terminal_capture.h>
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <string_view>
 #include <vector>
 
@@ -1801,6 +1804,94 @@ INSTANTIATE_TEST_SUITE_P(Tek420x, TestTekColorPreserve, testing::Values(
     ColorProfile{GWSTYPE_TEK4208, {gks::tek4207Width, gks::tek4207Height}},
     ColorProfile{GWSTYPE_TEK4209, {gks::tek4207Width, gks::tek4207Height}}));
 
+struct PreservedSurfaceProfile
+{
+    Gwstype type;
+    char planes;
+};
+
+void PrintTo(const PreservedSurfaceProfile &profile, std::ostream *output)
+{
+    *output << "workstation " << profile.type << ", "
+        << static_cast<int>(profile.planes - '0') << " planes";
+}
+
+class TestTekPreservedSurface : public testing::TestWithParam<PreservedSurfaceProfile>
+{
+protected:
+    std::unique_ptr<gks::Workstation> open(std::deque<std::string> settings)
+    {
+        std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+        terminal = sink.get();
+        sink->reads = std::move(settings);
+        return gks::openTekColorPreservingWithSink(std::move(sink), GetParam().type);
+    }
+
+    RequestByteStream *terminal = nullptr;
+};
+
+INSTANTIATE_TEST_SUITE_P(Tek422x, TestTekPreservedSurface, testing::Values(
+    PreservedSurfaceProfile{GWSTYPE_TEK4224, '8'},
+    PreservedSurfaceProfile{GWSTYPE_TEK4225, '8'}));
+
+TEST_P(TestTekPreservedSurface, checksTheCurrentSurfaceWithoutChangingIt)
+{
+    const std::string surfaceDefinition = std::string{"RD  1  "} + GetParam().planes + "\r";
+
+    const std::unique_ptr<gks::Workstation> workstation =
+        open({"AR", "A  1  0  1\r", surfaceDefinition});
+
+    ASSERT_TRUE(workstation);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b%!0\x1bIQRA\x1bIQRD"}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_P(TestTekPreservedSurface, rejectsAViewOnAnotherSurface)
+{
+    std::deque<std::string> settings{"RA  2  0  1\r"};
+
+    const std::unique_ptr<gks::Workstation> workstation = open(std::move(settings));
+
+    EXPECT_FALSE(workstation);
+}
+
+TEST_P(TestTekPreservedSurface, rejectsASurfaceWithTheWrongPlaneCount)
+{
+    std::deque<std::string> settings{"RA  1  0  1\r", "RD  2  2  6\r"};
+
+    const std::unique_ptr<gks::Workstation> workstation = open(std::move(settings));
+
+    EXPECT_FALSE(workstation);
+}
+
+TEST_P(TestTekPreservedSurface, rejectsAnIncompleteSurfaceReport)
+{
+    std::deque<std::string> settings{"RA  1  0  1\r", "RD  1  "};
+
+    const std::unique_ptr<gks::Workstation> workstation = open(std::move(settings));
+
+    EXPECT_FALSE(workstation);
+}
+
+TEST_P(TestTekPreservedSurface, selectsRgbOnlyWhenChangingAnEntryOfTheInheritedMap)
+{
+    const std::string surfaceDefinition = std::string{"RD  1  "} + GetParam().planes + "\r";
+    std::unique_ptr<gks::Workstation> workstation = open({"RA  1  0  1\r", surfaceDefinition});
+    ASSERT_TRUE(workstation);
+    terminal->output.clear();
+    const Gcobundl red{1.0f, 0.0f, 0.0f};
+
+    workstation->setColor(2, red);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bTM100\x1bTG142F400"}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek422x, TestTekColorPreserve, testing::Values(
+    ColorProfile{GWSTYPE_TEK4224, {gks::tek4224Width, gks::tek4224Height}},
+    ColorProfile{GWSTYPE_TEK4225, {gks::tek4225Width, gks::tek4225Height}}));
+
 TEST_P(TestTekColorPreserve, entersTekModeWithoutResettingThePicture)
 {
     const terminal_test::TerminalBytes startup = readOutput();
@@ -1821,6 +1912,21 @@ TEST_P(TestTekColorPreserve, addressesTheFirstVectorAtTheProfileScale)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
 
     EXPECT_NE(std::string::npos, readOutput().bytes.find(move));
+}
+
+TEST_P(TestTekColorPreserve, drawsTheFirstVectorWithoutChangingTheSurfaceOrPalette)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    const std::size_t startupSize = readOutput().bytes.size();
+    Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    const std::string drawing = readOutput().bytes.substr(startupSize);
+    EXPECT_EQ(std::string::npos, drawing.find("\x1bRD"));
+    EXPECT_EQ(std::string::npos, drawing.find("\x1bRN"));
+    EXPECT_EQ(std::string::npos, drawing.find("\x1bTG"));
 }
 
 TEST_P(TestTekColorPreserve, reportsAnInheritedPixelAsUnknownWithoutNativeReadback)

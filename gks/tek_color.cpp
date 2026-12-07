@@ -23,6 +23,7 @@
 #include <cmath>
 #include <map>
 #include <optional>
+#include <utility>
 
 // WDT 252 defaults in index order. Its second entry labeled 62 is 63.
 constexpr std::array<Gcobundl, gks::tek4224ColorCount> gks::tek4224Colors{{
@@ -313,6 +314,7 @@ struct TekColorProfile
     bool selectableCoordinateMode = false;
     bool graphTextPathSelectable = true;
     bool extendedPixelRuns = false;
+    bool verifyPreservedSurface = false;
     gks::TekGinReport ginReport = gks::TekGinReport::Legacy;
 };
 
@@ -492,6 +494,8 @@ constexpr TekColorProfile tek4224 = [] {
     profile.width = gks::tek4224Width;
     profile.height = gks::tek4224Height;
     profile.initializeSurface = "\x1bRD18";
+    profile.preservedPaletteMode = "\x1bTM100";
+    profile.verifyPreservedSurface = true;
     profile.initialPalette = gks::tek4224Colors.data();
     profile.colorCount = gks::tek4224ColorCount;
     profile.maxLineWidth = gks::tek4224MaxLineWidth;
@@ -791,6 +795,10 @@ public:
 
     bool writeOutput(gks::TerminalByteSink &sink, std::string_view bytes) override
     {
+        if (std::exchange(awaitingPreservedSurface, false))
+        {
+            return gks::writeTerminalBytes(sink, bytes) && checkPreservedSurface(sink);
+        }
         if (awaitingResidentMemory)
         {
             awaitingResidentMemory = false;
@@ -858,6 +866,7 @@ public:
     bool openPreserving(std::string &output) override
     {
         preserving = true;
+        awaitingPreservedSurface = interactive && profile.verifyPreservedSurface;
         paletteOverrides.assign(palette.size(), false);
         configurePreservedSurface(output);
         return true;
@@ -1681,9 +1690,72 @@ private:
             && gin.decodePosition(std::string_view{report.data() + 1, 4}).has_value();
     }
 
-    static std::optional<std::size_t> decodeMemoryBlocks(std::string_view bytes)
+    static std::string readSettings(gks::TerminalByteSink &sink, std::string_view opcode)
     {
-        if (bytes[0] < ' ' || bytes[0] > '_' || bytes[1] < ' ' || bytes[1] > '_'
+        std::string query = "\x1bIQ";
+        query.append(opcode);
+        if (!gks::writeTerminalBytes(sink, query))
+        {
+            return {};
+        }
+
+        constexpr std::size_t maxReport = 96;
+        std::string report;
+        const std::chrono::steady_clock::time_point deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds{2};
+        while (report.size() < maxReport && std::chrono::steady_clock::now() < deadline)
+        {
+            char byte = 0;
+            const gks::TerminalReadResult result = sink.readSome(&byte, 1);
+            if (result.status == gks::TerminalReadStatus::Timeout)
+            {
+                continue;
+            }
+            if (result.status != gks::TerminalReadStatus::Data || result.count != 1)
+            {
+                break;
+            }
+            if (byte != '\r' && byte != '\n')
+            {
+                report.push_back(byte);
+            }
+            else if (!report.empty())
+            {
+                // A non-GIN signature character can precede the two-letter opcode.
+                const std::size_t offset = report.find(opcode);
+                return offset <= 1 ? report.substr(offset + opcode.size()) : std::string{};
+            }
+        }
+        return {};
+    }
+
+    bool checkPreservedSurface(gks::TerminalByteSink &sink) const
+    {
+        constexpr std::size_t integerSize = 3;
+        const std::string view = readSettings(sink, "RA");
+        const std::string_view attributes{view};
+        const std::size_t surface = static_cast<std::size_t>(profile.paletteSurface);
+        if (attributes.size() != 3 * integerSize ||
+            decodeUnsignedReportInteger(attributes.substr(0, integerSize)) != surface)
+        {
+            return false;
+        }
+
+        const std::string definitions = readSettings(sink, "RD");
+        const std::string_view planes{definitions};
+        const std::optional<std::size_t> count = decodeUnsignedReportInteger(planes.substr(0, integerSize));
+        if (!count || *count < surface || planes.size() != (*count + 1) * integerSize)
+        {
+            return false;
+        }
+        const std::optional<std::size_t> depth =
+            decodeUnsignedReportInteger(planes.substr(surface * integerSize, integerSize));
+        return depth && *depth <= 12 && (1 << *depth) == profile.colorCount;
+    }
+
+    static std::optional<std::size_t> decodeUnsignedReportInteger(std::string_view bytes)
+    {
+        if (bytes.size() != 3 || bytes[0] < ' ' || bytes[0] > '_' || bytes[1] < ' ' || bytes[1] > '_'
             || bytes[2] < '0' || bytes[2] > '?')
         {
             return std::nullopt;
@@ -1699,8 +1771,8 @@ private:
         {
             return 0;
         }
-        const std::optional<std::size_t> available = decodeMemoryBlocks({report.data() + 2, 3});
-        const std::optional<std::size_t> contiguous = decodeMemoryBlocks({report.data() + 5, 3});
+        const std::optional<std::size_t> available = decodeUnsignedReportInteger({report.data() + 2, 3});
+        const std::optional<std::size_t> contiguous = decodeUnsignedReportInteger({report.data() + 5, 3});
         // The 4110 command reference reports both quantities in 16-byte units.
         return std::min({budget, available.value_or(0) * 16, contiguous.value_or(0) * 16});
     }
@@ -2164,6 +2236,7 @@ private:
     std::vector<bool> paletteOverrides;
     std::size_t residentBudget;
     bool awaitingResidentMemory = false;
+    bool awaitingPreservedSurface = false;
     bool preserving = false;
     bool residentMemoryOwned = false;
     std::map<Gint, Gint> residentSegments;
@@ -2280,6 +2353,8 @@ const TekColorProfile *colorProfileForModel(Gwstype type)
     case GWSTYPE_TEK4207: return &tek4207;
     case GWSTYPE_TEK4208: return &tek4208;
     case GWSTYPE_TEK4209: return &tek4209;
+    case GWSTYPE_TEK4224: return &tek4224;
+    case GWSTYPE_TEK4225: return &tek4225;
     case GWSTYPE_TEK4235_8PLANE: return &tek4235EightPlane;
     case GWSTYPE_TEK4236: return &tek4236;
     case GWSTYPE_TEK4237_8PLANE: return &tek4237EightPlane;
@@ -2311,6 +2386,13 @@ std::unique_ptr<gks::Workstation> gks::openTekColorForModel(const Gconn *connect
 std::unique_ptr<gks::Workstation> gks::openTekColorPreserving(const Gconn *connection, Gwstype type)
 {
     return openColorModel(connection, type, TerminalOpenMode::PreservePicture);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTekColorPreservingWithSink(
+    std::unique_ptr<TerminalByteSink> sink, Gwstype type)
+{
+    const TekColorProfile *profile = colorProfileForModel(type);
+    return profile ? openTekColor(std::move(sink), *profile, TerminalOpenMode::PreservePicture) : nullptr;
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4113WithSink(

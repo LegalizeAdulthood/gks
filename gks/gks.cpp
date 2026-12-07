@@ -1196,22 +1196,12 @@ static const WorkstationType g_workstationTypes[] =
         tekColorForModel(GWSTYPE_TEK4208), gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4209, gks::tek4207Width, gks::tek4207Height,
         tekColorForModel(GWSTYPE_TEK4209), gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
-    [] {
-        WorkstationType type = tekColorWorkstationType(GWSTYPE_TEK4224,
-            gks::tek4224Width, gks::tek4224Height,
-            gks::openTek4224, gks::tek4224Colors, gks::realizeTek4205Color);
-        type.description.lineFacilities.widths = gks::tek4224MaxLineWidth;
-        type.description.lineFacilities.max_width = gks::tek4224MaxLineWidth;
-        return type;
-    }(),
-    [] {
-        WorkstationType type = tekColorWorkstationType(GWSTYPE_TEK4225,
-            gks::tek4225Width, gks::tek4225Height,
-            gks::openTek4225, gks::tek4225Colors, gks::realizeTek4205Color);
-        type.description.lineFacilities.widths = gks::tek4225MaxLineWidth;
-        type.description.lineFacilities.max_width = gks::tek4225MaxLineWidth;
-        return type;
-    }(),
+    withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4224, gks::tek4224Width, gks::tek4224Height,
+        gks::openTek4224, gks::tek4224Colors, gks::realizeTek4205Color, gks::tek4224MaxLineWidth),
+        gks::openTekColorPreserving),
+    withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4225, gks::tek4225Width, gks::tek4225Height,
+        gks::openTek4225, gks::tek4225Colors, gks::realizeTek4205Color, gks::tek4225MaxLineWidth),
+        gks::openTekColorPreserving),
     tekColorWorkstationType(GWSTYPE_TEK4235, gks::tek4225Width, gks::tek4225Height,
         gks::openTek4235, gks::tek4235Colors, gks::realizeTek4205Color,
         gks::tek4225MaxLineWidth),
