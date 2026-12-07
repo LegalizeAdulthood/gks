@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/terminal_control.h>
 #include <gks/polyline.h>
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
@@ -286,6 +287,8 @@ public:
         : sink(std::move(sink)), protocol(std::move(protocol)), raster(raster)
     {
     }
+
+    gks::TerminalProtocol &terminalProtocol() { return *protocol; }
 
     bool open(gks::TerminalOpenMode mode)
     {
@@ -1055,6 +1058,12 @@ std::unique_ptr<gks::TerminalByteSink> gks::openTerminalByteStream(const Gconn *
         return nullptr;
     }
     return sink;
+}
+
+gks::TerminalProtocol *gks::characterTerminalProtocol(Workstation &workstation)
+{
+    CharacterTerminal *terminal = dynamic_cast<CharacterTerminal *>(&workstation);
+    return terminal ? &terminal->terminalProtocol() : nullptr;
 }
 
 std::unique_ptr<gks::Workstation> gks::openCharacterTerminal(

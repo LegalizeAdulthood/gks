@@ -418,6 +418,19 @@ TEST_F(TestAed512Requests, returnsTheEchoedJoystickPosition)
     EXPECT_NE(std::string::npos, stream->output.find("Ujd5"));
 }
 
+TEST_F(TestAed512Requests, selectsNativeLocatorCrosshairEcho)
+{
+    const Gloc initial{0, {0.5f, 0.5f}};
+    const Gdefloc setup{3, {0, 96, 0, 96}, initial.position};
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    stream->replies = {"a", position({48, 48})};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("]+\0\xff", 4)));
+}
+
 TEST_F(TestAed512Requests, collectsMultipleStrokePositions)
 {
     stream->replies = {"a", position({30, 40}), ".", position({48, 48})};

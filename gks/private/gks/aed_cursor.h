@@ -17,6 +17,8 @@ public:
         : raster(dimensions), memory(memorySize), tablet(mapping), tabletMode(mode),
           keyboardCursor(useKeyboardCursor) {}
 
+    void setLocatorPromptEchoType(Gint type) { locatorPromptEchoType = type; }
+
     void begin(const InputPrompt &prompt, std::string &output)
     {
         graphics = usesGraphicsCursor(prompt.function);
@@ -27,6 +29,18 @@ public:
         if (!graphics)
         {
             return;
+        }
+        if (echo)
+        {
+            const Gchar shape = prompt.function == GFN_REQUEST_LOCATOR
+                && locatorPromptEchoType == 3 ? '+' : 'X';
+            cursorShapeUsed = cursorShapeUsed || shape != 'X';
+            if (cursorShapeUsed && cursorShape.select(shape))
+            {
+                output.push_back(']');
+                output.push_back(shape);
+                output.append("\0\xff", 2);
+            }
         }
         if (tablet)
         {
@@ -132,6 +146,7 @@ public:
     {
         tabletCalibration.outputCompleted(written);
         tabletSettings.outputCompleted(written);
+        cursorShape.outputCompleted(written);
     }
 
     bool controlsGraphicsCursor() const { return graphics; }
@@ -267,6 +282,9 @@ private:
     std::optional<TabletMode> tabletMode;
     TerminalAttribute<bool> tabletCalibration;
     TerminalAttribute<unsigned int> tabletSettings;
+    TerminalAttribute<Gchar> cursorShape;
+    bool cursorShapeUsed = false;
+    Gint locatorPromptEchoType = 1;
     Glimit area{};
     const bool keyboardCursor;
     bool graphics = false;

@@ -1,4 +1,5 @@
 #include <gks/aed512.h>
+#include <gks/terminal_control.h>
 #include <gks/aed_color.h>
 #include <gks/aed_profile.h>
 #include <gks/aed_cursor.h>
@@ -402,6 +403,8 @@ public:
             }
         }
     }
+
+    void setLocatorPromptEchoType(Gint type) { cursor.setLocatorPromptEchoType(type); }
 
     bool supportsRequests() const override { return true; }
     bool supportsContinuousInput() const override { return true; }
@@ -1414,6 +1417,14 @@ static std::unique_ptr<Workstation> openAed512WithMode(const Gconn *connection, 
     }
     const Gint height = ccir ? aed512CcirHeight : aed512NtscHeight;
     return openAed(openTerminalByteStream(address.data()), aed::profile512(height), tablet, mode);
+}
+
+void setAedLocatorPromptEchoType(Workstation &workstation, Gint type)
+{
+    if (AedProtocol *protocol = dynamic_cast<AedProtocol *>(characterTerminalProtocol(workstation)))
+    {
+        protocol->setLocatorPromptEchoType(type);
+    }
 }
 
 std::unique_ptr<Workstation> openAed512(const Gconn *connection)

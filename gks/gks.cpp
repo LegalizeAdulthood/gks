@@ -1028,6 +1028,7 @@ WorkstationType aedWorkstationType(Gwstype id, Gipoint raster, gks::WorkstationF
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.lineFacilities.widths = gks::aed512MaxLineWidth;
     type.description.lineFacilities.max_width = gks::aed512MaxLineWidth;
+    type.promptEchoTypes[0] |= 1u << (3 - 1);
     describeFill(type, tekColorFillFacilities());
     return type;
 }
@@ -5617,7 +5618,7 @@ static Gint inquireInput(Gint wsId, Gint device, Setup *setup, Gint Gnumdev::*co
 
 Gint ginitloc(Gint wsId, Gint device, const Gloc *initial, const Gdefloc *setup)
 {
-    return initializeInput(wsId, device, setup, &Gnumdev::locator, &LogicalInput::locator,
+    const Gint status = initializeInput(wsId, device, setup, &Gnumdev::locator, &LogicalInput::locator,
         GFN_INITIALIZE_LOCATOR, [&](Gloc &measure) -> GError {
             if (!(initial && validInputPoint(initial->position) && validInputTransform(initial->transform)))
             {
@@ -5626,6 +5627,11 @@ Gint ginitloc(Gint wsId, Gint device, const Gloc *initial, const Gdefloc *setup)
             measure = *initial;
             return GERROR_NONE;
         });
+    if (status == GERROR_NONE)
+    {
+        gks::setAedLocatorPromptEchoType(*findWorkstation(wsId)->backend, setup->promptEchoType);
+    }
+    return status;
 }
 
 Gint ginqlocst(Gint wsId, Gint device, Gloc *initial, Gdefloc *setup)
