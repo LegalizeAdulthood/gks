@@ -16,6 +16,7 @@ struct Profile
     bool indexedExtensions;
     bool legacyDfp = false;
     std::optional<TabletMode> tabletMode;
+    bool stippleBottomUp = false;
 };
 
 inline constexpr Profile profile512(Gint height)

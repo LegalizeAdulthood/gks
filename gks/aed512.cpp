@@ -1091,9 +1091,9 @@ private:
             return true;
         }
 
-        // Equal rows have the same phase in either direction of the firmware's row scan.
-        if (foreground == 0 || !std::all_of(rows.begin(), rows.end(),
-                [&](unsigned char row) { return row == rows.front(); }))
+        const bool equalRows = std::all_of(rows.begin(), rows.end(),
+            [&](unsigned char row) { return row == rows.front(); });
+        if (foreground == 0 || (!equalRows && !profile.stippleBottomUp))
         {
             return false;
         }
@@ -1111,11 +1111,15 @@ private:
         selectStipple(1, output);
         emitRectangle(lower, upper, foreground, output);
         selectStipple(0, output);
-        for (Gint x = lower[0]; x <= upper[0]; ++x)
+        const Gint bandHeight = equalRows ? upper[1] - lower[1] + 1 : 1;
+        for (Gint y = lower[1]; y <= upper[1]; y += bandHeight)
         {
-            if ((rows.front() & (0x80 >> (x % 8))) != 0)
+            for (Gint x = lower[0]; x <= upper[0]; ++x)
             {
-                shadow.fill(x, lower[1], x + 1, upper[1] + 1, foreground);
+                if ((rows[y % 8] & (0x80 >> (x % 8))) != 0)
+                {
+                    shadow.fill(x, y, x + 1, y + bandHeight, foreground);
+                }
             }
         }
         return true;
@@ -1457,13 +1461,16 @@ static std::unique_ptr<Workstation> openAed767WithMode(const Gconn *connection, 
     {
         return nullptr;
     }
+    const bool stippleBottomUp = consumePrefix(address, "stipple=bottom-up:");
     const bool legacyDfp = consumePrefix(address, "dfp=legacy:");
     std::optional<aed::TabletMapping> tablet;
     if (!consumeTablet(address, tablet))
     {
         return nullptr;
     }
-    return openAed(openTerminalByteStream(address.data()), aed::profile767(raster, legacyDfp), tablet, mode);
+    aed::Profile profile = aed::profile767(raster, legacyDfp);
+    profile.stippleBottomUp = stippleBottomUp;
+    return openAed(openTerminalByteStream(address.data()), profile, tablet, mode);
 }
 
 std::unique_ptr<Workstation> openAed767(const Gconn *connection)
@@ -1502,6 +1509,7 @@ static std::unique_ptr<Workstation> openAed1024WithMode(const Gconn *connection,
     {
         return nullptr;
     }
+    const bool stippleBottomUp = consumePrefix(address, "stipple=bottom-up:");
     const bool legacyDfp = consumePrefix(address, "dfp=legacy:");
     const bool mouse = consumePrefix(address, "pointer=mouse:");
     std::optional<aed::TabletMapping> tablet;
@@ -1516,8 +1524,9 @@ static std::unique_ptr<Workstation> openAed1024WithMode(const Gconn *connection,
     }
     const aed::TabletMode tabletMode{multipleHits,
         mouse ? aed::TabletSource::Mouse : aed::TabletSource::Bitpad};
-    return openAed(openTerminalByteStream(address.data()), aed::profile1024(raster.y, legacyDfp, tabletMode),
-        tablet, mode);
+    aed::Profile profile = aed::profile1024(raster.y, legacyDfp, tabletMode);
+    profile.stippleBottomUp = stippleBottomUp;
+    return openAed(openTerminalByteStream(address.data()), profile, tablet, mode);
 }
 
 std::unique_ptr<Workstation> openAed1024(const Gconn *connection)

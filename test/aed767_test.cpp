@@ -11,6 +11,8 @@
 
 #include <array>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <ostream>
 
 namespace
@@ -342,6 +344,34 @@ protected:
         std::make_shared<gks::IndexedPattern>(gks::IndexedPattern{{8, 1},
             {4, 0, 0, 0, 0, 0, 0, 0}})};
 };
+
+TEST(TestAed767Connection, encodesAnAsymmetricStippleOnAQualifiedConnection)
+{
+    const std::filesystem::path path{"aed767-asymmetric-stipple.bin"};
+    const std::string connection = "stipple=bottom-up:" + std::filesystem::absolute(path).string();
+    std::unique_ptr<gks::Workstation> workstation = gks::openAed767(connection.c_str());
+    ASSERT_TRUE(workstation);
+    std::shared_ptr<gks::IndexedPattern> tile = std::make_shared<gks::IndexedPattern>(
+        gks::IndexedPattern{{8, 8}, std::vector<Gint>(64)});
+    tile->colors[0] = 4;
+    tile->colors[9] = 4;
+    const gks::FillArea area{{{510, 510}, {520, 510}, {520, 519}, {510, 519}},
+        Glimit{512, 520, 512, 519}, GPATTERN, 1, 4, {8, 0}, {0, 8}, {0, 0}, tile};
+    const Gtran pixels{{0, 767, 0, 574}, {0, 767, 0, 574}};
+
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+    workstation.reset();
+
+    {
+        std::ifstream input(path, std::ios::binary);
+        const std::string bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+        const std::string definition{"\x7f\x01\x80\0\0\0\0\0\0\x40", 10};
+        EXPECT_NE(std::string::npos, bytes.find(definition));
+    }
+
+    std::filesystem::remove(path);
+}
 
 TEST_F(TestAed767Stipple, encodesMarksFromTheHighBitAtTheMemoryOrigin)
 {
