@@ -99,6 +99,42 @@ std::optional<RegisTextCell> regisTextCell(const RegisProfile &profile, Gfloat p
     return std::nullopt;
 }
 
+struct RegisTextWidths
+{
+    Gint display;
+    Gint glyph;
+    Gint advance;
+    bool standard;
+};
+
+std::optional<RegisTextWidths> regisTextWidths(const RegisProfile &profile,
+    const RegisTextCell &cell, const gks::Text &text)
+{
+    if (text.expansion == 1 && text.spacing == 0)
+    {
+        return RegisTextWidths{cell.displayWidth, cell.glyphWidth, cell.displayWidth, true};
+    }
+    if (!profile.graphicsTextCells)
+    {
+        return std::nullopt;
+    }
+    const Gfloat expanded = cell.glyphWidth * text.expansion;
+    const Gfloat spacing = text.spacing * (cell.logicalHeight / profile.scanLinePitch);
+    if (!(expanded >= 8 && expanded <= profile.width && spacing >= 0 && spacing <= profile.width))
+    {
+        return std::nullopt;
+    }
+    const Gint glyph = static_cast<Gint>(std::lround(expanded));
+    const Gint extra = static_cast<Gint>(std::lround(spacing));
+    if (glyph % 8 || std::abs(expanded - glyph) > 0.0001f
+        || std::abs(spacing - extra) > 0.0001f)
+    {
+        return std::nullopt;
+    }
+    const Gint display = glyph + cell.displayWidth - cell.glyphWidth;
+    return RegisTextWidths{display, glyph, display + extra, false};
+}
+
 constexpr RegisProfile vt125 = [] {
     RegisProfile profile{gks::vt125Width, gks::vt125Height,
         gks::vt125Intensity, {0, 25, 50, 75}, false, InteractiveReport::None};
@@ -474,7 +510,7 @@ public:
         const Gfloat scale = gks::workstationScale(transform);
         const std::optional<RegisTextCell> cell = regisTextCell(profile, text.up.y * scale);
         if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
-            || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
+            || text.alignment.ver != GAV_BOTTOM
             || text.up.x != 0 || text.base.y != 0 || text.base.x != text.up.y
             || !cell
             || text.string.empty() || text.string.size() > 80
@@ -484,9 +520,15 @@ public:
             return false;
         }
 
+        const std::optional<RegisTextWidths> widths = regisTextWidths(profile, *cell, text);
+        if (!widths)
+        {
+            return false;
+        }
         Gpoint origin = gks::mapWorkstationPoint(text.anchor, transform, scale);
         const Gfloat cellHeight = static_cast<Gfloat>(cell->logicalHeight / profile.scanLinePitch);
-        const Gfloat width = static_cast<Gfloat>(text.string.size()) * cell->displayWidth;
+        const Gfloat advance = static_cast<Gfloat>(text.string.size()) * widths->advance;
+        const Gfloat width = advance - widths->advance + widths->display;
         if (text.alignment.hor == GAH_CENTER)
         {
             origin.x -= width / 2;
@@ -510,7 +552,8 @@ public:
         {
             return false;
         }
-        extent = {{upper.x, lower.y}, lower, {upper.x, lower.y}, upper, {lower.x, upper.y}};
+        extent = {toNdc(origin.x + advance, origin.y), lower,
+            {upper.x, lower.y}, upper, {lower.x, upper.y}};
         if (output)
         {
             raster.invalidate();
@@ -519,7 +562,14 @@ public:
             selectPattern(GLN_SOLID, *output);
             *output += 'P';
             appendPosition({origin.x, origin.y + cellHeight - 1}, *output);
-            if (cell->size == 1)
+            if (!widths->standard)
+            {
+                const std::string height = std::to_string(cell->logicalHeight);
+                output->append("T(S[" + std::to_string(widths->display) + "," + height
+                    + "],U[" + std::to_string(widths->glyph) + "," + height
+                    + "],D0,I0)[" + std::to_string(widths->advance) + ",]");
+            }
+            else if (cell->size == 1)
             {
                 output->append(profile.textOptions);
             }

@@ -1022,6 +1022,69 @@ TEST_P(TestVT240GraphicsText, keepsStrokeTextForAnUnrepresentableSize)
 INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240GraphicsText,
     testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
 
+class TestVT240TextSpacing : public TestVT240GraphicsText
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestVT240GraphicsText::SetUp());
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.10f));
+        ASSERT_EQ(GERROR_NONE, gsetcharexpan(2));
+        ASSERT_EQ(GERROR_NONE, gsetcharspace(0.5f));
+    }
+};
+
+TEST_P(TestVT240TextSpacing, encodesDistinctDisplayUnitAndAdvanceWidths)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(
+        "T(S[17,20],U[16,20],D0,I0)[22,]\"AB\"", before));
+}
+
+TEST_P(TestVT240TextSpacing, keepsTheTrailingBearingSeparateFromConcatenation)
+{
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(0.25f, extent.corner_1.x);
+    EXPECT_FLOAT_EQ(0.64f, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(0.69f, extent.concat.x);
+}
+
+TEST_P(TestVT240TextSpacing, restoresStandardCellAndAdvanceForPlainText)
+{
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+    ASSERT_EQ(GERROR_NONE, gsetcharexpan(1));
+    ASSERT_EQ(GERROR_NONE, gsetcharspace(0));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "CD"));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("T(S1,D0,I0)\"CD\"", before));
+}
+
+TEST_P(TestVT240TextSpacing, fallsBackWhenTheExpandedDisplayCellCrossesTheClip)
+{
+    Glimit bounds{0, 0.62f, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &bounds));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &bounds));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("\"AB\""));
+    EXPECT_NE(std::string::npos, output.find("V["));
+}
+
+INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240TextSpacing,
+    testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+
 class TestVT240PolygonLimit : public TestRegisGdp
 {
 protected:
