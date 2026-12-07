@@ -2251,6 +2251,12 @@ std::unique_ptr<gks::Workstation> gks::openTek4115WithSink(std::unique_ptr<Termi
         : nullptr;
 }
 
+std::unique_ptr<gks::Workstation> gks::openTek4116WithSink(std::unique_ptr<TerminalByteSink> sink,
+    TerminalOpenMode mode)
+{
+    return openTekColor(std::move(sink), tek4116, mode);
+}
+
 std::unique_ptr<gks::Workstation> gks::openTek4114WithSink(std::unique_ptr<TerminalByteSink> sink)
 {
     return openTekColor(std::move(sink), tek4114);

@@ -1172,7 +1172,7 @@ static const WorkstationType g_workstationTypes[] =
         gks::openTekColorPreserving),
     withPreservingOpen(tek4115WorkstationType(GWSTYPE_TEK4115_OPTION23, gks::tek4115Option23Colors),
         gks::openTekColorPreserving),
-    tek4116WorkstationType(),
+    withPreservingOpen(tek4116WorkstationType(), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4207, gks::tek4207Width, gks::tek4207Height,
         gks::openTek4207, gks::tek4205Colors, gks::realizeTek4205Color), gks::openTekColorPreserving),
     withPreservingOpen(tekColorWorkstationType(GWSTYPE_TEK4208, gks::tek4207Width, gks::tek4207Height,

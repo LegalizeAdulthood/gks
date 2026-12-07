@@ -305,6 +305,84 @@ TEST_F(TestTek4116, reportsAVectorDisplay)
     EXPECT_EQ(GVECTOR, classification);
 }
 
+class TestTek4116Drawing : public TestTek4116
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4116::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+};
+
+TEST_F(TestTek4116Drawing, hidesTheRefreshedDialogWhenDrawingInStorageMode)
+{
+    const terminal_test::TerminalBytes startup = readOutput();
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b%!0\x1bLV0\x1bKA0\x1bSM\"1\x1bMW0\x1bMV0"}),
+        startup);
+}
+
+TEST_F(TestTek4116Drawing, mapsTheUpperEdgeToTheVisibleTwelveBitCoordinates)
+{
+    constexpr Gfloat top = 3119.0f / 4095;
+    Glimit window{0, 1, 0, top};
+    ASSERT_EQ(GERROR_NONE, gsetwswindow(wsId, &window));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    Gpoint points[]{{0, top}, {1, top}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bLF\x38\x6c\x6b\x20\x40\x1bLG\x38\x6f\x6b\x3f\x5f"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4116Drawing, drawsNativeGraphtextInStorageMode)
+{
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(60.0f / 3119));
+    Gpoint origin{100.0f / 3119, 120.0f / 3119};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&origin, "a"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const terminal_test::TerminalBytes expected{
+        "\x1bMQ2\x1bMF0\x1bMR00\x1bMCB8C<A0\x1bLF\x20\x60\x7e\x20\x59\x1bLT1a"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4116Drawing, fillsWithStoredVectors)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Gpoint points[]{{0, 0}, {0.01f, 0}, {0.01f, 0.01f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(3, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, output.find("\x1bLG"));
+    EXPECT_EQ(std::string::npos, output.find("\x1bLP"));
+}
+
+class TestTek4116Preserve : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4116Preserve() : TestTerminalCapture(GWSTYPE_TEK4116, true) {}
+};
+
+TEST_F(TestTek4116Preserve, opensWithoutErasingOrChangingTheInheritedPicture)
+{
+    const terminal_test::TerminalBytes startup = readOutput();
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b%!0"}), startup);
+}
+
 class TestTek4114 : public terminal_test::TestTerminalCapture
 {
 protected:
