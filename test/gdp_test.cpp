@@ -854,6 +854,18 @@ TEST_P(TestAedGdp, leavesFilledCirclesOnTheSharedPath)
     EXPECT_FALSE(commands.empty());
 }
 
+TEST_P(TestAedGdp, fillsACircleNativelyOnAKnownBackground)
+{
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &radius));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, commands.find(std::string("OdB\x01", 4)));
+}
+
 TEST_P(TestAedGdp, keepsOutOfRangeRadiiOnTheSharedPath)
 {
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));

@@ -269,8 +269,8 @@ public:
     bool nativeGdpFill(const gks::GdpPath &curve, const Gtran &transform, const gks::FillArea &area,
         std::string &output) override
     {
-        if (area.interior != GHOLLOW || !gks::gdpBoundsWithin(curve, transform.w)
-            || (area.clip && !gks::gdpBoundsWithin(curve, *area.clip)))
+        const bool solid = area.interior == GSOLID;
+        if ((!solid && area.interior != GHOLLOW) || !gks::gdpBoundsWithin(curve, transform.w)            || (area.clip && !gks::gdpBoundsWithin(curve, *area.clip)))
         {
             return false;
         }
@@ -283,7 +283,7 @@ public:
         const Gpoint center = gks::mapWorkstationPoint(curve.center, transform, scale);
         const double xRadius = std::round(ellipse->radiusX * scale);
         const double yRadius = std::round(ellipse->radiusY * scale);
-        if (curve.identifier == GGDP_ELLIPSE && profile.model != gks::aed::Model::Aed512)
+        if (!solid && curve.identifier == GGDP_ELLIPSE && profile.model != gks::aed::Model::Aed512)
         {
             // The AED 1024 manual's radius example uses semiaxes for ELP.
             return drawNativeEllipse(center, xRadius, yRadius, area.colorIndex, output);
@@ -294,7 +294,30 @@ public:
         {
             return false;
         }
-        return drawNativeMarker(center, area.colorIndex, static_cast<Gint>(xRadius), output);
+        const Gint radius = static_cast<Gint>(xRadius);
+        return solid ? fillNativeCircle(center, radius, area.colorIndex, output)
+                     : drawNativeMarker(center, area.colorIndex, radius, output);
+    }
+
+    bool fillNativeCircle(const Gpoint &center, Gint radius, Gint color, std::string &output)
+    {
+        const Position position = point(center);
+        if (center.x != position[0] || center.y != position[1] || radius < 2)
+        {
+            return false;
+        }
+        const Position lower{position[0] - radius, position[1] - radius};
+        const Position upper{position[0] + radius, position[1] + radius};
+        const std::optional<Gint> background = uniformColor(lower, upper);
+        if (!background || *background == color || !drawNativeMarker(center, color, radius, output))
+        {
+            return false;
+        }
+        // The circle is a closed boundary in the selected fill color.
+        output.push_back('B');
+        gks::aed::appendByte(output, color);
+        cap.outputCompleted(false);
+        return true;
     }
 
     bool drawNativeEllipse(const Gpoint &center, double xRadius, double yRadius,
@@ -1021,6 +1044,24 @@ private:
     {
         output += std::to_string(value);
         output.push_back('.');
+    }
+
+    std::optional<Gint> uniformColor(Position lower, Position upper) const
+    {
+        const Gipoint size{upper[0] - lower[0] + 1, upper[1] - lower[1] + 1};
+        if (size.x <= 0 || size.y <= 0 || lower[0] < 0 || lower[1] < 0
+            || upper[0] >= profile.raster.x || upper[1] >= profile.raster.y)
+        {
+            return std::nullopt;
+        }
+        std::vector<Gint> pixels(static_cast<std::size_t>(size.x) * size.y);
+        if (!shadow.readQueued({lower[0], upper[1]}, size, pixels.data(), size.x)
+            || !std::all_of(pixels.begin(), pixels.end(),
+                [&](Gint pixel) { return pixel == pixels.front(); }))
+        {
+            return std::nullopt;
+        }
+        return pixels.front();
     }
 
     std::optional<Gint> polygonScratch(Position lower, Position upper, Gint color) const
