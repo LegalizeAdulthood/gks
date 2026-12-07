@@ -775,6 +775,18 @@ private:
         return degrees;
     }
 
+    bool circleFitsVertexLimit(const Gpoint &center, const Gpoint &edge) const
+    {
+        const Gint dx = std::lround(edge.x) - std::lround(center.x);
+        const Gint dy = std::lround(edge.y) - std::lround(center.y);
+        const double radius = std::hypot(dx, dy * profile.scanLinePitch);
+        // A quadrant is monotone in physical columns and rows. Count
+        // both changes even if they land on the same sampled point.
+        const double vertexBound = 4 * (std::ceil(radius)
+            + std::ceil(radius / profile.scanLinePitch)) + 1;
+        return radius > 0 && vertexBound <= profile.polygonVertexLimit;
+    }
+
     bool appendGdp(const gks::GdpPath &curve, const Gtran &transform, const Glimit *clip,
         const gks::GdpStroke &stroke, bool filled, std::string &output)
     {
@@ -799,6 +811,11 @@ private:
         const auto pixel = [&](Gpoint point) { return gks::mapWorkstationPoint(point, transform, scale); };
         const bool circle = curve.identifier == GGDP_CIRCLE;
         const Gpoint start = cubic ? curve.cubics.front()[0] : circle ? curve.center : curve.start;
+        if (filled && profile.polygonVertexLimit
+            && (!circle || !circleFitsVertexLimit(pixel(curve.center), pixel(curve.start))))
+        {
+            return false;
+        }
         raster.invalidate();
         beginVector(pixel(start), stroke.type, stroke.color, output);
         if (filled)

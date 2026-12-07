@@ -782,10 +782,50 @@ TEST_P(TestRegisCurvedFill, fillsAnInterpolatedBoundaryWithTheSelectedColor)
 }
 
 INSTANTIATE_TEST_SUITE_P(Vt240, TestRegisGdp, testing::Values(GWSTYPE_VT240));
-INSTANTIATE_TEST_SUITE_P(Vt240, TestRegisCurvedFill, testing::Values(GWSTYPE_VT240));
 
 INSTANTIATE_TEST_SUITE_P(Vt241, TestRegisGdp, testing::Values(GWSTYPE_VT241));
-INSTANTIATE_TEST_SUITE_P(Vt241, TestRegisCurvedFill, testing::Values(GWSTYPE_VT241));
+
+class TestVT240CurvedFill : public TestRegisGdp {};
+
+TEST_P(TestVT240CurvedFill, keepsACircleWithinTheVertexBudget)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    const Gpoint radiusPoint{center.x + 42.25f / 239, center.y};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &radiusPoint));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("F(C[", before));
+}
+
+TEST_P(TestVT240CurvedFill, usesAFlattenedContourForACircleAboveTheVertexBudget)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    const Gpoint radiusPoint{center.x + 43.25f / 239, center.y};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &radiusPoint));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("F(C["));
+    EXPECT_NE(std::string::npos, output.find("F(V(B)"));
+}
+
+TEST_P(TestVT240CurvedFill, usesAFlattenedContourForAnInterpolantWithoutABound)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    const Gpoint knots[]{start, top, left, bottom};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gclosedcurve(4, knots));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("F(C(B)"));
+    EXPECT_NE(std::string::npos, output.find("F(V(B)"));
+}
+
+INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240CurvedFill,
+    testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
 
 class TestVT240PolygonLimit : public TestRegisGdp
 {
