@@ -123,7 +123,14 @@ Rgb encodeColor(const Gcobundl &color)
     return {convert(color.red), convert(color.green), convert(color.blue)};
 }
 
-class AedProtocol : public gks::TerminalProtocol
+struct AntialiasRamp
+{
+    Gint firstIndex;
+    Rgb background;
+    std::array<Rgb, 16> colors{};
+};
+
+class AedProtocol : public gks::TerminalProtocol, public gks::TerminalNativePolyline
 {
 public:
     AedProtocol(gks::aed::Profile model, std::optional<gks::aed::TabletMapping> tablet)
@@ -158,13 +165,15 @@ public:
         cap.outputCompleted(written);
         graphicsColor.outputCompleted(written);
         lineStyle.outputCompleted(written);
+        antialiasMode.outputCompleted(written);
+        rampSelection.outputCompleted(written);
         alphaFont.outputCompleted(written);
         cursor.outputCompleted(written);
         stipple.outputCompleted(written);
         stippleSelection.outputCompleted(written);
         if (written)
         {
-            sent = desired;
+            sent = effectivePalette();
             dirty.fill(false);
         }
     }
@@ -247,6 +256,62 @@ public:
                     [&](const std::vector<Gpoint> &run) { drawPath(run, output); });
             }
         });
+    }
+
+    bool tryNativePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, const Glimit *clip, std::string &output) override
+    {
+        if (!antialiasing || lineType != GLN_SOLID || color != antialiasing->baseIndex
+            || points.size() < 2)
+        {
+            return false;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return false;
+        }
+
+        constexpr Gint fringe = 2;
+        const Gfloat margin = fringe / scale;
+        const auto inside = [margin](const Glimit &bounds, const Gpoint &point) {
+            return point.x >= bounds.xmin + margin && point.x <= bounds.xmax - margin
+                && point.y >= bounds.ymin + margin && point.y <= bounds.ymax - margin;
+        };
+        Position lower{profile.raster.x, profile.raster.y};
+        Position upper{};
+        std::vector<Gpoint> path;
+        path.reserve(points.size());
+        for (const Gpoint &vertex : points)
+        {
+            if (!inside(transform.w, vertex) || (clip && !inside(*clip, vertex)))
+            {
+                return false;
+            }
+            const Gpoint device = gks::mapWorkstationPoint(vertex, transform, scale);
+            if (!(device.x >= fringe && device.x <= profile.raster.x - 1 - fringe
+                && device.y >= fringe && device.y <= profile.raster.y - 1 - fringe))
+            {
+                return false;
+            }
+            const Position pixel = point(device);
+            lower = {std::min(lower[0], pixel[0] - fringe), std::min(lower[1], pixel[1] - fringe)};
+            upper = {std::max(upper[0], pixel[0] + fringe), std::max(upper[1], pixel[1] + fringe)};
+            path.push_back(device);
+        }
+        if (uniformColor(lower, upper) != antialiasing->backgroundIndex
+            || !prepareRamp(*antialiasing))
+        {
+            return false;
+        }
+
+        suspendCursor(output);
+        selectColor(color, output);
+        selectLineStyle({255, 255}, output);
+        selectRamp(*antialiasing, output);
+        drawPath(path, output, true);
+        shadow.forget(lower[0], lower[1], upper[0] + 1, upper[1] + 1);
+        return true;
     }
 
     bool drawMarker(const Gpoint &center, Gint type, Gint color, std::string &output) override
@@ -1241,8 +1306,9 @@ private:
         }
     }
 
-    void drawPath(const std::vector<Gpoint> &path, std::string &output)
+    void drawPath(const std::vector<Gpoint> &path, std::string &output, bool smooth = false)
     {
+        selectAntialiasMode(smooth, output);
         const Position start = point(path.front());
         move(start, output);
         std::string relative;
@@ -1289,7 +1355,7 @@ private:
         if (profile.indexedExtensions)
         {
             // AAV 0 and SPF 0 select solid indexed graphics.
-            output.append("\x82\0", 2);
+            selectAntialiasMode(false, output);
             selectStipple(0, output);
         }
     }
@@ -1302,13 +1368,68 @@ private:
         selectLineStyle({255, 255}, output);
     }
 
+    bool prepareRamp(const Gaedantialias &options)
+    {
+        const Rgb &background = desired[options.backgroundIndex];
+        const Rgb &foreground = desired[options.baseIndex];
+        if (ramp)
+        {
+            return ramp->firstIndex == options.firstRampIndex
+                && ramp->background == background && ramp->colors.back() == foreground;
+        }
+
+        ramp.emplace(AntialiasRamp{options.firstRampIndex, background});
+        for (Gint step = 1; step <= 16; ++step)
+        {
+            for (std::size_t channel = 0; channel < background.size(); ++channel)
+            {
+                ramp->colors[step - 1][channel] = static_cast<unsigned char>(
+                    (background[channel] * (16 - step) + foreground[channel] * step + 8) / 16);
+            }
+        }
+        return true;
+    }
+
+    void selectRamp(const Gaedantialias &options, std::string &output)
+    {
+        if (rampSelection.select({options.baseIndex, options.firstRampIndex}))
+        {
+            gks::aed::appendByte(output, 0x84); // LAT
+            gks::aed::appendByte(output, options.baseIndex);
+            for (Gint step = 0; step < 16; ++step)
+            {
+                gks::aed::appendByte(output, options.firstRampIndex + step);
+            }
+        }
+    }
+
+    void selectAntialiasMode(bool smooth, std::string &output)
+    {
+        if (profile.indexedExtensions && antialiasMode.select(smooth))
+        {
+            gks::aed::appendByte(output, 0x82); // AAV
+            gks::aed::appendByte(output, smooth ? 1 : 0);
+        }
+    }
+
+    std::array<Rgb, 256> effectivePalette() const
+    {
+        std::array<Rgb, 256> colors = desired;
+        if (ramp)
+        {
+            std::copy(ramp->colors.begin(), ramp->colors.end(), colors.begin() + ramp->firstIndex);
+        }
+        return colors;
+    }
+
     void appendPalette(std::string &output)
     {
+        const std::array<Rgb, 256> colors = effectivePalette();
         std::size_t index = 0;
         while (index < desired.size())
         {
             const std::size_t start = index;
-            while (index < desired.size() && (dirty[index] || desired[index] != sent[index])
+            while (index < desired.size() && (dirty[index] || colors[index] != sent[index])
                 && index - start < 255)
             {
                 dirty[index++] = true;
@@ -1323,7 +1444,7 @@ private:
             gks::aed::appendByte(output, static_cast<unsigned int>(index - start));
             for (std::size_t entry = start; entry < index; ++entry)
             {
-                for (unsigned char component : desired[entry])
+                for (unsigned char component : colors[entry])
                 {
                     gks::aed::appendByte(output, component);
                 }
@@ -1333,6 +1454,9 @@ private:
 
     const gks::aed::Profile profile;
     std::optional<Gaedantialias> antialiasing;
+    std::optional<AntialiasRamp> ramp;
+    gks::TerminalAttribute<std::array<Gint, 2>> rampSelection;
+    gks::TerminalAttribute<bool> antialiasMode;
     mutable gks::TerminalRasterShadow shadow;
     mutable gks::TerminalAttribute<Position> cap;
     mutable gks::TerminalAttribute<Gint> graphicsColor;

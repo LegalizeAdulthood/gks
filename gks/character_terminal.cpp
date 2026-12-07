@@ -284,7 +284,8 @@ class CharacterTerminal : public gks::Workstation, public gks::RequestInput
 public:
     CharacterTerminal(std::unique_ptr<gks::TerminalByteSink> sink,
         std::unique_ptr<gks::TerminalProtocol> protocol, std::optional<Gipoint> raster)
-        : sink(std::move(sink)), protocol(std::move(protocol)), raster(raster)
+        : sink(std::move(sink)), protocol(std::move(protocol)), raster(raster),
+          nativePolyline(dynamic_cast<gks::TerminalNativePolyline *>(this->protocol.get()))
     {
     }
 
@@ -310,6 +311,12 @@ public:
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
     {
+        if (!needsRecovery && widthScale < 1.5f && nativePolyline
+            && nativePolyline->tryNativePolyline(points, transform, lineType, colorIndex, clip, pending))
+        {
+            hasDrawing = true;
+            return;
+        }
         if (widthScale >= 1.5f && protocol->usesSoftwareLineWidths())
         {
             prepareOutput();
@@ -986,6 +993,7 @@ private:
     std::unique_ptr<gks::TerminalByteSink> sink;
     std::unique_ptr<gks::TerminalProtocol> protocol;
     const std::optional<Gipoint> raster;
+    gks::TerminalNativePolyline *const nativePolyline;
     std::string pending;
     bool hasDrawing = false;
     bool needsRecovery = false;
