@@ -17,4 +17,16 @@ typedef struct Gpreserveopen
     const Gconn *connection;
 } Gpreserveopen;
 
+// Reserve 16 consecutive palette entries on an AED 767 or 1024.
+// Start on a cleared framebuffer with backgroundIndex as its color.
+// The application reserves those entries while antialiased pixels use them.
+// Set firstRampIndex to zero to disable antialiasing.
+#define GESC_AED_SET_ANTIALIASING (-19)
+typedef struct Gaedantialias
+{
+    Gint baseIndex;       // 0 through 7
+    Gint backgroundIndex;
+    Gint firstRampIndex;  // 128 through 240, or zero to disable
+} Gaedantialias;
+
 #endif

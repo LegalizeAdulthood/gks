@@ -2395,6 +2395,29 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
     {
         return nameNextCgmPicture(inData, escOutSize);
     }
+    if (function == GESC_AED_SET_ANTIALIASING)
+    {
+        const Gaedantialias *options = escapePayload<Gaedantialias>(inData);
+        if (!options)
+        {
+            return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+        }
+        GWSState *state = findWorkstation(inData->workstation.wsId);
+        if (!state)
+        {
+            return reportError(GERROR_WS_NOT_OPEN, GFN_ESCAPE, g_errFile);
+        }
+        const GError error = gks::setAedAntialiasing(*state->backend, *options);
+        if (error != GERROR_NONE)
+        {
+            return reportError(error, GFN_ESCAPE, g_errFile);
+        }
+        if (escOutSize)
+        {
+            *escOutSize = 0;
+        }
+        return GERROR_NONE;
+    }
     if (function == GESC_TERMINAL_OPEN_PRESERVING)
     {
         const Gpreserveopen *request = escapePayload<Gpreserveopen>(inData);

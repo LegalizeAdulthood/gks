@@ -1,5 +1,6 @@
 #include <gks/aed512.h>
 #include <gks/terminal_control.h>
+#include <gks/terminal_escapes.h>
 #include <gks/aed_color.h>
 #include <gks/aed_profile.h>
 #include <gks/aed_cursor.h>
@@ -428,6 +429,30 @@ public:
     }
 
     void setLocatorPromptEchoType(Gint type) { cursor.setLocatorPromptEchoType(type); }
+
+    GError setAntialiasing(const Gaedantialias &options)
+    {
+        if (!profile.indexedExtensions || preserving)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if (options.firstRampIndex == 0)
+        {
+            antialiasing.reset();
+            return GERROR_NONE;
+        }
+        if (options.baseIndex < 0 || options.baseIndex > 7 || options.backgroundIndex < 0
+            || options.backgroundIndex >= options.firstRampIndex
+            || options.firstRampIndex < 128 || options.firstRampIndex > 240
+            || options.baseIndex == options.backgroundIndex
+            || uniformColor({0, 0}, {profile.raster.x - 1, profile.raster.y - 1})
+                != options.backgroundIndex)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        antialiasing = options;
+        return GERROR_NONE;
+    }
 
     bool supportsRequests() const override { return true; }
     bool supportsContinuousInput() const override { return true; }
@@ -1307,6 +1332,7 @@ private:
     }
 
     const gks::aed::Profile profile;
+    std::optional<Gaedantialias> antialiasing;
     mutable gks::TerminalRasterShadow shadow;
     mutable gks::TerminalAttribute<Position> cap;
     mutable gks::TerminalAttribute<Gint> graphicsColor;
@@ -1470,6 +1496,12 @@ void setAedLocatorPromptEchoType(Workstation &workstation, Gint type)
     {
         protocol->setLocatorPromptEchoType(type);
     }
+}
+
+GError setAedAntialiasing(Workstation &workstation, const Gaedantialias &options)
+{
+    AedProtocol *protocol = dynamic_cast<AedProtocol *>(characterTerminalProtocol(workstation));
+    return protocol ? protocol->setAntialiasing(options) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 std::unique_ptr<Workstation> openAed512(const Gconn *connection)

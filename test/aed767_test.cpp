@@ -2,6 +2,7 @@
 #include <gks/aed_profile.h>
 #include <gks/aed_color.h>
 #include <gks/aed_wire.h>
+#include <gks/terminal_escapes.h>
 
 #include <TestGKSOpen.h>
 #include <error.h>
@@ -230,6 +231,19 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+TEST_F(TestAed767Gks, acceptsAntialiasingWithAReservedRamp)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    const Gaedantialias options{7, 0, 128};
+    Gescin input{};
+    input.workstation = {wsId, &options, sizeof(options)};
+
+    const Gint status = gescape(GESC_AED_SET_ANTIALIASING, &input, 0, nullptr, nullptr);
+
+    EXPECT_EQ(GERROR_NONE, status);
+}
 
 TEST_F(TestAed767Gks, inquiresRealizedRgbFromTheTerminal)
 {

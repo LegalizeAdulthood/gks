@@ -3,6 +3,8 @@
 #include <gks/aed_tablet.h>
 #include <gks/workstation.h>
 
+struct Gaedantialias;
+
 namespace gks
 {
 class TerminalByteSink;
@@ -13,6 +15,7 @@ inline constexpr Gint aed512NtscHeight = 483;
 inline constexpr Gint aed512CcirHeight = 512;
 
 void setAedLocatorPromptEchoType(Workstation &workstation, Gint type);
+GError setAedAntialiasing(Workstation &workstation, const Gaedantialias &options);
 std::unique_ptr<Workstation> openAed512(const Gconn *connection);
 std::unique_ptr<Workstation> openAed512Preserving(const Gconn *connection);
 std::unique_ptr<Workstation> openAed512WithSink(std::unique_ptr<TerminalByteSink> sink,
