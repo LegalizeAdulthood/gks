@@ -99,6 +99,9 @@ run at up to 300 steps per second. `step=0.010in:` selects the default
 explicitly. The type inquiry reports the default and the open workstation
 uses the viewport for the selected gearing.
 
+Use `GWSTYPE_CALCOMP564` for the 29.5-inch plotter with fixed 0.005-inch
+steps at up to 300 steps per second.
+
 The recording starts with `CALCOMP-DRUM 1 565 100`, identifying the format,
 model, and step in micrometers. `OUT` sets the six adapter output bits using a
 decimal mask, and `WAIT` holds that state for the given microseconds. The

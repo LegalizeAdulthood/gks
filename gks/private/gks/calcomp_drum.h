@@ -100,6 +100,8 @@ inline constexpr CalcompDrumModel calcomp565Amsterdam = makeCalcompDrumModel(
     565, calcompDrumNarrowDrawingMicrometers, 100, calcomp565AmsterdamTiming);
 inline constexpr CalcompDrumModel calcomp563Standard = makeCalcompDrumModel(
     563, calcompDrumWideDrawingMicrometers, 254, calcompDrumTiming(200));
+inline constexpr CalcompDrumModel calcomp564Standard = makeCalcompDrumModel(
+    564, calcompDrumWideDrawingMicrometers, 127, calcompDrumTiming(300));
 
 std::unique_ptr<Workstation> openCalcompDrum(const Gconn *connection, CalcompDrumModel model);
 std::unique_ptr<Workstation> openCalcompDrumWithSink(std::unique_ptr<TerminalByteSink> sink,

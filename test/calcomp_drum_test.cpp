@@ -578,7 +578,7 @@ TEST_P(TestCalcompDrumOutput, doesNotAdvertisePixelReadback)
 }
 
 INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumOutput,
-    testing::Values(GWSTYPE_CALCOMP565, GWSTYPE_CALCOMP563));
+    testing::Values(GWSTYPE_CALCOMP565, GWSTYPE_CALCOMP563, GWSTYPE_CALCOMP564));
 
 class TestCalcompDrumReplay : public TestCalcompDrumOutput
 {
@@ -682,7 +682,7 @@ TEST_P(TestCalcompDrumReplay, recordsTheSameAdapterSignalsForDirectDrawingAndGks
 }
 
 INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumReplay,
-    testing::Values(GWSTYPE_CALCOMP565, GWSTYPE_CALCOMP563));
+    testing::Values(GWSTYPE_CALCOMP565, GWSTYPE_CALCOMP563, GWSTYPE_CALCOMP564));
 
 struct DrumModelSpec
 {
@@ -726,7 +726,8 @@ TEST_P(TestCalcompDrumModel, usesTheDocumentedMovementPeriod)
 }
 
 INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumModel, testing::Values(
-    DrumModelSpec{GWSTYPE_CALCOMP563, {2951, 144001}, 0.7493f, 4000}));
+    DrumModelSpec{GWSTYPE_CALCOMP563, {2951, 144001}, 0.7493f, 4000},
+    DrumModelSpec{GWSTYPE_CALCOMP564, {5901, 288001}, 0.7493f, 2334}));
 
 struct Calcomp563Option
 {
