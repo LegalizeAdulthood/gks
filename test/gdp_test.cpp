@@ -968,7 +968,8 @@ class TestVT240GraphicsText : public terminal_test::TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {
 protected:
-    TestVT240GraphicsText() : TestTerminalCapture(GetParam()) {}
+    explicit TestVT240GraphicsText(bool preserve = false)
+        : TestTerminalCapture(GetParam(), preserve) {}
 
     void SetUp() override
     {
@@ -1207,6 +1208,116 @@ TEST_P(TestVT240ItalicText, restoresUprightRenderingAfterItalicText)
 }
 
 INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240ItalicText,
+    testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+
+class TestVT240BitmapText : public TestVT240GraphicsText
+{
+protected:
+    explicit TestVT240BitmapText(bool preserve = false) : TestVT240GraphicsText(preserve) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestVT240GraphicsText::SetUp());
+        Gtxfp numbers{10, GP_STRING};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&numbers));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.10f));
+    }
+};
+
+TEST_P(TestVT240BitmapText, advertisesTheNativeNumericAlphabet)
+{
+    Gtxfp fonts[16]{};
+    Gtxfac facilities{};
+    facilities.fp_list = fonts;
+    Gint available = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqtextfacil(GetParam(), 16, &available, &facilities));
+
+    EXPECT_NE(fonts + facilities.fps,
+        std::find_if(fonts, fonts + facilities.fps, [](const Gtxfp &font) {
+            return font.font == 10 && font.prec == GP_STRING;
+        }));
+}
+
+TEST_P(TestVT240BitmapText, loadsTheUsedGlyphBeforeSelectingTheNumericAlphabet)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "1"));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, output.find(
+        "L(A3\"GKSNum\")\"1\"00,18,38,18,18,18,18,7E,00,00T(A3)"));
+    EXPECT_NE(std::string::npos, output.find("T(S1,D0,I0)\"1\""));
+}
+
+TEST_P(TestVT240BitmapText, reusesTheLoadedGlyphDuringRetainedReplay)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(10));
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "1"));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("L(A3"));
+    EXPECT_NE(std::string::npos, output.find("T(S1,D0,I0)\"1\""));
+}
+
+TEST_P(TestVT240BitmapText, measuresTheSelectedBitmapCell)
+{
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "1", &extent));
+
+    EXPECT_FLOAT_EQ(0.34f, extent.concat.x);
+    EXPECT_FLOAT_EQ(0.35f, extent.corner_3.y);
+}
+
+TEST_P(TestVT240BitmapText, restoresTheRomAlphabetForPlainText)
+{
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "1"));
+    Gtxfp upright{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&upright));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("T(A0)", before));
+}
+
+TEST_P(TestVT240BitmapText, usesStrokeForCharactersOutsideTheNumericAlphabet)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "1A"));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("L(A3"));
+    EXPECT_NE(std::string::npos, output.find("V["));
+}
+
+class TestVT240PreservedBitmapText : public TestVT240BitmapText
+{
+protected:
+    TestVT240PreservedBitmapText() : TestVT240BitmapText(true) {}
+};
+
+TEST_P(TestVT240PreservedBitmapText, leavesUnownedTerminalGlyphDefinitionsIntact)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "1"));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("L(A3"));
+    EXPECT_NE(std::string::npos, output.find("V["));
+}
+
+INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240BitmapText,
+    testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240PreservedBitmapText,
     testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
 
 class TestVT240PolygonLimit : public TestRegisGdp

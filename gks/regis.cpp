@@ -17,6 +17,41 @@ namespace
 constexpr std::string_view enterRegis = "\x1bP1p";
 constexpr std::string_view leaveRegis = "\x1b\\";
 constexpr Gint vt240ItalicFont = 5; // The corresponding shared Roman italic stroke font.
+constexpr Gint vt240NumericFont = 10;
+constexpr Gint numericAlphabet = 3;
+
+struct RegisBitmapGlyph
+{
+    char code;
+    std::string_view rows;
+};
+
+// GKS numeric annotation glyphs. ReGIS L expects the upper row first
+// and the high bit on the left of each 8-by-10 cell.
+constexpr std::array<RegisBitmapGlyph, 15> numericGlyphs{{
+    {' ', "00,00,00,00,00,00,00,00,00,00"},
+    {'+', "00,00,18,18,7E,18,18,00,00,00"},
+    {'-', "00,00,00,00,7E,00,00,00,00,00"},
+    {'*', "00,00,00,66,3C,66,00,00,00,00"},
+    {'.', "00,00,00,00,00,00,18,18,00,00"},
+    {'0', "00,3C,66,66,66,66,66,3C,00,00"},
+    {'1', "00,18,38,18,18,18,18,7E,00,00"},
+    {'2', "00,3C,66,06,0C,18,30,7E,00,00"},
+    {'3', "00,3C,66,06,1C,06,66,3C,00,00"},
+    {'4', "00,0C,1C,3C,6C,7E,0C,0C,00,00"},
+    {'5', "00,7E,60,60,7C,06,66,3C,00,00"},
+    {'6', "00,1C,30,60,7C,66,66,3C,00,00"},
+    {'7', "00,7E,06,0C,18,30,30,30,00,00"},
+    {'8', "00,3C,66,66,3C,66,66,3C,00,00"},
+    {'9', "00,3C,66,66,3E,06,0C,38,00,00"}
+}};
+
+std::size_t numericGlyphIndex(char code)
+{
+    const auto glyph = std::find_if(numericGlyphs.begin(), numericGlyphs.end(),
+        [code](const RegisBitmapGlyph &entry) { return entry.code == code; });
+    return static_cast<std::size_t>(glyph - numericGlyphs.begin());
+}
 
 std::string_view linePattern(Gint lineType)
 {
@@ -191,6 +226,82 @@ std::string regisRelativeCoordinate(Gint value)
         return {};
     }
     return (value > 0 ? "+" : "") + std::to_string(value);
+}
+
+std::string regisTextSize(const RegisTextCell &cell, const RegisTextWidths &widths)
+{
+    if (widths.standard)
+    {
+        return "S" + std::to_string(cell.size);
+    }
+    const std::string height = std::to_string(cell.logicalHeight);
+    return "S[" + std::to_string(widths.display) + "," + height
+        + "],U[" + std::to_string(widths.glyph) + "," + height + "]";
+}
+
+struct RegisTextPlacement
+{
+    Gpoint topLeft;
+    Gpoint advance;
+    Gextent extent;
+};
+
+std::optional<RegisTextPlacement> regisTextPlacement(const gks::Text &text,
+    const Gtran &transform, const RegisTextAxes &axes, const RegisTextCell &cell,
+    const RegisTextWidths &widths, Gint scanLinePitch, Gfloat scale, bool italic)
+{
+    const Gfloat cellHeight = static_cast<Gfloat>(cell.logicalHeight / scanLinePitch);
+    const Gfloat extra = static_cast<Gfloat>(widths.advance - widths.display);
+    const Gpoint advance = regisTextAdvance(text.path, static_cast<Gfloat>(widths.advance),
+        cellHeight + extra);
+    const Gfloat count = static_cast<Gfloat>(text.string.size());
+    const Gpoint last{(count - 1) * advance.x, (count - 1) * advance.y};
+    const Glimit box{std::min(0.0f, last.x), std::max(0.0f, last.x) + widths.display,
+        std::min(0.0f, last.y), std::max(0.0f, last.y) + cellHeight};
+    Gtxhor horizontal = text.alignment.hor;
+    if (horizontal == GAH_NORMAL)
+    {
+        horizontal = text.path == GTP_LEFT ? GAH_RIGHT
+            : advance.y == 0 ? GAH_LEFT : GAH_CENTER;
+    }
+    const Gfloat reference = horizontal == GAH_CENTER ? (box.xmin + box.xmax) / 2
+        : horizontal == GAH_RIGHT ? box.xmax : box.xmin;
+    const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
+    Gpoint origin = axes.at(anchor, -reference, -box.ymin);
+    origin = {std::round(origin.x), std::round(origin.y)};
+    const auto toNdc = [&](const Gpoint &point) -> Gpoint
+    {
+        return {transform.w.xmin + (point.x - transform.v.xmin) / scale,
+            transform.w.ymin + (point.y - transform.v.ymin) / scale};
+    };
+    // ReGIS pivots at the top left of the cell. Right italic can extend
+    // left at the bottom, so round the logical-row shear outward.
+    constexpr Gfloat tanItalicSlant = 0.414214f;
+    const Gfloat overhang = italic
+        ? std::ceil(tanItalicSlant * (cell.logicalHeight - scanLinePitch)) : 0;
+    const std::array<Gpoint, 4> corners{{
+        axes.at(origin, box.xmin - overhang, box.ymin),
+        axes.at(origin, box.xmax, box.ymin),
+        axes.at(origin, box.xmax, box.ymax),
+        axes.at(origin, box.xmin - overhang, box.ymax)
+    }};
+    const auto inBounds = [](const Gpoint &point, const Glimit &bounds)
+    {
+        return point.x >= bounds.xmin && point.x <= bounds.xmax
+            && point.y >= bounds.ymin && point.y <= bounds.ymax;
+    };
+    std::array<Gpoint, 4> ndc{};
+    for (std::size_t index = 0; index < corners.size(); ++index)
+    {
+        ndc[index] = toNdc(corners[index]);
+        if (!inBounds(ndc[index], transform.w) || (text.clip && !inBounds(ndc[index], *text.clip)))
+        {
+            return std::nullopt;
+        }
+    }
+    const Gpoint next = axes.at(origin, count * advance.x, count * advance.y);
+    const Gpoint topLeft = axes.at(origin, 0, cellHeight - 1);
+    return RegisTextPlacement{topLeft, advance, {toNdc(next), ndc[0], ndc[1], ndc[2], ndc[3]}};
 }
 
 constexpr RegisProfile vt125 = [] {
@@ -443,6 +554,11 @@ public:
         intensity.outputCompleted(written);
         background.outputCompleted(written);
         pattern.outputCompleted(written);
+        textAlphabet.outputCompleted(written);
+        for (gks::TerminalAttribute<bool> &glyph : loadedNumericGlyphs)
+        {
+            glyph.outputCompleted(written);
+        }
     }
 
     void setColor(Gint index, const Gcobundl &color, std::string &output) override
@@ -570,7 +686,8 @@ public:
         const std::optional<RegisTextCell> cell = regisTextCell(profile, height);
         const std::optional<RegisTextAxes> axes = regisTextAxes(profile, text, height, scale);
         const bool italic = profile.graphicsTextCells && text.font.font == vt240ItalicFont;
-        if ((text.font.font != 1 && !italic) || text.font.prec != GP_STRING || text.alignment.ver != GAV_BOTTOM
+        const bool bitmap = profile.graphicsTextCells && text.font.font == vt240NumericFont;
+        if ((text.font.font != 1 && !italic && !bitmap) || text.font.prec != GP_STRING || text.alignment.ver != GAV_BOTTOM
             || (!profile.graphicsTextCells && text.path != GTP_RIGHT) || !cell || !axes
             || (italic && (text.path != GTP_RIGHT || axes->clockwiseDegrees != 0))
             || text.string.empty() || text.string.size() > 80
@@ -580,104 +697,38 @@ public:
             return false;
         }
 
+        if (bitmap && (preserving || text.path != GTP_RIGHT || axes->clockwiseDegrees != 0
+                || !std::all_of(text.string.begin(), text.string.end(), [](char character) {
+                    return numericGlyphIndex(character) != numericGlyphs.size();
+                })))
+        {
+            return false;
+        }
         const std::optional<RegisTextWidths> widths = regisTextWidths(profile, *cell, text);
         if (!widths)
         {
             return false;
         }
-        const Gfloat cellHeight = static_cast<Gfloat>(cell->logicalHeight / profile.scanLinePitch);
-        const Gfloat extra = static_cast<Gfloat>(widths->advance - widths->display);
-        const Gpoint advance = regisTextAdvance(text.path, static_cast<Gfloat>(widths->advance),
-            cellHeight + extra);
-        const Gfloat count = static_cast<Gfloat>(text.string.size());
-        const Gpoint last{(count - 1) * advance.x, (count - 1) * advance.y};
-        const Glimit box{std::min(0.0f, last.x), std::max(0.0f, last.x) + widths->display,
-            std::min(0.0f, last.y), std::max(0.0f, last.y) + cellHeight};
-        Gtxhor horizontal = text.alignment.hor;
-        if (horizontal == GAH_NORMAL)
+        const std::optional<RegisTextPlacement> placement = regisTextPlacement(text, transform,
+            *axes, *cell, *widths, profile.scanLinePitch, scale, italic);
+        if (!placement)
         {
-            horizontal = text.path == GTP_LEFT ? GAH_RIGHT
-                : advance.y == 0 ? GAH_LEFT : GAH_CENTER;
+            return false;
         }
-        const Gfloat reference = horizontal == GAH_CENTER ? (box.xmin + box.xmax) / 2
-            : horizontal == GAH_RIGHT ? box.xmax : box.xmin;
-        const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
-        Gpoint origin = axes->at(anchor, -reference, -box.ymin);
-        origin = {std::round(origin.x), std::round(origin.y)};
-        const auto toNdc = [&](const Gpoint &point) -> Gpoint
-        {
-            return {transform.w.xmin + (point.x - transform.v.xmin) / scale,
-                transform.w.ymin + (point.y - transform.v.ymin) / scale};
-        };
-        // ReGIS pivots at the top left of the cell. Right italic can extend
-        // left at the bottom, so round the logical-row shear outward.
-        constexpr Gfloat tanItalicSlant = 0.414214f;
-        const Gfloat overhang = italic
-            ? std::ceil(tanItalicSlant * (cell->logicalHeight - profile.scanLinePitch)) : 0;
-        const std::array<Gpoint, 4> corners{{
-            axes->at(origin, box.xmin - overhang, box.ymin),
-            axes->at(origin, box.xmax, box.ymin),
-            axes->at(origin, box.xmax, box.ymax),
-            axes->at(origin, box.xmin - overhang, box.ymax)
-        }};
-        const auto inBounds = [](const Gpoint &point, const Glimit &bounds)
-        {
-            return point.x >= bounds.xmin && point.x <= bounds.xmax
-                && point.y >= bounds.ymin && point.y <= bounds.ymax;
-        };
-        std::array<Gpoint, 4> ndc{};
-        for (std::size_t index = 0; index < corners.size(); ++index)
-        {
-            ndc[index] = toNdc(corners[index]);
-            if (!inBounds(ndc[index], transform.w) || (text.clip && !inBounds(ndc[index], *text.clip)))
-            {
-                return false;
-            }
-        }
-        const Gpoint next = axes->at(origin, count * advance.x, count * advance.y);
-        extent = {toNdc(next), ndc[0], ndc[1], ndc[2], ndc[3]};
+        extent = placement->extent;
         if (output)
         {
             raster.invalidate();
             output->append(profile.frame);
             selectIntensity(text.colorIndex, *output);
             selectPattern(GLN_SOLID, *output);
+            if (profile.graphicsTextCells)
+            {
+                selectTextAlphabet(bitmap, text.string, *output);
+            }
             *output += 'P';
-            appendPosition(axes->at(origin, 0, cellHeight - 1), *output);
-            if (text.path != GTP_RIGHT || axes->clockwiseDegrees != 0)
-            {
-                std::string size = "S" + std::to_string(cell->size);
-                if (!widths->standard)
-                {
-                    const std::string logicalHeight = std::to_string(cell->logicalHeight);
-                    size = "S[" + std::to_string(widths->display) + "," + logicalHeight
-                        + "],U[" + std::to_string(widths->glyph) + "," + logicalHeight + "]";
-                }
-                // Establish an unrotated spacing basis and rotate the glyphs
-                // independently. Vertical displacements use logical rows.
-                const Gpoint delta = axes->at({}, advance.x, advance.y);
-                output->append("T(D0," + size + ",D" + std::to_string(axes->clockwiseDegrees)
-                    + ",I0)[" + regisRelativeCoordinate(static_cast<Gint>(delta.x))
-                    + "," + regisRelativeCoordinate(static_cast<Gint>(-delta.y * profile.scanLinePitch))
-                    + "]");
-            }
-            else if (!widths->standard)
-            {
-                const std::string height = std::to_string(cell->logicalHeight);
-                const std::string slant = italic ? "I-22" : "I0";
-                output->append("T(S[" + std::to_string(widths->display) + "," + height
-                    + "],U[" + std::to_string(widths->glyph) + "," + height
-                    + "],D0," + slant + ")[" + std::to_string(widths->advance) + ",]");
-            }
-            else if (cell->size == 1 && !italic)
-            {
-                output->append(profile.textOptions);
-            }
-            else
-            {
-                const std::string slant = italic ? "I-22" : "I0";
-                output->append("T(S" + std::to_string(cell->size) + ",D0," + slant + ")");
-            }
+            appendPosition(placement->topLeft, *output);
+            appendTextOptions(*cell, *widths, *axes, placement->advance, text.path, italic, *output);
             *output += '"';
             for (char character : text.string)
             {
@@ -800,6 +851,56 @@ public:
     }
 
 private:
+    void appendTextOptions(const RegisTextCell &cell, const RegisTextWidths &widths,
+        const RegisTextAxes &axes, const Gpoint &advance, Gtxpath path, bool italic, std::string &output) const
+    {
+        if (path == GTP_RIGHT && axes.clockwiseDegrees == 0 && cell.size == 1 && widths.standard && !italic)
+        {
+            output.append(profile.textOptions);
+            return;
+        }
+        const std::string size = regisTextSize(cell, widths);
+        if (path != GTP_RIGHT || axes.clockwiseDegrees != 0)
+        {
+            // Separate the spacing basis from glyph rotation. Vertical offsets use logical rows.
+            const Gpoint delta = axes.at({}, advance.x, advance.y);
+            output.append("T(D0," + size + ",D" + std::to_string(axes.clockwiseDegrees)
+                + ",I0)[" + regisRelativeCoordinate(static_cast<Gint>(delta.x))
+                + "," + regisRelativeCoordinate(static_cast<Gint>(-delta.y * profile.scanLinePitch)) + "]");
+            return;
+        }
+        output.append("T(" + size + (italic ? ",D0,I-22)" : ",D0,I0)"));
+        if (!widths.standard)
+        {
+            output.append("[" + std::to_string(widths.advance) + ",]");
+        }
+    }
+
+    void selectTextAlphabet(bool bitmap, std::string_view label, std::string &output) const
+    {
+        // A regular open owns the graphics alphabet slot. A preserving
+        // open takes the stroke path and leaves all resident glyphs intact.
+        if (bitmap)
+        {
+            for (char character : label)
+            {
+                const std::size_t index = numericGlyphIndex(character);
+                if (loadedNumericGlyphs[index].select(true))
+                {
+                    output.append("L(A" + std::to_string(numericAlphabet) + "\"GKSNum\")\"");
+                    output += character;
+                    output += '"';
+                    output.append(numericGlyphs[index].rows);
+                }
+            }
+        }
+        const Gint alphabet = bitmap ? numericAlphabet : 0;
+        if (textAlphabet.select(alphabet))
+        {
+            output.append("T(A" + std::to_string(alphabet) + ")");
+        }
+    }
+
     void rememberCell(const gks::CellPixelRect &cell, Gint index)
     {
         raster.fill(cell.left, profile.height - cell.bottom, cell.right,
@@ -1250,6 +1351,8 @@ private:
     mutable gks::TerminalAttribute<Gint> background;
     mutable gks::TerminalAttribute<Gint> intensity;
     mutable gks::TerminalAttribute<std::string_view> pattern;
+    mutable gks::TerminalAttribute<Gint> textAlphabet;
+    mutable std::array<gks::TerminalAttribute<bool>, numericGlyphs.size()> loadedNumericGlyphs;
 };
 
 std::unique_ptr<gks::Workstation> openRegisWithMode(
@@ -1269,6 +1372,7 @@ Gtxfac gks::vt240TextFacilities()
         const Gtxfac regular = terminalTextFacilities();
         std::vector<Gtxfp> list(regular.fp_list, regular.fp_list + regular.fps);
         list.push_back({vt240ItalicFont, GP_STRING});
+        list.push_back({vt240NumericFont, GP_STRING});
         return list;
     }();
     facilities.fps = static_cast<Gint>(fonts.size());
