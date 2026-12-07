@@ -1085,6 +1085,68 @@ TEST_P(TestVT240TextSpacing, fallsBackWhenTheExpandedDisplayCellCrossesTheClip)
 INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240TextSpacing,
     testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
 
+class TestVT240TextDirection : public TestVT240GraphicsText
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestVT240GraphicsText::SetUp());
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.10f));
+    }
+};
+
+TEST_P(TestVT240TextDirection, rotatesTheGlyphsAndUsesPhysicalRowPitchForAdvance)
+{
+    Gpoint up{1, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(
+        "P[34,428]T(D0,S1,D90,I0)[,+18]\"AB\"", before));
+}
+
+TEST_P(TestVT240TextDirection, separatesAnUpwardStringFromUprightGlyphs)
+{
+    ASSERT_EQ(GERROR_NONE, gsettextpath(GTP_UP));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(
+        "P[25,410]T(D0,S1,D0,I0)[,-20]\"AB\"", before));
+}
+
+TEST_P(TestVT240TextDirection, reportsTheExtentAndAdvanceOfAnUpwardString)
+{
+    ASSERT_EQ(GERROR_NONE, gsettextpath(GTP_UP));
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(0.34f, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(0.45f, extent.corner_3.y);
+    EXPECT_FLOAT_EQ(0.25f, extent.concat.x);
+    EXPECT_FLOAT_EQ(0.45f, extent.concat.y);
+}
+
+TEST_P(TestVT240TextDirection, retainsStrokeForADiagonalGlyphBasis)
+{
+    Gpoint up{1, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, output.find("\"AB\""));
+    EXPECT_NE(std::string::npos, output.find("V["));
+}
+
+INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240TextDirection,
+    testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+
 class TestVT240PolygonLimit : public TestRegisGdp
 {
 protected:

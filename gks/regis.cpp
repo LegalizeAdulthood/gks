@@ -135,6 +135,62 @@ std::optional<RegisTextWidths> regisTextWidths(const RegisProfile &profile,
     return RegisTextWidths{display, glyph, display + extra, false};
 }
 
+struct RegisTextAxes
+{
+    Gpoint base;
+    Gpoint up;
+    Gint clockwiseDegrees;
+
+    Gpoint at(const Gpoint &origin, Gfloat x, Gfloat y) const
+    {
+        return {origin.x + x * base.x + y * up.x, origin.y + x * base.y + y * up.y};
+    }
+};
+
+std::optional<RegisTextAxes> regisTextAxes(const RegisProfile &profile,
+    const gks::Text &text, Gfloat height, Gfloat scale)
+{
+    constexpr std::array<RegisTextAxes, 4> axes{{
+        {{1, 0}, {0, 1}, 0}, {{0, -1}, {1, 0}, 90},
+        {{-1, 0}, {0, -1}, 180}, {{0, 1}, {-1, 0}, 270}
+    }};
+    for (const RegisTextAxes &direction : axes)
+    {
+        if (!profile.graphicsTextCells && direction.clockwiseDegrees != 0)
+        {
+            break;
+        }
+        if (std::abs(text.base.x * scale - direction.base.x * height) <= 0.0001f
+            && std::abs(text.base.y * scale - direction.base.y * height) <= 0.0001f
+            && std::abs(text.up.x * scale - direction.up.x * height) <= 0.0001f
+            && std::abs(text.up.y * scale - direction.up.y * height) <= 0.0001f)
+        {
+            return direction;
+        }
+    }
+    return std::nullopt;
+}
+
+Gpoint regisTextAdvance(Gtxpath path, Gfloat horizontal, Gfloat vertical)
+{
+    switch (path)
+    {
+    case GTP_LEFT: return {-horizontal, 0};
+    case GTP_UP: return {0, vertical};
+    case GTP_DOWN: return {0, -vertical};
+    default: return {horizontal, 0};
+    }
+}
+
+std::string regisRelativeCoordinate(Gint value)
+{
+    if (value == 0)
+    {
+        return {};
+    }
+    return (value > 0 ? "+" : "") + std::to_string(value);
+}
+
 constexpr RegisProfile vt125 = [] {
     RegisProfile profile{gks::vt125Width, gks::vt125Height,
         gks::vt125Intensity, {0, 25, 50, 75}, false, InteractiveReport::None};
@@ -508,11 +564,11 @@ public:
         std::string *output) const override
     {
         const Gfloat scale = gks::workstationScale(transform);
-        const std::optional<RegisTextCell> cell = regisTextCell(profile, text.up.y * scale);
-        if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
-            || text.alignment.ver != GAV_BOTTOM
-            || text.up.x != 0 || text.base.y != 0 || text.base.x != text.up.y
-            || !cell
+        const Gfloat height = std::hypot(text.up.x, text.up.y) * scale;
+        const std::optional<RegisTextCell> cell = regisTextCell(profile, height);
+        const std::optional<RegisTextAxes> axes = regisTextAxes(profile, text, height, scale);
+        if (text.font.font != 1 || text.font.prec != GP_STRING || text.alignment.ver != GAV_BOTTOM
+            || (!profile.graphicsTextCells && text.path != GTP_RIGHT) || !cell || !axes
             || text.string.empty() || text.string.size() > 80
             || !std::all_of(text.string.begin(), text.string.end(),
                 [](char character) { return character >= ' ' && character <= '~'; }))
@@ -525,35 +581,50 @@ public:
         {
             return false;
         }
-        Gpoint origin = gks::mapWorkstationPoint(text.anchor, transform, scale);
         const Gfloat cellHeight = static_cast<Gfloat>(cell->logicalHeight / profile.scanLinePitch);
-        const Gfloat advance = static_cast<Gfloat>(text.string.size()) * widths->advance;
-        const Gfloat width = advance - widths->advance + widths->display;
-        if (text.alignment.hor == GAH_CENTER)
+        const Gfloat extra = static_cast<Gfloat>(widths->advance - widths->display);
+        const Gpoint advance = regisTextAdvance(text.path, static_cast<Gfloat>(widths->advance),
+            cellHeight + extra);
+        const Gfloat count = static_cast<Gfloat>(text.string.size());
+        const Gpoint last{(count - 1) * advance.x, (count - 1) * advance.y};
+        const Glimit box{std::min(0.0f, last.x), std::max(0.0f, last.x) + widths->display,
+            std::min(0.0f, last.y), std::max(0.0f, last.y) + cellHeight};
+        Gtxhor horizontal = text.alignment.hor;
+        if (horizontal == GAH_NORMAL)
         {
-            origin.x -= width / 2;
+            horizontal = text.path == GTP_LEFT ? GAH_RIGHT
+                : advance.y == 0 ? GAH_LEFT : GAH_CENTER;
         }
-        else if (text.alignment.hor == GAH_RIGHT)
-        {
-            origin.x -= width;
-        }
+        const Gfloat reference = horizontal == GAH_CENTER ? (box.xmin + box.xmax) / 2
+            : horizontal == GAH_RIGHT ? box.xmax : box.xmin;
+        const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
+        Gpoint origin = axes->at(anchor, -reference, -box.ymin);
         origin = {std::round(origin.x), std::round(origin.y)};
-        const auto toNdc = [&](Gfloat x, Gfloat y) -> Gpoint {
-            return {transform.w.xmin + (x - transform.v.xmin) / scale,
-                transform.w.ymin + (y - transform.v.ymin) / scale};
-        };
-        const Gpoint lower = toNdc(origin.x, origin.y);
-        const Gpoint upper = toNdc(origin.x + width, origin.y + cellHeight);
-        const auto contains = [&](const Glimit &bounds) {
-            return lower.x >= bounds.xmin && upper.x <= bounds.xmax
-                && lower.y >= bounds.ymin && upper.y <= bounds.ymax;
-        };
-        if (!contains(transform.w) || (text.clip && !contains(*text.clip)))
+        const auto toNdc = [&](const Gpoint &point) -> Gpoint
         {
-            return false;
+            return {transform.w.xmin + (point.x - transform.v.xmin) / scale,
+                transform.w.ymin + (point.y - transform.v.ymin) / scale};
+        };
+        const std::array<Gpoint, 4> corners{{
+            axes->at(origin, box.xmin, box.ymin), axes->at(origin, box.xmax, box.ymin),
+            axes->at(origin, box.xmax, box.ymax), axes->at(origin, box.xmin, box.ymax)
+        }};
+        const auto inBounds = [](const Gpoint &point, const Glimit &bounds)
+        {
+            return point.x >= bounds.xmin && point.x <= bounds.xmax
+                && point.y >= bounds.ymin && point.y <= bounds.ymax;
+        };
+        std::array<Gpoint, 4> ndc{};
+        for (std::size_t index = 0; index < corners.size(); ++index)
+        {
+            ndc[index] = toNdc(corners[index]);
+            if (!inBounds(ndc[index], transform.w) || (text.clip && !inBounds(ndc[index], *text.clip)))
+            {
+                return false;
+            }
         }
-        extent = {toNdc(origin.x + advance, origin.y), lower,
-            {upper.x, lower.y}, upper, {lower.x, upper.y}};
+        const Gpoint next = axes->at(origin, count * advance.x, count * advance.y);
+        extent = {toNdc(next), ndc[0], ndc[1], ndc[2], ndc[3]};
         if (output)
         {
             raster.invalidate();
@@ -561,8 +632,25 @@ public:
             selectIntensity(text.colorIndex, *output);
             selectPattern(GLN_SOLID, *output);
             *output += 'P';
-            appendPosition({origin.x, origin.y + cellHeight - 1}, *output);
-            if (!widths->standard)
+            appendPosition(axes->at(origin, 0, cellHeight - 1), *output);
+            if (text.path != GTP_RIGHT || axes->clockwiseDegrees != 0)
+            {
+                std::string size = "S" + std::to_string(cell->size);
+                if (!widths->standard)
+                {
+                    const std::string logicalHeight = std::to_string(cell->logicalHeight);
+                    size = "S[" + std::to_string(widths->display) + "," + logicalHeight
+                        + "],U[" + std::to_string(widths->glyph) + "," + logicalHeight + "]";
+                }
+                // Establish an unrotated spacing basis and rotate the glyphs
+                // independently. Vertical displacements use logical rows.
+                const Gpoint delta = axes->at({}, advance.x, advance.y);
+                output->append("T(D0," + size + ",D" + std::to_string(axes->clockwiseDegrees)
+                    + ",I0)[" + regisRelativeCoordinate(static_cast<Gint>(delta.x))
+                    + "," + regisRelativeCoordinate(static_cast<Gint>(-delta.y * profile.scanLinePitch))
+                    + "]");
+            }
+            else if (!widths->standard)
             {
                 const std::string height = std::to_string(cell->logicalHeight);
                 output->append("T(S[" + std::to_string(widths->display) + "," + height
