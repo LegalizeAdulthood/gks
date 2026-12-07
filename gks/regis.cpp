@@ -84,13 +84,12 @@ constexpr RegisProfile vt240 = [] {
     profile.nativeCurves = true;
     profile.curvedFills = true;
     profile.polygonVertexLimit = 256;
-    profile.sixelColors = 2;
+    profile.sixelColors = 4;
     return profile;
 }();
 
 constexpr RegisProfile vt241 = [] {
     RegisProfile profile = vt240;
-    profile.sixelColors = 0;
     profile.colorDefaults = gks::vt241Colors.data();
     profile.realizeColor = gks::realizeVT241Color;
     return profile;

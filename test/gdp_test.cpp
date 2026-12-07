@@ -880,6 +880,32 @@ TEST_P(TestVT240Sixel, restoresReGISWriteAttributesAfterSixels)
 
 INSTANTIATE_TEST_SUITE_P(VT240, TestVT240Sixel, testing::Values(GWSTYPE_VT240));
 
+class TestVT240SixelPalette : public TestVT240Sixel {};
+
+TEST_P(TestVT240SixelPalette, selectsFourIndicesWithoutRewritingTheirPalette)
+{
+    Gcobundl colors[]{{0.34f, 0.34f, 0.34f}, {0.67f, 0.67f, 0.67f},
+        {1, 1, 1}, {0, 0, 0}};
+    for (Gint index = 0; index < 4; ++index)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, index, &colors[index]));
+    }
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::string defined = readOutput().bytes;
+    ASSERT_NE(std::string::npos, defined.rfind("S(M3("));
+    Grect area{fromScan(1, 6), fromScan(5, 12)};
+    Gidim dimensions{4, 1};
+    Gint indices[]{3, 0, 2, 1};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&area, &dimensions, indices));
+
+    EXPECT_EQ("\x1bP1;1q-#0??~$#1!4?~$#2???~$#3?~\x1b\\",
+        readOutput().bytes.substr(defined.size()));
+}
+
+INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240SixelPalette,
+    testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+
 class TestVT240PolygonLimit : public TestRegisGdp
 {
 protected:
