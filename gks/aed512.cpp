@@ -192,21 +192,27 @@ public:
 
     GError setDisplayView(const Gdisplayview &view, std::string &output) override
     {
-        if (view.zoom.x != 1 || view.zoom.y != 1
-            || view.upperLeft.x < 0 || view.upperLeft.x > profile.memory.x - profile.raster.x
-            || view.upperLeft.y < profile.raster.y - 1 || view.upperLeft.y >= profile.memory.y)
+        if (view.zoom.x < 1 || view.zoom.x > 16 || view.zoom.y < 1 || view.zoom.y > 16)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        const Gipoint visible{(profile.raster.x - 1) / view.zoom.x + 1,
+            (profile.raster.y - 1) / view.zoom.y + 1};
+        if (view.upperLeft.x < 0 || view.upperLeft.x > profile.memory.x - visible.x
+            || view.upperLeft.y < visible.y - 1 || view.upperLeft.y >= profile.memory.y)
         {
             return GERROR_INVALID_ESCAPE_DATA;
         }
         const Gdisplayview current = displayView.value_or(defaultDisplayView());
         const bool inheritedView = preserving && !displayView;
-        if (!inheritedView && view.upperLeft.x == current.upperLeft.x
+        const bool changeZoom = view.zoom.x != current.zoom.x || view.zoom.y != current.zoom.y;
+        if (!inheritedView && !changeZoom && view.upperLeft.x == current.upperLeft.x
             && view.upperLeft.y == current.upperLeft.y)
         {
             return GERROR_NONE;
         }
         suspendCursor(output);
-        emitDisplayView(view, inheritedView, output);
+        emitDisplayView(view, inheritedView || changeZoom, output);
         pendingDisplayView = view;
         return GERROR_NONE;
     }

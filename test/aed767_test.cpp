@@ -299,6 +299,19 @@ TEST_F(TestAed767Gks, pansTheFramebufferWithoutDrawing)
     EXPECT_EQ(expected, stream->output);
 }
 
+TEST_F(TestAed767Gks, setsIndependentIntegerZoom)
+{
+    const Gdisplayview view{{10, 580}, {3, 2}};
+    Gescin input{};
+    input.workstation = {wsId, &view, sizeof(view)};
+
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_DISPLAY_SET_VIEW, &input, 0, nullptr, nullptr));
+
+    std::string expected{"&E\x03\x02g"};
+    gks::aed::appendPoint(expected, view.upperLeft);
+    EXPECT_EQ(expected, stream->output);
+}
+
 TEST_F(TestAed767Gks, inquiresRealizedRgbFromTheTerminal)
 {
     stream->replies = {std::string("\xff", 1), std::string("\x80\0K", 3)};
