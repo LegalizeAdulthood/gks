@@ -2,6 +2,7 @@
 
 #include <gks/gks.h>
 
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -41,10 +42,11 @@ inline void appendTek4115Coordinate(Gipoint point, std::string &output)
     appendTekInteger(point.y, output, true);
 }
 
-inline std::optional<unsigned int> takeTekUnsigned(std::string_view &bytes)
+inline std::optional<unsigned int> takeTekUnsigned(std::string_view &bytes,
+    int packedBytes = 3)
 {
     unsigned int value = 0;
-    for (int group = 0; group < 3 && !bytes.empty(); ++group)
+    for (int group = 0; group < packedBytes && !bytes.empty(); ++group)
     {
         unsigned char byte = bytes.front();
         bytes.remove_prefix(1);
@@ -55,9 +57,17 @@ inline std::optional<unsigned int> takeTekUnsigned(std::string_view &bytes)
         }
         if (byte >= 0x30 && byte <= 0x3f)
         {
+            if (value > static_cast<unsigned int>(std::numeric_limits<int>::max()) >> 4)
+            {
+                break;
+            }
             return (value << 4) | (byte & 0x0f);
         }
         if (byte < 0x40 || byte > 0x7f)
+        {
+            break;
+        }
+        if (value > std::numeric_limits<unsigned int>::max() >> 6)
         {
             break;
         }

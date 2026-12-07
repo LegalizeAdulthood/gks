@@ -30,6 +30,7 @@ add_executable(test-gks
     aed512_test.cpp
     aed767_test.cpp
     tek4014_test.cpp
+    tek4115_test.cpp
     terminal_capture.h
     terminal_preserve_test.cpp
     hp2393a_test.cpp

@@ -308,6 +308,8 @@ struct TekColorProfile
     bool storageDisplay = false;
     bool printableAsciiGraphtext = false;
     bool selectableCoordinateMode = false;
+    bool graphTextPathSelectable = true;
+    bool extendedPixelRuns = false;
 };
 
 constexpr TekColorProfile tek4105{
@@ -426,8 +428,10 @@ constexpr TekColorProfile makeTek4115Profile(const std::array<Gcobundl, Count> &
     profile.graphicsPlanes = planes;
     profile.dialogPlanes = 0;
     profile.dialogSetup = "\x1bLS1\x1bLI100\x1bLM0";
-    profile.nativeRasterCells = false;
-    profile.savePixelRuns = false;
+    profile.nativeRasterCells = true;
+    profile.savePixelRuns = true;
+    profile.extendedPixelRuns = true;
+    profile.graphTextPathSelectable = false;
     profile.segmentMemoryBytes = 0;
     return profile;
 }
@@ -720,8 +724,8 @@ public:
         appendPixelOperations(command);
         if (pixelTransferFraming.select(true))
         {
-            // Original SAVE walks pixel rows by definition. COPY uses writing factors.
-            if (!profile.savePixelRuns)
+            // The 4115 SAVE and 4111 COPY follow the configured pixel writing factors.
+            if (!profile.savePixelRuns || profile.extendedPixelRuns)
             {
                 command.append("\x1bRT110");
             }
@@ -1069,7 +1073,7 @@ public:
             if (textState.initialized.select(true))
             {
                 output->append(profile.graphicTextSetup);
-                if (!profile.storageDisplay)
+                if (!profile.storageDisplay && profile.graphTextPathSelectable)
                 {
                     output->append("\x1bMN0");
                 }
@@ -1666,7 +1670,8 @@ private:
             }
             for (unsigned int run = 0; run < *runs; ++run)
             {
-                const std::optional<unsigned int> code = gks::takeTekUnsigned(reply);
+                const int packedBytes = profile.extendedPixelRuns ? 6 : 3;
+                const std::optional<unsigned int> code = gks::takeTekUnsigned(reply, packedBytes);
                 if (!code)
                 {
                     return false;
@@ -2221,6 +2226,15 @@ std::unique_ptr<gks::Workstation> gks::openTek4113WithSink(
     std::unique_ptr<TerminalByteSink> sink, Gwstype type)
 {
     return openTekColor(std::move(sink), type == GWSTYPE_TEK4113_OPTION21 ? tek4113Option21 : tek4113);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4115WithSink(std::unique_ptr<TerminalByteSink> sink,
+    Gwstype type, bool extendedCoordinates)
+{
+    const TekColorProfile *profile = colorProfileForModel(type);
+    return profile && profile->selectableCoordinateMode
+        ? openTekColor(std::move(sink), *profile, TerminalOpenMode::Standard, extendedCoordinates)
+        : nullptr;
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4114WithSink(std::unique_ptr<TerminalByteSink> sink)
