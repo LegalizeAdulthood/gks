@@ -653,7 +653,7 @@ TEST_P(TestTekResidentProfile, definesAndRenewsTheSegmentOnThisModel)
 
     ASSERT_EQ(GERROR_NONE, status);
     const bool usesViewOne = GetParam() == GWSTYPE_TEK4112 || GetParam() == GWSTYPE_TEK4113
-        || GetParam() == GWSTYPE_TEK4113_OPTION21;
+        || GetParam() == GWSTYPE_TEK4113_OPTION21 || GetParam() == GWSTYPE_TEK4115;
     const terminal_test::TerminalBytes expected{usesViewOne ? "\x1bKN1" : "\x1bKN!"};
     EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(after)}));
 }
@@ -681,6 +681,8 @@ INSTANTIATE_TEST_SUITE_P(Tek4112, TestTekResidentProfile, testing::Values(GWSTYP
 
 INSTANTIATE_TEST_SUITE_P(Tek4113, TestTekResidentProfile,
     testing::Values(GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21));
+
+INSTANTIATE_TEST_SUITE_P(Tek4115, TestTekResidentProfile, testing::Values(GWSTYPE_TEK4115));
 
 class TestTek4114Resident : public TestTekResidentProfile {};
 

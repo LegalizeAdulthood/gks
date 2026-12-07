@@ -420,7 +420,7 @@ constexpr TekColorProfile makeTek4115Profile(const std::array<Gcobundl, Count> &
     profile.height = gks::tek4115Height;
     profile.initialPalette = palette.data();
     profile.colorCount = static_cast<Gint>(Count);
-    profile.setup = "\x1bTM411\x1bRC1\x1bSM\"1";
+    profile.setup = "\x1bTM411\x1bRC1\x1bSM\"1\x1bRF2";
     profile.preservedPaletteMode = "\x1bTM400";
     profile.selectableCoordinateMode = true;
     profile.encodeColor = toTek4115MachineRgb;
@@ -432,7 +432,8 @@ constexpr TekColorProfile makeTek4115Profile(const std::array<Gcobundl, Count> &
     profile.savePixelRuns = true;
     profile.extendedPixelRuns = true;
     profile.graphTextPathSelectable = false;
-    profile.segmentMemoryBytes = 0;
+    // Leave room for compiled definitions and the terminal's other consumers.
+    profile.segmentMemoryBytes = 8 * 1024;
     return profile;
 }
 

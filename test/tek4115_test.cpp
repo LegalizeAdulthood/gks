@@ -3,6 +3,7 @@
 #include <terminal_capture.h>
 
 #include <array>
+#include <vector>
 
 namespace
 {
@@ -255,6 +256,95 @@ TEST_F(TestTek4115Drawing, drawsALineInTheRequestedColor)
 
     const terminal_test::TerminalBytes expected{"\x1bMLL9\x1bLF00\x1bLG\x60" "0\x60" "0"};
     EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4115Drawing, configuresAdditionsOnlyFixupForResidentSegments)
+{
+    const std::string output = readOutput().bytes;
+
+    EXPECT_NE(std::string::npos, output.find("\x1bRF2"));
+}
+
+class TestTek4115Resident : public TestTek4115Drawing
+{
+protected:
+    static constexpr Gint segment = 101;
+    Gpoint points[2]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+
+    void beginSegment()
+    {
+        ASSERT_EQ(GERROR_NONE, gcreateseg(segment));
+    }
+
+    void defineSimpleSegment()
+    {
+        ASSERT_NO_FATAL_FAILURE(beginSegment());
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+        ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    }
+};
+
+TEST_F(TestTek4115Resident, movesTheResidentImageAndRenewsTheActiveView)
+{
+    ASSERT_NO_FATAL_FAILURE(defineSimpleSegment());
+    const std::size_t before = readOutput().bytes.size();
+    const Gfloat translation[2][3]{{1, 0, 0.125f}, {0, 1, 0}};
+
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(segment, translation));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_EQ(0u, output.find("\x1bSI;"));
+    EXPECT_NE(std::string::npos, output.find("\x1bKN1"));
+    EXPECT_EQ(std::string::npos, output.find("\x1bLG"));
+}
+
+TEST_F(TestTek4115Resident, renewsTheActiveViewWhenAResidentSegmentIsHidden)
+{
+    ASSERT_NO_FATAL_FAILURE(defineSimpleSegment());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsetvis(segment, GINVISIBLE));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bSV;0\x1bKN1"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4115Resident, replaysAnOverBudgetDefinitionFromTheHost)
+{
+    ASSERT_NO_FATAL_FAILURE(beginSegment());
+    std::vector<Gpoint> vertices(1600, points[0]);
+    for (std::size_t index = 1; index < vertices.size(); index += 2)
+    {
+        vertices[index] = points[1];
+    }
+    ASSERT_EQ(GERROR_NONE, gpolyline(static_cast<Gint>(vertices.size()), vertices.data()));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, output.find("\x1bLG"));
+    EXPECT_EQ(std::string::npos, output.find("\x1bSO"));
+}
+
+TEST_F(TestTek4115Resident, replaysAPixelDefinitionFromTheHost)
+{
+    ASSERT_NO_FATAL_FAILURE(beginSegment());
+    Grect rectangle{{0.25f, 0.5f}, {0.5f, 0.25f}};
+    Gidim dimensions{1, 1};
+    Gint index = 201;
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, &index));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string output = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, output.find("\x1bRR"));
+    EXPECT_EQ(std::string::npos, output.find("\x1bSO"));
 }
 
 TEST_F(TestTek4115Drawing, drawsAnIndexedNativeMarker)
