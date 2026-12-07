@@ -189,6 +189,23 @@ TEST_F(TestAed1024, reusesTheBitmapDefinitionForAMarker)
     EXPECT_NE(std::string::npos, stream->output.find(std::string("8\x01\0\0\0", 5)));
 }
 
+TEST_F(TestAed1024, redefinesAUsedGlyphAfterAnInterruptedWrite)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    ASSERT_TRUE(workstation->drawMarker({900, 555}, pixels, nullptr, GMK_PLUS, 1, 2, 3));
+    ASSERT_TRUE(workstation->update());
+    stream->failNextWrite = true;
+    workstation->setColor(2, {0.2f, 0.3f, 0.4f});
+    ASSERT_FALSE(workstation->update());
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({920, 555}, pixels, nullptr, GMK_PLUS, 1, 2, 3));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("7\x01", 2)));
+}
+
 TEST_F(TestAed1024, anchorsNativeTextAtTheSelectedMargin)
 {
     const gks::Text label{{900, 550}, {8, 0}, {0, 8}, "AB", std::nullopt,

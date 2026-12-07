@@ -154,6 +154,12 @@ struct AedGlyphBitmap
     std::vector<unsigned char> bytes;
 };
 
+struct AedGlyphSlot
+{
+    AedGlyphBitmap bitmap;
+    bool defined;
+};
+
 struct AedGlyphPlacement
 {
     Position origin;
@@ -221,6 +227,13 @@ public:
             {
                 displayView = pendingDisplayView;
                 cursor.setDisplayView(*displayView);
+            }
+        }
+        else
+        {
+            for (AedGlyphSlot &slot : glyphs)
+            {
+                slot.defined = false;
             }
         }
         pendingDisplayView.reset();
@@ -596,10 +609,10 @@ public:
         return glyph.color > 0 && glyph.color <= 255 && uniformColor(origin, upper) == 0;
     }
 
-    std::vector<AedGlyphBitmap>::const_iterator findGlyph(const AedGlyphBitmap &glyph) const
+    std::vector<AedGlyphSlot>::const_iterator findGlyph(const AedGlyphBitmap &glyph) const
     {
         return std::find_if(glyphs.cbegin(), glyphs.cend(),
-            [&](const AedGlyphBitmap &candidate) { return candidate.matches(glyph); });
+            [&](const AedGlyphSlot &slot) { return slot.bitmap.matches(glyph); });
     }
 
     bool canCacheGlyph(const AedGlyphBitmap &glyph) const
@@ -610,11 +623,15 @@ public:
     void drawGlyph(const AedGlyphBitmap &glyph, Position origin, std::string &output) const
     {
         suspendCursor(output);
-        const std::vector<AedGlyphBitmap>::const_iterator found = findGlyph(glyph);
+        const std::vector<AedGlyphSlot>::const_iterator found = findGlyph(glyph);
         const Gint slot = static_cast<Gint>(found - glyphs.cbegin()) + 1;
         if (found == glyphs.cend())
         {
-            glyphs.push_back(glyph);
+            glyphs.push_back({glyph, false});
+        }
+        AedGlyphSlot &definition = glyphs[slot - 1];
+        if (!definition.defined)
+        {
             output.push_back('7'); // DSF
             gks::aed::appendByte(output, slot);
             gks::aed::appendByte(output, glyph.size.x);
@@ -622,6 +639,7 @@ public:
             gks::aed::appendByte(output, glyph.color);
             output.append(glyph.bytes.begin(), glyph.bytes.end());
             output.push_back('\0');
+            definition.defined = true;
         }
 
         move(origin, output);
@@ -1755,7 +1773,7 @@ private:
     }
 
     static constexpr std::size_t glyphCapacity = 16;
-    mutable std::vector<AedGlyphBitmap> glyphs;
+    mutable std::vector<AedGlyphSlot> glyphs;
     const gks::aed::Profile profile;
     std::optional<Gdisplayview> displayView;
     std::optional<Gdisplayview> pendingDisplayView;
