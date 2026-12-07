@@ -10,16 +10,24 @@ protected:
     static constexpr Gint wsId = 17;
     RequestByteStream *terminal = nullptr;
 
+    explicit TestTek4116Connected(gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard)
+        : mode(mode) {}
+
     void SetUp() override
     {
         TestGKSOpen::SetUp();
         gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
             std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
             terminal = sink.get();
-            terminal->reads = {"2M! 0! 0"};
-            return gks::openTek4116WithSink(std::move(sink));
+            if (mode == gks::TerminalOpenMode::Standard)
+            {
+                terminal->reads = {"2M! 0! 0"};
+            }
+            return gks::openTek4116WithSink(std::move(sink), mode);
         });
-        const Gint status = gopenws(wsId, nullptr, GWSTYPE_TEK4116);
+        const Gint status = mode == gks::TerminalOpenMode::PreservePicture
+            ? terminal_test::openPreserving(wsId, GWSTYPE_TEK4116, "scripted")
+            : gopenws(wsId, nullptr, GWSTYPE_TEK4116);
         gks::setWorkstationFactoryForTest({});
         ASSERT_EQ(GERROR_NONE, status);
         Glimit viewport{0, 96, 0, 96};
@@ -46,6 +54,9 @@ protected:
         // One thumbwheel report at device coordinates (49, 75).
         return std::string{"L"} + key + " -2 ,Z";
     }
+
+private:
+    const gks::TerminalOpenMode mode;
 };
 
 TEST_F(TestTek4116Connected, retainsTheLowCoordinateBitsInAFragmentedGinReport)
@@ -191,6 +202,45 @@ TEST_F(TestTek4116Connected, queuesNativeLocatorEvents)
     EXPECT_FLOAT_EQ(75.0f / 96, result.position.y);
 }
 
+class TestTek4116PreservingStream : public TestTek4116Connected
+{
+protected:
+    TestTek4116PreservingStream() : TestTek4116Connected(gks::TerminalOpenMode::PreservePicture) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4116Connected::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void interruptVector()
+    {
+        terminal->failNextWrite = true;
+        Gpoint points[]{{0, 0}, {1, 1}};
+        ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, gpolyline(2, points));
+        terminal->output.clear();
+    }
+};
+
+TEST_F(TestTek4116PreservingStream, cancelsTheIncompleteCommandBeforeRestoringTekMode)
+{
+    ASSERT_NO_FATAL_FAILURE(interruptVector());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(0u, terminal->output.find("\x1bKC\x1b%!0"));
+}
+
+TEST_F(TestTek4116PreservingStream, recoversWithoutErasingTheInheritedPicture)
+{
+    ASSERT_NO_FATAL_FAILURE(interruptVector());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(std::string::npos, terminal->output.find("\x1b\x0c"));
+    EXPECT_EQ(std::string::npos, terminal->output.find("\x1bSK!"));
+}
+
 class TestTek4116Transport : public testing::Test
 {
 protected:
@@ -222,6 +272,27 @@ TEST_F(TestTek4116Transport, waitsForTheFullStatusReportAfterErasingTheTube)
     EXPECT_TRUE(terminal->reads.empty());
     EXPECT_EQ((terminal_test::TerminalBytes{"\x1bKC\x1b\x0c\x1b\x05"}),
         (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_F(TestTek4116Transport, reportsAFailedEraseWhenTheStatusReportIsTruncated)
+{
+    terminal->reads = {"%  "};
+
+    const bool cleared = workstation->clear(GALWAYS);
+
+    EXPECT_FALSE(cleared);
+}
+
+TEST_F(TestTek4116Transport, resynchronizesBeforeRetryingAnUnacknowledgedErase)
+{
+    terminal->reads = {"%  "};
+    ASSERT_FALSE(workstation->clear(GALWAYS));
+    terminal->output.clear();
+    terminal->reads = {"%  7?"};
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ(0u, terminal->output.find("\x1bKC\x1b%!0"));
 }
 
 class TestTek4116Memory : public TestTek4116Transport

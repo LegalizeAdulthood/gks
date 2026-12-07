@@ -425,6 +425,7 @@ constexpr TekColorProfile tek4116 = [] {
         gks::tek4116Width, gks::tek4116Height, tek4110StorageRefreshBudgetBytes);
     profile.queryResidentMemory = true;
     profile.ginReport = gks::TekGinReport::NativeLocator;
+    profile.preservedRecoveryPrefix = "\x1bKC";
     return profile;
 }();
 

@@ -370,6 +370,30 @@ TEST_F(TestTek4116Drawing, fillsWithStoredVectors)
     EXPECT_EQ(std::string::npos, output.find("\x1bLP"));
 }
 
+TEST_F(TestTek4116Drawing, reportsTheExtentOfTheNativeGraphtext)
+{
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(60.0f / 3119));
+    Gpoint origin{100.0f / 3119, 120.0f / 3119};
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &origin, "a", &extent));
+
+    EXPECT_FLOAT_EQ(140.0f / 3119, extent.corner_3.x);
+    EXPECT_FLOAT_EQ(180.0f / 3119, extent.corner_3.y);
+}
+
+TEST_F(TestTek4116Drawing, reportsThatStorageVectorsHaveNoPixelReadback)
+{
+    const Gpoint point{0.5f, 0.5f};
+    Gint index = -1;
+
+    const Gint status = ginqpixel(wsId, &point, &index);
+
+    EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, status);
+}
+
 class TestTek4116LargeSegment : public TestTek4116Drawing
 {
 protected:
@@ -1684,9 +1708,9 @@ TEST_P(TestTek4115Replay, replaysClippedVectorsAndNativeTextInTheSameOrder)
 
 INSTANTIATE_TEST_SUITE_P(Modes, TestTek4115Replay, testing::Bool());
 
-class TestTek4114Replay : public TestTekRasterReplay {};
+class TestTek4110StorageReplay : public TestTekRasterReplay {};
 
-TEST_P(TestTek4114Replay, replaysClippedVectorsAndNativeGraphtextInTheSameOrder)
+TEST_P(TestTek4110StorageReplay, replaysClippedVectorsAndNativeGraphtextInTheSameOrder)
 {
     const std::size_t directStart = readOutput().bytes.size();
     ASSERT_NO_FATAL_FAILURE(beginRecording());
@@ -1699,7 +1723,9 @@ TEST_P(TestTek4114Replay, replaysClippedVectorsAndNativeGraphtextInTheSameOrder)
     ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     Gtxfp font{1, GP_STRING};
     ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
-    ASSERT_EQ(GERROR_NONE, gsetcharheight(60.0f / 3127));
+    Gdspsize size{};
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GetParam(), &size));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(60.0f / (size.raster.y - 1)));
     Gpoint up{-1, 1};
     ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
     Gpoint label{0.5f, 0.625f};
@@ -1716,7 +1742,8 @@ TEST_P(TestTek4114Replay, replaysClippedVectorsAndNativeGraphtextInTheSameOrder)
     EXPECT_EQ(direct, (terminal_test::TerminalBytes{readOutput().bytes.substr(replayStart)}));
 }
 
-INSTANTIATE_TEST_SUITE_P(Tek4114, TestTek4114Replay, testing::Values(GWSTYPE_TEK4114));
+INSTANTIATE_TEST_SUITE_P(StorageModels, TestTek4110StorageReplay,
+    testing::Values(GWSTYPE_TEK4114, GWSTYPE_TEK4116));
 
 TEST_P(TestTek4113Drawing, replaysRasterCellsOnTheHostWhenASegmentContainsPixelOperations)
 {
