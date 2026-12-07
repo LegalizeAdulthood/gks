@@ -175,7 +175,12 @@ public:
         {
             sent = effectivePalette();
             dirty.fill(false);
+            if (releasingRamp)
+            {
+                ramp.reset();
+            }
         }
+        releasingRamp = false;
     }
 
     void open(std::string &output) override
@@ -227,6 +232,7 @@ public:
         suspendCursor(output);
         output.push_back('~');
         shadow.clear();
+        releasingRamp = ramp.has_value();
     }
     void polyline(const std::vector<Gpoint> &points, Gint lineType,
         Gint color, std::string &output, [[maybe_unused]] Gfloat widthScale) override
@@ -1415,7 +1421,7 @@ private:
     std::array<Rgb, 256> effectivePalette() const
     {
         std::array<Rgb, 256> colors = desired;
-        if (ramp)
+        if (ramp && !releasingRamp)
         {
             std::copy(ramp->colors.begin(), ramp->colors.end(), colors.begin() + ramp->firstIndex);
         }
@@ -1455,6 +1461,7 @@ private:
     const gks::aed::Profile profile;
     std::optional<Gaedantialias> antialiasing;
     std::optional<AntialiasRamp> ramp;
+    bool releasingRamp = false;
     gks::TerminalAttribute<std::array<Gint, 2>> rampSelection;
     gks::TerminalAttribute<bool> antialiasMode;
     mutable gks::TerminalRasterShadow shadow;

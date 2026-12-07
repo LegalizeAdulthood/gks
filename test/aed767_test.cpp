@@ -262,6 +262,29 @@ TEST_F(TestAed767Gks, antialiasesASolidPolylineOverTheReservedBackground)
     EXPECT_NE(std::string::npos, stream->output.find(std::string("\x82\x01", 2)));
 }
 
+TEST_F(TestAed767Gks, releasesAUsedAntialiasRampWhenClearingThePicture)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    const Gaedantialias options{7, 0, 128};
+    Gescin input{};
+    input.workstation = {wsId, &options, sizeof(options)};
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_AED_SET_ANTIALIASING, &input, 0, nullptr, nullptr));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(7));
+    Gpoint points[]{{0.1f, 0.1f}, {0.2f, 0.15f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    const Gaedantialias disabled{};
+    input.workstation.data = &disabled;
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_AED_SET_ANTIALIASING, &input, 0, nullptr, nullptr));
+    Gcobundl red{1, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 128, &red));
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("K\x80\x10\xff\0\0", 6)));
+}
+
 TEST_F(TestAed767Gks, inquiresRealizedRgbFromTheTerminal)
 {
     stream->replies = {std::string("\xff", 1), std::string("\x80\0K", 3)};
