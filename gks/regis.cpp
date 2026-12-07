@@ -642,7 +642,8 @@ private:
             unsigned int mask = 0;
             for (Gint bit = 0; bit < 6; ++bit)
             {
-                if (pixels[(band + bit) * profile.width + x] == color)
+                if (band + bit < profile.height
+                    && pixels[(band + bit) * profile.width + x] == color)
                 {
                     mask |= 1u << bit;
                 }
@@ -679,7 +680,7 @@ private:
                 image.right = std::max(image.right, cell.right);
                 image.bottom = std::max(image.bottom, cell.bottom);
             });
-        if (cells.empty() || !indexed || image.top % 6 || image.bottom % 6)
+        if (cells.empty() || !indexed)
         {
             return false;
         }
@@ -700,7 +701,7 @@ private:
         // earlier graphics intact while addressing from the display origin.
         output.append("\x1bP1;1q");
         output.append(static_cast<std::size_t>(image.top / 6), '-');
-        for (Gint band = image.top; band < image.bottom; band += 6)
+        for (Gint band = image.top - image.top % 6; band < image.bottom; band += 6)
         {
             bool previousPlane = false;
             for (Gint color = 0; color < profile.sixelColors; ++color)

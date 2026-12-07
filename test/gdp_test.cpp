@@ -906,6 +906,64 @@ TEST_P(TestVT240SixelPalette, selectsFourIndicesWithoutRewritingTheirPalette)
 INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240SixelPalette,
     testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
 
+class TestVT240ClippedSixel : public TestVT240Sixel
+{
+protected:
+    static Grect imageArea() { return {fromScan(4, 6), fromScan(12, 18)}; }
+
+    static void setClip()
+    {
+        const Gpoint upper = fromScan(6, 8);
+        const Gpoint lower = fromScan(10, 14);
+        Glimit clip{upper.x, lower.x, lower.y, upper.y};
+        ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clip));
+        ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clip));
+        ASSERT_EQ(GERROR_NONE, gselntran(1));
+    }
+
+    static void sendImage(Gint color)
+    {
+        Grect area = imageArea();
+        Gidim dimensions{1, 1};
+        ASSERT_EQ(GERROR_NONE, gcellarray(&area, &dimensions, &color));
+    }
+};
+
+TEST_P(TestVT240ClippedSixel, clipsSixelMasksAcrossPartialBands)
+{
+    ASSERT_NO_FATAL_FAILURE(setClip());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(sendImage(2));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bP1;1q-#2!6?!4{-#2!6?!4B\x1b\\"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestVT240ClippedSixel, remembersOnlyThePixelsWrittenAfterRetainedReplay)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(10));
+    ASSERT_NO_FATAL_FAILURE(sendImage(1));
+    ASSERT_NO_FATAL_FAILURE(setClip());
+    ASSERT_NO_FATAL_FAILURE(sendImage(2));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gselntran(0));
+    const Gpoint inside = fromScan(8, 10);
+    const Gpoint outside = fromScan(5, 9);
+    Gint interior = -1;
+    Gint surrounding = -1;
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &inside, &interior));
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &outside, &surrounding));
+
+    EXPECT_EQ(2, interior);
+    EXPECT_EQ(1, surrounding);
+}
+
+INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240ClippedSixel,
+    testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+
 class TestVT240PolygonLimit : public TestRegisGdp
 {
 protected:
