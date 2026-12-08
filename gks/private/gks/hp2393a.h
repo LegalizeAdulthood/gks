@@ -11,6 +11,8 @@ namespace gks
 {
 class TerminalByteSink;
 
+GError setHp239xLinePattern(Workstation &display, const Ghp239xlinepattern &pattern, bool &changed);
+
 inline constexpr Gint hp2393aWidth = 512;
 inline constexpr Gint hp2393aHeight = 390;
 

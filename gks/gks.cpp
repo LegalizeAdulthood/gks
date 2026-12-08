@@ -489,6 +489,11 @@ static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
     return type;
 }
 
+bool keepsPolylineBeforeClipping(Gwstype type)
+{
+    return type == GWSTYPE_WMF || type == GWSTYPE_HP2393A || type == GWSTYPE_HP2397A;
+}
+
 void describeFill(WorkstationType &type, const gks::FillFacilities &fill)
 {
     type.description.numAvailFillAreaIntStyles = fill.interiors;
@@ -2505,6 +2510,32 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     if (function == GESC_AED_SET_ANTIALIASING)
     {
         return setWorkstationEscape(inData, escOutSize, gks::setAedAntialiasing);
+    }
+    if (function == GESC_HP239X_SET_LINE_PATTERN)
+    {
+        const Ghp239xlinepattern *pattern = escapePayload<Ghp239xlinepattern>(inData);
+        if (!pattern)
+        {
+            return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+        }
+        GWSState *state = nullptr;
+        const GError lookup = findEscapeWorkstation(inData->workstation.wsId, state);
+        if (lookup != GERROR_NONE)
+        {
+            return reportError(lookup, GFN_ESCAPE, g_errFile);
+        }
+        bool changed = false;
+        const GError error = gks::setHp239xLinePattern(*state->backend, *pattern, changed);
+        if (error != GERROR_NONE)
+        {
+            return reportError(error, GFN_ESCAPE, g_errFile);
+        }
+        state->redrawNeeded = state->redrawNeeded || changed;
+        if (escOutSize)
+        {
+            *escOutSize = 0;
+        }
+        return GERROR_NONE;
     }
     if (function == GESC_HP135X_SET_PRESENTATION)
     {
@@ -6913,7 +6944,7 @@ void drawTransformed(gks::Workstation &backend, Gwstype type, RetainedPolyline &
         return;
     }
     transformSegmentPoints(line.points, matrix);
-    if (line.clip && type != GWSTYPE_WMF)
+    if (line.clip && !keepsPolylineBeforeClipping(type))
     {
         gks::forEachClippedPolyline(line.points, *line.clip, [&](const std::vector<Gpoint> &path) {
             backend.polyline(path, transform, line.lineType, line.colorIndex,
@@ -9980,18 +10011,17 @@ Gint gpolyline(Gint numPoints, Gpoint *points)
     }
 
     const Gint *active = g_gksState.activeWs;
-    const bool hasWmf = std::any_of(active, active + g_gksState.numActiveWs,
-        [](Gint id) { return findWorkstation(id)->type == GWSTYPE_WMF; });
-    if (hasWmf)
+    const bool needsOriginalPath = std::any_of(active, active + g_gksState.numActiveWs,
+        [](Gint id) { return keepsPolylineBeforeClipping(findWorkstation(id)->type); });
+    if (needsOriginalPath)
     {
-        // WMF measures dash phase on the full path before applying its clip.
         dispatchPolyline(normalized, transform.v,
-            [](const GWSState &state) { return state.type == GWSTYPE_WMF; });
+            [](const GWSState &state) { return keepsPolylineBeforeClipping(state.type); });
     }
     gks::forEachClippedPolyline(normalized, transform.v, [&](const std::vector<Gpoint> &path)
     {
         dispatchPolyline(path, transform.v,
-            [](const GWSState &state) { return state.type != GWSTYPE_WMF; });
+            [](const GWSState &state) { return !keepsPolylineBeforeClipping(state.type); });
     });
     return presentImmediateOutput(GFN_POLYLINE);
 }

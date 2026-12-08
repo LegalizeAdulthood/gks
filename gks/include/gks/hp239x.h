@@ -9,4 +9,14 @@
 #define GLN_HP239X_PRESET_6 (-2396)
 #define GLN_HP239X_PRESET_7 (-2397)
 
+// Associate a supported GKS line type with a terminal dot mask. The most
+// significant bit comes first. Repeat each bit from 1 through 255 times.
+#define GESC_HP239X_SET_LINE_PATTERN (-23)
+typedef struct Ghp239xlinepattern
+{
+    Gint lineType;
+    Gint mask;
+    Gint repeat;
+} Ghp239xlinepattern;
+
 #endif

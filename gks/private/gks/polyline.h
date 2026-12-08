@@ -19,6 +19,10 @@ std::initializer_list<Gint> lineDashPattern(Gint lineType);
 void forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType,
     const PolylineVisitor &visit, Gfloat dashScale = 1, double dashOffset = 0);
 
+// Split runs using alternating drawn and skipped lengths, starting with drawn.
+void forEachDashedPolyline(const std::vector<Gpoint> &points, const Gint *pattern,
+    std::size_t count, const PolylineVisitor &visit, Gfloat dashScale, double dashOffset);
+
 std::vector<Gpoint> clipFillContour(const std::vector<Gpoint> &points, const Glimit &clip);
 
 Gfloat workstationScale(const Gtran &transform);

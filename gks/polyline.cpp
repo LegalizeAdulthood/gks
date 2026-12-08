@@ -170,7 +170,13 @@ void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType
     const PolylineVisitor &visit, Gfloat dashScale, double dashOffset)
 {
     const std::initializer_list<Gint> pattern = lineDashPattern(lineType);
-    if (pattern.size() == 0)
+    forEachDashedPolyline(points, pattern.begin(), pattern.size(), visit, dashScale, dashOffset);
+}
+
+void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, const Gint *pattern,
+    std::size_t count, const PolylineVisitor &visit, Gfloat dashScale, double dashOffset)
+{
+    if (count == 0)
     {
         visit(points);
         return;
@@ -182,20 +188,20 @@ void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType
     }
     std::vector<Gpoint> run;
     std::size_t phase = 0;
-    double remaining = static_cast<double>(pattern.begin()[phase]) * dashScale;
+    double remaining = static_cast<double>(pattern[phase]) * dashScale;
     if (dashOffset > 0)
     {
         double cycle = 0;
-        for (Gint dash : pattern)
+        for (std::size_t index = 0; index < count; ++index)
         {
-            cycle += static_cast<double>(dash) * dashScale;
+            cycle += static_cast<double>(pattern[index]) * dashScale;
         }
         double skip = std::fmod(dashOffset, cycle);
         while (skip >= remaining)
         {
             skip -= remaining;
-            phase = (phase + 1) % pattern.size();
-            remaining = static_cast<double>(pattern.begin()[phase]) * dashScale;
+            phase = (phase + 1) % count;
+            remaining = static_cast<double>(pattern[phase]) * dashScale;
         }
         remaining -= skip;
     }
@@ -234,8 +240,8 @@ void gks::forEachDashedPolyline(const std::vector<Gpoint> &points, Gint lineType
                     visit(run);
                     run.clear();
                 }
-                phase = (phase + 1) % pattern.size();
-                remaining = static_cast<double>(pattern.begin()[phase]) * dashScale;
+                phase = (phase + 1) % count;
+                remaining = static_cast<double>(pattern[phase]) * dashScale;
             }
         }
     }

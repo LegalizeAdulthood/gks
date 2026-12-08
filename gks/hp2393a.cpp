@@ -5,9 +5,12 @@
 #include <gks/hp_graphics.h>
 #include <gks/polyline.h>
 #include <gks/raster_pattern.h>
+#include <gks/terminal_control.h>
+#include <gks/terminal_stroke.h>
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <set>
 #include <utility>
 
@@ -132,7 +135,7 @@ std::array<unsigned, 8> binaryPatternRows(const std::array<Gint, 64> &tile,
     return rows;
 }
 
-class Hp239xProtocol : public gks::hp::CursorProtocol
+class Hp239xProtocol : public gks::hp::CursorProtocol, public gks::TerminalNativePolyline
 {
 public:
     Hp239xProtocol(Gipoint dimensions, gks::hp2393a::StatusFormat statusFormat,
@@ -257,6 +260,7 @@ public:
         rubberBand.outputCompleted(written);
         drawingMode.outputCompleted(written);
         linePattern.outputCompleted(written);
+        programmedMask.outputCompleted(written);
         labelSize.outputCompleted(written);
         labelOrientation.outputCompleted(written);
         labelDefaults.outputCompleted(written);
@@ -270,6 +274,38 @@ public:
         invalidateGraphics(output);
         selectVector(colorIndex, nativeLinePattern(lineType), output);
         gks::hp::appendVector(devicePoints, output);
+    }
+
+    GError setLinePattern(const Ghp239xlinepattern &pattern, bool &changed)
+    {
+        if ((pattern.lineType < GLN_SOLID || pattern.lineType > GLN_DASHDOT)
+            && nativeLinePattern(pattern.lineType) == 1)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        if (pattern.mask < 0 || pattern.mask > 255 || pattern.repeat < 1 || pattern.repeat > 255)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        const std::pair<Gint, Gint> definition{pattern.mask, pattern.repeat};
+        const auto old = lineDefinitions.find(pattern.lineType);
+        changed = old == lineDefinitions.end() || old->second != definition;
+        lineDefinitions.insert_or_assign(pattern.lineType, definition);
+        return GERROR_NONE;
+    }
+
+    bool tryNativePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, const Glimit *clip, std::string &output) override
+    {
+        return drawDefinedLine(points, transform, lineType, color, 1, clip, output);
+    }
+
+    bool usesSoftwareLineWidths() const override { return true; }
+
+    bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
+    {
+        return drawDefinedLine(points, transform, lineType, color, width, clip, output);
     }
 
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,
@@ -513,6 +549,121 @@ protected:
         gks::hp::appendModeCommand(parameters, output);
     }
 
+    void drawNativeDefinedLine(const std::vector<Gpoint> &points, Gint color,
+        std::pair<Gint, Gint> definition, std::string &output)
+    {
+        invalidateGraphics(output);
+        if (programmedMask.select(definition))
+        {
+            output.append("\x1b*m").append(std::to_string(definition.first)).push_back(' ');
+            output.append(std::to_string(definition.second)).push_back('C');
+        }
+        selectVector(color, 2, output);
+        gks::hp::appendVector(points, output);
+    }
+
+    bool drawDefinedLine(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output)
+    {
+        const auto definition = lineDefinitions.find(lineType);
+        if (definition == lineDefinitions.end())
+        {
+            return false;
+        }
+        const auto [mask, repeat] = definition->second;
+        const Gfloat scale = gks::workstationScale(transform);
+        if (mask == 0 || points.size() < 2 || !(scale > 0))
+        {
+            return true;
+        }
+        Glimit window = transform.w;
+        if (clip)
+        {
+            window = {std::max(window.xmin, clip->xmin), std::min(window.xmax, clip->xmax),
+                std::max(window.ymin, clip->ymin), std::min(window.ymax, clip->ymax)};
+        }
+        const Gpoint lower = gks::mapWorkstationPoint({window.xmin, window.ymin}, transform, scale);
+        const Gpoint upper = gks::mapWorkstationPoint({window.xmax, window.ymax}, transform, scale);
+        const Glimit bounds{std::max(0.0f, lower.x), std::min(dimensions.x - 1.0f, upper.x),
+            std::max(0.0f, lower.y), std::min(dimensions.y - 1.0f, upper.y)};
+        std::vector<Gpoint> device;
+        device.reserve(points.size());
+        for (const Gpoint &point : points)
+        {
+            device.push_back(gks::mapWorkstationPoint(point, transform, scale));
+        }
+        if (width < 1.5f && device.size() == 2 && eligibleDefinedLine(device, bounds))
+        {
+            drawNativeDefinedLine(device, color, definition->second, output);
+            return true;
+        }
+        drawDefinedLineFallback(device, color, width, bounds, mask, repeat, output);
+        return true;
+    }
+
+    static bool eligibleDefinedLine(const std::vector<Gpoint> &line, const Glimit &bounds)
+    {
+        return (line[0].x == line[1].x || line[0].y == line[1].y)
+            && std::all_of(line.begin(), line.end(), [&](const Gpoint &point)
+            {
+                return point.x == std::round(point.x) && point.y == std::round(point.y)
+                    && point.x >= bounds.xmin && point.x <= bounds.xmax
+                    && point.y >= bounds.ymin && point.y <= bounds.ymax;
+            });
+    }
+
+    void drawDefinedLineFallback(const std::vector<Gpoint> &device, Gint color, Gfloat width,
+        const Glimit &bounds, Gint mask, Gint repeat, std::string &output)
+    {
+        std::vector<Gint> lengths{0};
+        for (Gint bit = 7; bit >= 0; --bit)
+        {
+            const bool on = (mask & (1 << bit)) != 0;
+            if (on != (lengths.size() % 2 != 0))
+            {
+                lengths.push_back(0);
+            }
+            lengths.back() += repeat;
+        }
+        if (lengths.size() % 2 != 0)
+        {
+            lengths.push_back(0);
+        }
+        double phase = 0;
+        const auto distance = [](const Gpoint &one, const Gpoint &other) {
+            return std::hypot(static_cast<double>(one.x) - other.x,
+                static_cast<double>(one.y) - other.y);
+        };
+        for (std::size_t index = 1; index < device.size(); ++index)
+        {
+            const Gpoint &start = device[index - 1];
+            const Gpoint &stop = device[index];
+            gks::forEachClippedPolyline({start, stop}, bounds, [&](const std::vector<Gpoint> &span)
+            {
+                gks::forEachDashedPolyline(span, lengths.data(), lengths.size(),
+                    [&](const std::vector<Gpoint> &run)
+                    {
+                        invalidateGraphics(output);
+                        selectVector(color, 1, output);
+                        if (width < 1.5f)
+                        {
+                            gks::hp::appendVector(run, output);
+                            return;
+                        }
+                        for (std::size_t i = 1; i < run.size(); ++i)
+                        {
+                            gks::strokeTerminalSegment(run[i - 1], run[i], std::round(width) / 2,
+                                bounds, dimensions, [&](const gks::CellPixelRect &cell)
+                                {
+                                    appendCell(cell, color, output);
+                                });
+                        }
+                    }, 1, phase + distance(start, span.front()));
+            });
+            phase += distance(start, stop);
+        }
+    }
+
     static Gint nativeLinePattern(Gint lineType)
     {
         switch (lineType)
@@ -636,6 +787,8 @@ protected:
     mutable gks::TerminalRasterShadow raster;
     mutable gks::TerminalAttribute<char> drawingMode;
     mutable gks::TerminalAttribute<Gint> linePattern;
+    std::map<Gint, std::pair<Gint, Gint>> lineDefinitions;
+    gks::TerminalAttribute<std::pair<Gint, Gint>> programmedMask;
     mutable gks::TerminalAttribute<int> labelSize;
     mutable gks::TerminalAttribute<int> labelOrientation;
     mutable gks::TerminalAttribute<bool> labelDefaults;
@@ -853,6 +1006,13 @@ private:
     std::array<Gcobundl, gks::hp2397aColors.size()> desiredPalette = gks::hp2397aColors;
     std::array<gks::TerminalAttribute<ColorLevels>, gks::hp2397aColors.size()> palette;
 };
+}
+
+GError gks::setHp239xLinePattern(Workstation &display, const Ghp239xlinepattern &pattern,
+    bool &changed)
+{
+    Hp239xProtocol *target = dynamic_cast<Hp239xProtocol *>(characterTerminalProtocol(display));
+    return target ? target->setLinePattern(pattern, changed) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 std::optional<gks::hp::DitherDensities> gks::hp::realizeDither(const std::array<Gint, 16> &tile)
