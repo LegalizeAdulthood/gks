@@ -812,6 +812,11 @@ public:
         }
     }
 
+    bool supportsDevicePixelReadback(Gpixelformat format) const override
+    {
+        return format == GPIXEL_INDEX;
+    }
+
     bool supportsPixelReadback() const override { return true; }
 
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *indices, std::size_t stride) const override

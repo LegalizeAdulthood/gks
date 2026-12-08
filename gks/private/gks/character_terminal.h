@@ -134,6 +134,16 @@ public:
     {
         return GERROR_INVALID_CONNID;
     }
+    virtual bool supportsDevicePixelReadback([[maybe_unused]] Gpixelformat format) const
+    {
+        return false;
+    }
+    virtual bool readDevicePixelsFromStream(TerminalByteSink &sink, const Gpixelread &request,
+        Gint *pixels, [[maybe_unused]] std::string &queuedInput) const
+    {
+        return readPixelsFromStream(sink, request.upperLeft, request.dimensions,
+            pixels, request.dimensions.x);
+    }
     virtual bool supportsPixelReadback() const { return false; }
     virtual bool canReadPixelsFromStream(bool inputActive, [[maybe_unused]] bool outputPending) const
     {

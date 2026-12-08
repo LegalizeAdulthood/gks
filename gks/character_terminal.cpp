@@ -728,6 +728,20 @@ public:
         return protocol->readColors(*sink, first, count, colors);
     }
 
+    bool supportsDevicePixelReadback(Gpixelformat format) const override
+    {
+        return sink->supportsRead() && protocol->supportsDevicePixelReadback(format)
+            && protocol->canReadPixelsFromStream(inputActive, false);
+    }
+
+    bool readDevicePixels(const Gpixelread &request, Gint *pixels) override
+    {
+        std::string unusedInput;
+        return !needsRecovery && supportsDevicePixelReadback(request.format)
+            && protocol->canReadPixelsFromStream(inputActive, !pending.empty())
+            && protocol->readDevicePixelsFromStream(*sink, request, pixels, unusedInput);
+    }
+
     bool supportsPixelReadback() const override
     {
         return protocol->supportsPixelReadback();

@@ -885,6 +885,11 @@ public:
         return ColorRead::Complete;
     }
 
+    bool supportsDevicePixelReadback(Gpixelformat format) const override
+    {
+        return format == GPIXEL_INDEX;
+    }
+
     bool supportsPixelReadback() const override { return true; }
     bool canReadPixelsFromStream(bool inputActive, bool outputPending) const override
     {

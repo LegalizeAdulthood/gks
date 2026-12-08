@@ -13,8 +13,9 @@ public:
     std::deque<std::string> reads;
     std::string output;
     bool failNextWrite = false;
+    bool duplex = true;
 
-    bool supportsRead() const override { return true; }
+    bool supportsRead() const override { return duplex; }
 
     gks::TerminalWriteResult writeSome(std::string_view bytes) override
     {

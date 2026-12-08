@@ -1,4 +1,7 @@
+#include <gks/aed512.h>
 #include <gks/character_terminal.h>
+#include <gks/tek4115.h>
+#include <gks/whizzard.h>
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
 #include <gks/tek4205.h>
@@ -18,6 +21,107 @@
 
 namespace
 {
+struct TerminalPixelReadCase
+{
+    Gwstype type;
+    std::unique_ptr<gks::Workstation> (*open)(std::unique_ptr<gks::TerminalByteSink> sink);
+    Gpixelread request;
+    std::string_view reply;
+    std::vector<Gint> pixels;
+};
+
+void PrintTo(const TerminalPixelReadCase &scenario, std::ostream *out)
+{
+    *out << "workstation " << scenario.type;
+}
+
+class TestTerminalPixelRead : public TestGKSOpen,
+    public testing::WithParamInterface<TerminalPixelReadCase>
+{
+protected:
+    static constexpr Gint wsId = 19;
+    RequestByteStream *terminal = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *connection)
+        {
+            std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+            terminal = sink.get();
+            return GetParam().open(std::move(sink));
+        });
+        const Gint status = gopenws(wsId, nullptr, GetParam().type);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        terminal->output.clear();
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    Gint read(Gint *pixels, Gint bytes)
+    {
+        const Gpixelread &request = GetParam().request;
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        Gescout output{};
+        output.extension = pixels;
+        return gescape(GESC_DISPLAY_READ_PIXELS, &input, bytes, &output, nullptr);
+    }
+};
+
+TEST_P(TestTerminalPixelRead, returnsIndicesFromTheDevice)
+{
+    const TerminalPixelReadCase &scenario = GetParam();
+    terminal->reads.emplace_back(scenario.reply);
+    std::vector<Gint> pixels(scenario.pixels.size(), -1);
+
+    const Gint status = read(pixels.data(), static_cast<Gint>(pixels.size() * sizeof(Gint)));
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(scenario.pixels, pixels);
+    EXPECT_TRUE(terminal->reads.empty());
+}
+
+TEST_P(TestTerminalPixelRead, reportsUnavailableForWriteOnlyConnections)
+{
+    terminal->duplex = false;
+    Gint pixel = -1;
+
+    const Gint status = read(&pixel, sizeof(pixel));
+
+    EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, status);
+    EXPECT_TRUE(terminal->output.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(NativeTerminals, TestTerminalPixelRead, testing::Values(
+    TerminalPixelReadCase{GWSTYPE_AED512,
+        [](std::unique_ptr<gks::TerminalByteSink> sink) { return gks::openAed512WithSink(std::move(sink)); },
+        {{511, 482}, {1, 1}, GPIXEL_INDEX}, "\xff", {255}},
+    TerminalPixelReadCase{GWSTYPE_WHIZZARD1645,
+        [](std::unique_ptr<gks::TerminalByteSink> sink) { return gks::openWhizzardWithSink(std::move(sink)); },
+        {{1, 2}, {2, 2}, GPIXEL_INDEX}, "BI\r", {0, 1, 1, 0}},
+    TerminalPixelReadCase{GWSTYPE_TEK4115_OPTION23,
+        [](std::unique_ptr<gks::TerminalByteSink> sink) {
+            return gks::openTek4115WithSink(std::move(sink), GWSTYPE_TEK4115_OPTION23, false);
+        }, {{10, 21}, {2, 2}, GPIXEL_INDEX}, "\x1bRL1l9\x1bRL2P2P0\x1e", {201, 201, 2, 0}}),
+    [](const testing::TestParamInfo<TerminalPixelReadCase> &info)
+    {
+        switch (info.param.type)
+        {
+        case GWSTYPE_AED512: return "Aed512";
+        case GWSTYPE_WHIZZARD1645: return "Whizzard";
+        default: return "Tek4115";
+        }
+    });
+
 TEST(Tek4110Encoding, writesTheSameFullAddressAsTheOriginalTekProtocol)
 {
     std::string output;

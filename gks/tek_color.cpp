@@ -717,6 +717,11 @@ public:
     {
     }
 
+    bool supportsDevicePixelReadback(Gpixelformat format) const override
+    {
+        return profile.nativeRasterCells && format == GPIXEL_INDEX;
+    }
+
     bool supportsPixelReadback() const override { return !profile.storageDisplay; }
 
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
@@ -730,8 +735,21 @@ public:
         return profile.nativeRasterCells && !preserving && !inputActive && !outputPending;
     }
 
+    bool readDevicePixelsFromStream(gks::TerminalByteSink &sink, const Gpixelread &request,
+        Gint *pixels, [[maybe_unused]] std::string &queuedInput) const override
+    {
+        return readNativePixels(sink, request.upperLeft, request.dimensions,
+            pixels, request.dimensions.x);
+    }
+
     bool readPixelsFromStream(gks::TerminalByteSink &sink, Gipoint upperLeft,
         Gipoint dimensions, Gint *colors, std::size_t stride) const override
+    {
+        return readNativePixels(sink, upperLeft, dimensions, colors, stride, true);
+    }
+
+    bool readNativePixels(gks::TerminalByteSink &sink, Gipoint upperLeft,
+        Gipoint dimensions, Gint *colors, std::size_t stride, bool preferShadow = false) const
     {
         if (!colors || upperLeft.x < 0 || upperLeft.y < 0 || upperLeft.y >= profile.height
             || dimensions.x <= 0 || dimensions.y <= 0
@@ -740,7 +758,7 @@ public:
         {
             return false;
         }
-        if (raster.read(upperLeft, dimensions, colors, stride))
+        if (preferShadow && raster.read(upperLeft, dimensions, colors, stride))
         {
             return true;
         }
