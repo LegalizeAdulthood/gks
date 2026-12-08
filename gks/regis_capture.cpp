@@ -19,6 +19,10 @@ public:
     {
         while (const std::optional<char> byte = next())
         {
+            if (*byte == '\x90')
+            {
+                return readFrame();
+            }
             if (*byte == '\x1b' && next() == 'P')
             {
                 return readFrame();
@@ -75,7 +79,7 @@ private:
         std::string payload;
         while (const std::optional<char> byte = next())
         {
-            if (*byte == '\x1b' && next() == '\\')
+            if (*byte == '\x9c' || (*byte == '\x1b' && next() == '\\'))
             {
                 return payload;
             }
@@ -150,6 +154,12 @@ public:
             Gint repeat = 1;
             switch (code)
             {
+            case '"':
+                if (!rasterAttributes(text))
+                {
+                    return false;
+                }
+                continue;
             case '#':
                 if (!selectColor(text))
                 {
@@ -188,6 +198,8 @@ public:
         return !bandWidth || finishBand();
     }
 
+    bool hasRasterAttributes() const { return attributes; }
+
     std::vector<Gint> takePixels()
     {
         const Gint margin = encodedWidth - size.x;
@@ -201,6 +213,16 @@ public:
     }
 
 private:
+    bool rasterAttributes(std::string_view &text)
+    {
+        Gint aspect = 0;
+        std::array<Gint, 3> parameters{};
+        attributes = takeNumber(text, aspect) && takeParameters(text, parameters)
+            && aspect == parameters[0] && aspect > 0
+            && validWidth(parameters[1]) && parameters[2] == size.y;
+        return attributes;
+    }
+
     bool selectColor(std::string_view &text)
     {
         if (!takeNumber(text, color) || color >= static_cast<Gint>(palette.size()))
@@ -272,6 +294,7 @@ private:
     Gint left = 0;
     Gint bandWidth = 0;
     Gint encodedWidth = 0;
+    bool attributes = false;
 };
 }
 
@@ -292,7 +315,8 @@ std::optional<std::vector<Gint>> gks::readRegisHardcopy(TerminalByteSink &sink,
         }
     } while (encoding == RegisHardcopyEncoding::Decwriter && !raster.complete());
 
-    if (!raster.complete())
+    if (!raster.complete() || (encoding == RegisHardcopyEncoding::SixelLevel2
+            && !raster.hasRasterAttributes()))
     {
         return std::nullopt;
     }

@@ -337,7 +337,6 @@ constexpr RegisProfile vt241 = [] {
 constexpr RegisProfile vt330 = [] {
     RegisProfile profile = vt240;
     profile.arcFills = true;
-    profile.hardcopy = Hardcopy::None;
     profile.polygonVertexLimit = 0;
     profile.sixelColors = 0;
     profile.graphicsTextCells = false;
@@ -354,6 +353,7 @@ constexpr RegisProfile vt340 = [] {
     profile.colorDefaults = gks::vt340Colors.data();
     profile.realizeColor = gks::realizeVT340Color;
     profile.mapSize = gks::vt340Colors.size();
+    profile.hardcopy = Hardcopy::Color;
     return profile;
 }();
 
@@ -826,10 +826,15 @@ public:
     {
         const bool decwriter = profile.hardcopy == Hardcopy::Decwriter;
         const bool color = profile.hardcopy == Hardcopy::Color;
+        const bool vt300 = profile.scanLinePitch == 1;
         std::string command = "\x1b[?2i";
         if (!decwriter)
         {
             command += color ? "\x1b[?44h\x1b[?45h\x1b[?46h" : "\x1b[?44l\x1b[?46l";
+            if (vt300)
+            {
+                command += "\x1b[?47l";
+            }
         }
         command.append(profile.frame);
         command += "S(H";
@@ -842,12 +847,12 @@ public:
         command.append(leaveRegis);
 
         const gks::RegisHardcopyEncoding encoding = decwriter ? gks::RegisHardcopyEncoding::Decwriter
-            : gks::RegisHardcopyEncoding::Sixel;
+            : vt300 ? gks::RegisHardcopyEncoding::SixelLevel2 : gks::RegisHardcopyEncoding::Sixel;
         // Return hardcopy controls to the standard settings for this profile.
         std::string restore;
         if (color)
         {
-            restore += "\x1b[?44l\x1b[?45l\x1b[?46l";
+            restore += vt300 ? "\x1b[?44l\x1b[?46l" : "\x1b[?44l\x1b[?45l\x1b[?46l";
         }
         restore += "\x1b[?0i";
 
