@@ -1576,6 +1576,49 @@ TEST_P(TestHp239xGks, appliesTheFirmwareHatchWithTheSelectedPen)
     EXPECT_NE(std::string::npos, stream->output.find("3G\x1b*m10,10 90,90E"));
 }
 
+TEST_P(TestHp239xGks, selectsAllTwelveNativeLabelOrigins)
+{
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.07f));
+    Gpoint anchor{0.5f, 0.5f};
+    const Gtxhor columns[]{GAH_LEFT, GAH_CENTER, GAH_RIGHT};
+    const Gtxver rows[]{GAV_BOTTOM, GAV_HALF, GAV_TOP, GAV_BASE};
+    const Gint origins[][4]{{1, 2, 3, 0}, {4, 5, 6, 10}, {7, 8, 9, 11}};
+
+    for (std::size_t column = 0; column < 3; ++column)
+    {
+        for (std::size_t row = 0; row < 4; ++row)
+        {
+            SCOPED_TRACE(origins[column][row]);
+            Gtxalign alignment{columns[column], rows[row]};
+            ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+            stream->output.clear();
+            ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+            const std::string command = std::to_string(origins[column][row]) + "Q\x1b*pfa50,50Z\x1b*lAB\r";
+            EXPECT_NE(std::string::npos, stream->output.find(command));
+        }
+    }
+}
+
+TEST_P(TestHp239xGks, reportsTheNativeBaselineAndConcatenation)
+{
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.07f));
+    Gtxalign alignment{GAH_CENTER, GAV_BASE};
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    Gpoint anchor{0.5f, 0.5f};
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(0.43f, extent.corner_1.x);
+    EXPECT_FLOAT_EQ(0.48f, extent.corner_1.y);
+    EXPECT_FLOAT_EQ(0.50f, extent.concat.x);
+    EXPECT_FLOAT_EQ(0.50f, extent.concat.y);
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xGks,
     testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
 
@@ -1764,7 +1807,7 @@ TEST_F(TestHp2393aRequest, sendsOnePositionQueryPerPendingSample)
 
 namespace
 {
-TEST_F(TestHp2393aText, usesStrokesPastTheTerminalLabelLimit)
+TEST_F(TestHp2393aText, usesStrokesPastTheCenteredLabelBuffer)
 {
     std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
     stream = sink.get();
@@ -1774,7 +1817,8 @@ TEST_F(TestHp2393aText, usesStrokesPastTheTerminalLabelLimit)
     ASSERT_TRUE(workstation);
     const Gtran wide{{0, 1, 0, 0.5f}, {0, 639, 0, 399}};
     label.string.assign(74, 'A');
-    label.anchor = {0.01f, 0.25f};
+    label.alignment.hor = GAH_CENTER;
+    label.anchor = {0.5f, 0.25f};
     label.base = {7.0f / 639, 0};
     label.up = {0, 7.0f / 639};
     stream->output.clear();

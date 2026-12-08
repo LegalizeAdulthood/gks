@@ -68,10 +68,11 @@ struct NativeLabel
     Gpoint origin;
     int size;
     int orientation;
+    int justification;
 };
 
 std::optional<NativeLabel> realizeLabel(const Text &text, const Gtran &transform,
-    Gextent &extent);
+    Gextent &extent, bool useNativeJustification = false);
 
 inline void appendLabel(const Gpoint &origin, std::string_view text, std::string &output)
 {

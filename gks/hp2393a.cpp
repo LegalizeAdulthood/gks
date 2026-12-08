@@ -35,11 +35,13 @@ constexpr LabelAxes labelAxes[]{
 }
 
 std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, const Gtran &transform,
-    Gextent &extent)
+    Gextent &extent, bool useNativeJustification)
 {
+    const bool buffered = text.alignment.hor == GAH_CENTER || text.alignment.hor == GAH_RIGHT;
     if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
-        || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
-        || text.string.empty() || text.string.size() > 73
+        || (!useNativeJustification && text.alignment.ver != GAV_BOTTOM)
+        || text.expansion != 1 || text.spacing != 0 || text.string.empty()
+        || (text.string.size() > 73 && (buffered || !useNativeJustification))
         || !std::all_of(text.string.begin(), text.string.end(),
             [](char ch) { return ch >= ' ' && ch <= '~'; }))
     {
@@ -71,11 +73,35 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
 
     const Gfloat width = gks::hp::labelCellWidth * size * static_cast<Gfloat>(text.string.size());
     const Gfloat height = gks::hp::labelCellHeight * size;
-    const Gfloat along = text.alignment.hor == GAH_CENTER ? width / 2 :
-        text.alignment.hor == GAH_RIGHT ? width : 0;
+    const Gint column = text.alignment.hor == GAH_CENTER ? 1
+        : (text.alignment.hor == GAH_RIGHT ? 2 : 0);
+    const Gfloat along = column == 1 ? width / 2 : (column == 2 ? width : 0);
+    Gfloat vertical = 0;
+    Gfloat penOffset = 0;
+    Gint row = 0;
+    if (useNativeJustification)
+    {
+        switch (text.alignment.ver)
+        {
+        case GAV_BOTTOM: break;
+        case GAV_HALF: row = 1; vertical = height / 2; break;
+        case GAV_TOP: row = 2; vertical = height; break;
+        case GAV_CAP: row = 2; vertical = 9 * size; penOffset = size; break;
+        case GAV_NORMAL:
+        case GAV_BASE: row = 3; vertical = 2 * size; break;
+        }
+    }
+    constexpr Gint origins[][4]{{1, 2, 3, 0}, {4, 5, 6, 10}, {7, 8, 9, 11}};
     const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
-    const Gpoint origin{std::round(anchor.x - along * axes->right.x),
-        std::round(anchor.y - along * axes->right.y)};
+    const Gpoint pen = useNativeJustification
+        ? Gpoint{std::round(anchor.x + penOffset * axes->up.x),
+            std::round(anchor.y + penOffset * axes->up.y)}
+        : Gpoint{std::round(anchor.x - along * axes->right.x),
+            std::round(anchor.y - along * axes->right.y)};
+    const Gfloat horizontalOffset = useNativeJustification ? std::floor(along) : 0;
+    const Gfloat verticalOffset = vertical + penOffset;
+    const Gpoint origin{pen.x - horizontalOffset * axes->right.x - verticalOffset * axes->up.x,
+        pen.y - horizontalOffset * axes->right.y - verticalOffset * axes->up.y};
     const auto fromDevice = [&](Gfloat x, Gfloat y)
     {
         return Gpoint{transform.w.xmin +
@@ -94,8 +120,11 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
             return std::nullopt;
         }
     }
-    extent = {right, lower, right, upper, left};
-    return NativeLabel{origin, static_cast<int>(size), static_cast<int>(axes - labelAxes) + 1};
+    const Gfloat concatX = !useNativeJustification || column == 0 ? width
+        : (column == 1 ? horizontalOffset : 0);
+    extent = {fromDevice(concatX, vertical), lower, right, upper, left};
+    return NativeLabel{pen, static_cast<int>(size), static_cast<int>(axes - labelAxes) + 1,
+        useNativeJustification ? origins[column][row] : 1};
 }
 
 namespace
@@ -289,7 +318,8 @@ public:
         programmedMask.outputCompleted(written);
         labelSize.outputCompleted(written);
         labelOrientation.outputCompleted(written);
-        labelDefaults.outputCompleted(written);
+        labelUpright.outputCompleted(written);
+        labelJustification.outputCompleted(written);
         areaPattern.outputCompleted(written);
         patternRows.outputCompleted(written);
     }
@@ -351,7 +381,7 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(text, transform, extent);
+        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(text, transform, extent, true);
         if (!label)
         {
             return false;
@@ -370,9 +400,13 @@ public:
             {
                 parameters.append(std::to_string(label->orientation)).push_back('n');
             }
-            if (labelDefaults.select(true))
+            if (labelUpright.select(true))
             {
-                parameters.append("p1q");
+                parameters.push_back('p');
+            }
+            if (labelJustification.select(label->justification))
+            {
+                parameters.append(std::to_string(label->justification)).push_back('q');
             }
             gks::hp::appendModeCommand(parameters, *output);
             gks::hp::appendLabel(label->origin, text.string, *output);
@@ -988,7 +1022,8 @@ protected:
     gks::TerminalAttribute<std::pair<Gint, Gint>> programmedMask;
     mutable gks::TerminalAttribute<int> labelSize;
     mutable gks::TerminalAttribute<int> labelOrientation;
-    mutable gks::TerminalAttribute<bool> labelDefaults;
+    mutable gks::TerminalAttribute<bool> labelUpright;
+    mutable gks::TerminalAttribute<Gint> labelJustification;
     gks::TerminalAttribute<Gint> areaPattern;
     gks::TerminalAttribute<std::array<unsigned, 8>> patternRows;
 };
