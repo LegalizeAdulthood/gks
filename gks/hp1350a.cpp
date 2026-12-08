@@ -386,7 +386,8 @@ public:
     bool beginResidentSegment(const Gsegattr &attributes) override
     {
         const gks::ResidentSegmentIdRange range = residentSegmentIdRange();
-        if (!supportsResidentSegments() || queued.file || attributes.seg < range.first
+        if ((deviceStateLost && !replacing) || !supportsResidentSegments()
+            || queued.file || attributes.seg < range.first
             || attributes.seg > range.last || queued.residentFiles.test(attributes.seg))
         {
             return false;
@@ -423,7 +424,8 @@ public:
     bool editResidentSegment(const gks::ResidentSegmentEdit &edit) override
     {
         const gks::ResidentSegmentIdRange range = residentSegmentIdRange();
-        if (edit.id < range.first || edit.id > range.last || !queued.residentFiles.test(edit.id))
+        if ((deviceStateLost && !replacing) || edit.id < range.first || edit.id > range.last
+            || !queued.residentFiles.test(edit.id))
         {
             return false;
         }

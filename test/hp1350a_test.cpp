@@ -374,6 +374,55 @@ TEST_P(TestHp135xResidentMemory, keepsInteriorErasedWordsOutOfTheAppendRange)
     EXPECT_FALSE(finished);
 }
 
+TEST_P(TestHp135xResidentMemory, blocksResidentEditsAfterAPartialTransfer)
+{
+    ASSERT_TRUE(erase(2));
+    ASSERT_NO_FATAL_FAILURE(saveFile(3, {{8, 9}, {10, 11}}));
+    sink->limit = 8;
+    sink->fail = true;
+    ASSERT_FALSE(display->update());
+
+    const bool deleted = erase(1);
+
+    EXPECT_FALSE(deleted);
+}
+
+TEST_P(TestHp135xResidentMemory, rebuildsGeometryAndVisibilityAfterAPartialTransfer)
+{
+    ASSERT_TRUE(erase(2));
+    ASSERT_NO_FATAL_FAILURE(saveFile(3, {{8, 9}, {10, 11}}));
+    ASSERT_TRUE(display->editResidentSegment(
+        {gks::ResidentSegmentEditKind::Visibility, 3, GINVISIBLE, GUNDETECTABLE, {}}));
+    sink->limit = 8;
+    sink->fail = true;
+    ASSERT_FALSE(display->update());
+    sink->limit = std::string_view::npos;
+    sink->fail = false;
+    bytes.clear();
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_NE(std::string::npos, bytes.find("NF1,:PE0,:PA1,1;:PE1,:PA2,2;:SN:"));
+    const std::string tail = "EF2,:FL2,:NF3,:PE0,:PA8,9;:PE1,:PA10,11;:SN:BF3,:UM:";
+    ASSERT_GE(bytes.size(), tail.size());
+    EXPECT_EQ(tail, bytes.substr(bytes.size() - tail.size()));
+}
+
+TEST_P(TestHp135xResidentMemory, blocksNewFilesUntilAPartialTransferIsRecovered)
+{
+    ASSERT_TRUE(erase(2));
+    ASSERT_NO_FATAL_FAILURE(saveFile(3, {{8, 9}, {10, 11}}));
+    sink->limit = 8;
+    sink->fail = true;
+    ASSERT_FALSE(display->update());
+    Gsegattr segment{};
+    segment.seg = 4;
+
+    const bool began = display->beginResidentSegment(segment);
+
+    EXPECT_FALSE(began);
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp135x, TestHp135xResidentMemory,
     testing::Values(GWSTYPE_HP1350A, GWSTYPE_HP1351A));
 
