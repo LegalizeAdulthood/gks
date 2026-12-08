@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/hp239x.h>
 #include <gks/raster_cell.h>
 
 #include <array>
@@ -38,6 +39,18 @@ inline char linePattern(Gint lineType)
     case GLN_DOTTED: return '7';
     case GLN_DASHDOT: return '8';
     default: return '1';
+    }
+}
+
+inline Gint nativeLinePattern(Gint lineType)
+{
+    switch (lineType)
+    {
+    case GLN_HP239X_PRESET_2: return 5;
+    case GLN_HP239X_PRESET_3: return 6;
+    case GLN_HP239X_PRESET_6: return 9;
+    case GLN_HP239X_PRESET_7: return 10;
+    default: return gks::hp::linePattern(lineType) - '0';
     }
 }
 

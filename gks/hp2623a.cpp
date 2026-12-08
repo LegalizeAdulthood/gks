@@ -406,7 +406,7 @@ public:
         {
             forgetPath(raster, points);
         }
-        appendPenVector(points, pen, gks::hp::linePattern(lineType) - '0', output);
+        appendPenVector(points, pen, gks::hp::nativeLinePattern(lineType), output);
     }
 
     bool usesSoftwareLineWidths() const override { return true; }
@@ -870,7 +870,7 @@ public:
         pointBatch.reset();
         prepareDrawing(output);
         forgetPath(raster, devicePoints);
-        selectDrawing(colorIndex, gks::hp::linePattern(lineType) - '0', output);
+        selectDrawing(colorIndex, gks::hp::nativeLinePattern(lineType), output);
         gks::hp::appendVector(devicePoints, output);
     }
 

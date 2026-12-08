@@ -1,5 +1,7 @@
 #include <gks/polyline.h>
 
+#include <gks/hp239x.h>
+
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -156,8 +158,16 @@ std::initializer_list<Gint> gks::lineDashPattern(Gint lineType)
     static constexpr std::initializer_list<Gint> longDash{16, 8};
     static constexpr std::initializer_list<Gint> dotted{1, 2};
     static constexpr std::initializer_list<Gint> dashDot{8, 4, 1, 4};
+    // Device-space approximations of the HP 262x line samples for wide strokes.
+    static constexpr std::initializer_list<Gint> hpShortDash{4, 5};
+    static constexpr std::initializer_list<Gint> hpThreeDots{1, 2, 1, 2, 1, 6};
+    static constexpr std::initializer_list<Gint> hpDashTwoDots{8, 3, 1, 3, 1, 3};
     switch (lineType)
     {
+    case GLN_HP239X_PRESET_2: return longDash;
+    case GLN_HP239X_PRESET_3: return hpShortDash;
+    case GLN_HP239X_PRESET_6: return hpThreeDots;
+    case GLN_HP239X_PRESET_7: return hpDashTwoDots;
     case GLN_DASHED: return dashed;
     case GLN_LONG_DASHED: return longDash;
     case GLN_DOTTED: return dotted;

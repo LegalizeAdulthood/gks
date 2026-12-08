@@ -392,7 +392,7 @@ struct GWSDesc
 };
 
 static Gint g_standardLineTypes[] = {GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT};
-static Gint g_hp239xLineTypes[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT,
+static Gint g_hpLineTypes[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT,
     GLN_HP239X_PRESET_2, GLN_HP239X_PRESET_3, GLN_HP239X_PRESET_6, GLN_HP239X_PRESET_7};
 static Gint g_availMarkerTypes[] = {GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS};
 
@@ -693,7 +693,7 @@ WorkstationType hp2393aWorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2393A, gks::hp2393aWidth,
         gks::hp2393aHeight, gks::openHp2393a);
     type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
-    type.description.lineFacilities.types = {numOf(g_hp239xLineTypes), g_hp239xLineTypes};
+    type.description.lineFacilities.types = {numOf(g_hpLineTypes), g_hpLineTypes};
     type.description.textFacilities = hp239xTextFacilities();
     describeFill(type, hp239xFillFacilities());
     type.predefinedPatterns = 9;
@@ -708,7 +708,7 @@ WorkstationType hp2397aWorkstationType()
         gks::hp2393aHeight, gks::openHp2397a, {colors, GCOLOR, colors},
         gks::hp2397aColors.data());
     type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
-    type.description.lineFacilities.types = {numOf(g_hp239xLineTypes), g_hp239xLineTypes};
+    type.description.lineFacilities.types = {numOf(g_hpLineTypes), g_hpLineTypes};
     type.description.textFacilities = hp239xTextFacilities();
     describeFill(type, hp239xFillFacilities());
     type.predefinedPatterns = 9;
@@ -722,7 +722,7 @@ WorkstationType hp2623aWorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2623A, gks::hp2623aWidth,
         gks::hp2623aHeight, gks::openHp2623a);
     type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
-    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.lineFacilities.types = {numOf(g_hpLineTypes), g_hpLineTypes};
     type.description.lineFacilities.widths = gks::hp2623aMaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::hp2623aMaxLineWidth);
     type.description.textFacilities = gks::terminalTextFacilities();
@@ -738,7 +738,7 @@ WorkstationType hp2627aWorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2627A, gks::hp2623aWidth,
         gks::hp2623aHeight, gks::openHp2627a, {colors, GCOLOR, colors}, gks::hp2627a::colors.data());
     type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
-    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.lineFacilities.types = {numOf(g_hpLineTypes), g_hpLineTypes};
     type.description.lineFacilities.widths = gks::hp2623aMaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::hp2623aMaxLineWidth);
     type.description.textFacilities = gks::terminalTextFacilities();

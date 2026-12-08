@@ -418,14 +418,14 @@ public:
         Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
         invalidateGraphics(output);
-        selectVector(colorIndex, nativeLinePattern(lineType), output);
+        selectVector(colorIndex, gks::hp::nativeLinePattern(lineType), output);
         gks::hp::appendVector(devicePoints, output);
     }
 
     GError setLinePattern(const Ghp239xlinepattern &pattern, bool &changed)
     {
         if ((pattern.lineType < GLN_SOLID || pattern.lineType > GLN_DASHDOT)
-            && nativeLinePattern(pattern.lineType) == 1)
+            && gks::hp::nativeLinePattern(pattern.lineType) == 1)
         {
             return GERROR_INVALID_ESCAPE_DATA;
         }
@@ -994,18 +994,6 @@ protected:
                     }, 1, phase + distance(start, span.front()));
             });
             phase += distance(start, stop);
-        }
-    }
-
-    static Gint nativeLinePattern(Gint lineType)
-    {
-        switch (lineType)
-        {
-        case GLN_HP239X_PRESET_2: return 5;
-        case GLN_HP239X_PRESET_3: return 6;
-        case GLN_HP239X_PRESET_6: return 9;
-        case GLN_HP239X_PRESET_7: return 10;
-        default: return gks::hp::linePattern(lineType) - '0';
         }
     }
 
