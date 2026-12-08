@@ -223,6 +223,7 @@ public:
         textSize.outputCompleted(written);
         textDirection.outputCompleted(written);
         textUpright.outputCompleted(written);
+        textOrigin.outputCompleted(written);
     }
 
     void resynchronize(std::string &output) override
@@ -294,7 +295,11 @@ public:
             }
             if (textUpright.select(true))
             {
-                parameters.append("p1q");
+                parameters.push_back('p');
+            }
+            if (textOrigin.select(label->justification))
+            {
+                parameters.append(std::to_string(label->justification)).push_back('q');
             }
             gks::hp::appendModeCommand(parameters, *output);
             gks::hp::appendLabel(label->origin, label->bytes(text.string), *output);
@@ -546,6 +551,7 @@ private:
     mutable gks::TerminalAttribute<Gint> textSize;
     mutable gks::TerminalAttribute<Gint> textDirection;
     mutable gks::TerminalAttribute<bool> textUpright;
+    mutable gks::TerminalAttribute<Gint> textOrigin;
     bool graphicsInput = false;
     bool cursorRequestPending = false;
     bool samplingCursor = false;

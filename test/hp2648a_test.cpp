@@ -337,7 +337,7 @@ TEST_F(TestHp2648aText, drawsCenteredNativeLabel)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m2a1b1m1np1Q\x1b*pfa43,25Z\x1b*lAB\r"}),
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m2a1b1m1np4Q\x1b*pfa50,25Z\x1b*lAB\r"}),
         readOutput());
 }
 
@@ -393,6 +393,80 @@ INSTANTIATE_TEST_SUITE_P(RightAngles, TestHp2648aRotatedText, testing::Values(
     Hp2648aLabelDirection{{1, 0}, 4, {0.50f, 0.11f}}));
 
 
+struct Hp2648aTextOrigin
+{
+    Gtxalign alignment;
+    Gint selector;
+    Gpoint lowerLeft;
+};
+
+void PrintTo(const Hp2648aTextOrigin &value, std::ostream *out)
+{
+    *out << "origin " << value.selector;
+}
+
+class TestHp2648aTextOrigin : public TestHp2648aText,
+    public testing::WithParamInterface<Hp2648aTextOrigin>
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2648aText::SetUp());
+        Gtxalign alignment = GetParam().alignment;
+        ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    }
+};
+
+TEST_P(TestHp2648aTextOrigin, mapsTheNineNativeOrigins)
+{
+    const std::string expected = std::to_string(GetParam().selector) + "Q\x1b*pfa50,25Z\x1b*lAB\r";
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(expected));
+}
+
+TEST_P(TestHp2648aTextOrigin, reportsTheExtentFromTheSelectedNativeOrigin)
+{
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(GetParam().lowerLeft.x, extent.corner_1.x);
+    EXPECT_FLOAT_EQ(GetParam().lowerLeft.y, extent.corner_1.y);
+}
+
+INSTANTIATE_TEST_SUITE_P(NativeOrigins, TestHp2648aTextOrigin, testing::Values(
+    Hp2648aTextOrigin{{GAH_LEFT, GAV_BOTTOM}, 1, {0.50f, 0.25f}},
+    Hp2648aTextOrigin{{GAH_LEFT, GAV_HALF}, 2, {0.50f, 0.20f}},
+    Hp2648aTextOrigin{{GAH_LEFT, GAV_TOP}, 3, {0.50f, 0.15f}},
+    Hp2648aTextOrigin{{GAH_CENTER, GAV_BOTTOM}, 4, {0.43f, 0.25f}},
+    Hp2648aTextOrigin{{GAH_CENTER, GAV_HALF}, 5, {0.43f, 0.20f}},
+    Hp2648aTextOrigin{{GAH_CENTER, GAV_TOP}, 6, {0.43f, 0.15f}},
+    Hp2648aTextOrigin{{GAH_RIGHT, GAV_BOTTOM}, 7, {0.36f, 0.25f}},
+    Hp2648aTextOrigin{{GAH_RIGHT, GAV_HALF}, 8, {0.36f, 0.20f}},
+    Hp2648aTextOrigin{{GAH_RIGHT, GAV_TOP}, 9, {0.36f, 0.15f}}),
+    [](const testing::TestParamInfo<Hp2648aTextOrigin> &info)
+    {
+        return "Origin" + std::to_string(info.param.selector);
+    });
+
+TEST_F(TestHp2648aText, measuresTheBaselineOffsetFromTheNativeBottomOrigin)
+{
+    Gtxalign alignment{GAH_RIGHT, GAV_BASE};
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(0.36f, extent.corner_1.x);
+    EXPECT_FLOAT_EQ(0.23f, extent.corner_1.y);
+    EXPECT_FLOAT_EQ(0.50f, extent.concat.x);
+    EXPECT_FLOAT_EQ(0.25f, extent.concat.y);
+}
+
+
 TEST_F(TestHp2648aText, reportsRealizedLabelExtent)
 {
     Gextent extent{};
@@ -431,7 +505,7 @@ TEST_F(TestHp2648aText, replaysNativeLabelAtNewPosition)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m2a1b1m1np1Q\x1b*pfa53,35Z\x1b*lAB\r"}),
+    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m2a1b1m1np4Q\x1b*pfa60,35Z\x1b*lAB\r"}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 

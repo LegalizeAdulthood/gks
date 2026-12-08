@@ -94,7 +94,6 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
     const bool slanted = !hp2648 && text.font.font == slantedFont;
     if ((text.font.font != 1 && !slanted) || text.font.prec != GP_STRING || text.path != GTP_RIGHT
         || text.expansion != 1 || text.spacing != 0 || glyphs.empty()
-        || (hp2648 && text.alignment.ver != GAV_BOTTOM)
         || (glyphs.size() > (hp2648 ? 80u : 73u) && (buffered || !hasBaselineOrigins))
         || !std::all_of(glyphs.begin(), glyphs.end(),
             [](char ch) { return ch >= ' ' && ch <= '~'; }))
@@ -148,10 +147,9 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
     }
     constexpr Gint origins[][4]{{1, 2, 3, 0}, {4, 5, 6, 10}, {7, 8, 9, 11}};
     const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
-    const Gfloat shift = hp2648 ? along : 0;
-    const Gpoint pen{std::round(anchor.x + penOffset * axes->up.x - shift * axes->right.x),
-        std::round(anchor.y + penOffset * axes->up.y - shift * axes->right.y)};
-    const Gfloat horizontalOffset = hp2648 ? 0 : std::floor(along);
+    const Gpoint pen{std::round(anchor.x + penOffset * axes->up.x),
+        std::round(anchor.y + penOffset * axes->up.y)};
+    const Gfloat horizontalOffset = std::floor(along);
     const Gfloat verticalOffset = vertical + penOffset;
     const Gpoint origin{pen.x - horizontalOffset * axes->right.x - verticalOffset * axes->up.x,
         pen.y - horizontalOffset * axes->right.y - verticalOffset * axes->up.y};
@@ -179,7 +177,7 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
         : (column == 1 ? horizontalOffset : 0);
     extent = {fromDevice(concatX, vertical), lower, right, upper, left};
     return NativeLabel{pen, static_cast<int>(size), static_cast<int>(axes - labelAxes) + 1,
-        hp2648 ? 1 : origins[column][row], slanted, std::move(encoded)};
+        origins[column][row], slanted, std::move(encoded)};
 }
 
 namespace
