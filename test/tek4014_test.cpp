@@ -6484,7 +6484,69 @@ TEST_F(TestHp2648a, clipsHollowBoundaryWithoutClosingAlongClipEdge)
         readOutput());
 }
 
-TEST_F(TestHp2648a, reportsHollowFillFacility)
+class TestHp2648aSolidFill : public TestHp2648a
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2648a::SetUp());
+        ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    }
+
+    void fillClippedRectangle()
+    {
+        Gpoint vertices[]{{-0.25f, 0.25f}, {0.5f, 0.25f}, {0.5f, 0.75f}, {-0.25f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gfillarea(numOf(vertices), vertices));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_F(TestHp2648aSolidFill, clipsTheNativeSolidRectangleToInclusiveCorners)
+{
+    ASSERT_NO_FATAL_FAILURE(fillClippedRectangle());
+
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m2a1b0,25 50,75E"}), readOutput());
+}
+
+TEST_F(TestHp2648aSolidFill, erasesTheSolidRectangleWithTheBackgroundMode)
+{
+    ASSERT_NO_FATAL_FAILURE(fillClippedRectangle());
+    const std::size_t offset = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(0));
+
+    ASSERT_NO_FATAL_FAILURE(fillClippedRectangle());
+
+    EXPECT_EQ((TerminalBytes{"\x1b*m1a0,25 50,75E"}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+TEST_F(TestHp2648aSolidFill, fillsTheInteriorOfANonrectangularPolygon)
+{
+    Gpoint triangle[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.5f, 0.75f}};
+    const Gpoint inside{0.5f, 0.5f};
+    Gint color = -1;
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(triangle), triangle));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &inside, &color));
+
+    EXPECT_EQ(1, color);
+}
+
+TEST_F(TestHp2648aSolidFill, replaysTheSolidRectangleAtTheNewViewport)
+{
+    ASSERT_NO_FATAL_FAILURE(fillClippedRectangle());
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.substr(offset).find("0,16 32,48E"));
+}
+
+TEST_F(TestHp2648a, reportsSolidAndHollowFillFacilities)
 {
     Gint count = 0;
     Gflinter styles[4]{};
@@ -6493,8 +6555,9 @@ TEST_F(TestHp2648a, reportsHollowFillFacility)
     const Gint status = ginqfillfacil(GWSTYPE_HP2648A, 0, &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(1, facilities.n_interiors);
+    ASSERT_EQ(2, facilities.n_interiors);
     EXPECT_EQ(GHOLLOW, styles[0]);
+    EXPECT_EQ(GSOLID, styles[1]);
 }
 
 TEST_F(TestHp2648a, replaysHollowBoundaryAtNewScale)
@@ -6551,7 +6614,7 @@ TEST_P(TestHp2648aUnsupportedFill, usesHollowForUnsupportedInterior)
 }
 
 INSTANTIATE_TEST_SUITE_P(Interiors, TestHp2648aUnsupportedFill,
-    testing::Values(GSOLID, GPATTERN, GHATCH));
+    testing::Values(GPATTERN, GHATCH));
 
 struct HpLinePattern
 {

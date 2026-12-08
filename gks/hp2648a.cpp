@@ -11,6 +11,61 @@ namespace
 {
 constexpr std::string_view readCursor = "\x1b*s4^\x11";
 
+Glimit fillBounds(const gks::FillArea &area, const Gtran &transform, Gfloat scale)
+{
+    const Glimit &window = transform.w;
+    const Glimit &clip = area.clip ? *area.clip : window;
+    const Gpoint lower = gks::mapWorkstationPoint(
+        {std::max(window.xmin, clip.xmin), std::max(window.ymin, clip.ymin)}, transform, scale);
+    const Gpoint upper = gks::mapWorkstationPoint(
+        {std::min(window.xmax, clip.xmax), std::min(window.ymax, clip.ymax)}, transform, scale);
+    return {std::max(0.0f, lower.x), std::min(gks::hp2648aWidth - 1.0f, upper.x),
+        std::max(0.0f, lower.y), std::min(gks::hp2648aHeight - 1.0f, upper.y)};
+}
+
+gks::CellPixelRect clippedCell(const Gpoint &a, const Gpoint &b, const Glimit &bounds)
+{
+    const Gfloat left = std::ceil(std::max(std::min(a.x, b.x), bounds.xmin));
+    const Gfloat right = std::floor(std::min(std::max(a.x, b.x), bounds.xmax));
+    const Gfloat bottom = std::ceil(std::max(std::min(a.y, b.y), bounds.ymin));
+    const Gfloat top = std::floor(std::min(std::max(a.y, b.y), bounds.ymax));
+    if (!(left <= right && bottom <= top))
+    {
+        return {};
+    }
+    return {static_cast<Gint>(left), gks::hp2648aHeight - 1 - static_cast<Gint>(top),
+        static_cast<Gint>(right) + 1, gks::hp2648aHeight - static_cast<Gint>(bottom)};
+}
+
+template<typename Paint>
+void forEachFillCell(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
+    const Glimit &bounds, const Paint &paint)
+{
+    if (gks::isAxisAlignedRectangle(area.points))
+    {
+        const gks::CellPixelRect cell = clippedCell(
+            gks::mapWorkstationPoint(area.points[0], transform, scale),
+            gks::mapWorkstationPoint(area.points[2], transform, scale), bounds);
+        if (cell.width() > 0 && cell.height() > 0)
+        {
+            paint(cell);
+        }
+        return;
+    }
+    const Glimit *clip = area.clip ? &*area.clip : nullptr;
+    gks::forEachFillSpan(area.points, transform, clip, [&](const std::vector<Gpoint> &span)
+    {
+        Gpoint start = gks::mapWorkstationPoint(span.front(), transform, scale);
+        Gpoint end = gks::mapWorkstationPoint(span.back(), transform, scale);
+        start.y = end.y = std::round(start.y);
+        const gks::CellPixelRect row = clippedCell(start, end, bounds);
+        if (row.width() > 0 && row.height() > 0)
+        {
+            paint(row);
+        }
+    });
+}
+
 class Hp2648aProtocol : public gks::TerminalProtocol
 {
 public:
@@ -270,6 +325,19 @@ public:
 
     bool supportsVectorFill() const override { return true; }
 
+    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
+        std::string &output) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (area.interior != GSOLID || !(scale > 0) || !std::isfinite(scale))
+        {
+            return false;
+        }
+        forEachFillCell(area, transform, scale, fillBounds(area, transform, scale),
+            [&](const gks::CellPixelRect &cell) { appendCell(cell, area.colorIndex, output); });
+        return true;
+    }
+
     Gflinter realizeFillInterior([[maybe_unused]] Gflinter interior) const override
     {
         return GHOLLOW;
@@ -327,7 +395,11 @@ private:
 
     void selectDrawingColor(Gint colorIndex, std::string &parameters) const
     {
-        const char mode = colorIndex == 0 ? '1' : '2';
+        selectMode(colorIndex == 0 ? '1' : '2', parameters);
+    }
+
+    void selectMode(char mode, std::string &parameters) const
+    {
         if (drawingColor.select(mode))
         {
             parameters.push_back(mode);
@@ -337,9 +409,15 @@ private:
 
     void selectSolidAreaPattern(std::string &parameters) const
     {
-        if (vectorPattern.select('1'))
+        selectPattern('1', parameters);
+    }
+
+    void selectPattern(char pattern, std::string &parameters) const
+    {
+        if (vectorPattern.select(pattern))
         {
-            parameters.append("1b");
+            parameters.push_back(pattern);
+            parameters.push_back('b');
         }
     }
 
@@ -347,12 +425,19 @@ private:
     {
         std::string parameters;
         selectDrawingColor(colorIndex, parameters);
-        if (vectorPattern.select(pattern))
-        {
-            parameters.push_back(pattern);
-            parameters.push_back('b');
-        }
+        selectPattern(pattern, parameters);
         gks::hp::appendModeCommand(parameters, output);
+    }
+
+    void appendAreaFill(const gks::CellPixelRect &cell, char mode, char pattern,
+        std::string &output)
+    {
+        output.append("\x1b*m");
+        selectMode(mode, output);
+        selectPattern(pattern, output);
+        const Gpoint lower{static_cast<Gfloat>(cell.left), static_cast<Gfloat>(bottomRow - cell.bottom + 1)};
+        const Gpoint upper{static_cast<Gfloat>(cell.right - 1), static_cast<Gfloat>(bottomRow - cell.top)};
+        gks::hp::appendRectangle(lower, upper, output);
     }
 
     void appendCell(const gks::CellPixelRect &cell, Gint color, std::string &output)
@@ -365,10 +450,7 @@ private:
         if (cell.width() > 1 && cell.height() > 1)
         {
             // Absolute area fill accepts inclusive lower-left and upper-right dots.
-            output.append("\x1b*m");
-            selectDrawingColor(color, output);
-            selectSolidAreaPattern(output);
-            gks::hp::appendRectangle(lower, upper, output);
+            appendAreaFill(cell, color == 0 ? '1' : '2', '1', output);
         }
         else if (cell.width() > 1 || cell.height() > 1)
         {
