@@ -121,6 +121,18 @@ inline void appendLabel(const Gpoint &origin, std::string_view text, std::string
 
 void appendEchoRectangle(const InputEcho &echo, const Glimit &bounds, std::string &output);
 
+inline void appendAreaPattern(const std::array<unsigned, 8> &rows, std::string &output)
+{
+    output.append("\x1b*m");
+    const char *separator = "";
+    for (unsigned row : rows)
+    {
+        output.append(separator).append(std::to_string(row));
+        separator = " ";
+    }
+    output.push_back('D');
+}
+
 inline void appendRectangle(const Gpoint &lower, const Gpoint &upper, std::string &output)
 {
     appendPosition(lower, output);

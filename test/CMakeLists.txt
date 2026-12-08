@@ -37,6 +37,7 @@ add_executable(test-gks
     terminal_preserve_test.cpp
     hp2393a_test.cpp
     hp2627a_test.cpp
+    hp2648a_test.cpp
     hp_test_stream.h
     whizzard_test.cpp
     workstation_test_support.h

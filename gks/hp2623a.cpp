@@ -80,18 +80,6 @@ PatternRows patternRows(const std::array<Gint, 64> &colors, const IsForeground &
     return rows;
 }
 
-void appendAreaPattern(const PatternRows &rows, std::string &output)
-{
-    output.append("\x1b*m");
-    const char *separator = "";
-    for (unsigned row : rows)
-    {
-        output.append(separator).append(std::to_string(row));
-        separator = " ";
-    }
-    output.push_back('D');
-}
-
 struct PixelRectangle
 {
     int left;
@@ -841,7 +829,7 @@ private:
         const Gint selector = gks::hp::areaPresetRows(preset) == rows ? preset : 2;
         if (selector == 2 && areaPatterns.select(rows))
         {
-            appendAreaPattern(rows, output);
+            gks::hp::appendAreaPattern(rows, output);
         }
         selectAttribute(mode, 4, 'a', parameters);
         selectAttribute(primary, *last, 'x', parameters);
@@ -1189,7 +1177,7 @@ public:
                 prepareDrawing(output);
                 if (areaPattern.select(rows))
                 {
-                    appendAreaPattern(rows, output);
+                    gks::hp::appendAreaPattern(rows, output);
                 }
                 appendFill(pixels, area.colorIndex == 0 ? '1' : '2', 3, output);
                 recordHatch(raster, pixels, area.colorIndex != 0, rows);
@@ -1211,7 +1199,7 @@ public:
             prepareDrawing(output);
             if (areaPattern.select(rows))
             {
-                appendAreaPattern(rows, output);
+                gks::hp::appendAreaPattern(rows, output);
             }
             appendFill(pixels, '4', 3, output);
             for (int y = pixels.bottom; y <= pixels.top; ++y)

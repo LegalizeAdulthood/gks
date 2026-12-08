@@ -1087,7 +1087,9 @@ WorkstationType hp2648aWorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2648A, gks::hp2648aWidth,
         gks::hp2648aHeight, gks::openHp2648a);
     type.promptEchoTypes[0] |= 1u << 3;
-    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID};
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN};
+    type.predefinedPatterns = 1;
+    type.predefinedPattern = gks::hp2393aPredefinedPattern;
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
     describeFill(type, {numOf(interiors), interiors, {0, nullptr}, 1});
@@ -3843,7 +3845,7 @@ static Gint openWorkstation(Gint wsId, const Gconn *connId, Gwstype wsType,
     state.type = wsType;
     state.deferral = type->defaultDeferral;
     if (wsType == GWSTYPE_HP2393A || wsType == GWSTYPE_HP2397A
-        || wsType == GWSTYPE_HP2623A || wsType == GWSTYPE_HP2627A)
+        || wsType == GWSTYPE_HP2623A || wsType == GWSTYPE_HP2627A || wsType == GWSTYPE_HP2648A)
     {
         state.patterns[1] = gks::hp2393aDefaultPattern();
     }

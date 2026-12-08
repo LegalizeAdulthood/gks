@@ -1031,13 +1031,15 @@ TEST_F(TestWorkstationDescTable, rejectsALineBundleThatIsNotPredefined)
     EXPECT_TRUE(expectInquiryError(status, GERROR_LINE_REP_NOT_PREDEFINED));
 }
 
-TEST_F(TestWorkstationDescTable, rejectsPatternInquiryOnHp2648a)
+TEST_F(TestWorkstationDescTable, reportsPredefinedPatternOnHp2648a)
 {
     Gptbundl pattern{};
 
     const Gint result = ginqpredpatrep(GWSTYPE_HP2648A, 1, 0, &pattern);
 
-    ASSERT_EQ(GERROR_PATTERN_NOT_SUPPORTED, result);
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(8u, pattern.dimensions.x_dim);
+    EXPECT_EQ(8u, pattern.dimensions.y_dim);
 }
 
 struct TekPatternInquiryCase

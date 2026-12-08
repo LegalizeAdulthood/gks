@@ -3,6 +3,7 @@
 #include <gks/hp_graphics.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
+#include <gks/raster_pattern.h>
 
 #include <algorithm>
 #include <cmath>
@@ -218,6 +219,7 @@ public:
     {
         drawingColor.outputCompleted(written);
         vectorPattern.outputCompleted(written);
+        areaPattern.outputCompleted(written);
         textSize.outputCompleted(written);
     }
 
@@ -329,11 +331,20 @@ public:
         std::string &output) override
     {
         const Gfloat scale = gks::workstationScale(transform);
-        if (area.interior != GSOLID || !(scale > 0) || !std::isfinite(scale))
+        if (!(scale > 0) || !std::isfinite(scale))
         {
             return false;
         }
-        forEachFillCell(area, transform, scale, fillBounds(area, transform, scale),
+        const Glimit bounds = fillBounds(area, transform, scale);
+        if (area.indexedPattern)
+        {
+            return fillPattern(area, transform, scale, bounds, output);
+        }
+        if (area.interior != GSOLID)
+        {
+            return false;
+        }
+        forEachFillCell(area, transform, scale, bounds,
             [&](const gks::CellPixelRect &cell) { appendCell(cell, area.colorIndex, output); });
         return true;
     }
@@ -429,6 +440,84 @@ private:
         gks::hp::appendModeCommand(parameters, output);
     }
 
+    bool fillPattern(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
+        const Glimit &bounds, std::string &output)
+    {
+        const gks::IndexedPattern &tile = *area.indexedPattern;
+        const gks::RasterPattern grid = gks::realizeIndexedPattern(area, transform, scale, 0);
+        const bool useAffine = gks::needsAffinePattern(area);
+        const gks::AffinePattern affine(gks::mapWorkstationPoint(area.patternReference, transform, scale),
+            {area.patternWidth.x * scale, area.patternWidth.y * scale},
+            {area.patternHeight.x * scale, area.patternHeight.y * scale});
+        if (useAffine && !affine.valid())
+        {
+            return false;
+        }
+
+        const auto wrap = [](Gint offset, Gint period) { return (offset % period + period) % period; };
+        const auto pixel = [&](Gint x, Gint y)
+        {
+            const Gint color = useAffine ? affine.colorAt(tile, {static_cast<Gfloat>(x), static_cast<Gfloat>(y)})
+                : gks::indexedPatternColor(tile, grid,
+                    wrap(x - grid.xOrigin, grid.width), wrap(-y - grid.yOrigin, grid.height));
+            return static_cast<Gint>(color != 0);
+        };
+        const bool native = !useAffine && 8 % grid.width == 0 && 8 % grid.height == 0
+            && gks::isAxisAlignedRectangle(area.points);
+        if (native)
+        {
+            std::array<unsigned, 8> rows{};
+            for (Gint y = 0; y < 8; ++y)
+            {
+                for (Gint x = 0; x < 8; ++x)
+                {
+                    rows[y] |= static_cast<unsigned>(pixel(x, y)) << (7 - x);
+                }
+            }
+            forEachFillCell(area, transform, scale, bounds, [&](const gks::CellPixelRect &cell)
+            {
+                if (areaPattern.select(rows))
+                {
+                    gks::hp::appendAreaPattern(rows, output);
+                }
+                appendAreaFill(cell, '4', '3', output);
+                forEachPatternRun(cell, pixel, [&](const gks::CellPixelRect &run, Gint color)
+                {
+                    raster.fill(run.left, bottomRow - run.top, run.right, bottomRow - run.top + 1, color);
+                });
+            });
+        }
+        else
+        {
+            forEachFillCell(area, transform, scale, bounds, [&](const gks::CellPixelRect &cell)
+            {
+                forEachPatternRun(cell, pixel,
+                    [&](const gks::CellPixelRect &run, Gint color) { appendCell(run, color, output); });
+            });
+        }
+        return true;
+    }
+
+    template<typename Pixel, typename Paint>
+    static void forEachPatternRun(const gks::CellPixelRect &cell, const Pixel &pixel, const Paint &paint)
+    {
+        for (Gint row = cell.top; row < cell.bottom; ++row)
+        {
+            const Gint y = bottomRow - row;
+            for (Gint left = cell.left; left < cell.right;)
+            {
+                const Gint color = pixel(left, y);
+                Gint right = left + 1;
+                while (right < cell.right && pixel(right, y) == color)
+                {
+                    ++right;
+                }
+                paint(gks::CellPixelRect{left, row, right, row + 1}, color);
+                left = right;
+            }
+        }
+    }
+
     void appendAreaFill(const gks::CellPixelRect &cell, char mode, char pattern,
         std::string &output)
     {
@@ -491,6 +580,7 @@ private:
 
     mutable gks::TerminalAttribute<char> drawingColor;
     mutable gks::TerminalAttribute<char> vectorPattern;
+    gks::TerminalAttribute<std::array<unsigned, 8>> areaPattern;
     mutable gks::TerminalAttribute<char> textSize;
     bool graphicsInput = false;
     bool cursorRequestPending = false;
