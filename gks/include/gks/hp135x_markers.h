@@ -6,5 +6,7 @@
 // Implementation-dependent markers offered by the HP 1350A and 1351A.
 #define GMK_HP135X_HORIZONTAL_TICK (-1)
 #define GMK_HP135X_VERTICAL_TICK (-2)
+#define GMK_HP135X_RECTANGLE (-3)
+#define GMK_HP135X_DIAMOND (-4)
 
 #endif

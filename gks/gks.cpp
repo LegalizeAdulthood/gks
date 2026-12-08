@@ -971,7 +971,8 @@ WorkstationType hpVectorWorkstationType(Gwstype id, Gipoint size, gks::Workstati
     lines.widths = gks::hp1350aMaxLineWidth;
     lines.max_width = gks::hp1350aMaxLineWidth;
     static Gint markers[]{GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS,
-        GMK_HP135X_HORIZONTAL_TICK, GMK_HP135X_VERTICAL_TICK};
+        GMK_HP135X_HORIZONTAL_TICK, GMK_HP135X_VERTICAL_TICK,
+        GMK_HP135X_RECTANGLE, GMK_HP135X_DIAMOND};
     type.description.markerFacilities.types = {numOf(markers), markers};
     type.realizeColor = gks::realizeHp1350aColor;
     type.realizeOpenColor = gks::realizeHp135xOpenColor;

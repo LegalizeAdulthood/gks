@@ -1621,6 +1621,41 @@ TEST_P(TestHp135xMarker, rotatesATickWhenNativeOrientationCannotMatch)
     EXPECT_NE(std::string::npos, commands.find("PE0,:PA48,48;:PE1,:PA52,52;:")) << commands;
 }
 
+TEST_P(TestHp135xMarker, advertisesTheRectangleAndDiamond)
+{
+    EXPECT_TRUE(advertises(GMK_HP135X_RECTANGLE));
+    EXPECT_TRUE(advertises(GMK_HP135X_DIAMOND));
+}
+
+TEST_P(TestHp135xMarker, drawsTheCenteredRomRectangle)
+{
+    ASSERT_NO_FATAL_FAILURE(mark(GMK_HP135X_RECTANGLE, {0.5f, 0.5f}));
+
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_EQ(std::string(startup) + "PE0,:PA50,50;:PE1,:CS0,:TX\x0f\x03:", capture());
+}
+
+TEST_P(TestHp135xMarker, drawsTheCenteredRomDiamond)
+{
+    ASSERT_NO_FATAL_FAILURE(mark(GMK_HP135X_DIAMOND, {0.5f, 0.5f}));
+
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_EQ(std::string(startup) + "PE0,:PA50,50;:PE1,:CS0,:TX\x1e\x03:", capture());
+}
+
+TEST_P(TestHp135xMarker, clipsTheRectangleWithSharedGeometry)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2));
+
+    ASSERT_NO_FATAL_FAILURE(mark(GMK_HP135X_RECTANGLE, {1, 0.5f}));
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_EQ(std::string(startup) + "PE0,:PA94,47;:PE1,:PA100,47;:"
+        "PE0,:PA100,53;:PE1,:PA94,53;94,47;:", capture());
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp135x, TestHp135xMarker,
     testing::Values(GWSTYPE_HP1350A, GWSTYPE_HP1351A));
 
