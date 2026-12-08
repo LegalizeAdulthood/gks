@@ -718,6 +718,15 @@ WorkstationType hp2397aWorkstationType()
     return type;
 }
 
+gks::FillFacilities hp2623aFillFacilities()
+{
+    gks::FillFacilities facilities = tekColorFillFacilities();
+    static Gint hatches[]{-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11,
+        1, 2, 3, 4, 5, 6};
+    facilities.hatches = {numOf(hatches), hatches};
+    return facilities;
+}
+
 WorkstationType hp2623aWorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2623A, gks::hp2623aWidth,
@@ -727,9 +736,9 @@ WorkstationType hp2623aWorkstationType()
     type.description.lineFacilities.widths = gks::hp2623aMaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::hp2623aMaxLineWidth);
     type.description.textFacilities = gks::terminalTextFacilities();
-    describeFill(type, tekColorFillFacilities());
-    type.predefinedPatterns = 1;
-    type.predefinedPattern = gks::hp2393aPredefinedPattern;
+    describeFill(type, hp2623aFillFacilities());
+    type.predefinedPatterns = 6;
+    type.predefinedPattern = gks::hp2623aPredefinedPattern;
     return type;
 }
 
@@ -6908,6 +6917,10 @@ void realizePrimitive(gks::FillArea &area, const GWSState &state, const Primitiv
                 && (state.type == GWSTYPE_HP2393A || state.type == GWSTYPE_HP2397A))
             {
                 area.indexedPattern = gks::hp239xPresetPattern(area.styleIndex);
+            }
+            else if (!area.indexedPattern && state.type == GWSTYPE_HP2623A)
+            {
+                area.indexedPattern = gks::hp2623aPresetPattern(area.styleIndex);
             }
         }
     }

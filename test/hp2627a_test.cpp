@@ -623,6 +623,49 @@ TEST_P(TestHp262xGks, keepsTheNextAreaFillAfterALine)
 
 INSTANTIATE_TEST_SUITE_P(Hp262x, TestHp262xGks, testing::Values(GWSTYPE_HP2623A, GWSTYPE_HP2627A));
 
+class TestHp2623aPreset : public TestHp262xGks {};
+
+TEST_P(TestHp2623aPreset, reportsTheMonochromeExamplePattern)
+{
+    Gint colors[64]{};
+    Gptbundl pattern{{}, colors};
+
+    ASSERT_EQ(GERROR_NONE, ginqpatrep(wsId, 2, GREALIZED, 64, &pattern));
+
+    EXPECT_EQ(8u, pattern.dimensions.x_dim);
+    EXPECT_EQ(8u, pattern.dimensions.y_dim);
+    EXPECT_EQ(0, colors[2]);
+    EXPECT_EQ(1, colors[3]);
+}
+
+TEST_P(TestHp2623aPreset, loadsADocumentedMonochromeTileForAFill)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(2));
+    Gpoint reference{0, 0};
+    Gpoint size{0.08f, 0.08f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&reference));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+    Gpoint box[]{{0.1f, 0.1f}, {0.9f, 0.1f}, {0.9f, 0.9f}, {0.1f, 0.9f}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, box));
+
+    EXPECT_NE(std::string::npos, stream->output.find("24 36 66 129 129 66 36 24D"));
+}
+
+TEST_P(TestHp2623aPreset, drawsTheMonochromeHatchThroughTheAreaRegister)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHATCH));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(2));
+    Gpoint box[]{{0.1f, 0.1f}, {0.9f, 0.1f}, {0.9f, 0.9f}, {0.1f, 0.9f}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, box));
+
+    EXPECT_NE(std::string::npos, stream->output.find("24 36 66 129 129 66 36 24D\x1b*m2a3b"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp2623a, TestHp2623aPreset, testing::Values(GWSTYPE_HP2623A));
+
 class TestHp2627aVectors : public TestHp2627a
 {
 protected:

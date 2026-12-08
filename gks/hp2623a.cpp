@@ -14,6 +14,39 @@ namespace
 {
 using PatternRows = std::array<unsigned, 8>;
 
+constexpr std::array<PatternRows, 6> monoPresets{{
+    {170, 85, 170, 85, 170, 85, 170, 85},
+    {24, 36, 66, 129, 129, 66, 36, 24},
+    {60, 66, 129, 129, 129, 129, 66, 60},
+    {51, 51, 204, 204, 51, 51, 204, 204},
+    {0, 85, 0, 85, 0, 85, 0, 85},
+    {15, 15, 15, 15, 240, 240, 240, 240}
+}};
+
+bool patternBit(const PatternRows &rows, Gint x, Gint y)
+{
+    return (rows[y % 8] & (128u >> (x % 8))) != 0;
+}
+
+template<typename Run>
+void forEachHatchRun(const PatternRows &rows, Gint left, Gint right, Gint y, const Run &run)
+{
+    for (Gint x = left; x <= right;)
+    {
+        if (!patternBit(rows, x, y))
+        {
+            ++x;
+            continue;
+        }
+        const Gint first = x++;
+        while (x <= right && patternBit(rows, x, y))
+        {
+            ++x;
+        }
+        run(first, x);
+    }
+}
+
 template<int period>
 std::optional<std::array<Gint, period * period>> sampleTile(const gks::FillArea &area,
     const Gtran &transform, Gfloat scale)
@@ -315,6 +348,49 @@ protected:
     }
 
     virtual std::optional<PatternRows> activeAreaRows() const = 0;
+    void drawHatchSpans(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
+        const PatternRows &rows, std::string &output)
+    {
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        const Gfloat minX = clip ? std::max(transform.w.xmin, clip->xmin) : transform.w.xmin;
+        const Gfloat maxX = clip ? std::min(transform.w.xmax, clip->xmax) : transform.w.xmax;
+        gks::forEachFillSpan(area.points, transform, clip, [&](const std::vector<Gpoint> &span)
+        {
+            const Gfloat left = std::max(minX, span.front().x);
+            const Gfloat right = std::min(maxX, span.back().x);
+            if (left > right)
+            {
+                return;
+            }
+            const Gpoint a = gks::mapWorkstationPoint({left, span.front().y}, transform, scale);
+            const Gpoint b = gks::mapWorkstationPoint({right, span.back().y}, transform, scale);
+            const Gint y = std::lround(a.y);
+            if (y < 0 || y >= dimensions.y)
+            {
+                return;
+            }
+            const Gint first = std::max(0, static_cast<Gint>(std::ceil(a.x)));
+            const Gint last = std::min(dimensions.x - 1, static_cast<Gint>(std::floor(b.x)));
+            const Gint top = dimensions.y - 1 - y;
+            forEachHatchRun(rows, first, last, y, [&](Gint start, Gint end)
+            {
+                drawDashCell({start, top, end, top + 1}, area.colorIndex, output);
+            });
+        });
+    }
+
+    static void recordHatch(gks::TerminalRasterShadow &raster, const PixelRectangle &pixels,
+        Gint color, const PatternRows &rows)
+    {
+        for (Gint y = pixels.bottom; y <= pixels.top; ++y)
+        {
+            forEachHatchRun(rows, pixels.left, pixels.right, y, [&](Gint start, Gint end)
+            {
+                raster.fill(start, y, end, y + 1, color);
+            });
+        }
+    }
+
     virtual Gint lineRepeatLimit() const = 0;
     virtual void drawDefinedVector(const std::vector<Gpoint> &points, Gint color, Gint pattern,
         std::string &output) = 0;
@@ -1019,11 +1095,37 @@ public:
         std::string &output) override
     {
         const Gfloat scale = gks::workstationScale(transform);
-        if (!(scale > 0) || !std::isfinite(scale) || !gks::isAxisAlignedRectangle(area.points))
+        if (!(scale > 0) || !std::isfinite(scale))
         {
             return false;
         }
+        const bool rectangle = gks::isAxisAlignedRectangle(area.points);
+        const bool hatch = area.interior == GHATCH && area.styleIndex >= 1
+            && area.styleIndex <= static_cast<Gint>(monoPresets.size());
+        if (!rectangle)
+        {
+            if (hatch)
+            {
+                drawHatchSpans(area, transform, scale, monoPresets[area.styleIndex - 1], output);
+            }
+            return hatch;
+        }
         const PixelRectangle pixels = clipRectangle(area, transform, scale);
+        if (hatch)
+        {
+            if (pixels.left <= pixels.right && pixels.bottom <= pixels.top)
+            {
+                const PatternRows &rows = monoPresets[area.styleIndex - 1];
+                prepareDrawing(output);
+                if (areaPattern.select(rows))
+                {
+                    appendAreaPattern(rows, output);
+                }
+                appendFill(pixels, area.colorIndex == 0 ? '1' : '2', 3, output);
+                recordHatch(raster, pixels, area.colorIndex != 0, rows);
+            }
+            return true;
+        }
         if (pixels.left > pixels.right || pixels.bottom > pixels.top)
         {
             return true;
@@ -1204,6 +1306,42 @@ bool gks::hp2623a::checkStatus(TerminalByteSink &sink, Report report, hp2393a::S
     case Report::Shading: return reply == "1,8,8";
     }
     return false;
+}
+
+std::shared_ptr<const gks::IndexedPattern> gks::hp2623aPresetPattern(Gint index)
+{
+    static const std::array<std::shared_ptr<const IndexedPattern>, monoPresets.size()> patterns = []
+    {
+        std::array<std::shared_ptr<const IndexedPattern>, monoPresets.size()> result{};
+        for (std::size_t i = 0; i < monoPresets.size(); ++i)
+        {
+            std::vector<Gint> colors(64);
+            for (Gint row = 0; row < 8; ++row)
+            {
+                for (Gint x = 0; x < 8; ++x)
+                {
+                    colors[row * 8 + x] = patternBit(monoPresets[i], x, (8 - row) % 8);
+                }
+            }
+            result[i] = std::make_shared<IndexedPattern>(IndexedPattern{{8, 8}, std::move(colors)});
+        }
+        return result;
+    }();
+    return index >= 1 && index <= static_cast<Gint>(patterns.size()) ? patterns[index - 1] : nullptr;
+}
+
+void gks::hp2623aPredefinedPattern(Gint index, Gint capacity, Gptbundl &value)
+{
+    const std::shared_ptr<const IndexedPattern> pattern = hp2623aPresetPattern(index);
+    if (pattern)
+    {
+        value.dimensions = pattern->dimensions;
+        if (value.colors && capacity > 0)
+        {
+            std::copy_n(pattern->colors.begin(),
+                std::min<std::size_t>(capacity, pattern->colors.size()), value.colors);
+        }
+    }
 }
 
 GError gks::setHp262xLinePattern(Workstation &display, const Ghp262xlinepattern &pattern,
