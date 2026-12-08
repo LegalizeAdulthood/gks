@@ -4531,6 +4531,7 @@ namespace
 {
 std::optional<gks::ResidentImageTransform> residentImageTransform(
     const GWSState &state, const Segment &segment, Gint nativeId);
+bool patchHpResidentPicture(GWSState &state, const Segment &segment, Gint id);
 }
 
 static bool editResidentPicture(GWSState &state, const Segment &segment,
@@ -4563,6 +4564,10 @@ static bool editResidentPicture(GWSState &state, const Segment &segment,
         if (!transform)
         {
             return false;
+        }
+        if (state.type == GWSTYPE_HP1350A || state.type == GWSTYPE_HP1351A)
+        {
+            return patchHpResidentPicture(state, segment, *id);
         }
         edit.imageTransform = *transform;
     }
@@ -7169,6 +7174,33 @@ private:
     const bool changed;
 };
 
+void drawPlacedPictureEntry(gks::Workstation &backend, const GWSState &state,
+    const PictureEntry &entry, const Gtran &transform)
+{
+    RetainedPrimitive primitive = entry.primitive;
+    realizePictureEntry(primitive, entry, state);
+    const PrimitiveTransform placement = picturePlacement(entry);
+    std::visit([&](auto &value) {
+        drawTransformed(backend, state.type, value, placement.matrix, transform);
+    }, primitive);
+}
+
+bool patchHpResidentPicture(GWSState &state, const Segment &segment, Gint id)
+{
+    const Gtran transform = nativeWorkstationTransform(state, state.transform.current);
+    return gks::patchHp135xResidentImage(*state.backend, id,
+        [&](gks::Workstation &image)
+        {
+            for (const PictureEntry &entry : state.primitives)
+            {
+                if (entry.segment.get() == &segment)
+                {
+                    drawPlacedPictureEntry(image, state, entry, transform);
+                }
+            }
+        });
+}
+
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform)
 {
     if (recordsGksm(state))
@@ -7187,12 +7219,7 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
     {
         return;
     }
-    RetainedPrimitive primitive = entry.primitive;
-    realizePictureEntry(primitive, entry, state);
-    const PrimitiveTransform placement = picturePlacement(entry);
-    std::visit([&](auto &value) {
-        drawTransformed(*state.backend, state.type, value, placement.matrix, transform);
-    }, primitive);
+    drawPlacedPictureEntry(*state.backend, state, entry, transform);
 }
 
 void includePoint(Glimit &limits, const Gpoint &point)

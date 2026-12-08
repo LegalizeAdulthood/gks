@@ -2,6 +2,8 @@
 
 #include <gks/workstation.h>
 
+#include <functional>
+
 namespace gks
 {
 class TerminalByteSink;
@@ -27,4 +29,7 @@ struct Hp1351aOptions
 std::unique_ptr<Workstation> openHp1351aWithSink(std::unique_ptr<TerminalByteSink> sink,
     Hp1351aOptions options = {});
 std::unique_ptr<Workstation> openHp1350aWithSink(std::unique_ptr<TerminalByteSink> sink);
+
+bool patchHp135xResidentImage(Workstation &display, Gint id,
+    const std::function<void(Workstation &)> &draw);
 }

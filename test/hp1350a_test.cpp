@@ -64,8 +64,15 @@ protected:
     }
 
     static constexpr Gint wsId = 42;
-    const std::string path = std::string(testing::UnitTest::GetInstance()->current_test_info()->test_suite_name())
-        + "-" + testing::UnitTest::GetInstance()->current_test_info()->name() + ".dat";
+    static std::string capturePath()
+    {
+        const testing::TestInfo *info = testing::UnitTest::GetInstance()->current_test_info();
+        std::string filename = std::string(info->test_suite_name()) + "-" + info->name() + ".dat";
+        std::replace(filename.begin(), filename.end(), '/', '-');
+        return filename;
+    }
+
+    const std::string path = capturePath();
     bool opened = false;
     bool active = false;
 };
@@ -914,6 +921,66 @@ TEST_F(TestHp1350a, replaysVisibleSegmentsInPriorityOrder)
     EXPECT_EQ("BM:EM:EN:SN:NF1,:PE0,:PA30,30;:PE1,:PA40,40;:SN:"
         "NF2,:PE0,:PA10,10;:PE1,:PA20,20;:SN:UM:", commands.substr(reload));
 }
+class TestHp135xResidentEdits : public TestHp1350a,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp1350a::SetUp());
+        ASSERT_NO_FATAL_FAILURE(beginDrawing(GetParam()));
+    }
+
+    void lineInSegment(Gint name, Gpoint first, Gpoint last)
+    {
+        Gpoint line[]{first, last};
+        ASSERT_EQ(GERROR_NONE, gcreateseg(name));
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+    }
+
+    void makeResident()
+    {
+        ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    }
+};
+
+TEST_P(TestHp135xResidentEdits, patchesOnlyTheTransformedResidentFile)
+{
+    ASSERT_NO_FATAL_FAILURE(lineInSegment(101, {0.1f, 0.2f}, {0.3f, 0.4f}));
+    ASSERT_NO_FATAL_FAILURE(lineInSegment(202, {0.5f, 0.6f}, {0.7f, 0.8f}));
+    ASSERT_NO_FATAL_FAILURE(makeResident());
+    const std::size_t before = capture().size();
+    const Gfloat translation[2][3]{{1, 0, 0.1f}, {0, 1, 0.1f}};
+
+    const Gint status = gsetsegtran(101, translation);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ("FL0,:NF1,:PE0,:PA20,30;:PE1,:PA40,50;:SN:FL4,:",
+        capture().substr(before));
+}
+
+TEST_P(TestHp135xResidentEdits, appendsAtTheEndAfterPatchingAFile)
+{
+    ASSERT_NO_FATAL_FAILURE(lineInSegment(101, {0.1f, 0.2f}, {0.3f, 0.4f}));
+    ASSERT_NO_FATAL_FAILURE(lineInSegment(202, {0.5f, 0.6f}, {0.7f, 0.8f}));
+    ASSERT_NO_FATAL_FAILURE(makeResident());
+    const Gfloat translation[2][3]{{1, 0, 0.1f}, {0, 1, 0.1f}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(101, translation));
+    const std::size_t before = capture().size();
+    Gpoint line[]{{0.4f, 0.5f}, {0.6f, 0.7f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+
+    const std::string commands = capture().substr(before);
+    EXPECT_NE(std::string::npos, commands.find("PE0,:PA40,50;:PE1,:PA60,70;:"));
+    EXPECT_EQ(std::string::npos, commands.find("NF"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp135x, TestHp135xResidentEdits,
+    testing::Values(GWSTYPE_HP1350A, GWSTYPE_HP1351A));
+
 class TestHp1351a : public TestHp1350a {};
 
 TEST_F(TestHp1351a, blanksAResidentFileWithoutReplayingTheDisplay)

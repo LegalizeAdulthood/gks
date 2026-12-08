@@ -39,6 +39,12 @@ std::string addressedCommand(std::string_view command, std::size_t address)
     return std::string(command) + std::to_string(address) + ",:";
 }
 
+struct WordSpan
+{
+    std::size_t first;
+    std::size_t count;
+};
+
 struct DisplayState
 {
     std::size_t words = 0;
@@ -48,6 +54,7 @@ struct DisplayState
     std::optional<Gint> auxiliary;
     std::optional<Gint> file;
     std::bitset<64> residentFiles;
+    std::array<WordSpan, 64> allocations{};
     std::bitset<64> blankedFiles;
 };
 
@@ -398,6 +405,7 @@ public:
             return false;
         }
         queued.residentFiles.set(*queued.file);
+        queued.allocations[*queued.file] = {*fileStart, queued.words - *fileStart};
         pending += "SN:";
         queued.file.reset();
         queued.position.reset();
@@ -435,6 +443,47 @@ public:
         }
         queued.position.reset();
         queued.beam.reset();
+        return true;
+    }
+
+    bool patchResidentImage(Gint id, const std::function<void(gks::Workstation &)> &draw)
+    {
+        if (deviceStateLost || overflow || replacing || queued.file
+            || id < residentSegmentIdRange().first || id > residentSegmentIdRange().last
+            || !queued.residentFiles.test(id))
+        {
+            return false;
+        }
+
+        HpVectorDisplay image(nullptr, model, options);
+        image.levels = levels;
+        Gsegattr attributes{};
+        attributes.seg = id;
+        if (!image.beginResidentSegment(attributes))
+        {
+            return false;
+        }
+        draw(image);
+        const WordSpan allocated = queued.allocations[id];
+        if (image.queued.words != allocated.count || !image.endResidentSegment())
+        {
+            return false;
+        }
+
+        pending += addressedCommand("FL", allocated.first);
+        pending += image.pending;
+        if (queued.blankedFiles.test(id))
+        {
+            pending += addressedCommand("BF", id);
+        }
+        if (queued.words < memoryWords)
+        {
+            pending += addressedCommand("FL", queued.words);
+        }
+        queued.beam = image.queued.beam;
+        queued.auxiliary = image.queued.auxiliary;
+        queued.characterSize = image.queued.characterSize;
+        queued.position.reset();
         return true;
     }
 
@@ -785,6 +834,13 @@ std::unique_ptr<gks::Workstation> openDisplay(std::unique_ptr<gks::TerminalByteS
     std::unique_ptr<HpVectorDisplay> display = std::make_unique<HpVectorDisplay>(std::move(sink), model, options);
     return display->open() ? std::move(display) : nullptr;
 }
+}
+
+bool gks::patchHp135xResidentImage(Workstation &display, Gint id,
+    const std::function<void(Workstation &)> &draw)
+{
+    HpVectorDisplay *hp = dynamic_cast<HpVectorDisplay *>(&display);
+    return hp && hp->patchResidentImage(id, draw);
 }
 
 Gcobundl gks::realizeHp1350aColor(const Gcobundl &color)
