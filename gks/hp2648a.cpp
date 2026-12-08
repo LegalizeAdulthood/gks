@@ -222,7 +222,7 @@ public:
         areaPattern.outputCompleted(written);
         textSize.outputCompleted(written);
         textDirection.outputCompleted(written);
-        textUpright.outputCompleted(written);
+        textSlant.outputCompleted(written);
         textOrigin.outputCompleted(written);
     }
 
@@ -293,9 +293,9 @@ public:
             {
                 parameters.append(std::to_string(label->orientation)).push_back('n');
             }
-            if (textUpright.select(true))
+            if (textSlant.select(label->slanted))
             {
-                parameters.push_back('p');
+                parameters.push_back(label->slanted ? 'o' : 'p');
             }
             if (textOrigin.select(label->justification))
             {
@@ -550,7 +550,7 @@ private:
     gks::TerminalAttribute<std::array<unsigned, 8>> areaPattern;
     mutable gks::TerminalAttribute<Gint> textSize;
     mutable gks::TerminalAttribute<Gint> textDirection;
-    mutable gks::TerminalAttribute<bool> textUpright;
+    mutable gks::TerminalAttribute<bool> textSlant;
     mutable gks::TerminalAttribute<Gint> textOrigin;
     bool graphicsInput = false;
     bool cursorRequestPending = false;

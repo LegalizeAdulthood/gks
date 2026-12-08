@@ -1,4 +1,5 @@
 #include <gks/gks.h>
+#include <gks/hp2648.h>
 #include <gks/hp2648a.h>
 #include <gks/request_input.h>
 
@@ -481,6 +482,76 @@ TEST_F(TestHp2648aText, reportsRealizedLabelExtent)
     EXPECT_FLOAT_EQ(0.57f, extent.concat.x);
 }
 
+class TestHp2648aSlantedText : public TestHp2648aText
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2648aText::SetUp());
+        Gtxfp font{GTXF_HP2648A_SLANTED, GP_STRING};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.07f));
+    }
+};
+
+TEST_F(TestHp2648aSlantedText, selectsTheFixedSlantAndReusesIt)
+{
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::string first = readOutput().bytes;
+    const std::size_t offset = first.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, first.find("o1Q"));
+    EXPECT_EQ("\x1b*pfa50,25Z\x1b*lAB\r", readOutput().bytes.substr(offset));
+}
+
+TEST_F(TestHp2648aSlantedText, restoresUprightGraphicsTextAfterASlantedLabel)
+{
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    const std::size_t offset = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.substr(offset).find("\x1b*mP"));
+}
+
+TEST_F(TestHp2648aSlantedText, reportsTheFortyFiveDegreeSlantOverhang)
+{
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(0.64f, extent.concat.x);
+    EXPECT_FLOAT_EQ(0.71f, extent.corner_3.x);
+}
+
+
+TEST_F(TestHp2648aSlantedText, fallsBackWhenTheSlantOverhangCrossesTheClip)
+{
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    Gpoint nearEdge{0.80f, 0.25f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&nearEdge, "AB"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string output = readOutput().bytes;
+    EXPECT_EQ(std::string::npos, output.find("\x1b*l"));
+    EXPECT_NE(std::string::npos, output.find("\x1b*pfa"));
+}
+
+
 TEST_F(TestHp2648aText, fallsBackToClippedStrokeText)
 {
     anchor.x = 0.98f;
@@ -694,7 +765,7 @@ TEST_F(TestHp2648a, replaysHollowBoundaryAtNewScale)
 
 TEST_F(TestHp2648a, reportsNativeStringAndStrokeFonts)
 {
-    Gtxfp fonts[12]{};
+    Gtxfp fonts[13]{};
     Gtxfac facilities{};
     facilities.fp_list = fonts;
     Gint count = 0;
@@ -707,6 +778,7 @@ TEST_F(TestHp2648a, reportsNativeStringAndStrokeFonts)
     EXPECT_EQ(GP_STROKE, fonts[0].prec);
     EXPECT_EQ(1, fonts[10].font);
     EXPECT_EQ(GP_STRING, fonts[10].prec);
+    EXPECT_EQ(GTXF_HP2648A_SLANTED, fonts[12].font);
 }
 
 TEST_F(TestHp2648a, usesHollowForUnsupportedHatchInterior)

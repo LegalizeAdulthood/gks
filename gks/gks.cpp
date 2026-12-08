@@ -1091,7 +1091,7 @@ WorkstationType hp2648aWorkstationType()
     type.predefinedPatterns = 1;
     type.predefinedPattern = gks::hp2393aPredefinedPattern;
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
-    type.description.textFacilities = gks::terminalTextFacilities();
+    type.description.textFacilities = hpTextFacilities<GTXF_HP262X_SLANTED>();
     describeFill(type, {numOf(interiors), interiors, {0, nullptr}, 1});
     return type;
 }

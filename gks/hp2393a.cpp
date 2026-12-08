@@ -91,7 +91,7 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
     const std::string_view glyphs = encoded ? *encoded : text.string;
     const bool buffered = text.alignment.hor == GAH_CENTER || text.alignment.hor == GAH_RIGHT;
     const Gint slantedFont = hasBaselineOrigins ? GTXF_HP239X_SLANTED : GTXF_HP262X_SLANTED;
-    const bool slanted = !hp2648 && text.font.font == slantedFont;
+    const bool slanted = text.font.font == slantedFont;
     if ((text.font.font != 1 && !slanted) || text.font.prec != GP_STRING || text.path != GTP_RIGHT
         || text.expansion != 1 || text.spacing != 0 || glyphs.empty()
         || (glyphs.size() > (hp2648 ? 80u : 73u) && (buffered || !hasBaselineOrigins))
