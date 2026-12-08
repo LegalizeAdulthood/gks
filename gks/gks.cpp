@@ -1086,6 +1086,7 @@ WorkstationType hp2648aWorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2648A, gks::hp2648aWidth,
         gks::hp2648aHeight, gks::openHp2648a);
+    type.promptEchoTypes[0] |= 1u << 3;
     static constexpr Gflinter interiors[]{GHOLLOW};
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();

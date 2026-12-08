@@ -20,6 +20,7 @@
 #include <gks/tek4114.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
+#include <hp_test_stream.h>
 #include <request_byte_stream.h>
 #include <terminal_capture.h>
 
@@ -6054,6 +6055,85 @@ protected:
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     }
 };
+
+class TestHp2648aNativeInput : public testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        stream->duplex = true;
+        workstation = gks::openHp2648aWithSink(std::move(sink));
+        ASSERT_TRUE(workstation);
+        input = workstation->requestInput();
+        ASSERT_NE(nullptr, input);
+        stream->output.clear();
+    }
+
+    static gks::InputPrompt locator(Gesw echo = GECHO)
+    {
+        return {echo, {0, 719, 0, 359}, {}, GFN_REQUEST_LOCATOR,
+            false, GREQUEST, Gpoint{12, 34}, 0, 4};
+    }
+
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+    gks::RequestInput *input = nullptr;
+};
+
+TEST_F(TestHp2648aNativeInput, anchorsRubberBandWithThePenRaised)
+{
+    const gks::InputPrompt prompt = locator();
+
+    ASSERT_TRUE(input->begin(prompt));
+
+    EXPECT_EQ((TerminalBytes{"\x1b*m1B\x1b*pfa12,34Z\x1b*pA\x1b*dM\x1b*dK\x1b*s4^\x11"}),
+        (TerminalBytes{stream->output}));
+}
+
+TEST_F(TestHp2648aNativeInput, neverEnablesRubberBandWithoutEcho)
+{
+    const gks::InputPrompt prompt = locator(GNOECHO);
+
+    ASSERT_TRUE(input->begin(prompt));
+
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*dM"));
+}
+
+TEST_F(TestHp2648aNativeInput, neverEnablesRubberBandForAClippedEchoArea)
+{
+    gks::InputPrompt prompt = locator();
+    prompt.area = {10, 100, 20, 100};
+
+    ASSERT_TRUE(input->begin(prompt));
+
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*dM"));
+}
+
+TEST_F(TestHp2648aNativeInput, cancelsThePreviewWithoutCommittingAVector)
+{
+    ASSERT_TRUE(input->begin(locator()));
+    stream->replies = {"\x03"};
+    ASSERT_EQ(gks::InputEventKind::Break, input->read().kind);
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_EQ((TerminalBytes{"\x1b*dN\x1b*dL"}), (TerminalBytes{stream->output}));
+}
+
+TEST_F(TestHp2648aNativeInput, disablesAnUncertainRubberBandDuringRecovery)
+{
+    stream->failNextWrite = true;
+    stream->acceptedBeforeFailure = 36;
+    ASSERT_FALSE(input->begin(locator()));
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*dN\x1b*dL"));
+}
 
 TEST_F(TestHp2648a, enablesGraphicsDisplayOnOpen)
 {
