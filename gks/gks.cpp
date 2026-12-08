@@ -1110,6 +1110,10 @@ WorkstationType regisWorkstationType(Gwstype id, Gint width, Gint height,
     describeFill(type, tekColorFillFacilities());
     type.realizeColor = realizeColor;
     type.redrawOnColorChange = redrawOnColorChange;
+    if (id != GWSTYPE_GIGI)
+    {
+        type.promptEchoTypes[0] |= (1u << (4 - 1));
+    }
     type.description.textFacilities = id == GWSTYPE_VT240 || id == GWSTYPE_VT241
         ? gks::vt240TextFacilities() : gks::terminalTextFacilities();
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
@@ -7917,6 +7921,7 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
         return interaction.status();
     }
     gks::InputPrompt prompt{setup.echo, setup.echoArea, initialText, function};
+    prompt.promptEchoType = setup.promptEchoType;
     if constexpr (std::is_same_v<Setup, Gdefstroke>)
     {
         prompt.pointLimit = setup.maxPoints;

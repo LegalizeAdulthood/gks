@@ -932,6 +932,16 @@ public:
         inputFailed = !update();
     }
 
+    void setEcho(GFunction request, std::optional<gks::InputEcho> echo) override
+    {
+        const std::size_t previousSize = pending.size();
+        protocol->setInputEcho(request, echo, pending);
+        if (pending.size() != previousSize && !update())
+        {
+            inputFailed = true;
+        }
+    }
+
     void end() override { finishInput(); }
 
     bool close() override

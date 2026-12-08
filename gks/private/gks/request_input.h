@@ -30,6 +30,7 @@ struct InputPrompt
     Gimode mode = GREQUEST;
     std::optional<Gpoint> initialPosition;
     Gint pointLimit = 0;
+    Gint promptEchoType = 1;
 };
 
 struct InputEvent

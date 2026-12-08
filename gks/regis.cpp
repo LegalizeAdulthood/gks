@@ -471,7 +471,14 @@ public:
                 0.0f, static_cast<Gfloat>(profile.height - 1))};
         // DEC interactive reporting displays crosshairs and only a local
         // keystroke can release it. Keep nonblocking and no-echo input host driven.
-        nativeReport = graphics && echo && !prompt.continuous
+        const bool rubberBand = !profile.fixedColors && prompt.function == GFN_REQUEST_LOCATOR
+            && prompt.promptEchoType == 4;
+        if (rubberBand && prompt.initialPosition)
+        {
+            cursor = {std::clamp(prompt.initialPosition->x, 0.0f, profile.width - 1.0f),
+                std::clamp(prompt.initialPosition->y, 0.0f, profile.height - 1.0f)};
+        }
+        nativeReport = graphics && echo && !prompt.continuous && !rubberBand
             && profile.interactiveReport != InteractiveReport::None;
         if (nativeReport)
         {
@@ -532,8 +539,33 @@ public:
         return InputEvent{InputEventKind::Key, {}, key};
     }
 
+    void setInputEcho(GFunction request, const std::optional<gks::InputEcho> &frame,
+        std::string &output) override
+    {
+        if (profile.fixedColors || request != GFN_REQUEST_LOCATOR)
+        {
+            return;
+        }
+        std::string next;
+        if (frame && frame->paths.size() == 1)
+        {
+            const gks::EchoPath &path = frame->paths.front();
+            if (path.line.width <= 1 && !path.filled)
+            {
+                next = makeLocatorEcho(path, frame->area);
+            }
+        }
+        if (next != locatorEcho)
+        {
+            output += locatorEcho;
+            output += next;
+            locatorEcho = std::move(next);
+        }
+    }
+
     void endInput(std::string &output) override
     {
+        setInputEcho(GFN_REQUEST_LOCATOR, std::nullopt, output);
         if (graphics)
         {
             output.append(leaveRegis);
@@ -590,6 +622,7 @@ public:
     }
     void clear(std::string &output) override
     {
+        locatorEcho.clear();
         raster.clear();
         output.append(profile.frame);
         if (profile.fixedColors)
@@ -1133,6 +1166,54 @@ private:
         output += ']';
     }
 
+    std::string makeLocatorEcho(const gks::EchoPath &path, const Glimit &area) const
+    {
+        if (path.points.size() != 2)
+        {
+            return {};
+        }
+
+        const Glimit limits{std::max(0.0f, std::ceil(area.xmin)),
+            std::min(profile.width - 1.0f, std::floor(area.xmax)),
+            std::max(0.0f, std::ceil(area.ymin)),
+            std::min(profile.height - 1.0f, std::floor(area.ymax))};
+        if (limits.xmin > limits.xmax || limits.ymin > limits.ymax)
+        {
+            return {};
+        }
+
+        std::string commands;
+        const auto stroke = [&](Gpoint first, Gpoint last)
+        {
+            gks::forEachClippedPolyline({first, last}, limits, [&](const std::vector<Gpoint> &points)
+            {
+                const Gpoint a{std::round(points.front().x), std::round(points.front().y)};
+                const Gpoint b{std::round(points.back().x), std::round(points.back().y)};
+                std::string writing = "V(W(C,N0,S0,P";
+                writing += linePattern(path.line.type);
+                writing += ",F" + std::to_string(profile.mapSize - 1);
+                commands += 'P';
+                appendPosition(a, commands);
+                commands += writing + "))";
+                if (samePixel(a, b))
+                {
+                    commands += "[]";
+                }
+                else
+                {
+                    appendPosition(b, commands);
+                }
+            });
+        };
+
+        stroke(path.points.front(), path.points.back());
+        if (commands.empty())
+        {
+            return {};
+        }
+        return std::string(profile.frame) + "P(B)" + commands + "P(E)" + std::string(leaveRegis);
+    }
+
     void positionCursor(bool request, std::string &output) const
     {
         output.append(profile.frame);
@@ -1428,6 +1509,7 @@ private:
     bool preserving = false;
     mutable gks::TerminalAttribute<Gint> background;
     mutable gks::TerminalAttribute<Gint> intensity;
+    std::string locatorEcho;
     mutable gks::TerminalAttribute<std::string_view> pattern;
     mutable gks::TerminalAttribute<Gint> textAlphabet;
     mutable std::array<gks::TerminalAttribute<bool>, numericGlyphs.size()> loadedNumericGlyphs;

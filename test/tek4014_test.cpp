@@ -1132,6 +1132,51 @@ INSTANTIATE_TEST_SUITE_P(VT125, TestNativeTerminalRequests,
 INSTANTIATE_TEST_SUITE_P(VT240, TestNativeTerminalRequests,
     testing::Values(GWSTYPE_VT240));
 
+class TestRegisRubberBand : public TestNativeTerminalRequests
+{
+protected:
+    void initializeLocator(Gint pet, const Gloc &initial, const Glimit &echoArea)
+    {
+        Gdefloc setup{pet, echoArea, initial.position};
+        ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+        terminal->output.clear();
+    }
+};
+
+TEST_P(TestRegisRubberBand, erasesTheSameLineOnCancellation)
+{
+    ASSERT_NO_FATAL_FAILURE(initializeLocator(4, {0, {0.25f, 0.25f}}, {0, 95, 0, 95}));
+    terminal->reads = {"\x1b[C", "\x03"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GNONE, result.status);
+    const std::size_t start = terminal->output.find("P(B)P[");
+    ASSERT_NE(std::string::npos, start);
+    const std::size_t end = terminal->output.find("P(E)", start);
+    ASSERT_NE(std::string::npos, end);
+    const std::string command = terminal->output.substr(start, end - start + 4);
+    EXPECT_NE(std::string::npos, terminal->output.find(command, end + 4));
+}
+
+TEST_P(TestRegisRubberBand, leavesTheRasterAloneWhenEchoIsOff)
+{
+    ASSERT_NO_FATAL_FAILURE(initializeLocator(4, {0, {0.25f, 0.25f}}, {0, 95, 0, 95}));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GREQUEST, GNOECHO));
+    terminal->reads = {"\x1b[C", "\x03"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(std::string::npos, terminal->output.find("V(W(C"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Reversible, TestRegisRubberBand, testing::Values(
+    GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241, GWSTYPE_VT330, GWSTYPE_VT340));
+
 class TestVT240ReportFraming : public TestNativeTerminalRequests
 {
 };

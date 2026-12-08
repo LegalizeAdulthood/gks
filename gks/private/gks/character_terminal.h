@@ -181,6 +181,9 @@ public:
     virtual void echoInput([[maybe_unused]] std::string_view text,
         [[maybe_unused]] std::size_t cursor, [[maybe_unused]] std::string &output) {}
     virtual void endInput([[maybe_unused]] std::string &output) {}
+    virtual void setInputEcho([[maybe_unused]] GFunction request,
+        [[maybe_unused]] const std::optional<InputEcho> &echo,
+        [[maybe_unused]] std::string &output) {}
     // Reset encoder state and append commands to restore the terminal state.
     virtual void resynchronize(std::string &output) = 0;
     virtual void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
