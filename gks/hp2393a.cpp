@@ -268,7 +268,7 @@ public:
         Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
         invalidateGraphics(output);
-        selectVector(colorIndex, gks::hp::linePattern(lineType) - '0', output);
+        selectVector(colorIndex, nativeLinePattern(lineType), output);
         gks::hp::appendVector(devicePoints, output);
     }
 
@@ -511,6 +511,18 @@ protected:
         selectDrawingMode(colorIndex, parameters);
         selectLinePattern(pattern, parameters);
         gks::hp::appendModeCommand(parameters, output);
+    }
+
+    static Gint nativeLinePattern(Gint lineType)
+    {
+        switch (lineType)
+        {
+        case GLN_HP239X_PRESET_2: return 5;
+        case GLN_HP239X_PRESET_3: return 6;
+        case GLN_HP239X_PRESET_6: return 9;
+        case GLN_HP239X_PRESET_7: return 10;
+        default: return gks::hp::linePattern(lineType) - '0';
+        }
     }
 
     void selectLinePattern(Gint pattern, std::string &parameters) const

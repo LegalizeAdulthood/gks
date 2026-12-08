@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/hp2393a.h>
+#include <gks/hp239x.h>
 #include <gks/hp2397a.h>
 #include <gks/hp2623a.h>
 
@@ -1339,6 +1340,109 @@ TEST_P(TestHp239xLocatorEcho, erasesACollapsedRectangleWithTheSamePixels)
 }
 
 INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xLocatorEcho,
+    testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
+
+class TestHp239xGks : public TestGKSOpen, public testing::WithParamInterface<Gwstype>
+{
+protected:
+    static constexpr Gint wsId = 31;
+    Hp2393aStream *stream = nullptr;
+    bool opened = false;
+    bool active = false;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *address)
+        {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            return GetParam() == GWSTYPE_HP2393A
+                ? gks::openHp2393aWithSink(std::move(sink))
+                : gks::openHp2397aWithSink(std::move(sink));
+        });
+        const Gint status = gopenws(wsId, nullptr, GetParam());
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        opened = true;
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        active = true;
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        stream->output.clear();
+    }
+
+    void TearDown() override
+    {
+        if (active)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (opened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    void line(Gfloat y)
+    {
+        Gpoint points[]{{0.1f, y}, {0.8f, y}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
+};
+
+TEST_P(TestHp239xGks, reportsTheAdditionalPresetLineTypes)
+{
+    Gint types[8]{};
+    Glnfac facilities{};
+    facilities.types = {0, types};
+    Gint count = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqlinefacil(GetParam(), 8, &count, &facilities));
+
+    ASSERT_EQ(8, count);
+    EXPECT_EQ((std::vector<Gint>{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT,
+        GLN_HP239X_PRESET_2, GLN_HP239X_PRESET_3, GLN_HP239X_PRESET_6, GLN_HP239X_PRESET_7}),
+        (std::vector<Gint>(types, types + count)));
+}
+
+TEST_P(TestHp239xGks, selectsTheIndividualFirmwareLineMask)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_HP239X_PRESET_7));
+
+    ASSERT_NO_FATAL_FAILURE(line(0.2f));
+
+    EXPECT_NE(std::string::npos, stream->output.find("10B\x1b*pfa10,20 80,20Z"));
+}
+
+TEST_P(TestHp239xGks, reusesTheSameFirmwareLineMask)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_HP239X_PRESET_6));
+    ASSERT_NO_FATAL_FAILURE(line(0.2f));
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(line(0.3f));
+
+    EXPECT_EQ("\x1b*pfa10,30 80,30Z", stream->output);
+}
+
+TEST_P(TestHp239xGks, selectsTheBundledFirmwareLineMask)
+{
+    Gasfs aspects{};
+    ASSERT_EQ(GERROR_NONE, ginqasf(&aspects));
+    aspects.ln_type = GBUNDLED;
+    ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+    const Glnbundl lineBundle{GLN_HP239X_PRESET_3, 1, 1};
+    ASSERT_EQ(GERROR_NONE, gsetlinerep(wsId, 2, &lineBundle));
+    ASSERT_EQ(GERROR_NONE, gsetlineind(2));
+
+    ASSERT_NO_FATAL_FAILURE(line(0.2f));
+
+    EXPECT_NE(std::string::npos, stream->output.find("6B\x1b*pfa10,20 80,20Z"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xGks,
     testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
 
 class TestHp2393aRequest : public testing::Test

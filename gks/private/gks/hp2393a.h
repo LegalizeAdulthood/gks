@@ -1,5 +1,7 @@
 #pragma once
 
+#include <gks/hp239x.h>
+
 #include <gks/workstation.h>
 
 #include <string>
