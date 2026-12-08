@@ -24,6 +24,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <unordered_map>
 #include <tuple>
 
 namespace
@@ -595,8 +596,25 @@ public:
 
     bool supportsPixelReadback() const override { return true; }
 
+    bool supportsDevicePixelReadback(Gpixelformat format) const override
+    {
+        return format == GPIXEL_RGB;
+    }
+
+    bool readDevicePixels(const Gpixelread &request, Gint *pixels) override
+    {
+        return readBackingPixels(request.upperLeft, request.dimensions, pixels,
+            request.dimensions.x, true);
+    }
+
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
         std::size_t stride) const override
+    {
+        return readBackingPixels(upperLeft, dimensions, colors, stride, false);
+    }
+
+    bool readBackingPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
+        std::size_t stride, bool rgb) const
     {
         const auto destroy = [](XImage *image) { XDestroyImage(image); };
         const std::unique_ptr<XImage, decltype(destroy)> image(XGetImage(display.get(),
@@ -606,15 +624,19 @@ public:
         {
             return false;
         }
-        for (Gint row = 0; row < dimensions.y; ++row)
+        if (!rgb)
         {
-            for (Gint column = 0; column < dimensions.x; ++column)
+            for (Gint row = 0; row < dimensions.y; ++row)
             {
-                colors[row * stride + column] =
-                    XGetPixel(image.get(), column, row) == background ? 0 : 1;
+                for (Gint column = 0; column < dimensions.x; ++column)
+                {
+                    colors[row * stride + column] =
+                        XGetPixel(image.get(), column, row) == background ? 0 : 1;
+                }
             }
+            return true;
         }
-        return true;
+        return readPixmapRgb(*image, dimensions, colors, stride);
     }
 
     bool clear(Gclrflag flag) override
@@ -841,6 +863,46 @@ public:
     }
 
 private:
+    bool readPixmapRgb(XImage &image, Gipoint size, Gint *pixels, std::size_t stride) const
+    {
+        std::unordered_map<unsigned long, std::size_t> indices;
+        std::vector<XColor> values;
+        for (Gint y = 0; y < size.y; ++y)
+        {
+            for (Gint x = 0; x < size.x; ++x)
+            {
+                const unsigned long pixel = XGetPixel(&image, x, y);
+                if (indices.try_emplace(pixel, values.size()).second)
+                {
+                    XColor color{};
+                    color.pixel = pixel;
+                    values.push_back(color);
+                }
+            }
+        }
+
+        const Colormap colormap = DefaultColormap(display.get(), screen);
+        constexpr std::size_t maxBatch = 256;
+        for (std::size_t first = 0; first < values.size(); first += maxBatch)
+        {
+            const int count = static_cast<int>(std::min(maxBatch, values.size() - first));
+            if (!XQueryColors(display.get(), colormap, values.data() + first, count))
+            {
+                return false;
+            }
+        }
+        for (Gint y = 0; y < size.y; ++y)
+        {
+            for (Gint x = 0; x < size.x; ++x)
+            {
+                Gint &pixel = pixels[y * stride + x];
+                const XColor &color = values[indices.at(XGetPixel(&image, x, y))];
+                pixel = ((color.red >> 8) << 16) | ((color.green >> 8) << 8) | (color.blue >> 8);
+            }
+        }
+        return true;
+    }
+
     gks::InputEvent displayPositionEvent(int x, int y) const
     {
         const Gpoint position{static_cast<Gfloat>(x), static_cast<Gfloat>(requestedHeight - 1 - y)};

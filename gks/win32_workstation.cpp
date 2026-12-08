@@ -493,8 +493,25 @@ public:
 
     bool supportsPixelReadback() const override { return true; }
 
+    bool supportsDevicePixelReadback(Gpixelformat format) const override
+    {
+        return format == GPIXEL_RGB;
+    }
+
+    bool readDevicePixels(const Gpixelread &request, Gint *pixels) override
+    {
+        return readBackingPixels(request.upperLeft, request.dimensions, pixels,
+            request.dimensions.x, true);
+    }
+
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
         std::size_t stride) const override
+    {
+        return readBackingPixels(upperLeft, dimensions, colors, stride, false);
+    }
+
+    bool readBackingPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
+        std::size_t stride, bool rgb) const
     {
         return withTopDownDib(backing, dimensions.x, dimensions.y,
             [&](HDC target, const std::uint32_t *bits) {
@@ -510,8 +527,8 @@ public:
                     {
                         const std::size_t offset = static_cast<std::size_t>(row)
                             * dimensions.x + column;
-                        colors[row * stride + column] = (bits[offset] & 0x00ffffffu) == 0
-                            ? 0 : 1;
+                        const Gint sample = static_cast<Gint>(bits[offset] & 0x00ffffffu);
+                        colors[row * stride + column] = rgb ? sample : (sample != 0);
                     }
                 }
                 return true;

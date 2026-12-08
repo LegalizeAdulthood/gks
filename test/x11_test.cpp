@@ -813,6 +813,23 @@ TEST_F(TestX11, inquiresBackingPixelsBeforePresenting)
     EXPECT_EQ(1, color);
 }
 
+TEST_F(TestX11, readsNativeRgbPixelsInTopToBottomOrder)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, plotLine());
+    const Gpixelread request{{1, 1}, {1, 2}, GPIXEL_RGB};
+    Gescin input{};
+    input.workstation = {wsId, &request, sizeof(request)};
+    std::vector<Gint> pixels(2, -1);
+    Gescout output{};
+    output.extension = pixels.data();
+
+    const Gint status = gescape(GESC_DISPLAY_READ_PIXELS, &input, 2 * sizeof(Gint), &output, nullptr);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::vector<Gint>{0, 0xffffff}), pixels);
+}
+
 TEST_F(TestX11, inquiresAnArrayAcrossTheBackingPixmapEdge)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));

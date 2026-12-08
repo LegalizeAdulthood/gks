@@ -382,8 +382,25 @@ public:
 
     bool supportsPixelReadback() const override { return pixels != nullptr; }
 
+    bool supportsDevicePixelReadback(Gpixelformat format) const override
+    {
+        return format == GPIXEL_RGB && pixels != nullptr;
+    }
+
+    bool readDevicePixels(const Gpixelread &request, Gint *pixels) override
+    {
+        return readBackingPixels(request.upperLeft, request.dimensions, pixels,
+            request.dimensions.x, true);
+    }
+
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
         std::size_t stride) const override
+    {
+        return readBackingPixels(upperLeft, dimensions, colors, stride, false);
+    }
+
+    bool readBackingPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
+        std::size_t stride, bool rgb) const
     {
         if (!pixels || !colors || upperLeft.x < 0 || upperLeft.y >= size.y
             || dimensions.x <= 0 || dimensions.y <= 0 || dimensions.y > size.y
@@ -403,6 +420,19 @@ public:
             {
                 return false;
             }
+            if (rgb)
+            {
+                for (Gint row = 0; row < dimensions.y; ++row)
+                {
+                    for (std::size_t column = 0; column < columns; ++column)
+                    {
+                        colors[row * stride + column] =
+                            static_cast<Gint>(samples[row * columns + column] & 0x00ffffffu);
+                    }
+                }
+                return true;
+            }
+
             std::unordered_map<std::uint32_t, Gint> realized;
             for (const std::uint32_t sample : samples)
             {
