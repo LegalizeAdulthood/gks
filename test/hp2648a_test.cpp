@@ -111,6 +111,131 @@ TEST_F(TestHp2648aNativeInput, disablesAnUncertainRubberBandDuringRecovery)
     EXPECT_NE(std::string::npos, stream->output.find("\x1b*dN\x1b*dL"));
 }
 
+class TestHp2648aZoom : public TestHp2648a
+{
+protected:
+    Gint setZoom(const Ghp2648azoom &view) const
+    {
+        Gescin input{};
+        input.workstation = {wsId, &view, sizeof(view)};
+        return gescape(GESC_HP2648A_SET_ZOOM, &input, 0, nullptr, nullptr);
+    }
+
+    const Ghp2648azoom zoomed{1, 8, {100, 200}};
+};
+
+TEST_F(TestHp2648aZoom, enablesZoomAtTheRequestedMemoryCenter)
+{
+    const Gint status = setZoom(zoomed);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*d8i100,200jG"}), readOutput());
+}
+
+TEST_F(TestHp2648aZoom, pansWithoutReselectingMagnification)
+{
+    ASSERT_EQ(GERROR_NONE, setZoom(zoomed));
+    const std::size_t offset = readOutput().bytes.size();
+
+    const Gint status = setZoom({1, 8, {719, 359}});
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*d719,359J"}), (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+TEST_F(TestHp2648aZoom, changesMagnificationWithoutRepositioning)
+{
+    ASSERT_EQ(GERROR_NONE, setZoom(zoomed));
+    const std::size_t offset = readOutput().bytes.size();
+
+    const Gint status = setZoom({1, 16, zoomed.center});
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*d16I"}), (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+TEST_F(TestHp2648aZoom, suppressesUnchangedDisplayControls)
+{
+    ASSERT_EQ(GERROR_NONE, setZoom(zoomed));
+    const TerminalBytes before = readOutput();
+
+    const Gint status = setZoom(zoomed);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(before, readOutput());
+}
+
+TEST_F(TestHp2648aZoom, explicitlyUnzooms)
+{
+    ASSERT_EQ(GERROR_NONE, setZoom(zoomed));
+    const std::size_t offset = readOutput().bytes.size();
+
+    const Gint status = setZoom({0, 0, {-1, -1}});
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*dH"}), (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+class TestHp2648aZoomMagnification : public TestHp2648aZoom, public testing::WithParamInterface<Gint> {};
+
+TEST_P(TestHp2648aZoomMagnification, rejectsMagnificationOutsideTheSupportedRange)
+{
+    const TerminalBytes before = readOutput();
+
+    const Gint status = setZoom({1, GetParam(), zoomed.center});
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+    EXPECT_EQ(before, readOutput());
+}
+
+INSTANTIATE_TEST_SUITE_P(OutsideRange, TestHp2648aZoomMagnification, testing::Values(0, 17));
+
+TEST_F(TestHp2648aZoom, rejectsCentersOutsideGraphicsMemory)
+{
+    const TerminalBytes before = readOutput();
+
+    const Gint status = setZoom({1, 8, {720, 200}});
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+    EXPECT_EQ(before, readOutput());
+}
+
+TEST_F(TestHp2648aZoom, rejectsUnknownEnableValues)
+{
+    const Gint status = setZoom({2, 8, zoomed.center});
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+}
+
+TEST_F(TestHp2648aZoom, clearsTheFullRasterWithoutChangingTheView)
+{
+    ASSERT_EQ(GERROR_NONE, setZoom(zoomed));
+    const std::size_t offset = readOutput().bytes.size();
+
+    const Gint status = gclearws(wsId, GALWAYS);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*m1a1b0,0 719,359E"}), (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
+TEST_F(TestHp2648aZoom, replaysAtMemoryCoordinatesWhileZoomed)
+{
+    ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+    ASSERT_EQ(GERROR_NONE, setZoom(zoomed));
+    Gpoint points[]{{0, 0}, {1, 1}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t offset = readOutput().bytes.size();
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((TerminalBytes{"\x1b*m1a0,0 719,359E\x1b*m2A\x1b*pfa0,0 64,64Z"}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
 TEST_F(TestHp2648a, enablesGraphicsDisplayOnOpen)
 {
     const TerminalBytes output = readOutput();

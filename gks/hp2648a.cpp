@@ -3,6 +3,7 @@
 #include <gks/hp_graphics.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
+#include <gks/terminal_control.h>
 #include <gks/raster_pattern.h>
 
 #include <algorithm>
@@ -104,6 +105,8 @@ public:
         }
         if (graphicsInput)
         {
+            // A graphics cursor move can pan the zoomed display.
+            zoomCenterMayMove = true;
             if (prompt.initialPosition && onRaster(*prompt.initialPosition))
             {
                 output.append("\x1b*d");
@@ -208,6 +211,14 @@ public:
     {
         raster.outputCompleted(written);
         rubberBand.outputCompleted(written);
+        zoomEnabled.outputCompleted(written);
+        zoomSize.outputCompleted(written);
+        zoomCenter.outputCompleted(written);
+        if (written && pendingZoom)
+        {
+            committedZoom = pendingZoom;
+        }
+        pendingZoom.reset();
         resetAttributes(written);
         if (!written)
         {
@@ -233,6 +244,28 @@ public:
             output.append("\x1b*dN\x1b*dL");
         }
         open(output);
+        if (committedZoom)
+        {
+            setZoom(*committedZoom, output);
+        }
+    }
+
+    void setZoom(const Ghp2648azoom &view, std::string &output)
+    {
+        const std::size_t before = output.size();
+        if (view.enabled != 0)
+        {
+            enableZoom(view, output);
+        }
+        else if (zoomEnabled.select(false))
+        {
+            output.append("\x1b*dH");
+        }
+        if (before != output.size())
+        {
+            pendingZoom = view;
+            cursorRequestPending = false;
+        }
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
@@ -354,6 +387,40 @@ public:
     }
 
 private:
+    void enableZoom(const Ghp2648azoom &view, std::string &output)
+    {
+        if (zoomCenterMayMove)
+        {
+            zoomCenter.outputCompleted(false);
+        }
+        zoomCenterMayMove = graphicsInput;
+        const bool turnOn = zoomEnabled.select(true);
+        const bool sizeChanged = zoomSize.select(view.magnification);
+        const bool centerChanged = zoomCenter.select({view.center.x, view.center.y});
+        if (!turnOn && !sizeChanged && !centerChanged)
+        {
+            return;
+        }
+
+        output.append("\x1b*d");
+        if (sizeChanged)
+        {
+            output.append(std::to_string(view.magnification));
+            output.push_back(turnOn || centerChanged ? 'i' : 'I');
+        }
+        if (centerChanged)
+        {
+            output.append(std::to_string(view.center.x));
+            output.push_back(',');
+            output.append(std::to_string(view.center.y));
+            output.push_back(turnOn ? 'j' : 'J');
+        }
+        if (turnOn)
+        {
+            output.push_back('G');
+        }
+    }
+
     static bool onRaster(Gpoint point)
     {
         return point.x >= 0 && point.x <= gks::hp2648aWidth - 1
@@ -554,12 +621,39 @@ private:
     mutable gks::TerminalAttribute<Gint> textDirection;
     mutable gks::TerminalAttribute<bool> textSlant;
     mutable gks::TerminalAttribute<Gint> textOrigin;
+    gks::TerminalAttribute<bool> zoomEnabled;
+    gks::TerminalAttribute<Gint> zoomSize;
+    gks::TerminalAttribute<std::pair<Gint, Gint>> zoomCenter;
+    std::optional<Ghp2648azoom> committedZoom;
+    std::optional<Ghp2648azoom> pendingZoom;
+    bool zoomCenterMayMove = false;
     bool graphicsInput = false;
     bool cursorRequestPending = false;
     bool samplingCursor = false;
     bool stroke = false;
     bool trigger = false;
 };
+}
+
+GError gks::setHp2648aZoom(Workstation &workstation, const Ghp2648azoom &view)
+{
+    Hp2648aProtocol *protocol = dynamic_cast<Hp2648aProtocol *>(characterTerminalProtocol(workstation));
+    if (!protocol)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+    if ((view.enabled != 0 && view.enabled != 1)
+        || (view.enabled == 1 && (view.magnification < 1 || view.magnification > 16
+            || view.center.x < 0 || view.center.x >= hp2648aWidth
+            || view.center.y < 0 || view.center.y >= hp2648aHeight)))
+    {
+        return GERROR_INVALID_ESCAPE_DATA;
+    }
+    return writeCharacterTerminalControl(workstation, [&](std::string &output)
+    {
+        protocol->setZoom(view, output);
+        return GERROR_NONE;
+    });
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2648a(const Gconn *connection)

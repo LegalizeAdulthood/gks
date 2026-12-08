@@ -7,6 +7,7 @@
 #include <gks/hp2397a.h>
 #include <gks/hp2623a.h>
 #include <gks/hp2627a.h>
+#include <gks/hp2648.h>
 #include <gks/hp2648a.h>
 #include <gks/regis.h>
 #include <gks/request_input.h>
@@ -1637,6 +1638,57 @@ TEST_P(TestHp2648aSampling, rearmsWithAKeyedReportAfterLeavingSampleMode)
     EXPECT_EQ(GOK, requested.status);
     EXPECT_NE(std::string::npos, terminal->output.find("\x1b*s4^\x11"));
     EXPECT_EQ(std::string::npos, terminal->output.find("\x1b*s3^\x11"));
+}
+
+static Gint setHp2648aZoom(Gint wsId, const Ghp2648azoom &view)
+{
+    Gescin input{};
+    input.workstation = {wsId, &view, sizeof(view)};
+    return gescape(GESC_HP2648A_SET_ZOOM, &input, 0, nullptr, nullptr);
+}
+
+TEST_P(TestHp2648aSampling, reportsMemoryCoordinatesUnderHardwareZoom)
+{
+    const Ghp2648azoom view{1, 8, {40, 70}};
+    ASSERT_EQ(GERROR_NONE, setHp2648aZoom(wsId, view));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    terminal->reads = {"+00024,+00072\r"};
+    Gloc measure{};
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &measure));
+
+    EXPECT_FLOAT_EQ(0.25f, measure.position.x);
+    EXPECT_FLOAT_EQ(0.75f, measure.position.y);
+}
+
+TEST_P(TestHp2648aSampling, restoresTheCommittedViewAfterAShortPanWrite)
+{
+    const Ghp2648azoom view{1, 8, {100, 200}};
+    ASSERT_EQ(GERROR_NONE, setHp2648aZoom(wsId, view));
+    terminal->failNextWrite = true;
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, setHp2648aZoom(wsId, {1, 8, {120, 200}}));
+    terminal->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, setHp2648aZoom(wsId, view));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b*dC\x1b*d8i100,200jG"}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_P(TestHp2648aSampling, restoresTheRequestedCenterAfterTheCursorCanPan)
+{
+    const Ghp2648azoom view{1, 8, {100, 200}};
+    ASSERT_EQ(GERROR_NONE, setHp2648aZoom(wsId, view));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    terminal->reads = {"+00024,+00072\r"};
+    Gloc measure{};
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &measure));
+    terminal->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, setHp2648aZoom(wsId, view));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b*d100,200J"}),
+        (terminal_test::TerminalBytes{terminal->output}));
 }
 
 INSTANTIATE_TEST_SUITE_P(Hp2648a, TestHp2648aSampling, testing::Values(GWSTYPE_HP2648A));

@@ -3,6 +3,7 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,8 @@ class TerminalProtocol;
 class Workstation;
 
 TerminalProtocol *characterTerminalProtocol(Workstation &workstation);
+GError writeCharacterTerminalControl(Workstation &workstation,
+    const std::function<GError(std::string &output)> &control);
 GError setCharacterTerminalDisplayView(Workstation &workstation, const Gdisplayview &view);
 
 class TerminalDisplayView

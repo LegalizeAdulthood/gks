@@ -298,9 +298,14 @@ public:
         {
             return GERROR_ESCAPE_NOT_SUPPORTED;
         }
+        return writeControl([&](std::string &output) { return native->setDisplayView(view, output); });
+    }
+
+    GError writeControl(const std::function<GError(std::string &output)> &control)
+    {
         const std::size_t before = pending.size();
         prepareOutput();
-        const GError error = native->setDisplayView(view, pending);
+        const GError error = control(pending);
         if (error != GERROR_NONE)
         {
             return error;
@@ -1132,6 +1137,13 @@ gks::TerminalProtocol *gks::characterTerminalProtocol(Workstation &workstation)
 {
     CharacterTerminal *terminal = dynamic_cast<CharacterTerminal *>(&workstation);
     return terminal ? &terminal->terminalProtocol() : nullptr;
+}
+
+GError gks::writeCharacterTerminalControl(Workstation &workstation,
+    const std::function<GError(std::string &output)> &control)
+{
+    CharacterTerminal *terminal = dynamic_cast<CharacterTerminal *>(&workstation);
+    return terminal ? terminal->writeControl(control) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 GError gks::setCharacterTerminalDisplayView(Workstation &workstation, const Gdisplayview &view)
