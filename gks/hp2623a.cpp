@@ -228,6 +228,41 @@ class Hp2627aProtocol : public Hp262xProtocol
 public:
     using Hp262xProtocol::Hp262xProtocol;
 
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        if (canUseRubberBand(prompt))
+        {
+            selectDrawing(pens[1], 1, output);
+            gks::hp::appendVector({*prompt.initialPosition}, output);
+            // The first coordinate lowers the pen. Keep the line temporary.
+            output.append("\x1b*pA\x1b*dM");
+            rubberBand.select(true);
+            usedRubberBand = true;
+        }
+        Hp262xProtocol::beginInput(prompt, output);
+    }
+
+    void endInput(std::string &output) override
+    {
+        stopRubberBand(output);
+        Hp262xProtocol::endInput(output);
+    }
+
+    void close(std::string &output) override
+    {
+        stopRubberBand(output);
+        Hp262xProtocol::close(output);
+    }
+
+    void resynchronize(std::string &output) override
+    {
+        if (usedRubberBand && rubberBand.select(false))
+        {
+            output.append("\x1b*dN\x1b*dL");
+        }
+        Hp262xProtocol::resynchronize(output);
+    }
+
     void setColor(Gint index, const Gcobundl &color, [[maybe_unused]] std::string &output) override
     {
         pens[index] = gks::hp2627a::realizePen(color);
@@ -256,6 +291,7 @@ public:
     void outputCompleted(bool written) override
     {
         Hp262xProtocol::outputCompleted(written);
+        rubberBand.outputCompleted(written);
         raster.outputCompleted(written);
         background.outputCompleted(written);
         mode.outputCompleted(written);
@@ -657,6 +693,28 @@ private:
         gks::hp::appendVector(points, output);
     }
 
+    bool canUseRubberBand(const gks::InputPrompt &prompt) const
+    {
+        const Glimit &area = prompt.area;
+        return prompt.function == GFN_REQUEST_LOCATOR && prompt.promptEchoType == 4
+            && prompt.echo == GECHO && prompt.initialPosition
+            && area.xmin <= 0 && area.xmax >= dimensions.x - 1
+            && area.ymin <= 0 && area.ymax >= dimensions.y - 1
+            && prompt.initialPosition->x >= 0 && prompt.initialPosition->x <= dimensions.x - 1
+            && prompt.initialPosition->y >= 0 && prompt.initialPosition->y <= dimensions.y - 1;
+    }
+
+    void stopRubberBand(std::string &output)
+    {
+        if (rubberBand.current() == true)
+        {
+            rubberBand.select(false);
+            output.append("\x1b*dN");
+        }
+    }
+
+    bool usedRubberBand = false;
+    gks::TerminalAttribute<bool> rubberBand;
     mutable gks::TerminalRasterShadow raster{gks::hp2623aWidth, gks::hp2623aHeight};
     mutable gks::TerminalAttribute<Gint> mode;
     mutable gks::TerminalAttribute<Gint> primary;

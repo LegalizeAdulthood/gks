@@ -212,6 +212,69 @@ TEST_F(TestHp2627a, reselectsTheBackgroundAfterAFailedClear)
     EXPECT_EQ("\x1b*dC\x1b*e4B", stream->output);
 }
 
+class TestHp2627aNativeEcho : public TestHp2627a
+{
+protected:
+    gks::RequestInput *input = nullptr;
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2627a::SetUp());
+        input = workstation->requestInput();
+        ASSERT_NE(nullptr, input);
+        stream->output.clear();
+    }
+
+    gks::InputPrompt locator(Gesw echo = GECHO) const
+    {
+        return {echo, {0, 511, 0, 389}, {}, GFN_REQUEST_LOCATOR,
+            false, GREQUEST, Gpoint{12, 34}, 0, 4};
+    }
+};
+
+TEST_F(TestHp2627aNativeEcho, enablesTheNativeLineWithThePenRaisedAtTheAnchor)
+{
+    const gks::InputPrompt prompt = locator();
+
+    ASSERT_TRUE(input->begin(prompt));
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa12,34Z\x1b*pA\x1b*dM"));
+}
+
+TEST_F(TestHp2627aNativeEcho, doesNotArmTheNativeLineWithoutEcho)
+{
+    const gks::InputPrompt prompt = locator(GNOECHO);
+
+    ASSERT_TRUE(input->begin(prompt));
+
+    EXPECT_EQ("\x1b*d12,34O\x1b*dL", stream->output);
+}
+
+TEST_F(TestHp2627aNativeEcho, erasesTheNativeLineAfterSelection)
+{
+    stream->replies = {"+00040,+00024,046\r"};
+    ASSERT_TRUE(input->begin(locator()));
+    ASSERT_EQ(gks::InputEventKind::Position, input->read().kind);
+    ASSERT_EQ(gks::InputEventKind::Trigger, input->read().kind);
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_EQ("\x1b*dN\x1b*dL", stream->output);
+}
+
+TEST_F(TestHp2627aNativeEcho, disablesAnUncertainPreviewDuringWriteRecovery)
+{
+    stream->failNextWrite = true;
+    stream->acceptedBeforeFailure = 28;
+    ASSERT_FALSE(input->begin(locator()));
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*dN\x1b*dL"));
+}
+
 class TestHp2627aVectors : public TestHp2627a
 {
 protected:
