@@ -393,6 +393,7 @@ public:
         }
         pending += addressedCommand("NF", attributes.seg);
         queued.file = attributes.seg;
+        queued.blankedFiles.set(attributes.seg, attributes.vis == GINVISIBLE);
         queued.position.reset();
         fileStart = queued.words;
         return true;
@@ -436,7 +437,16 @@ public:
             return false;
         }
         pending += addressedCommand("EF", edit.id);
-        // Erase File leaves the dummy words allocated and rewinds the write pointer.
+        // EF leaves pen-off words and rewinds the device write pointer.
+        const WordSpan allocation = queued.allocations[edit.id];
+        if (allocation.first + allocation.count == queued.words)
+        {
+            // Only a trailing allocation can be reused without changing
+            // the relative order of subsequent GKS output and live files.
+            queued.words = allocation.first;
+        }
+        queued.residentFiles.reset(edit.id);
+        queued.allocations[edit.id] = {};
         if (queued.words < memoryWords)
         {
             pending += addressedCommand("FL", queued.words);

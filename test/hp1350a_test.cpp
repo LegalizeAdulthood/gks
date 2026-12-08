@@ -250,10 +250,10 @@ TEST_F(TestHp1350aResidentFile, restoresTheAppendPointerAfterErase)
 
     ASSERT_TRUE(display->update());
 
-    EXPECT_EQ("EF1,:FL4,:", bytes);
+    EXPECT_EQ("EF1,:FL2,:", bytes);
 }
 
-TEST_F(TestHp1350aResidentFile, retainsTheErasedWordsInTheWordBudget)
+TEST_F(TestHp1350aResidentFile, recoversErasedTrailingWordsInTheWordBudget)
 {
     ASSERT_TRUE(edit(gks::ResidentSegmentEditKind::Delete));
     ASSERT_TRUE(display->update());
@@ -262,8 +262,8 @@ TEST_F(TestHp1350aResidentFile, retainsTheErasedWordsInTheWordBudget)
 
     const bool updated = display->update();
 
-    EXPECT_FALSE(updated);
-    EXPECT_TRUE(bytes.empty());
+    EXPECT_TRUE(updated);
+    EXPECT_EQ(2046, std::count(bytes.begin(), bytes.end(), ';'));
 }
 
 TEST_F(TestHp1350aResidentFile, restoresBlankingAfterAWriteFailure)
@@ -293,6 +293,89 @@ TEST_F(TestHp1350aResidentFile, reusesTheCurrentRefreshWithoutWritingVectors)
 
     EXPECT_TRUE(bytes.empty());
 }
+
+class TestHp135xResidentMemory : public testing::Test,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    void SetUp() override
+    {
+        const bool larger = GetParam() == GWSTYPE_HP1351A;
+        capacity = larger ? 8192 : 2048;
+        std::unique_ptr<Hp1350aSink> transport = std::make_unique<Hp1350aSink>(bytes);
+        sink = transport.get();
+        display = larger ? gks::openHp1351aWithSink(std::move(transport))
+                         : gks::openHp1350aWithSink(std::move(transport));
+        ASSERT_NE(nullptr, display);
+
+        ASSERT_NO_FATAL_FAILURE(saveFile(1, {{1, 1}, {2, 2}}));
+        std::vector<Gpoint> outline;
+        for (std::size_t index = 0; index < capacity - 2; ++index)
+        {
+            outline.push_back({static_cast<Gfloat>(index % 1000),
+                static_cast<Gfloat>(index / 1000)});
+        }
+        ASSERT_NO_FATAL_FAILURE(saveFile(2, outline));
+        ASSERT_TRUE(display->update());
+        bytes.clear();
+    }
+
+    void saveFile(Gint name, const std::vector<Gpoint> &points)
+    {
+        Gsegattr segment{};
+        segment.seg = name;
+        segment.vis = GVISIBLE;
+        ASSERT_TRUE(display->beginResidentSegment(segment));
+        draw(points, *display);
+        ASSERT_TRUE(display->endResidentSegment());
+    }
+
+    static void draw(const std::vector<Gpoint> &points, gks::Workstation &target)
+    {
+        const Gtran coordinates{{0, 1020, 0, 1020}, {0, 1020, 0, 1020}};
+        target.polyline(points, coordinates, GLN_SOLID, 1, 1, nullptr);
+    }
+
+    bool erase(Gint id)
+    {
+        return display->editResidentSegment(
+            {gks::ResidentSegmentEditKind::Delete, id, GVISIBLE, GUNDETECTABLE, {}});
+    }
+
+    std::size_t capacity = 0;
+    std::string bytes;
+    Hp1350aSink *sink = nullptr;
+    std::unique_ptr<gks::Workstation> display;
+};
+
+TEST_P(TestHp135xResidentMemory, reusesErasedTrailingWordsWithoutWritingTheNeighbor)
+{
+    ASSERT_TRUE(erase(2));
+    ASSERT_TRUE(display->update());
+
+    ASSERT_NO_FATAL_FAILURE(saveFile(3, {{8, 9}, {10, 11}}));
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("EF2,:FL2,:NF3,:PE0,:PA8,9;:PE1,:PA10,11;:SN:", bytes);
+}
+
+TEST_P(TestHp135xResidentMemory, keepsInteriorErasedWordsOutOfTheAppendRange)
+{
+    ASSERT_TRUE(erase(1));
+    ASSERT_TRUE(display->update());
+    Gsegattr segment{};
+    segment.seg = 3;
+    segment.vis = GVISIBLE;
+    ASSERT_TRUE(display->beginResidentSegment(segment));
+    draw({{8, 9}, {10, 11}}, *display);
+
+    const bool finished = display->endResidentSegment();
+
+    EXPECT_FALSE(finished);
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp135x, TestHp135xResidentMemory,
+    testing::Values(GWSTYPE_HP1350A, GWSTYPE_HP1351A));
 
 class TestHp1350aCapacity : public TestHp1350aVectors,
     public testing::WithParamInterface<std::size_t>
