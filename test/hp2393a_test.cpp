@@ -2448,7 +2448,49 @@ protected:
             {0, 1, 0, 1, 3, 0, 3, 0, 0, 1, 0, 1, 3, 0, 3, 0}});
         stream->output.clear();
     }
+
+    void useRedPreset()
+    {
+        area.indexedPattern = std::make_shared<gks::IndexedPattern>(gks::IndexedPattern{{4, 4},
+            {0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0}});
+    }
 };
+
+TEST_F(TestHp2397aDither, selectsThePresetForTheExactRedDither)
+{
+    useRedPreset();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m2a8wh0G\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+
+TEST_F(TestHp2397aDither, retainsTheIndexedPresetAcrossAPaletteChange)
+{
+    useRedPreset();
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    workstation->setColor(1, {0, 1, 0});
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
+
+TEST_F(TestHp2397aDither, restoresTheUserSelectorAfterAPreset)
+{
+    const std::shared_ptr<const gks::IndexedPattern> custom = area.indexedPattern;
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    useRedPreset();
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    area.indexedPattern = custom;
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m1W\x1b*pfas25,25 75,25 75,75T", stream->output);
+}
 
 TEST_F(TestHp2397aDither, usesNativeDensitiesForMatchingIndices)
 {

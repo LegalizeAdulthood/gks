@@ -1043,7 +1043,7 @@ public:
         boundaryPen.outputCompleted(written);
         secondaryPen.outputCompleted(written);
         ditherDefinition.outputCompleted(written);
-        userDither.outputCompleted(written);
+        ditherSelector.outputCompleted(written);
         for (gks::TerminalAttribute<ColorLevels> &entry : palette)
         {
             entry.outputCompleted(written);
@@ -1158,7 +1158,8 @@ private:
         invalidateGraphics(output);
         std::string parameters;
         selectMode('2', parameters);
-        if (ditherDefinition.select(*densities))
+        const Gint selector = presetDither(*densities);
+        if (selector == 1 && ditherDefinition.select(*densities))
         {
             static constexpr std::string_view fraction[]{
                 "0", ".0625", ".125", ".1875", ".25", ".3125", ".375", ".4375",
@@ -1169,9 +1170,9 @@ private:
             parameters.append(fraction[levels[1]]).push_back(',');
             parameters.append(fraction[levels[2]]).push_back('v');
         }
-        if (userDither.select(true))
+        if (ditherSelector.select(selector))
         {
-            parameters.append("1w");
+            parameters.append(std::to_string(selector)).push_back('w');
         }
         prepareFill(parameters);
         selectAreaPattern(0, parameters);
@@ -1191,8 +1192,20 @@ private:
     gks::TerminalAttribute<bool> backgroundPen;
     gks::TerminalAttribute<bool> boundaryPen;
     gks::TerminalAttribute<Gint> secondaryPen;
+    static Gint presetDither(const DitherDensities &densities)
+    {
+        // Section 3-64, expressed as counts of set bits in each 4-by-4 plane.
+        static constexpr DitherDensities presets[]{
+            {8, 2, 1}, {8, 2, 0}, {16, 4, 0}, {16, 12, 0}, {8, 8, 2}, {0, 8, 8},
+            {8, 0, 0}, {0, 8, 2}, {0, 0, 12}, {16, 16, 16}, {0, 0, 0}, {4, 8, 2},
+            {0, 8, 8}, {0, 0, 8}, {8, 0, 8}, {8, 2, 1}, {16, 8, 0}, {8, 4, 4}
+        };
+        const DitherDensities *found = std::find(std::begin(presets), std::end(presets), densities);
+        return found == std::end(presets) ? 1 : static_cast<Gint>(found - presets) + 2;
+    }
+
     gks::TerminalAttribute<DitherDensities> ditherDefinition;
-    gks::TerminalAttribute<bool> userDither;
+    gks::TerminalAttribute<Gint> ditherSelector;
 
     void appendPaletteEntry(std::size_t index, const ColorLevels &levels, std::string &output)
     {
