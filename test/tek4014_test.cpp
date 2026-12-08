@@ -2987,6 +2987,35 @@ protected:
 
 INSTANTIATE_TEST_SUITE_P(Regis, TestRegisPolygon, testing::Values(GWSTYPE_VT240, GWSTYPE_VT241, GWSTYPE_VT330, GWSTYPE_VT340));
 
+class TestRegisReferenceShading : public TestRegisPolygon
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestRegisPolygon::SetUp());
+        Glimit viewport{0, 64, 0, 64};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    }
+};
+
+TEST_P(TestRegisReferenceShading, shadesAnInclusiveRectangleFromItsUpperEdge)
+{
+    Gpoint points[]{{0.125f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.5f}, {0.125f, 0.5f}};
+
+    const Gint status = gfillarea(4, points);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::string output = readOutput().bytes;
+    EXPECT_NE(std::string::npos, output.find("V(W(S1,S[,"));
+    EXPECT_NE(std::string::npos, output.find("))[48,"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Shaded, TestRegisReferenceShading, testing::Values(
+    GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241, GWSTYPE_VT330, GWSTYPE_VT340, GWSTYPE_GIGI));
+
 TEST_P(TestRegisPolygon, encodesASolidPolygonWithTheNativeFillCommand)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));

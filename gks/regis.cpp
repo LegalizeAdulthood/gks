@@ -791,7 +791,7 @@ public:
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
         std::string &output) override
     {
-        if (area.indexedPattern || !profile.polygonFill || area.interior != GSOLID
+        if (area.indexedPattern || area.interior != GSOLID
             || area.points.size() < 3)
         {
             return false;
@@ -826,7 +826,11 @@ public:
                 vertices.push_back(device);
             }
         }
-        if (profile.polygonVertexLimit && !validNativeContour(vertices))
+        if (shadeRectangle(vertices, area.colorIndex, output))
+        {
+            return true;
+        }
+        if (!profile.polygonFill || (profile.polygonVertexLimit && !validNativeContour(vertices)))
         {
             return false;
         }
@@ -1145,6 +1149,75 @@ private:
             && std::any_of(vertices.begin() + 2, vertices.end(), [&](const Gpoint &point) {
                 return !samePixel(point, vertices[0]) && !samePixel(point, vertices[1]);
             });
+    }
+
+    void appendShading(Gfloat reference, std::string &output) const
+    {
+        const Gint row = profile.height - 1 - static_cast<Gint>(std::lround(reference));
+        output += "(W(S1,S[," + std::to_string(row * profile.scanLinePitch) + "]))";
+    }
+
+    void appendShadedSpan(Gint left, Gint right, Gint row, Gint reference,
+        std::string &output) const
+    {
+        output += 'P';
+        appendPosition({static_cast<Gfloat>(left), static_cast<Gfloat>(row)}, output);
+        output += 'V';
+        appendShading(static_cast<Gfloat>(reference), output);
+        if (left == right)
+        {
+            output += "[]";
+        }
+        else
+        {
+            appendPosition({static_cast<Gfloat>(right), static_cast<Gfloat>(row)}, output);
+        }
+    }
+
+    void beginShadedFill(Gint color, std::string &output) const
+    {
+        output.append(profile.frame);
+        selectIntensity(color, output);
+        selectPattern(GLN_SOLID, output);
+    }
+
+    bool shadeRectangle(const std::vector<Gpoint> &vertices, Gint color, std::string &output)
+    {
+        if (vertices.size() != 4)
+        {
+            return false;
+        }
+        const auto [left, right] = std::minmax_element(vertices.begin(), vertices.end(),
+            [](Gpoint a, Gpoint b) { return a.x < b.x; });
+        const auto [bottom, top] = std::minmax_element(vertices.begin(), vertices.end(),
+            [](Gpoint a, Gpoint b) { return a.y < b.y; });
+        Gint corners = 0;
+        for (std::size_t index = 0; index < vertices.size(); ++index)
+        {
+            const Gpoint vertex = vertices[index];
+            const Gpoint next = vertices[(index + 1) % vertices.size()];
+            if ((vertex.x != left->x && vertex.x != right->x)
+                || (vertex.y != bottom->y && vertex.y != top->y)
+                || ((vertex.x == next.x) == (vertex.y == next.y)))
+            {
+                return false;
+            }
+            corners |= 1 << ((vertex.x == right->x ? 1 : 0) + (vertex.y == top->y ? 2 : 0));
+        }
+        const Gint x0 = std::lround(left->x);
+        const Gint x1 = std::lround(right->x);
+        const Gint y0 = std::lround(bottom->y);
+        const Gint y1 = std::lround(top->y);
+        if (corners != 15 || x0 < 0 || x1 >= profile.width || y0 < 0 || y1 >= profile.height
+            || x0 == x1 || y0 == y1)
+        {
+            return false;
+        }
+        beginShadedFill(color, output);
+        appendShadedSpan(x0, x1, y1, y0, output);
+        output.append(leaveRegis);
+        raster.fill(x0, y0, x1 + 1, y1 + 1, color, profile.colorGroupWidth);
+        return true;
     }
 
     void beginVector(const Gpoint &point, Gint lineType, Gint colorIndex,
