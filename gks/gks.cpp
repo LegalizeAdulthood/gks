@@ -721,7 +721,7 @@ WorkstationType hp2623aWorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2623A, gks::hp2623aWidth,
         gks::hp2623aHeight, gks::openHp2623a);
-    type.promptEchoTypes[0] |= 1u << 3;
+    type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.lineFacilities.widths = gks::hp2623aMaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::hp2623aMaxLineWidth);

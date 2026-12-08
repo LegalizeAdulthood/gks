@@ -129,6 +129,52 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
         useNativeJustification ? origins[column][row] : 1, slanted};
 }
 
+void gks::hp::appendEchoRectangle(const gks::InputEcho &echo, const Glimit &bounds,
+    std::string &output)
+{
+    // Shared endpoints in a closed outline must be complemented only once.
+    std::set<std::pair<Gint, Gint>> pixels;
+    const auto addSpan = [&](const Gpoint &from, const Gpoint &to)
+    {
+        const Gint left = std::max<Gint>(std::ceil(bounds.xmin), std::lround(std::min(from.x, to.x)));
+        const Gint right = std::min<Gint>(std::floor(bounds.xmax), std::lround(std::max(from.x, to.x)));
+        const Gint bottom = std::max<Gint>(std::ceil(bounds.ymin), std::lround(std::min(from.y, to.y)));
+        const Gint top = std::min<Gint>(std::floor(bounds.ymax), std::lround(std::max(from.y, to.y)));
+        for (Gint y = bottom; y <= top; ++y)
+        {
+            for (Gint x = left; x <= right; ++x)
+            {
+                pixels.emplace(y, x);
+            }
+        }
+    };
+    for (const gks::EchoPath &path : echo.paths)
+    {
+        gks::forEachClippedPolyline(path.points, bounds, [&](const std::vector<Gpoint> &span)
+        {
+            for (std::size_t i = 1; i < span.size(); ++i)
+            {
+                addSpan(span[i - 1], span[i]);
+            }
+        });
+    }
+    for (const gks::EchoRectangle &rectangle : echo.rectangles)
+    {
+        addSpan(rectangle.rectangle.ul, rectangle.rectangle.lr);
+    }
+    if (!pixels.empty())
+    {
+        std::string_view delimiter = "\x1b*pfb";
+        for (const std::pair<Gint, Gint> &pixel : pixels)
+        {
+            output.append(delimiter).append(std::to_string(pixel.second)).push_back(',');
+            output.append(std::to_string(pixel.first));
+            delimiter = " ";
+        }
+        output.push_back('Z');
+    }
+}
+
 namespace
 {
 template<int period>
@@ -329,7 +375,7 @@ public:
                 std::min(dimensions.y - 1.0f, echo->area.ymax)};
             if (hostEchoType == 5)
             {
-                appendEchoRectangle(*echo, bounds, next);
+                gks::hp::appendEchoRectangle(*echo, bounds, next);
             }
             else
             {
@@ -976,52 +1022,6 @@ protected:
         return prompt.function == GFN_REQUEST_LOCATOR && prompt.echo == GECHO
             && (prompt.promptEchoType == 5
                 || (prompt.promptEchoType == 4 && !canUseRubberBand(prompt)));
-    }
-
-    static void appendEchoRectangle(const gks::InputEcho &echo, const Glimit &bounds,
-        std::string &output)
-    {
-        // Shared endpoints in a closed outline must be complemented only once.
-        std::set<std::pair<Gint, Gint>> pixels;
-        const auto addSpan = [&](const Gpoint &from, const Gpoint &to)
-        {
-            const Gint left = std::max<Gint>(std::ceil(bounds.xmin), std::lround(std::min(from.x, to.x)));
-            const Gint right = std::min<Gint>(std::floor(bounds.xmax), std::lround(std::max(from.x, to.x)));
-            const Gint bottom = std::max<Gint>(std::ceil(bounds.ymin), std::lround(std::min(from.y, to.y)));
-            const Gint top = std::min<Gint>(std::floor(bounds.ymax), std::lround(std::max(from.y, to.y)));
-            for (Gint y = bottom; y <= top; ++y)
-            {
-                for (Gint x = left; x <= right; ++x)
-                {
-                    pixels.emplace(y, x);
-                }
-            }
-        };
-        for (const gks::EchoPath &path : echo.paths)
-        {
-            gks::forEachClippedPolyline(path.points, bounds, [&](const std::vector<Gpoint> &span)
-            {
-                for (std::size_t i = 1; i < span.size(); ++i)
-                {
-                    addSpan(span[i - 1], span[i]);
-                }
-            });
-        }
-        for (const gks::EchoRectangle &rectangle : echo.rectangles)
-        {
-            addSpan(rectangle.rectangle.ul, rectangle.rectangle.lr);
-        }
-        if (!pixels.empty())
-        {
-            std::string_view delimiter = "\x1b*pfb";
-            for (const std::pair<Gint, Gint> &pixel : pixels)
-            {
-                output.append(delimiter).append(std::to_string(pixel.second)).push_back(',');
-                output.append(std::to_string(pixel.first));
-                delimiter = " ";
-            }
-            output.push_back('Z');
-        }
     }
 
     void replaceLocatorEcho(std::string next, std::string &output) const

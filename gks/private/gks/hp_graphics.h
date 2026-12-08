@@ -9,6 +9,11 @@
 #include <string_view>
 #include <vector>
 
+namespace gks
+{
+struct InputEcho;
+}
+
 namespace gks::hp
 {
 inline constexpr std::string_view showGraphics = "\x1b*dC";
@@ -81,6 +86,8 @@ inline void appendLabel(const Gpoint &origin, std::string_view text, std::string
     appendPosition(origin, output);
     output.append("Z\x1b*l").append(text).push_back('\r');
 }
+
+void appendEchoRectangle(const InputEcho &echo, const Glimit &bounds, std::string &output);
 
 inline void appendRectangle(const Gpoint &lower, const Gpoint &upper, std::string &output)
 {

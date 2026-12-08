@@ -164,12 +164,19 @@ public:
             const Glimit bounds{std::max(0.0f, echo->area.xmin),
                 std::min(dimensions.x - 1.0f, echo->area.xmax), std::max(0.0f, echo->area.ymin),
                 std::min(dimensions.y - 1.0f, echo->area.ymax)};
-            for (const gks::EchoPath &path : echo->paths)
+            if (hostEchoType == 5)
             {
-                gks::forEachClippedPolyline(path.points, bounds, [&](const std::vector<Gpoint> &span)
+                gks::hp::appendEchoRectangle(*echo, bounds, geometry);
+            }
+            else
+            {
+                for (const gks::EchoPath &path : echo->paths)
                 {
-                    gks::hp::appendVector(span, geometry);
-                });
+                    gks::forEachClippedPolyline(path.points, bounds, [&](const std::vector<Gpoint> &span)
+                    {
+                        gks::hp::appendVector(span, geometry);
+                    });
+                }
             }
         }
         replaceLocatorEcho(std::move(geometry), output);
@@ -996,7 +1003,7 @@ private:
     bool tracksCursorWithoutTrigger(const gks::InputPrompt &prompt) const override
     {
         return prompt.function == GFN_REQUEST_LOCATOR && prompt.echo == GECHO
-            && prompt.promptEchoType == 4;
+            && (prompt.promptEchoType == 4 || prompt.promptEchoType == 5);
     }
 
     void appendReversibleEcho(const std::string &geometry, std::string &output) const override
@@ -1005,7 +1012,7 @@ private:
         const Gint previousPattern = linePattern.current().value_or(1);
         std::string parameters;
         selectMode('3', parameters);
-        selectPattern(1, parameters);
+        selectPattern(hostEchoType == 5 ? 11 : 1, parameters);
         gks::hp::appendModeCommand(parameters, output);
         output.append(geometry).append("\x1b*pA");
         parameters.clear();

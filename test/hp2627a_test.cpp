@@ -347,6 +347,37 @@ TEST_P(TestHp262xHostEcho, ignoresHostGeometryWithoutEcho)
     EXPECT_TRUE(stream->output.empty());
 }
 
+TEST_P(TestHp262xHostEcho, restoresAClippedRectangleWithEachCornerComplementedOnce)
+{
+    const gks::InputPrompt prompt = locator(GECHO, 5);
+    ASSERT_TRUE(input->begin(prompt));
+    stream->output.clear();
+    gks::InputEcho echo{prompt.area};
+    echo.paths.push_back({{{12, 34}, {8, 34}, {8, 33}, {12, 33}, {12, 34}},
+        {GLN_SOLID, 1, 1}});
+    input->setEcho(GFN_REQUEST_LOCATOR, echo);
+
+    input->end();
+
+    const std::string rectangle = "\x1b*pfb10,33 11,33 12,33 10,34 11,34 12,34Z";
+    const std::size_t first = stream->output.find(rectangle);
+    ASSERT_NE(std::string::npos, first);
+    EXPECT_NE(std::string::npos, stream->output.find(rectangle, first + rectangle.size()));
+}
+
+TEST_P(TestHp262xHostEcho, collapsesAZeroWidthOutlineToOneLine)
+{
+    const gks::InputPrompt prompt = locator(GECHO, 5);
+    ASSERT_TRUE(input->begin(prompt));
+    stream->output.clear();
+    gks::InputEcho echo{prompt.area};
+    echo.paths.push_back({{{12, 34}, {12, 35}, {12, 34}}, {GLN_SOLID, 1, 1}});
+
+    input->setEcho(GFN_REQUEST_LOCATOR, echo);
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfb12,34 12,35Z"));
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp262x, TestHp262xHostEcho, testing::Values(GWSTYPE_HP2623A));
 
 class TestHp2627aVectors : public TestHp2627a
