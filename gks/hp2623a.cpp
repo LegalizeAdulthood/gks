@@ -129,6 +129,52 @@ public:
     explicit Hp262xProtocol(gks::hp2393a::StatusFormat format)
         : CursorProtocol({gks::hp2623aWidth, gks::hp2623aHeight}, format) {}
 
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        hostLocatorEcho = tracksCursorWithoutTrigger(prompt);
+        hostEchoType = prompt.promptEchoType;
+        CursorProtocol::beginInput(prompt, output);
+    }
+
+    void endInput(std::string &output) override
+    {
+        replaceLocatorEcho({}, output);
+        hostLocatorEcho = false;
+        CursorProtocol::endInput(output);
+    }
+
+    void pollInputOnTimeout(std::string &output) override
+    {
+        if (hostLocatorEcho)
+        {
+            CursorProtocol::pollInput(output);
+        }
+    }
+
+    void setInputEcho(GFunction request, const std::optional<gks::InputEcho> &echo,
+        std::string &output) override
+    {
+        if (request != GFN_REQUEST_LOCATOR || !hostLocatorEcho)
+        {
+            return;
+        }
+        std::string geometry;
+        if (echo)
+        {
+            const Glimit bounds{std::max(0.0f, echo->area.xmin),
+                std::min(dimensions.x - 1.0f, echo->area.xmax), std::max(0.0f, echo->area.ymin),
+                std::min(dimensions.y - 1.0f, echo->area.ymax)};
+            for (const gks::EchoPath &path : echo->paths)
+            {
+                gks::forEachClippedPolyline(path.points, bounds, [&](const std::vector<Gpoint> &span)
+                {
+                    gks::hp::appendVector(span, geometry);
+                });
+            }
+        }
+        replaceLocatorEcho(std::move(geometry), output);
+    }
+
     bool supportsContinuousInput() const override { return true; }
     bool pollsNativeEvents() const override { return true; }
 
@@ -139,7 +185,11 @@ public:
         Hp262xProtocol::open(output);
         return true;
     }
-    void close(std::string &output) override { output.append(gks::hp::hideGraphics); }
+    void close(std::string &output) override
+    {
+        prepareDrawing(output);
+        output.append(gks::hp::hideGraphics);
+    }
     void resynchronize(std::string &output) override { open(output); }
 
     void outputCompleted(bool written) override
@@ -150,9 +200,36 @@ public:
         pointBatch.reset();
         if (!written)
         {
+            locatorEcho.clear();
             interruptCursorRead();
         }
     }
+
+protected:
+    void prepareDrawing(std::string &output) const
+    {
+        replaceLocatorEcho({}, output);
+        interruptCursorRead();
+    }
+
+    virtual void appendReversibleEcho([[maybe_unused]] const std::string &geometry,
+        [[maybe_unused]] std::string &output) const {}
+
+    Gint hostEchoType = 1;
+
+private:
+    void replaceLocatorEcho(std::string geometry, std::string &output) const
+    {
+        if (locatorEcho != geometry)
+        {
+            interruptCursorRead();
+            appendReversibleEcho(locatorEcho + geometry, output);
+            locatorEcho = std::move(geometry);
+        }
+    }
+
+    bool hostLocatorEcho = false;
+    mutable std::string locatorEcho;
 
 protected:
     bool supportsExtendedSelect() const override { return false; }
@@ -177,7 +254,7 @@ protected:
 
     void appendDot(const Gpoint &point, Gint colorIndex, std::string &output)
     {
-        interruptCursorRead();
+        prepareDrawing(output);
         if (pointBatch && pointBatch->end == output.size() && pointBatch->color == colorIndex)
         {
             if (pointBatch->multiple)
@@ -736,7 +813,7 @@ public:
     using Hp262xProtocol::Hp262xProtocol;
     void clear(std::string &output) override
     {
-        interruptCursorRead();
+        prepareDrawing(output);
         raster.clear();
         output.append(gks::hp::clearGraphics);
     }
@@ -753,7 +830,7 @@ public:
         std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
         pointBatch.reset();
-        interruptCursorRead();
+        prepareDrawing(output);
         forgetPath(raster, devicePoints);
         selectDrawing(colorIndex, gks::hp::linePattern(lineType) - '0', output);
         gks::hp::appendVector(devicePoints, output);
@@ -795,7 +872,7 @@ public:
         }
         if (output)
         {
-            interruptCursorRead();
+            prepareDrawing(*output);
             raster.invalidate();
             std::string parameters;
             selectMode(text.colorIndex == 0 ? '1' : '2', parameters);
@@ -830,6 +907,7 @@ public:
                 return false;
             }
             const PatternRows rows = patternRows(*tile, [](Gint color) { return color != 0; });
+            prepareDrawing(output);
             if (areaPattern.select(rows))
             {
                 appendAreaPattern(rows, output);
@@ -878,7 +956,7 @@ private:
     {
         const PixelRectangle pixels = cellRectangle(cell, dimensions.y);
         recordRectangle(pixels, color);
-        interruptCursorRead();
+        prepareDrawing(output);
         const Gpoint lower = lowerLeft(pixels);
         if (cell.width() == 1 && cell.height() == 1)
         {
@@ -898,7 +976,7 @@ private:
 
     void appendFill(const PixelRectangle &pixels, char mode, int pattern, std::string &output)
     {
-        interruptCursorRead();
+        prepareDrawing(output);
         pointBatch.reset();
         std::string parameters;
         selectMode(mode, parameters);
@@ -912,6 +990,27 @@ private:
         std::string parameters;
         selectMode(colorIndex == 0 ? '1' : '2', parameters);
         selectPattern(pattern, parameters);
+        gks::hp::appendModeCommand(parameters, output);
+    }
+
+    bool tracksCursorWithoutTrigger(const gks::InputPrompt &prompt) const override
+    {
+        return prompt.function == GFN_REQUEST_LOCATOR && prompt.echo == GECHO
+            && prompt.promptEchoType == 4;
+    }
+
+    void appendReversibleEcho(const std::string &geometry, std::string &output) const override
+    {
+        const char previousMode = drawingMode.current().value_or('2');
+        const Gint previousPattern = linePattern.current().value_or(1);
+        std::string parameters;
+        selectMode('3', parameters);
+        selectPattern(1, parameters);
+        gks::hp::appendModeCommand(parameters, output);
+        output.append(geometry).append("\x1b*pA");
+        parameters.clear();
+        selectMode(previousMode, parameters);
+        selectPattern(previousPattern, parameters);
         gks::hp::appendModeCommand(parameters, output);
     }
 

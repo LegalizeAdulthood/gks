@@ -275,6 +275,80 @@ TEST_F(TestHp2627aNativeEcho, disablesAnUncertainPreviewDuringWriteRecovery)
     EXPECT_NE(std::string::npos, stream->output.find("\x1b*dN\x1b*dL"));
 }
 
+class TestHp262xHostEcho : public testing::TestWithParam<Gwstype>
+{
+protected:
+    void SetUp() override
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        stream->duplex = true;
+        workstation = GetParam() == GWSTYPE_HP2623A
+            ? gks::openHp2623aWithSink(std::move(sink))
+            : gks::openHp2627aWithSink(std::move(sink));
+        ASSERT_TRUE(workstation);
+        input = workstation->requestInput();
+        ASSERT_NE(nullptr, input);
+        stream->output.clear();
+    }
+
+    static gks::InputPrompt locator(Gesw echo = GECHO, Gint pet = 4)
+    {
+        return {echo, {10, 24, 30, 45}, {}, GFN_REQUEST_LOCATOR,
+            false, GREQUEST, Gpoint{12, 34}, 0, pet};
+    }
+
+    static gks::InputEcho lineEcho(const Glimit &area)
+    {
+        gks::InputEcho echo{area};
+        echo.paths.push_back({{{12, 34}, {40, 34}}, {GLN_SOLID, 1, 1}});
+        return echo;
+    }
+
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+    gks::RequestInput *input = nullptr;
+};
+
+TEST_P(TestHp262xHostEcho, reportsMotionWithoutWaitingForAKey)
+{
+    stream->replies = {"+00018,+00036\r"};
+    ASSERT_TRUE(input->begin(locator()));
+
+    const gks::InputEvent event = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, event.kind);
+    EXPECT_FLOAT_EQ(18, event.position.x);
+}
+
+TEST_P(TestHp262xHostEcho, clipsAndReversesTheLine)
+{
+    const gks::InputPrompt prompt = locator();
+    ASSERT_TRUE(input->begin(prompt));
+    stream->output.clear();
+    input->setEcho(GFN_REQUEST_LOCATOR, lineEcho(prompt.area));
+
+    input->end();
+
+    const std::string vector = "\x1b*pfa12,34 24,34Z";
+    const std::size_t first = stream->output.find(vector);
+    ASSERT_NE(std::string::npos, first);
+    EXPECT_NE(std::string::npos, stream->output.find(vector, first + vector.size()));
+}
+
+TEST_P(TestHp262xHostEcho, ignoresHostGeometryWithoutEcho)
+{
+    const gks::InputPrompt prompt = locator(GNOECHO);
+    ASSERT_TRUE(input->begin(prompt));
+    stream->output.clear();
+
+    input->setEcho(GFN_REQUEST_LOCATOR, lineEcho(prompt.area));
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp262x, TestHp262xHostEcho, testing::Values(GWSTYPE_HP2623A));
+
 class TestHp2627aVectors : public TestHp2627a
 {
 protected:
