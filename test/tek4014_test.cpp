@@ -391,7 +391,7 @@ TEST_F(TestTerminalRequests, decodesAFragmentedHpCursorReport)
     ASSERT_EQ(gks::InputEventKind::Position, report.kind);
     EXPECT_FLOAT_EQ(80, report.position.x);
     EXPECT_FLOAT_EQ(40, report.position.y);
-    EXPECT_EQ("\x1b*dK\x1b*s4^\x11\x1b*dL", terminal->output);
+    EXPECT_EQ("\x1b*dK\x1b*s4^\x11\r\x1b*dL", terminal->output);
 }
 
 class TestTek4207Output : public TestGKSOpen
@@ -1416,7 +1416,8 @@ protected:
 
     std::string cursorSample()
     {
-        return usesHpStatusCursor() ? "+00048,+00048\r" : cursorReport('a');
+        return usesHpStatusCursor() || GetParam() == GWSTYPE_HP2648A
+            ? "+00048,+00048\r" : cursorReport('a');
     }
 
     Gevent awaitReport()
@@ -1577,6 +1578,68 @@ TEST_P(TestNativeTerminalContinuousInput, rearmsAfterDeliveringACursorReport)
 
     EXPECT_EQ(GLOCATOR, event.inputClass);
 }
+
+class TestHp2648aSampling : public TestNativeTerminalContinuousInput {};
+
+TEST_P(TestHp2648aSampling, mapsASplitImmediateReportThroughBothTransforms)
+{
+    Glimit world{100, 140, 200, 280};
+    Glimit normalized{0.1f, 0.9f, 0.1f, 0.9f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &world));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &normalized));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetviewportinputpri(1, 0, GHIGHER));
+    Gloc initial{1, {120, 240}};
+    const Glimit area{0, 96, 0, 96};
+    const Gdefloc setup{1, area, initial.position};
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    terminal->reads = {"+00030,+", "00066\r"};
+    Gloc measure{};
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &measure));
+
+    EXPECT_EQ(1, measure.transform);
+    EXPECT_NEAR(110.625f, measure.position.x, 0.0001f);
+    EXPECT_NEAR(258.75f, measure.position.y, 0.0001f);
+}
+
+TEST_P(TestHp2648aSampling, positionsTheCursorBeforeTheImmediateReport)
+{
+    Gloc initial{0, {0.25f, 0.75f}};
+    const Glimit area{0, 96, 0, 96};
+    const Gdefloc setup{1, area, initial.position};
+    ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GNOECHO));
+    terminal->reads = {"+00024,+00072\r"};
+    terminal->output.clear();
+    Gloc measure{};
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &measure));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b*d24,72O\x1b*s3^\x11\r"}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_P(TestHp2648aSampling, rearmsWithAKeyedReportAfterLeavingSampleMode)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GECHO));
+    terminal->reads = {"+00048,+00048\r"};
+    Gloc measure{};
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &measure));
+    terminal->output.clear();
+    terminal->reads = {cursorReport('a')};
+    Gqloc requested{};
+
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GREQUEST, GECHO));
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &requested));
+
+    EXPECT_EQ(GOK, requested.status);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1b*s4^\x11"));
+    EXPECT_EQ(std::string::npos, terminal->output.find("\x1b*s3^\x11"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp2648a, TestHp2648aSampling, testing::Values(GWSTYPE_HP2648A));
 
 INSTANTIATE_TEST_SUITE_P(Storage, TestNativeTerminalContinuousInput,
     testing::Values(GWSTYPE_TEK4010, GWSTYPE_TEK4014, GWSTYPE_TEK4014_ENHANCED));
@@ -6088,7 +6151,7 @@ TEST_F(TestHp2648aNativeInput, anchorsRubberBandWithThePenRaised)
 
     ASSERT_TRUE(input->begin(prompt));
 
-    EXPECT_EQ((TerminalBytes{"\x1b*m1B\x1b*pfa12,34Z\x1b*pA\x1b*dM\x1b*dK\x1b*s4^\x11"}),
+    EXPECT_EQ((TerminalBytes{"\x1b*m1B\x1b*pfa12,34Z\x1b*pA\x1b*dM\x1b*d12,34O\x1b*dK\x1b*s4^\x11"}),
         (TerminalBytes{stream->output}));
 }
 

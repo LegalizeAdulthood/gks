@@ -32,6 +32,8 @@ public:
     {
         graphicsInput = gks::usesGraphicsCursor(prompt.function);
         stroke = prompt.function == GFN_REQUEST_STROKE;
+        samplingCursor = prompt.continuous && prompt.mode == GSAMPLE;
+        cursorRequestPending = false;
         trigger = false;
         if (canUseRubberBand(prompt))
         {
@@ -46,8 +48,27 @@ public:
         }
         if (graphicsInput)
         {
-            output.append("\x1b*dK");
-            output.append(readCursor);
+            if (prompt.initialPosition && onRaster(*prompt.initialPosition))
+            {
+                output.append("\x1b*d");
+                gks::hp::appendPosition(*prompt.initialPosition, output);
+                output.push_back('O');
+            }
+            if (prompt.echo == GECHO || !samplingCursor)
+            {
+                output.append("\x1b*dK");
+            }
+            requestCursor(output);
+        }
+    }
+
+    bool pollsNativeEvents() const override { return true; }
+
+    void pollInput(std::string &output) override
+    {
+        if (graphicsInput && !cursorRequestPending && !trigger)
+        {
+            requestCursor(output);
         }
     }
 
@@ -78,22 +99,29 @@ public:
         int x = 0;
         int y = 0;
         int key = 0;
-        if (!gks::hp::readDecimal(report, x) || !gks::hp::readDecimal(report, y) ||
-            !gks::hp::readDecimal(report, key) || !report.empty() ||
-            x < 0 || x >= gks::hp2648aWidth || y < 0 || y >= gks::hp2648aHeight ||
-            key < 0 || key > 127)
+        const bool valid = gks::hp::readDecimal(report, x) && gks::hp::readDecimal(report, y)
+            && (samplingCursor || gks::hp::readDecimal(report, key)) && report.empty()
+            && onRaster({static_cast<Gfloat>(x), static_cast<Gfloat>(y)})
+            && key >= 0 && key <= 127;
+        bytes.erase(0, end + 1);
+        cursorRequestPending = false;
+        // A graphics status report suppresses local echo until the host sends CR.
+        output.push_back('\r');
+        if (!valid)
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
-        bytes.erase(0, end + 1);
-        if (key == 3 || key == 27)
+        if (!samplingCursor)
         {
-            return InputEvent{InputEventKind::Break, {}};
-        }
-        trigger = !stroke || key == '\r' || key == '.';
-        if (!trigger)
-        {
-            output.append(readCursor);
+            if (key == 3 || key == 27)
+            {
+                return InputEvent{InputEventKind::Break, {}};
+            }
+            trigger = !stroke || key == '\r' || key == '.';
+            if (!trigger)
+            {
+                requestCursor(output);
+            }
         }
         return InputEvent{InputEventKind::Position,
             {static_cast<Gfloat>(x), static_cast<Gfloat>(y)}};
@@ -108,6 +136,7 @@ public:
             output.append("\x1b*dL");
         }
         graphicsInput = false;
+        cursorRequestPending = false;
         trigger = false;
     }
 
@@ -124,6 +153,10 @@ public:
         raster.outputCompleted(written);
         rubberBand.outputCompleted(written);
         resetAttributes(written);
+        if (!written)
+        {
+            cursorRequestPending = false;
+        }
     }
 
     void resetAttributes(bool written)
@@ -256,6 +289,18 @@ public:
     }
 
 private:
+    static bool onRaster(Gpoint point)
+    {
+        return point.x >= 0 && point.x <= gks::hp2648aWidth - 1
+            && point.y >= 0 && point.y <= gks::hp2648aHeight - 1;
+    }
+
+    void requestCursor(std::string &output)
+    {
+        output.append(samplingCursor ? "\x1b*s3^\x11" : readCursor);
+        cursorRequestPending = true;
+    }
+
     static bool canUseRubberBand(const gks::InputPrompt &prompt)
     {
         const Glimit &area = prompt.area;
@@ -263,8 +308,7 @@ private:
             && prompt.echo == GECHO && prompt.initialPosition
             && area.xmin <= 0 && area.xmax >= gks::hp2648aWidth - 1
             && area.ymin <= 0 && area.ymax >= gks::hp2648aHeight - 1
-            && prompt.initialPosition->x >= 0 && prompt.initialPosition->x <= gks::hp2648aWidth - 1
-            && prompt.initialPosition->y >= 0 && prompt.initialPosition->y <= gks::hp2648aHeight - 1;
+            && onRaster(*prompt.initialPosition);
     }
 
     void stopRubberBand(std::string &output)
@@ -367,6 +411,8 @@ private:
     mutable gks::TerminalAttribute<char> vectorPattern;
     mutable gks::TerminalAttribute<char> textSize;
     bool graphicsInput = false;
+    bool cursorRequestPending = false;
+    bool samplingCursor = false;
     bool stroke = false;
     bool trigger = false;
 };
