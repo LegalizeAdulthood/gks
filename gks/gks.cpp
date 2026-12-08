@@ -1112,7 +1112,7 @@ WorkstationType regisWorkstationType(Gwstype id, Gint width, Gint height,
     type.redrawOnColorChange = redrawOnColorChange;
     if (id != GWSTYPE_GIGI)
     {
-        type.promptEchoTypes[0] |= (1u << (4 - 1));
+        type.promptEchoTypes[0] |= (1u << (4 - 1)) | (1u << (5 - 1));
     }
     type.description.textFacilities = id == GWSTYPE_VT240 || id == GWSTYPE_VT241
         ? gks::vt240TextFacilities() : gks::terminalTextFacilities();

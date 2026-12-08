@@ -1161,6 +1161,19 @@ TEST_P(TestRegisRubberBand, erasesTheSameLineOnCancellation)
     EXPECT_NE(std::string::npos, terminal->output.find(command, end + 4));
 }
 
+TEST_P(TestRegisRubberBand, clipsTheRectangleWithoutTogglingItsCornersTwice)
+{
+    ASSERT_NO_FATAL_FAILURE(initializeLocator(5, {0, {0.25f, 0.25f}}, {25, 95, 0, 95}));
+    terminal->reads = {"\x1b[C", "\x1b[A", "\x03"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, terminal->output.find("V(W(C"));
+    EXPECT_EQ(std::string::npos, terminal->output.find("R(P(I))"));
+}
+
 TEST_P(TestRegisRubberBand, leavesTheRasterAloneWhenEchoIsOff)
 {
     ASSERT_NO_FATAL_FAILURE(initializeLocator(4, {0, {0.25f, 0.25f}}, {0, 95, 0, 95}));

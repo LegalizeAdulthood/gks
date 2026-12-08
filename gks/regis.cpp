@@ -472,7 +472,7 @@ public:
         // DEC interactive reporting displays crosshairs and only a local
         // keystroke can release it. Keep nonblocking and no-echo input host driven.
         const bool rubberBand = !profile.fixedColors && prompt.function == GFN_REQUEST_LOCATOR
-            && prompt.promptEchoType == 4;
+            && (prompt.promptEchoType == 4 || prompt.promptEchoType == 5);
         if (rubberBand && prompt.initialPosition)
         {
             cursor = {std::clamp(prompt.initialPosition->x, 0.0f, profile.width - 1.0f),
@@ -1168,7 +1168,7 @@ private:
 
     std::string makeLocatorEcho(const gks::EchoPath &path, const Glimit &area) const
     {
-        if (path.points.size() != 2)
+        if (path.points.size() != 2 && path.points.size() != 5)
         {
             return {};
         }
@@ -1206,7 +1206,34 @@ private:
             });
         };
 
-        stroke(path.points.front(), path.points.back());
+        if (path.points.size() == 2)
+        {
+            stroke(path.points.front(), path.points.back());
+        }
+        else
+        {
+            const Gpoint a = path.points[0];
+            const Gpoint b = path.points[2];
+            const Gfloat left = std::round(std::min(a.x, b.x));
+            const Gfloat right = std::round(std::max(a.x, b.x));
+            const Gfloat bottom = std::round(std::min(a.y, b.y));
+            const Gfloat top = std::round(std::max(a.y, b.y));
+            if (left == right || bottom == top)
+            {
+                stroke({left, bottom}, {right, top});
+            }
+            else
+            {
+                stroke({left, bottom}, {right, bottom});
+                stroke({left, top}, {right, top});
+                // The horizontal strokes own the four corner pixels.
+                if (top - bottom > 1)
+                {
+                    stroke({left, bottom + 1}, {left, top - 1});
+                    stroke({right, bottom + 1}, {right, top - 1});
+                }
+            }
+        }
         if (commands.empty())
         {
             return {};
