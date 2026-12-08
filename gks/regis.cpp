@@ -857,8 +857,22 @@ public:
         restore += "\x1b[?0i";
 
         const bool sent = gks::writeTerminalBytes(sink, command);
-        const std::optional<std::vector<Gint>> received = sent
-            ? gks::readRegisHardcopy(sink, request, encoding, queuedInput) : std::nullopt;
+        std::optional<std::vector<Gint>> received;
+        if (sent)
+        {
+            try
+            {
+                received = gks::readRegisHardcopy(sink, request, encoding, queuedInput);
+            }
+            catch (const std::bad_alloc &)
+            {
+                // Complete the routing transaction before reporting the read error.
+            }
+        }
+        else
+        {
+            gks::writeTerminalBytes(sink, leaveRegis);
+        }
         const bool restored = gks::writeTerminalBytes(sink, restore);
         if (!received || !restored)
         {

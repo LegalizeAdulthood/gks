@@ -736,10 +736,9 @@ public:
 
     bool readDevicePixels(const Gpixelread &request, Gint *pixels) override
     {
-        std::string unusedInput;
         return !needsRecovery && supportsDevicePixelReadback(request.format)
             && protocol->canReadPixelsFromStream(inputActive, !pending.empty())
-            && protocol->readDevicePixelsFromStream(*sink, request, pixels, unusedInput);
+            && protocol->readDevicePixelsFromStream(*sink, request, pixels, deferredInput);
     }
 
     bool supportsPixelReadback() const override
@@ -830,7 +829,7 @@ public:
 
     bool startInput(const gks::InputPrompt &prompt)
     {
-        received.clear();
+        received = std::exchange(deferredInput, {});
         inputFailed = false;
         inputActive = true;
         prepareOutput();
@@ -1030,6 +1029,7 @@ private:
     bool hasDrawing = false;
     bool needsRecovery = false;
     std::string received;
+    std::string deferredInput;
     std::array<std::optional<Subscription>, gks::inputRequests.size()> subscriptions{};
     std::optional<std::size_t> activeDevice;
     std::optional<std::size_t> preferredDevice;

@@ -12,26 +12,93 @@ namespace
 class HardcopyStream
 {
 public:
-    HardcopyStream(gks::TerminalByteSink &sink, std::size_t limit)
-        : sink(sink), remaining(limit) {}
+    HardcopyStream(gks::TerminalByteSink &sink, std::string &queuedInput, std::size_t limit)
+        : sink(sink), queuedInput(queuedInput), remaining(limit) {}
 
     std::optional<std::string> frame()
     {
+        std::string prefix;
         while (const std::optional<char> byte = next())
         {
-            if (*byte == '\x90')
+            if (*byte == '\x18' || *byte == '\x1a' || *byte == '\x03')
             {
-                return readFrame();
+                return std::nullopt;
             }
-            if (*byte == '\x1b' && next() == 'P')
+            if (*byte == '\x1b' || *byte == '\x90')
             {
-                return readFrame();
+                const std::optional<char> code = *byte == '\x90' ? std::optional<char>{'P'} : next();
+                if (code == 'P')
+                {
+                    appendInput(prefix);
+                    return readFrame();
+                }
+                if (!code)
+                {
+                    break;
+                }
+                if (*code != '\\' && *code != 'K')
+                {
+                    prefix += *byte;
+                    prefix += *code;
+                }
+                continue;
+            }
+            if (*byte != '\f' && *byte != '\x9c')
+            {
+                prefix += *byte;
+            }
+            if (prefix.size() >= 4096)
+            {
+                return std::nullopt;
             }
         }
+        appendInput(prefix);
         return std::nullopt;
     }
 
+    void preserveTail()
+    {
+        std::string_view tail(bytes.data() + position, available - position);
+        if (tail.substr(0, 2) == "\x1bK")
+        {
+            tail.remove_prefix(2);
+        }
+        while (!tail.empty() && (tail.front() == '\r' || tail.front() == '\n' || tail.front() == '\f'))
+        {
+            tail.remove_prefix(1);
+        }
+        appendInput(tail);
+    }
+
 private:
+    void appendInput(std::string_view input)
+    {
+        // A DECwriter descriptor can start with a carriage return and margin.
+        constexpr std::string_view margin = "\r    ";
+        // VT300 announces its printer size units just before the first DCS.
+        constexpr std::string_view sizeUnit = "\x1b[2 I";
+        for (std::size_t index = 0; index < input.size() && queuedInput.size() < 4096;)
+        {
+            const std::string_view rest = input.substr(index);
+            if (rest.substr(0, margin.size()) == margin)
+            {
+                index += margin.size();
+            }
+            else if (rest.substr(0, sizeUnit.size()) == sizeUnit)
+            {
+                index += sizeUnit.size();
+            }
+            else if (rest.front() == '\n' && rest.substr(1, sizeUnit.size()) == sizeUnit)
+            {
+                index += 1 + sizeUnit.size();
+            }
+            else
+            {
+                queuedInput += input[index++];
+            }
+        }
+    }
+
     std::optional<char> next()
     {
         if (!remaining)
@@ -93,6 +160,7 @@ private:
     }
 
     gks::TerminalByteSink &sink;
+    std::string &queuedInput;
     std::size_t remaining;
     std::array<char, 512> bytes{};
     std::size_t position = 0;
@@ -299,12 +367,12 @@ private:
 }
 
 std::optional<std::vector<Gint>> gks::readRegisHardcopy(TerminalByteSink &sink,
-    const Gpixelread &request, RegisHardcopyEncoding encoding, [[maybe_unused]] std::string &queuedInput)
+    const Gpixelread &request, RegisHardcopyEncoding encoding, std::string &queuedInput)
 {
     // Bound encoded graphics, even if the port keeps delivering data after a bad reply.
     const std::size_t limit = 8192 + static_cast<std::size_t>(request.dimensions.x)
         * (request.dimensions.y + 6) * 32;
-    HardcopyStream stream(sink, limit);
+    HardcopyStream stream(sink, queuedInput, limit);
     SixelRaster raster(request);
     do
     {
@@ -315,6 +383,7 @@ std::optional<std::vector<Gint>> gks::readRegisHardcopy(TerminalByteSink &sink,
         }
     } while (encoding == RegisHardcopyEncoding::Decwriter && !raster.complete());
 
+    stream.preserveTail();
     if (!raster.complete() || (encoding == RegisHardcopyEncoding::SixelLevel2
             && !raster.hasRasterAttributes()))
     {

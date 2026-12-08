@@ -197,6 +197,71 @@ TEST_P(TestRegisCapture, returnsTheRequestedPixelsInRasterOrder)
     EXPECT_EQ(scenario.expected, pixels);
 }
 
+TEST_P(TestRegisCapture, restoresTheHardcopyRouteAfterATruncatedFrame)
+{
+    terminal->reads = {"\x1bP1q@"};
+    std::vector<Gint> pixels(4, -1);
+
+    const Gint status = read(region(), pixels.data());
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b[?0i"}), (terminal_test::TerminalBytes{
+        terminal->output.substr(terminal->output.size() >= 5 ? terminal->output.size() - 5 : 0)}));
+}
+
+TEST_P(TestRegisCapture, acceptsAFrameSplitAcrossTransportReads)
+{
+    const RegisCaptureCase &scenario = GetParam();
+    for (const char byte : scenario.reply)
+    {
+        terminal->reads.emplace_back(1, byte);
+    }
+    std::vector<Gint> pixels(4, -1);
+
+    const Gint status = read(region(), pixels.data());
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(scenario.expected, pixels);
+}
+
+TEST_P(TestRegisCapture, acceptsTheNextCaptureAfterCancellation)
+{
+    terminal->reads = {"\x1bP1q@\x18", std::string(GetParam().reply)};
+    std::vector<Gint> pixels(4, -1);
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, read(region(), pixels.data()));
+
+    const Gint status = read(region(), pixels.data());
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GetParam().expected, pixels);
+}
+
+TEST_P(TestRegisCapture, leavesTheDestinationUnchangedOnAMalformedPayload)
+{
+    terminal->reads = {"\x1bP1q!2147483647~\x1b\\"};
+    std::vector<Gint> pixels(4, -1);
+
+    const Gint status = read(region(), pixels.data());
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
+    EXPECT_EQ(std::vector<Gint>(4, -1), pixels);
+}
+
+TEST_P(TestRegisCapture, preservesAKeyReceivedBeforeTheHardcopyFrame)
+{
+    terminal->reads = {"K" + std::string(GetParam().reply), "\r"};
+    std::vector<Gint> pixels(4, -1);
+    ASSERT_EQ(GERROR_NONE, read(region(), pixels.data()));
+    Gistat response = GNONE;
+    char value[8]{};
+
+    const Gint status = greqstring(wsId, 1, value, sizeof(value), &response);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, response);
+    EXPECT_STREQ("K", value);
+}
+
 TEST_P(TestRegisCapture, addressesTheExactRegionInTheTerminalCoordinateSystem)
 {
     terminal->reads = {std::string(GetParam().reply)};
