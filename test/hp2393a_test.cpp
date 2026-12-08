@@ -1168,6 +1168,95 @@ TEST_F(TestHp2393aCells, discardsPixelKnowledgeAfterAPartialWrite)
 
 namespace
 {
+class TestHp239xLocatorEcho : public testing::Test, public testing::WithParamInterface<Gwstype>
+{
+protected:
+    void SetUp() override
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        stream->duplex = true;
+        stream->replies = {"+00000,+00000,+00511,+00389,00002.,00002.\r", "0\r"};
+        workstation = GetParam() == GWSTYPE_HP2393A
+            ? gks::openHp2393aWithSink(std::move(sink))
+            : gks::openHp2397aWithSink(std::move(sink));
+        ASSERT_TRUE(workstation);
+        input = workstation->requestInput();
+        ASSERT_NE(nullptr, input);
+        stream->output.clear();
+    }
+
+    gks::InputPrompt locator(Gesw echo = GECHO) const
+    {
+        return {echo, {0, 511, 0, 389}, {}, GFN_REQUEST_LOCATOR,
+            false, GREQUEST, Gpoint{12, 34}, 0, 4};
+    }
+
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+    gks::RequestInput *input = nullptr;
+};
+
+TEST_P(TestHp239xLocatorEcho, movesTheRaisedPenToTheNativeLineAnchor)
+{
+    const gks::InputPrompt prompt = locator();
+
+    ASSERT_TRUE(input->begin(prompt));
+
+    EXPECT_EQ("\x1b*m1B\x1b*pfa12,34Z\x1b*pA\x1b*dM"
+        "\x1b*d12,34O\x1b*s4^\x11", stream->output);
+}
+
+TEST_P(TestHp239xLocatorEcho, leavesThePenAloneWithoutEcho)
+{
+    const gks::InputPrompt prompt = locator(GNOECHO);
+
+    ASSERT_TRUE(input->begin(prompt));
+
+    EXPECT_EQ("\x1b*d12,34O\x1b*dL", stream->output);
+}
+
+TEST_P(TestHp239xLocatorEcho, usesTheCursorReportToCompleteThePreview)
+{
+    stream->replies = {"+00040,+00024,046\r"};
+    ASSERT_TRUE(input->begin(locator()));
+    stream->output.clear();
+
+    const gks::InputEvent position = input->read();
+    const gks::InputEvent trigger = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+    EXPECT_EQ("\r", stream->output);
+}
+
+TEST_P(TestHp239xLocatorEcho, removesTheNativeLineWhenCanceling)
+{
+    ASSERT_TRUE(input->begin(locator()));
+    stream->replies = {"\x03"};
+    ASSERT_EQ(gks::InputEventKind::Break, input->read().kind);
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_EQ("\x1b*dN\x1b*dL", stream->output);
+}
+
+TEST_P(TestHp239xLocatorEcho, disablesAnUncertainPreviewDuringWriteRecovery)
+{
+    stream->failNextWrite = true;
+    stream->acceptedBeforeFailure = 28;
+    ASSERT_FALSE(input->begin(locator()));
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*dN\x1b*dL"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xLocatorEcho,
+    testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
+
 class TestHp2393aRequest : public testing::Test
 {
 protected:

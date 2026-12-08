@@ -156,12 +156,47 @@ public:
 
     void clear(std::string &output) override
     {
+        stopRubberBand(output);
         interruptCursorRead();
         raster.clear();
         output.append(gks::hp::clearGraphics);
     }
-    void resynchronize(std::string &output) override { open(output); }
-    void close(std::string &output) override { output.append(gks::hp::hideGraphics); }
+    void resynchronize(std::string &output) override
+    {
+        if (hasUsedRubberBand && rubberBand.select(false))
+        {
+            output.append("\x1b*dN\x1b*dL");
+        }
+        Hp239xProtocol::open(output);
+    }
+
+    void close(std::string &output) override
+    {
+        stopRubberBand(output);
+        output.append(gks::hp::hideGraphics);
+    }
+
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        if (canUseRubberBand(prompt))
+        {
+            std::string parameters;
+            selectLinePattern(1, parameters);
+            gks::hp::appendModeCommand(parameters, output);
+            gks::hp::appendVector({*prompt.initialPosition}, output);
+            // A pen-up vector automatically lowers the pen after its first point.
+            output.append("\x1b*pA\x1b*dM");
+            rubberBand.select(true);
+            hasUsedRubberBand = true;
+        }
+        CursorProtocol::beginInput(prompt, output);
+    }
+
+    void endInput(std::string &output) override
+    {
+        stopRubberBand(output);
+        CursorProtocol::endInput(output);
+    }
 
     bool supportsContinuousInput() const override { return true; }
     bool pollsNativeEvents() const override { return true; }
@@ -173,6 +208,7 @@ public:
             interruptCursorRead();
         }
         raster.outputCompleted(written);
+        rubberBand.outputCompleted(written);
         drawingMode.outputCompleted(written);
         linePattern.outputCompleted(written);
         labelSize.outputCompleted(written);
@@ -435,7 +471,29 @@ protected:
         }
     }
 
+    bool canUseRubberBand(const gks::InputPrompt &prompt) const
+    {
+        const Glimit &area = prompt.area;
+        return prompt.function == GFN_REQUEST_LOCATOR && prompt.promptEchoType == 4
+            && prompt.echo == GECHO && prompt.initialPosition
+            && area.xmin <= 0 && area.xmax >= dimensions.x - 1
+            && area.ymin <= 0 && area.ymax >= dimensions.y - 1
+            && prompt.initialPosition->x >= 0 && prompt.initialPosition->x < dimensions.x
+            && prompt.initialPosition->y >= 0 && prompt.initialPosition->y < dimensions.y;
+    }
+
+    void stopRubberBand(std::string &output)
+    {
+        if (rubberBand.current() == true)
+        {
+            rubberBand.select(false);
+            output.append("\x1b*dN");
+        }
+    }
+
     const bool hasPositioningDevice;
+    bool hasUsedRubberBand = false;
+    gks::TerminalAttribute<bool> rubberBand;
     mutable gks::TerminalRasterShadow raster;
     mutable gks::TerminalAttribute<char> drawingMode;
     mutable gks::TerminalAttribute<Gint> linePattern;
@@ -505,7 +563,7 @@ public:
 
     void resynchronize(std::string &output) override
     {
-        Hp239xProtocol::open(output);
+        Hp239xProtocol::resynchronize(output);
         if (!preserving)
         {
             output.append("\x1b*v0P");
