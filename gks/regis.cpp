@@ -2,6 +2,7 @@
 #include <gks/gdp.h>
 #include <gks/marker.h>
 #include <gks/regis.h>
+#include <gks/regis_capture.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
 #include <gks/stroke_text.h>
@@ -84,6 +85,8 @@ Gint gigiIntensity(const Gcobundl &color)
 
 enum class InteractiveReport { None, KeyPrefixed, SelectOneShot, Vk100 };
 
+enum class Hardcopy { None, Decwriter };
+
 struct RegisProfile
 {
     Gint width;
@@ -108,6 +111,7 @@ struct RegisProfile
     std::size_t polygonVertexLimit = 0;
     Gint sixelColors = 0;
     bool graphicsTextCells = false;
+    Hardcopy hardcopy = Hardcopy::None;
 };
 
 struct RegisTextCell
@@ -308,6 +312,7 @@ constexpr RegisProfile vt125 = [] {
     RegisProfile profile{gks::vt125Width, gks::vt125Height,
         gks::vt125Intensity, {0, 25, 50, 75}, false, InteractiveReport::None};
     profile.nativeCurves = true;
+    profile.hardcopy = Hardcopy::Decwriter;
     return profile;
 }();
 constexpr RegisProfile vt240 = [] {
@@ -359,6 +364,7 @@ constexpr RegisProfile gigi = [] {
     profile.mapSize = gks::gigiColors.size();
     profile.fixedColors = true;
     profile.colorGroupWidth = 12;
+    profile.hardcopy = Hardcopy::None;
     profile.nativePointAndCircleMarkers = true;
     profile.interactiveReport = InteractiveReport::Vk100;
     profile.frame = "\x1bPp;";
@@ -804,6 +810,44 @@ public:
         output.append(leaveRegis);
         return true;
     }
+    bool supportsDevicePixelReadback(Gpixelformat format) const override
+    {
+        if (preserving || profile.hardcopy == Hardcopy::None)
+        {
+            return false;
+        }
+        return format == GPIXEL_MASK;
+    }
+
+    bool readDevicePixelsFromStream(gks::TerminalByteSink &sink, const Gpixelread &request,
+        Gint *pixels, std::string &queuedInput) const override
+    {
+        std::string command = "\x1b[?2i";
+        command.append(profile.frame);
+        command += "S(H";
+        const Gipoint origin = request.upperLeft;
+        const Gipoint size = request.dimensions;
+        const Gint top = profile.scanLinePitch * (profile.height - 1 - origin.y);
+        const Gint bottom = top + profile.scanLinePitch * size.y - 1;
+        command += '[' + std::to_string(origin.x) + ',' + std::to_string(top) + ']';
+        command += '[' + std::to_string(origin.x + size.x - 1) + ',' + std::to_string(bottom) + "])";
+        command.append(leaveRegis);
+
+        constexpr gks::RegisHardcopyEncoding encoding = gks::RegisHardcopyEncoding::Decwriter;
+        constexpr std::string_view restore = "\x1b[?0i";
+
+        const bool sent = gks::writeTerminalBytes(sink, command);
+        const std::optional<std::vector<Gint>> received = sent
+            ? gks::readRegisHardcopy(sink, request, encoding, queuedInput) : std::nullopt;
+        const bool restored = gks::writeTerminalBytes(sink, restore);
+        if (!received || !restored)
+        {
+            return false;
+        }
+        std::copy(received->begin(), received->end(), pixels);
+        return true;
+    }
+
     bool supportsPixelReadback() const override { return true; }
 
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,

@@ -71,6 +71,8 @@ add_library(gks
     private/gks/hp_cursor.h
     regis.cpp
     private/gks/regis.h
+    regis_capture.cpp
+    private/gks/regis_capture.h
     gks.cpp
     gdp.cpp
     private/gks/gdp.h

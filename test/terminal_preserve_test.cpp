@@ -1,5 +1,6 @@
 #include <gks/aed512.h>
 #include <gks/character_terminal.h>
+#include <gks/regis.h>
 #include <gks/tek4115.h>
 #include <gks/whizzard.h>
 #include <gks/tek4105.h>
@@ -119,6 +120,170 @@ INSTANTIATE_TEST_SUITE_P(NativeTerminals, TestTerminalPixelRead, testing::Values
         case GWSTYPE_AED512: return "Aed512";
         case GWSTYPE_WHIZZARD1645: return "Whizzard";
         default: return "Tek4115";
+        }
+    });
+
+struct RegisCaptureCase
+{
+    Gwstype type;
+    std::unique_ptr<gks::Workstation> (*open)(std::unique_ptr<gks::TerminalByteSink> sink);
+    Gint height;
+    Gpixelformat format;
+    std::string_view reply;
+    std::vector<Gint> expected;
+};
+
+void PrintTo(const RegisCaptureCase &scenario, std::ostream *out)
+{
+    *out << "workstation " << scenario.type;
+}
+
+class TestRegisCapture : public TestGKSOpen,
+    public testing::WithParamInterface<RegisCaptureCase>
+{
+protected:
+    static constexpr Gint wsId = 19;
+    RequestByteStream *terminal = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *connection)
+        {
+            std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+            terminal = sink.get();
+            return GetParam().open(std::move(sink));
+        });
+        const Gint status = gopenws(wsId, nullptr, GetParam().type);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        terminal->output.clear();
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    Gint read(const Gpixelread &request, Gint *pixels)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        Gescout output{};
+        output.extension = pixels;
+        return gescape(GESC_DISPLAY_READ_PIXELS, &input,
+            request.dimensions.x * request.dimensions.y * sizeof(Gint), &output, nullptr);
+    }
+
+    Gpixelread region() const
+    {
+        return {{4, GetParam().height - 2}, {2, 2}, GetParam().format};
+    }
+};
+
+TEST_P(TestRegisCapture, returnsTheRequestedPixelsInRasterOrder)
+{
+    const RegisCaptureCase &scenario = GetParam();
+    terminal->reads.emplace_back(scenario.reply);
+    std::vector<Gint> pixels(4, -1);
+
+    const Gint status = read(region(), pixels.data());
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(scenario.expected, pixels);
+}
+
+TEST_P(TestRegisCapture, addressesTheExactRegionInTheTerminalCoordinateSystem)
+{
+    terminal->reads = {std::string(GetParam().reply)};
+    std::vector<Gint> pixels(4, -1);
+
+    const Gint status = read(region(), pixels.data());
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string_view request = GetParam().height == 240
+        ? "S(H[4,2][5,5])" : "S(H[4,1][5,2])";
+    const std::size_t hostRoute = terminal->output.find("\x1b[?2i");
+    const std::size_t command = terminal->output.find(request);
+    const std::size_t printerRoute = terminal->output.rfind("\x1b[?0i");
+    ASSERT_NE(std::string::npos, printerRoute);
+    EXPECT_LT(hostRoute, command);
+    EXPECT_LT(command, printerRoute);
+}
+
+TEST_P(TestRegisCapture, readsTheEntireDeviceRaster)
+{
+    Gdspsize display{};
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GetParam().type, &display));
+    const Gipoint size = display.raster;
+    const Gpixelformat format = GetParam().format;
+    const Gpixelread request{{0, size.y - 1}, size, format};
+    const bool decwriter = GetParam().type == GWSTYPE_VT125;
+    std::string reply = "\x1bP1q";
+    if (size.y == 480)
+    {
+        reply = "\x1bP0;1;6q\"1;1;" + std::to_string(size.x) + ";480";
+    }
+    if (format == GPIXEL_RGB)
+    {
+        reply += "#1;2;100;0;0";
+    }
+    for (Gint row = 0; row < size.y; row += 6)
+    {
+        if (row > 0)
+        {
+            reply += decwriter ? "\x1b\\\x1bK\x1bP1q" : "-";
+        }
+        reply += "!" + std::to_string(size.x) + "~";
+    }
+    reply += "\x1b\\";
+    terminal->reads = {std::move(reply)};
+    std::vector<Gint> pixels(static_cast<std::size_t>(size.x) * size.y, -1);
+
+    const Gint status = read(request, pixels.data());
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const Gint expected = format == GPIXEL_RGB ? 0xff0000 : 1;
+    EXPECT_TRUE(std::all_of(pixels.begin(), pixels.end(),
+        [expected](Gint pixel) { return pixel == expected; }));
+}
+
+TEST_P(TestRegisCapture, removesThePrinterLeftMarginFromTheSamples)
+{
+    const Gpixelformat format = GetParam().format;
+    const bool level2 = GetParam().height == 480;
+    std::string reply = level2 ? "\x1bP0;1;6q\"1;1;52;2" : "\x1bP1q";
+    if (format == GPIXEL_RGB)
+    {
+        reply += "#1;2;100;0;0";
+    }
+    reply += "!50?@A\x1b\\";
+    terminal->reads = {std::move(reply)};
+    std::vector<Gint> pixels(4, -1);
+
+    const Gint status = read(region(), pixels.data());
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const Gint ink = format == GPIXEL_RGB ? 0xff0000 : 1;
+    EXPECT_EQ((std::vector<Gint>{ink, 0, 0, ink}), pixels);
+}
+
+INSTANTIATE_TEST_SUITE_P(DecRegis, TestRegisCapture, testing::Values(
+    RegisCaptureCase{GWSTYPE_VT125, gks::openVT125WithSink,
+        gks::vt125Height, GPIXEL_MASK, "\x1bP1q@A\x1b\\", {1, 0, 0, 1}}),
+    [](const testing::TestParamInfo<RegisCaptureCase> &info)
+    {
+        switch (info.param.type)
+        {
+        case GWSTYPE_VT125: return "Vt125";
+        case GWSTYPE_VT240: return "Vt240";
+        case GWSTYPE_VT241: return "Vt241";
+        case GWSTYPE_VT330: return "Vt330";
+        default: return "Vt340";
         }
     });
 
