@@ -471,7 +471,7 @@ public:
                 0.0f, static_cast<Gfloat>(profile.height - 1))};
         // DEC interactive reporting displays crosshairs and only a local
         // keystroke can release it. Keep nonblocking and no-echo input host driven.
-        const bool rubberBand = !profile.fixedColors && prompt.function == GFN_REQUEST_LOCATOR
+        const bool rubberBand = prompt.function == GFN_REQUEST_LOCATOR
             && (prompt.promptEchoType == 4 || prompt.promptEchoType == 5);
         if (rubberBand && prompt.initialPosition)
         {
@@ -542,7 +542,7 @@ public:
     void setInputEcho(GFunction request, const std::optional<gks::InputEcho> &frame,
         std::string &output) override
     {
-        if (profile.fixedColors || request != GFN_REQUEST_LOCATOR)
+        if (request != GFN_REQUEST_LOCATOR)
         {
             return;
         }
@@ -1183,6 +1183,7 @@ private:
         }
 
         std::string commands;
+        bool reversible = true;
         const auto stroke = [&](Gpoint first, Gpoint last)
         {
             gks::forEachClippedPolyline({first, last}, limits, [&](const std::vector<Gpoint> &points)
@@ -1191,7 +1192,20 @@ private:
                 const Gpoint b{std::round(points.back().x), std::round(points.back().y)};
                 std::string writing = "V(W(C,N0,S0,P";
                 writing += linePattern(path.line.type);
-                writing += ",F" + std::to_string(profile.mapSize - 1);
+                if (profile.fixedColors)
+                {
+                    const std::optional<Gint> ink = reversibleGigiColor(a, b);
+                    if (!ink)
+                    {
+                        reversible = false;
+                        return;
+                    }
+                    writing += ",A0,I" + std::to_string(*ink);
+                }
+                else
+                {
+                    writing += ",F" + std::to_string(profile.mapSize - 1);
+                }
                 commands += 'P';
                 appendPosition(a, commands);
                 commands += writing + "))";
@@ -1234,11 +1248,42 @@ private:
                 }
             }
         }
-        if (commands.empty())
+        if (!reversible || commands.empty())
         {
             return {};
         }
         return std::string(profile.frame) + "P(B)" + commands + "P(E)" + std::string(leaveRegis);
+    }
+
+    std::optional<Gint> reversibleGigiColor(Gpoint a, Gpoint b) const
+    {
+        const Gint group = profile.colorGroupWidth;
+        const Gint left = static_cast<Gint>(std::min(a.x, b.x)) / group * group;
+        const Gint right = std::min(profile.width,
+            (static_cast<Gint>(std::max(a.x, b.x)) / group + 1) * group);
+        const Gint top = static_cast<Gint>(std::max(a.y, b.y));
+        const Gint height = top - static_cast<Gint>(std::min(a.y, b.y)) + 1;
+        const Gint width = right - left;
+        std::vector<Gint> indices(static_cast<std::size_t>(width) * height);
+        if (fixedPalette.front() != 0 || !raster.read({left, top}, {width, height}, indices.data(), width))
+        {
+            return std::nullopt;
+        }
+        // A GIGI write may change the foreground shared by a whole group.
+        // Use its current realized ink or skip the preview if the groups differ.
+        std::optional<Gint> ink;
+        for (const Gint index : indices)
+        {
+            if (index != 0)
+            {
+                if (ink && *ink != fixedPalette[index])
+                {
+                    return std::nullopt;
+                }
+                ink = fixedPalette[index];
+            }
+        }
+        return ink.value_or(fixedPalette[1]);
     }
 
     void positionCursor(bool request, std::string &output) const
@@ -1521,6 +1566,7 @@ private:
 
     const RegisProfile &profile;
     const bool interactive;
+    std::string locatorEcho;
     bool graphics = false;
     bool nativeReport = false;
     bool stroke = false;
@@ -1536,7 +1582,6 @@ private:
     bool preserving = false;
     mutable gks::TerminalAttribute<Gint> background;
     mutable gks::TerminalAttribute<Gint> intensity;
-    std::string locatorEcho;
     mutable gks::TerminalAttribute<std::string_view> pattern;
     mutable gks::TerminalAttribute<Gint> textAlphabet;
     mutable std::array<gks::TerminalAttribute<bool>, numericGlyphs.size()> loadedNumericGlyphs;

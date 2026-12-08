@@ -1188,7 +1188,29 @@ TEST_P(TestRegisRubberBand, leavesTheRasterAloneWhenEchoIsOff)
 }
 
 INSTANTIATE_TEST_SUITE_P(Reversible, TestRegisRubberBand, testing::Values(
-    GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241, GWSTYPE_VT330, GWSTYPE_VT340));
+    GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241, GWSTYPE_VT330, GWSTYPE_VT340, GWSTYPE_GIGI));
+
+class TestGigiRubberBand : public TestRegisRubberBand {};
+
+TEST_P(TestGigiRubberBand, retainsTheForegroundOfTheColorGroupUnderTheEcho)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Grect rectangle{{0.25f, 0.5f}, {0.5f, 0}};
+    Gidim dimensions{1, 1};
+    Gint red = 2;
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, &red));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(initializeLocator(4, {0, {0.25f, 0.25f}}, {0, 95, 0, 95}));
+    terminal->reads = {"\x1b[C", "\x03"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, terminal->output.find("P11111111,A0,I2))"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Gigi, TestGigiRubberBand, testing::Values(GWSTYPE_GIGI));
 
 class TestVT240ReportFraming : public TestNativeTerminalRequests
 {
