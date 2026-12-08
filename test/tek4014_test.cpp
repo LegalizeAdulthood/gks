@@ -3013,6 +3013,33 @@ TEST_P(TestRegisReferenceShading, shadesAnInclusiveRectangleFromItsUpperEdge)
     EXPECT_NE(std::string::npos, output.find("))[48,"));
 }
 
+TEST_P(TestRegisReferenceShading, shadesSteppedColumnsToOneReferenceLine)
+{
+    Gpoint points[]{{0.125f, 0.125f}, {0.875f, 0.125f}, {0.875f, 0.625f},
+        {0.625f, 0.625f}, {0.625f, 0.875f}, {0.375f, 0.875f},
+        {0.375f, 0.625f}, {0.125f, 0.625f}};
+
+    const Gint status = gfillarea(numOf(points), points);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::string output = readOutput().bytes;
+    EXPECT_NE(std::string::npos, output.find("V(W(S1,S[,"));
+}
+
+TEST_P(TestRegisReferenceShading, retainsTheFallbackForSeparatedColumnCoverage)
+{
+    Gpoint points[]{{0.125f, 0.125f}, {0.875f, 0.125f}, {0.875f, 0.375f},
+        {0.375f, 0.375f}, {0.375f, 0.625f}, {0.875f, 0.625f},
+        {0.875f, 0.875f}, {0.125f, 0.875f}};
+
+    const Gint status = gfillarea(numOf(points), points);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    EXPECT_EQ(std::string::npos, readOutput().bytes.find("W(S1,S[,"));
+}
+
 INSTANTIATE_TEST_SUITE_P(Shaded, TestRegisReferenceShading, testing::Values(
     GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241, GWSTYPE_VT330, GWSTYPE_VT340, GWSTYPE_GIGI));
 

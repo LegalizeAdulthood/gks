@@ -830,7 +830,10 @@ public:
                 vertices.push_back(device);
             }
         }
-        if (shadeRectangle(vertices, area.colorIndex, output))
+        const bool denseContour = profile.polygonVertexLimit
+            && vertices.size() >= profile.polygonVertexLimit;
+        if (shadeRectangle(vertices, area.colorIndex, output)
+            || (!area.curve && !denseContour && shadePolygon(area, transform, output)))
         {
             return true;
         }
@@ -1221,6 +1224,101 @@ private:
         appendShadedSpan(x0, x1, y1, y0, output);
         output.append(leaveRegis);
         raster.fill(x0, y0, x1 + 1, y1 + 1, color, profile.colorGroupWidth);
+        return true;
+    }
+
+    bool shadePolygon(const gks::FillArea &area, const Gtran &transform, std::string &output)
+    {
+        struct Column
+        {
+            Gint bottom = std::numeric_limits<Gint>::max();
+            Gint top = -1;
+            Gint pixels = 0;
+        };
+        std::vector<Column> columns(profile.width);
+        bool inRaster = true;
+        Gint spans = 0;
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        gks::forEachFillSpan(area.points, transform, clip, [&](const std::vector<Gpoint> &span)
+        {
+            gks::forEachDevicePolyline(span, transform, [&](const std::vector<Gpoint> &device)
+            {
+                const Gint x0 = std::lround(device.front().x);
+                const Gint x1 = std::lround(device.back().x);
+                const Gint y = std::lround(device.front().y);
+                if (x0 < 0 || x1 >= profile.width || y < 0 || y >= profile.height)
+                {
+                    inRaster = false;
+                    return;
+                }
+                ++spans;
+                for (Gint x = x0; x <= x1; ++x)
+                {
+                    Column &column = columns[x];
+                    column.bottom = std::min(column.bottom, y);
+                    column.top = std::max(column.top, y);
+                    ++column.pixels;
+                }
+            });
+        });
+        if (!inRaster || spans == 0)
+        {
+            return false;
+        }
+
+        // A single reference can shade exactly the columns whose coverage is
+        // continuous and has a scan line in common with every other column.
+        struct Run
+        {
+            Gint left;
+            Gint right;
+            Gint bottom;
+            Gint top;
+        };
+        std::vector<Run> runs;
+        Gint commonBottom = 0;
+        Gint commonTop = profile.height - 1;
+        for (Gint x = 0; x < profile.width; ++x)
+        {
+            const Column &column = columns[x];
+            if (column.pixels == 0)
+            {
+                continue;
+            }
+            if (column.pixels != column.top - column.bottom + 1)
+            {
+                return false;
+            }
+            commonBottom = std::max(commonBottom, column.bottom);
+            commonTop = std::min(commonTop, column.top);
+            if (!runs.empty() && runs.back().right + 1 == x
+                && runs.back().bottom == column.bottom && runs.back().top == column.top)
+            {
+                runs.back().right = x;
+            }
+            else
+            {
+                runs.push_back({x, x, column.bottom, column.top});
+            }
+        }
+        if (runs.empty() || commonBottom > commonTop || runs.size() * 2 >= static_cast<std::size_t>(spans)
+            || (profile.polygonFill && runs.size() * 2 > area.points.size()))
+        {
+            return false;
+        }
+
+        beginShadedFill(area.colorIndex, output);
+        for (const Run &run : runs)
+        {
+            appendShadedSpan(run.left, run.right, run.top, commonBottom, output);
+            if (run.bottom < commonBottom)
+            {
+                appendShadedSpan(run.left, run.right, run.bottom, commonBottom, output);
+            }
+            raster.fill(run.left, run.bottom, run.right + 1, run.top + 1,
+                area.colorIndex, profile.colorGroupWidth);
+        }
+        output.append(leaveRegis);
         return true;
     }
 
