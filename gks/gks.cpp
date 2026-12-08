@@ -737,7 +737,7 @@ WorkstationType hp2627aWorkstationType()
     constexpr Gint colors = static_cast<Gint>(gks::hp2627a::colors.size());
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2627A, gks::hp2623aWidth,
         gks::hp2623aHeight, gks::openHp2627a, {colors, GCOLOR, colors}, gks::hp2627a::colors.data());
-    type.promptEchoTypes[0] |= 1u << 3;
+    type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.lineFacilities.widths = gks::hp2623aMaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::hp2623aMaxLineWidth);

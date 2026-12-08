@@ -378,7 +378,37 @@ TEST_P(TestHp262xHostEcho, collapsesAZeroWidthOutlineToOneLine)
     EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfb12,34 12,35Z"));
 }
 
-INSTANTIATE_TEST_SUITE_P(Hp262x, TestHp262xHostEcho, testing::Values(GWSTYPE_HP2623A));
+INSTANTIATE_TEST_SUITE_P(Hp262x, TestHp262xHostEcho,
+    testing::Values(GWSTYPE_HP2623A, GWSTYPE_HP2627A));
+
+TEST_F(TestHp2627aNativeEcho, restoresAnOutlineOverDifferentColorsBeforeTheNextPrimitive)
+{
+    const Glimit canvas{0, 100, 0, 100};
+    const Gtran transform{{0, 1, 0, 1}, canvas};
+    ASSERT_TRUE(workstation->drawMarker({0.12f, 0.34f}, transform, nullptr, GMK_DOT, 1, 1, 0));
+    ASSERT_TRUE(workstation->drawMarker({0.13f, 0.34f}, transform, nullptr, GMK_DOT, 1, 2, 0));
+    ASSERT_TRUE(workstation->update());
+    gks::InputPrompt prompt = locator();
+    prompt.promptEchoType = 5;
+    ASSERT_TRUE(input->begin(prompt));
+    stream->output.clear();
+    gks::InputEcho echo{prompt.area};
+    echo.paths.push_back({{{12, 34}, {13, 34}, {12, 34}}, {GLN_SOLID, 1, 1}});
+    input->setEcho(GFN_REQUEST_LOCATOR, echo);
+    const std::string shown = stream->output;
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({0.20f, 0.34f}, transform, nullptr, GMK_DOT, 1, 2, 0));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("\x1b*m3a11B\x1b*pfb12,34 13,34Z\x1b*pA\x1b*m2a1B", shown);
+    EXPECT_EQ(shown + "\x1b*pfa20,34D", stream->output);
+    Gint colors[]{-1, -1};
+    ASSERT_TRUE(workstation->readPixels({12, 34}, {2, 1}, colors, 2));
+    EXPECT_EQ(1, colors[0]);
+    EXPECT_EQ(2, colors[1]);
+}
+
 
 class TestHp2627aVectors : public TestHp2627a
 {

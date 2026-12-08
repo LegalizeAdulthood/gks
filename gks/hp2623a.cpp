@@ -213,7 +213,7 @@ public:
     }
 
 protected:
-    void prepareDrawing(std::string &output) const
+    virtual void prepareDrawing(std::string &output) const
     {
         replaceLocatorEcho({}, output);
         interruptCursorRead();
@@ -354,7 +354,7 @@ public:
 
     void clear(std::string &output) override
     {
-        interruptCursorRead();
+        prepareDrawing(output);
         pointBatch.reset();
         const Gint pen = pens[0];
         raster.clear(pen);
@@ -447,7 +447,7 @@ public:
         }
         if (output)
         {
-            interruptCursorRead();
+            prepareDrawing(*output);
             const Gfloat scale = gks::workstationScale(transform);
             const std::array<Gpoint, 4> corners{
                 gks::mapWorkstationPoint(extent.corner_1, transform, scale),
@@ -492,6 +492,7 @@ public:
         {
             return true;
         }
+        prepareDrawing(output);
         if (area.indexedPattern)
         {
             if (rectangle && (pixels.left == pixels.right || pixels.bottom == pixels.top))
@@ -728,6 +729,7 @@ private:
         {
             return;
         }
+        prepareDrawing(output);
         raster.fill(pixels.left, pixels.bottom, pixels.right + 1, pixels.top + 1, pen);
         if (pixels.left == pixels.right && pixels.bottom == pixels.top)
         {
@@ -771,10 +773,39 @@ private:
 
     void appendPenVector(const std::vector<Gpoint> &points, Gint pen, Gint pattern, std::string &output)
     {
-        interruptCursorRead();
+        prepareDrawing(output);
         pointBatch.reset();
         selectDrawing(pen, pattern, output);
         gks::hp::appendVector(points, output);
+    }
+
+    bool tracksCursorWithoutTrigger(const gks::InputPrompt &prompt) const override
+    {
+        return prompt.function == GFN_REQUEST_LOCATOR && prompt.echo == GECHO
+            && (prompt.promptEchoType == 5
+                || (prompt.promptEchoType == 4 && !canUseRubberBand(prompt)));
+    }
+
+    void prepareDrawing(std::string &output) const override
+    {
+        stopRubberBand(output);
+        Hp262xProtocol::prepareDrawing(output);
+    }
+
+    void appendReversibleEcho(const std::string &geometry, std::string &output) const override
+    {
+        const Gint previousMode = mode.current().value_or(2);
+        const Gint previousPattern = linePattern.current().value_or(1);
+        std::string parameters;
+        // COMP1 complements all three color planes independently of the pens.
+        selectAttribute(mode, 3, 'a', parameters);
+        selectAttribute(linePattern, hostEchoType == 5 ? 11 : 1, 'b', parameters);
+        gks::hp::appendModeCommand(parameters, output);
+        output.append(geometry).append("\x1b*pA");
+        parameters.clear();
+        selectAttribute(mode, previousMode, 'a', parameters);
+        selectAttribute(linePattern, previousPattern, 'b', parameters);
+        gks::hp::appendModeCommand(parameters, output);
     }
 
     bool canUseRubberBand(const gks::InputPrompt &prompt) const
@@ -788,7 +819,7 @@ private:
             && prompt.initialPosition->y >= 0 && prompt.initialPosition->y <= dimensions.y - 1;
     }
 
-    void stopRubberBand(std::string &output)
+    void stopRubberBand(std::string &output) const
     {
         if (rubberBand.current() == true)
         {
@@ -798,7 +829,7 @@ private:
     }
 
     bool usedRubberBand = false;
-    gks::TerminalAttribute<bool> rubberBand;
+    mutable gks::TerminalAttribute<bool> rubberBand;
     mutable gks::TerminalRasterShadow raster{gks::hp2623aWidth, gks::hp2623aHeight};
     mutable gks::TerminalAttribute<Gint> mode;
     mutable gks::TerminalAttribute<Gint> primary;
