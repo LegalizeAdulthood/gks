@@ -8,5 +8,7 @@
 #define GMK_HP135X_VERTICAL_TICK (-2)
 #define GMK_HP135X_RECTANGLE (-3)
 #define GMK_HP135X_DIAMOND (-4)
+// The pointer is native on the HP 1351A.
+#define GMK_HP135X_LEFT_POINTER (-5)
 
 #endif

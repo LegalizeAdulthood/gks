@@ -625,6 +625,7 @@ private:
         case GMK_HP135X_VERTICAL_TICK: return "\x0b";
         case GMK_HP135X_RECTANGLE: return "\x0f";
         case GMK_HP135X_DIAMOND: return "\x1e";
+        case GMK_HP135X_LEFT_POINTER: return model == GWSTYPE_HP1351A ? "\x13" : "";
         default: return {};
         }
     }

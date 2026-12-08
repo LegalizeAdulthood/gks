@@ -74,6 +74,10 @@ void gks::forEachMarkerStroke(const Gpoint &center, Gint type, Gfloat radius,
     case GMK_HP135X_DIAMOND:
         orientedStroke(center, radius, up, {{-1, 0}, {0, -1}, {1, 0}, {0, 1}, {-1, 0}}, visit);
         break;
+    case GMK_HP135X_LEFT_POINTER:
+        orientedStroke(center, radius, up, {{-0.2f, 0.7f}, {-1, 0}, {-0.2f, -0.7f}}, visit);
+        orientedStroke(center, radius, up, {{-1, 0}, {1, 0}}, visit);
+        break;
     case GMK_DOT:
         stroke(center, radius, 0.0f, visit);
         break;

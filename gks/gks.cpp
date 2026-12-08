@@ -972,8 +972,9 @@ WorkstationType hpVectorWorkstationType(Gwstype id, Gipoint size, gks::Workstati
     lines.max_width = gks::hp1350aMaxLineWidth;
     static Gint markers[]{GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS,
         GMK_HP135X_HORIZONTAL_TICK, GMK_HP135X_VERTICAL_TICK,
-        GMK_HP135X_RECTANGLE, GMK_HP135X_DIAMOND};
-    type.description.markerFacilities.types = {numOf(markers), markers};
+        GMK_HP135X_RECTANGLE, GMK_HP135X_DIAMOND, GMK_HP135X_LEFT_POINTER};
+    const Gint markerCount = id == GWSTYPE_HP1351A ? numOf(markers) : numOf(markers) - 1;
+    type.description.markerFacilities.types = {markerCount, markers};
     type.realizeColor = gks::realizeHp1350aColor;
     type.realizeOpenColor = gks::realizeHp135xOpenColor;
     type.redrawOnColorChange = true;
@@ -6914,11 +6915,22 @@ void drawTransformed(gks::Workstation &backend, Gwstype type, RetainedPolyline &
     }
 }
 
+Gpoint transformedMarkerUp(Gint type, const Gfloat matrix[2][3])
+{
+    if (type == GMK_HP135X_LEFT_POINTER)
+    {
+        // The pointer faces along its horizontal axis, including reflections.
+        const Gpoint right = applySegmentVector({1, 0}, matrix);
+        return {-right.y, right.x};
+    }
+    return applySegmentVector({0, 1}, matrix);
+}
+
 void drawTransformed(gks::Workstation &backend, [[maybe_unused]] Gwstype type, RetainedPolymarker &markers,
     const Gfloat matrix[2][3], const Gtran &transform)
 {
     transformSegmentPoints(markers.centers, matrix);
-    markers.markerUp = applySegmentVector({0, 1}, matrix);
+    markers.markerUp = transformedMarkerUp(markers.type, matrix);
     drawPrimitive(backend, markers, transform);
 }
 
@@ -9091,7 +9103,7 @@ bool hitsPrimitive(RetainedPolymarker &markers, const Gfloat matrix[2][3],
             continue;
         }
         bool hit = false;
-        const Gpoint up = applySegmentVector({0, 1}, matrix);
+        const Gpoint up = transformedMarkerUp(markers.type, matrix);
         gks::forEachMarkerStroke(center, markers.type, radius, [&](const std::vector<Gpoint> &path) {
             gks::forEachClippedPolyline(path, clip, [&](const std::vector<Gpoint> &clipped) {
                 for (size_t index = 1; index < clipped.size() && !hit; ++index)

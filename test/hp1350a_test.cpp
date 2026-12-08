@@ -1656,6 +1656,55 @@ TEST_P(TestHp135xMarker, clipsTheRectangleWithSharedGeometry)
         "PE0,:PA100,53;:PE1,:PA94,53;94,47;:", capture());
 }
 
+TEST_P(TestHp135xMarker, offersThePointerOnlyOnThe1351a)
+{
+    const bool expected = GetParam() == GWSTYPE_HP1351A;
+
+    EXPECT_EQ(expected, advertises(GMK_HP135X_LEFT_POINTER));
+}
+
+TEST_F(TestHp1350a, drawsTheHp1351aLeftPointerAtItsCenter)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing(GWSTYPE_HP1351A));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_HP135X_LEFT_POINTER));
+    Gpoint center{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_EQ(std::string(startup) + "PE0,:PA50,50;:PE1,:CS0,:TX\x13\x03:", capture());
+}
+
+TEST_F(TestHp1350a, clipsTheHp1351aPointerWithSharedGeometry)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing(GWSTYPE_HP1351A));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_HP135X_LEFT_POINTER));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2));
+    Gpoint center{1, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_NE(std::string::npos, capture().find("PA94,50;:PE1,:PA100,50;:"));
+}
+
+TEST_F(TestHp1350a, reflectsTheHp1351aPointerThroughSharedGeometry)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing(GWSTYPE_HP1351A));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(101));
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_HP135X_LEFT_POINTER));
+    Gpoint center{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const Gfloat reflection[2][3]{{-1, 0, 1}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(101, reflection));
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    EXPECT_NE(std::string::npos, capture().substr(before).find("PA53,50;:PE1,:PA47,50;:"));
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp135x, TestHp135xMarker,
     testing::Values(GWSTYPE_HP1350A, GWSTYPE_HP1351A));
 
