@@ -29,6 +29,7 @@ struct Hp1351aOptions
     Hp1351aRom rom = Hp1351aRom::Standard;
     Hp1351aIntensity intensity = Hp1351aIntensity::Monochrome;
     Hp135xColorMode color = Hp135xColorMode::Monochrome;
+    Gint blinkOutputs = 0;
 };
 
 std::unique_ptr<Workstation> openHp1351aWithSink(std::unique_ptr<TerminalByteSink> sink,

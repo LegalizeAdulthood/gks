@@ -350,11 +350,8 @@ public:
 
     GError setPresentation(const Ghp135xpresentation &value)
     {
-        const bool auxiliaryInUse = options.color == gks::Hp135xColorMode::Auxiliary
-            || options.intensity == gks::Hp1351aIntensity::BinaryZ
-            || options.intensity == gks::Hp1351aIntensity::AuxiliarySpeed;
         if (value.displayMask < 0 || value.displayMask > 15
-            || (auxiliaryInUse && value.displayMask != 15))
+            || (value.blink != 0 && value.blink != 1) || !supportsPresentation(value))
         {
             return GERROR_INVALID_ESCAPE_DATA;
         }
@@ -880,8 +877,29 @@ private:
             return;
         }
         const Gint code = options.intensity == gks::Hp1351aIntensity::BinaryZ
-            ? 7 - level : 4 * (level - 1);
+            ? (7 - level) | (presentation.blink ? 8 : 0) : 4 * (level - 1);
         selectAuxiliary(code);
+    }
+
+    bool supportsPresentation(const Ghp135xpresentation &value) const
+    {
+        const Gint mask = value.displayMask;
+        if (options.intensity == gks::Hp1351aIntensity::BinaryZ)
+        {
+            return value.blink ? mask == 1 && (options.blinkOutputs & 1) != 0
+                : mask == 1 || mask == 15;
+        }
+        if (options.color == gks::Hp135xColorMode::Auxiliary
+            || options.intensity == gks::Hp1351aIntensity::AuxiliarySpeed)
+        {
+            return !value.blink && mask == 15;
+        }
+        if (value.blink)
+        {
+            return mask != 0 && (mask & ~options.blinkOutputs) == 0;
+        }
+        // WX 8-15 activates enabled blink switches and blanks output 4.
+        return (mask & 8) != 0 || (mask & options.blinkOutputs) == 0;
     }
 
     void selectRouting()
@@ -982,7 +1000,7 @@ private:
     gks::Hp1351aSerialSink *serial52105;
     Gwstype model;
     gks::Hp1351aOptions options;
-    Ghp135xpresentation presentation{15};
+    Ghp135xpresentation presentation{15, 0};
     Gipoint raster;
     Glimit bounds;
     // Sequential writes enable the 1351A's optional refresh pages as needed.
@@ -999,6 +1017,16 @@ private:
     bool replacing = false;
     bool deviceStateLost = false;
 };
+
+bool parseBlinkOutputs(std::string_view option, gks::Hp1351aOptions &options)
+{
+    if (option.size() != 7 || option.back() < '0' || option.back() > '7')
+    {
+        return false;
+    }
+    options.blinkOutputs = option.back() - '0';
+    return true;
+}
 
 std::unique_ptr<gks::Workstation> openDisplay(std::unique_ptr<gks::TerminalByteSink> sink,
     Gwstype model, gks::Hp1351aOptions options = {})
@@ -1047,11 +1075,26 @@ std::unique_ptr<gks::Workstation> gks::openHp1350a(const Gconn *connection)
 {
     std::string_view address = connection ? connection : "";
     Hp1351aOptions options;
-    constexpr std::string_view colorPrefix = "color=1338a-file:";
-    if (address.substr(0, colorPrefix.size()) == colorPrefix)
+    for (std::size_t delimiter = address.find(':'); delimiter != std::string_view::npos;
+         delimiter = address.find(':'))
     {
-        options.color = Hp135xColorMode::File;
-        address.remove_prefix(colorPrefix.size());
+        const std::string_view option = address.substr(0, delimiter);
+        if (option == "color=1338a-file")
+        {
+            options.color = Hp135xColorMode::File;
+        }
+        else if (option.substr(0, 6) == "blink=")
+        {
+            if (!parseBlinkOutputs(option, options))
+            {
+                return nullptr;
+            }
+        }
+        else
+        {
+            break;
+        }
+        address.remove_prefix(delimiter + 1);
     }
     constexpr std::string_view serialPrefix = "serial:";
     if (address.substr(0, serialPrefix.size()) == serialPrefix)
@@ -1088,6 +1131,13 @@ std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
                 options.rom = option == "rom=ascii" ? Hp1351aRom::AlternateAscii : Hp1351aRom::Unknown;
             }
         }
+        else if (option.substr(0, 6) == "blink=")
+        {
+            if (!parseBlinkOutputs(option, options))
+            {
+                return nullptr;
+            }
+        }
         else if (option == "color=1338a-file")
         {
             options.color = Hp135xColorMode::File;
@@ -1115,6 +1165,12 @@ std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
         address.remove_prefix(delimiter + 1);
     }
     if (options.color != Hp135xColorMode::Monochrome && options.intensity != Hp1351aIntensity::Monochrome)
+    {
+        return nullptr;
+    }
+    if (options.blinkOutputs && (options.color == Hp135xColorMode::Auxiliary
+            || options.intensity == Hp1351aIntensity::AuxiliarySpeed
+            || (options.intensity == Hp1351aIntensity::BinaryZ && options.blinkOutputs != 1)))
     {
         return nullptr;
     }

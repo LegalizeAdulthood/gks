@@ -1379,9 +1379,9 @@ protected:
         ASSERT_NO_FATAL_FAILURE(beginDrawing(GetParam()));
     }
 
-    Gint route(Gint mask)
+    Gint route(Gint mask, Gint blink = 0)
     {
-        const Ghp135xpresentation presentation{mask};
+        const Ghp135xpresentation presentation{mask, blink};
         Gescin input{};
         input.workstation = {wsId, &presentation, sizeof(presentation)};
         return gescape(GESC_HP135X_SET_PRESENTATION, &input, 0, nullptr, nullptr);
@@ -1469,6 +1469,69 @@ TEST_P(TestHp135xRouting, rejectsBitsOutsideTheFourOutputs)
 
 INSTANTIATE_TEST_SUITE_P(Hp135x, TestHp135xRouting,
     testing::Values(GWSTYPE_HP1350A, GWSTYPE_HP1351A));
+
+class TestHp135xBlink : public TestHp135xRouting
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp1350a::SetUp());
+        ASSERT_NO_FATAL_FAILURE(beginDrawing(GetParam(), "blink=1:"));
+    }
+};
+
+TEST_P(TestHp135xBlink, retainsBlinkAndSteadyOutputAcrossReplay)
+{
+    ASSERT_EQ(GERROR_NONE, route(1, 1));
+    ASSERT_NO_FATAL_FAILURE(drawLine(0.1f));
+    ASSERT_EQ(GERROR_NONE, route(15));
+    ASSERT_NO_FATAL_FAILURE(drawLine(0.2f));
+    const std::size_t before = capture().size();
+    Glimit viewport{0, 200, 0, 200};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, capture().substr(before).find(
+        "WX14,:PE0,:PA20,20;:PE1,:PA40,20;:SX:PE0,:PA20,40;:PE1,:PA40,40;:"));
+}
+
+TEST_P(TestHp135xBlink, rejectsBlinkOnDisplayFour)
+{
+    const Gint status = route(8, 1);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp135x, TestHp135xBlink,
+    testing::Values(GWSTYPE_HP1350A, GWSTYPE_HP1351A));
+
+TEST_F(TestHp1350a, rejectsAnHp1351aBlinkProfileWithAuxiliaryColor)
+{
+    const std::string connection = "blink=1:color=1338a-aux:" + path;
+
+    const Gint result = gopenws(wsId, connection.c_str(), GWSTYPE_HP1351A);
+    opened = result == GERROR_NONE;
+
+    EXPECT_EQ(GERROR_WS_CANT_OPEN, result);
+}
+
+TEST_F(TestHp1350a, combinesHp1351aBlinkWithBinaryZIntensity)
+{
+    ASSERT_NO_FATAL_FAILURE(beginDrawing(GWSTYPE_HP1351A, "blink=1:intensity=binary-z:"));
+    Gcobundl gray{0.5f, 0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &gray));
+    const Ghp135xpresentation presentation{1, 1};
+    Gescin input{};
+    input.workstation = {wsId, &presentation, sizeof(presentation)};
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_HP135X_SET_PRESENTATION, &input, 0, nullptr, nullptr));
+    Gpoint line[]{{0.1f, 0.1f}, {0.2f, 0.1f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, capture().find("WX11,:PE0,:PA10,10;:PE1,:PA20,10;:"));
+}
 
 class TestHp1351a : public TestHp1350a {};
 

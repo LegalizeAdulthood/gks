@@ -36,10 +36,15 @@ typedef struct Gaedantialias
 // Route subsequent HP 1350A or 1351A picture data to selected CRT outputs.
 // Bits 0 through 3 select outputs 1 through 4, and 15 restores all outputs.
 // A restricted mask requires a configuration with independent CRT routing.
+// Set blink to 1 only for outputs whose hardware switches are enabled.
+// The connection prefix blink=1: through blink=7: declares those outputs.
+// Output 4 cannot blink. Use blink=1: and mask 1 with Binary Z.
+// Auxiliary color and auxiliary speed share the control bits with blink.
 #define GESC_HP135X_SET_PRESENTATION (-22)
 typedef struct Ghp135xpresentation
 {
     Gint displayMask;
+    Gint blink;  // 0 for steady output, 1 for hardware blink
 } Ghp135xpresentation;
 
 #endif
