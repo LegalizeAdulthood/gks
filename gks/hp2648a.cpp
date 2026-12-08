@@ -340,9 +340,11 @@ public:
 
     void clear(std::string &output) override
     {
+        stopRubberBand(output);
+        cursorRequestPending = false;
+        // The clear-graphics command erases only the visible region under zoom.
+        appendAreaFill({0, 0, gks::hp2648aWidth, gks::hp2648aHeight}, '1', '1', output);
         raster.clear();
-        resetAttributes(false);
-        output.append(gks::hp::clearGraphics);
     }
 
     void close(std::string &output) override

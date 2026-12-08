@@ -171,12 +171,38 @@ TEST_F(TestHp2648a, reusesDrawingModeAndPatternForAnotherLine)
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
-TEST_F(TestHp2648a, clearsGraphicsMemory)
+TEST_F(TestHp2648a, clearsTheFullRasterWithAnUnknownZoom)
 {
     const Gint status = gclearws(wsId, GALWAYS);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*dA"}), readOutput());
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m1a1b0,0 719,359E"}), readOutput());
+}
+
+TEST_F(TestHp2648aNativeInput, retriesTheEntireRasterEraseAfterAShortWrite)
+{
+    stream->failNextWrite = true;
+    stream->acceptedBeforeFailure = 16;
+    ASSERT_FALSE(workstation->clear(GALWAYS));
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m1a1b0,0 719,359E"}),
+        (TerminalBytes{stream->output}));
+}
+
+TEST_F(TestHp2648aNativeInput, recoversPixelReadbackAtTheFarCornerAfterAnErase)
+{
+    stream->failNextWrite = true;
+    stream->acceptedBeforeFailure = 16;
+    ASSERT_FALSE(workstation->clear(GALWAYS));
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    Gint color = -1;
+
+    ASSERT_TRUE(workstation->readPixels({719, 359}, {1, 1}, &color, 1));
+
+    EXPECT_EQ(0, color);
 }
 
 TEST_F(TestHp2648a, disablesGraphicsDisplayOnClose)
@@ -200,7 +226,7 @@ TEST_F(TestHp2648a, clearsBeforeReplayingRemappedVectors)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m2a1B\x1b*pfa0,0 64,64Z"}),
+    EXPECT_EQ((TerminalBytes{"\x1b*m1a0,0 719,359E\x1b*m2A\x1b*pfa0,0 64,64Z"}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
@@ -310,7 +336,7 @@ TEST_F(TestHp2648aCellArray, replaysTheRetainedRectangleAtTheNewViewport)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m2a1b0,1 1,2E"}),
+    EXPECT_EQ((TerminalBytes{"\x1b*m1a0,0 719,359E\x1b*m2a0,1 1,2E"}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
@@ -576,7 +602,7 @@ TEST_F(TestHp2648aText, replaysNativeLabelAtNewPosition)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m2a1b1m1np4Q\x1b*pfa60,35Z\x1b*lAB\r"}),
+    EXPECT_EQ((TerminalBytes{"\x1b*m1a0,0 719,359E\x1b*m2A\x1b*pfa60,35Z\x1b*lAB\r"}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
@@ -746,6 +772,19 @@ TEST_F(TestHp2648aIndexedFill, fillsRunsForATileWithAnIncompatibleDevicePeriod)
     EXPECT_NE(std::string::npos, output.find("\x1b*pfa0,75 1,75Z"));
 }
 
+TEST_F(TestHp2648aIndexedFill, replaysThePatternAfterErasingTheFullRaster)
+{
+    ASSERT_NO_FATAL_FAILURE(fillTile());
+    const std::size_t offset = readOutput().bytes.size();
+    Glimit viewport{8, 108, 8, 108};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1b*m1a1b0,0 719,359E\x1b*m4a3b8,33 58,83E"}),
+        (TerminalBytes{readOutput().bytes.substr(offset)}));
+}
+
 TEST_F(TestHp2648a, replaysHollowBoundaryAtNewScale)
 {
     ASSERT_NO_FATAL_FAILURE(activateWithViewport());
@@ -759,7 +798,7 @@ TEST_F(TestHp2648a, replaysHollowBoundaryAtNewScale)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m2a1B\x1b*pfa16,16 48,16 48,48 16,16Z"}),
+    EXPECT_EQ((TerminalBytes{"\x1b*m1a0,0 719,359E\x1b*m2A\x1b*pfa16,16 48,16 48,48 16,16Z"}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
@@ -859,7 +898,7 @@ TEST_F(TestHp2648a, replaysRetainedPatternAndDrawingMode)
     const Gint status = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ((TerminalBytes{"\x1b*dA\x1b*m1a4B\x1b*pfa0,0 64,64Z"}),
+    EXPECT_EQ((TerminalBytes{"\x1b*m1b0,0 719,359E\x1b*m4B\x1b*pfa0,0 64,64Z"}),
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
