@@ -22,5 +22,5 @@ MarkerPixelClip markerPixelClip(const Gtran &transform, const Glimit *clip,
     Gfloat scale, int width, int height);
 
 void forEachMarkerStroke(const Gpoint &center, Gint type, Gfloat radius,
-    const PolylineVisitor &visit);
+    const PolylineVisitor &visit, const Gpoint &up = {0, 1});
 }

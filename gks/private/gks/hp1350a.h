@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/hp135x_markers.h>
 #include <gks/terminal_escapes.h>
 #include <gks/workstation.h>
 

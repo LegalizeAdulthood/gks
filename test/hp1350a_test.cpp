@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/hp1350a.h>
+#include <gks/hp135x_markers.h>
 #include <gks/hp1350a_serial.h>
 #include <gks/gkserror.h>
 #include <gks/resident_segment_edit.h>
@@ -557,7 +558,9 @@ TEST_F(TestHp1350a, advertisesTheSharedMarkerTypes)
 
     ASSERT_EQ(GERROR_NONE, ginqmarkerfacil(GWSTYPE_HP1350A, 5, &total, &facilities));
 
-    EXPECT_EQ(5, total);
+    EXPECT_EQ(5, facilities.types.number);
+    EXPECT_EQ((std::vector<Gint>{GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS}),
+        (std::vector<Gint>{types, types + facilities.types.number}));
 }
 
 TEST_F(TestHp1350a, clipsAMarkerAtTheRightBoundary)
@@ -1532,6 +1535,94 @@ TEST_F(TestHp1350a, combinesHp1351aBlinkWithBinaryZIntensity)
 
     EXPECT_NE(std::string::npos, capture().find("WX11,:PE0,:PA10,10;:PE1,:PA20,10;:"));
 }
+
+class TestHp135xMarker : public TestHp1350a, public testing::WithParamInterface<Gwstype>
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp1350a::SetUp());
+        ASSERT_NO_FATAL_FAILURE(beginDrawing(GetParam()));
+    }
+
+    void mark(Gint type, Gpoint center)
+    {
+        ASSERT_EQ(GERROR_NONE, gsetmarkertype(type));
+        ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    }
+
+    void prepareTickRotation(const Gfloat matrix[2][3])
+    {
+        ASSERT_EQ(GERROR_NONE, gcreateseg(101));
+        ASSERT_NO_FATAL_FAILURE(mark(GMK_HP135X_HORIZONTAL_TICK, {0.5f, 0.5f}));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+        ASSERT_EQ(GERROR_NONE, gsetsegtran(101, matrix));
+    }
+
+    bool advertises(Gint type) const
+    {
+        Gint types[10]{};
+        Gmkfac facilities{};
+        facilities.types = {0, types};
+        Gint total = 0;
+        EXPECT_EQ(GERROR_NONE, ginqmarkerfacil(GetParam(), 10, &total, &facilities));
+        Gint *end = types + facilities.types.number;
+        return std::find(types, end, type) != end;
+    }
+};
+
+TEST_P(TestHp135xMarker, advertisesBothNativeTicks)
+{
+    EXPECT_TRUE(advertises(GMK_HP135X_HORIZONTAL_TICK));
+    EXPECT_TRUE(advertises(GMK_HP135X_VERTICAL_TICK));
+}
+
+TEST_P(TestHp135xMarker, drawsACenteredHorizontalTickWithTheRom)
+{
+    ASSERT_NO_FATAL_FAILURE(mark(GMK_HP135X_HORIZONTAL_TICK, {0.5f, 0.5f}));
+
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_EQ(std::string(startup) + "PE0,:PA50,50;:PE1,:CS0,:TX\x0c\x03:", capture());
+}
+
+TEST_P(TestHp135xMarker, drawsTheLargerVerticalTickWithTheRom)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2));
+
+    ASSERT_NO_FATAL_FAILURE(mark(GMK_HP135X_VERTICAL_TICK, {0.5f, 0.5f}));
+    ASSERT_NO_FATAL_FAILURE(closeDisplay());
+
+    EXPECT_EQ(std::string(startup) + "PE0,:PA50,50;:PE1,:CS1,:TX\x0b\x03:", capture());
+}
+
+TEST_P(TestHp135xMarker, rotatesATickNativelyByAQuarterTurn)
+{
+    const Gfloat turn[2][3]{{0, 1, 1}, {-1, 0, 0}};
+    ASSERT_NO_FATAL_FAILURE(prepareTickRotation(turn));
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string commands = capture().substr(before);
+    EXPECT_NE(std::string::npos, commands.find("PE0,:PA50,50;:PE1,:CS4,:TX\x0c\x03:")) << commands;
+}
+
+TEST_P(TestHp135xMarker, rotatesATickWhenNativeOrientationCannotMatch)
+{
+    constexpr Gfloat cosine = 0.70710678f;
+    const Gfloat turn[2][3]{{cosine, cosine, 0.5f}, {-cosine, cosine, 0.5f - cosine}};
+    ASSERT_NO_FATAL_FAILURE(prepareTickRotation(turn));
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string commands = capture().substr(before);
+    EXPECT_NE(std::string::npos, commands.find("PE0,:PA48,48;:PE1,:PA52,52;:")) << commands;
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp135x, TestHp135xMarker,
+    testing::Values(GWSTYPE_HP1350A, GWSTYPE_HP1351A));
 
 class TestHp1351a : public TestHp1350a {};
 

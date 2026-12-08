@@ -273,12 +273,13 @@ public:
     bool drawOrientedMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
         Gint type, Gfloat size, Gint colorIndex, Gfloat deviceRadius, const Gpoint &markerUp) override
     {
-        const std::string_view symbol = type == GMK_PLUS ? "\x0b\x0c"
-            : (type == GMK_DIAGONAL_CROSS ? "\x0e" : "");
+        const std::string_view symbol = markerSymbol(type);
         constexpr std::array<Gfloat, 4> scales{1, 2, 4, 8};
         const auto nativeSize = std::find(scales.begin(), scales.end(), size);
-        if (symbol.empty() || nativeSize == scales.end()
-            || markerUp.x != 0 || markerUp.y <= 0
+        const bool upright = markerUp.x == 0 && markerUp.y > 0;
+        // The plotting symbols use the same counterclockwise CS rotation as text.
+        const bool rotated = type < 0 && markerUp.x < 0 && markerUp.y == 0;
+        if (symbol.empty() || nativeSize == scales.end() || (!upright && !rotated)
             || deviceRadius != gks::nominalMarkerRadius * size)
         {
             return false;
@@ -304,8 +305,8 @@ public:
         }
         if (const Gint level = colorLevel(colorIndex))
         {
-            encodeText(nearestEndpoint(position), static_cast<Gint>(nativeSize - scales.begin()),
-                symbol, level);
+            const Gint sizeCode = static_cast<Gint>(nativeSize - scales.begin()) + (rotated ? 4 : 0);
+            encodeText(nearestEndpoint(position), sizeCode, symbol, level);
         }
         return true;
     }
@@ -604,6 +605,28 @@ public:
     }
 
 private:
+    std::string_view markerSymbol(Gint type) const
+    {
+        if (type == GMK_PLUS)
+        {
+            return "\x0b\x0c";
+        }
+        if (type == GMK_DIAGONAL_CROSS)
+        {
+            return "\x0e";
+        }
+        if (options.rom == gks::Hp1351aRom::Unknown)
+        {
+            return {};
+        }
+        switch (type)
+        {
+        case GMK_HP135X_HORIZONTAL_TICK: return "\x0c";
+        case GMK_HP135X_VERTICAL_TICK: return "\x0b";
+        default: return {};
+        }
+    }
+
     bool write(std::string_view bytes)
     {
         if (serial52105)

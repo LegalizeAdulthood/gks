@@ -970,6 +970,9 @@ WorkstationType hpVectorWorkstationType(Gwstype id, Gipoint size, gks::Workstati
     lines.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     lines.widths = gks::hp1350aMaxLineWidth;
     lines.max_width = gks::hp1350aMaxLineWidth;
+    static Gint markers[]{GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS,
+        GMK_HP135X_HORIZONTAL_TICK, GMK_HP135X_VERTICAL_TICK};
+    type.description.markerFacilities.types = {numOf(markers), markers};
     type.realizeColor = gks::realizeHp1350aColor;
     type.realizeOpenColor = gks::realizeHp135xOpenColor;
     type.redrawOnColorChange = true;
@@ -4097,7 +4100,7 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
                 markers.type, markers.sizeInNdc ? deviceRadius / nominalRadius : markers.size,
                 markers.colorIndex, deviceRadius, markers.markerUp))
         {
-            gks::forEachMarkerStroke(center, markers.type, radius, submitStroke);
+            gks::forEachMarkerStroke(center, markers.type, radius, submitStroke, markers.markerUp);
         }
     }
 }
@@ -9087,6 +9090,7 @@ bool hitsPrimitive(RetainedPolymarker &markers, const Gfloat matrix[2][3],
             continue;
         }
         bool hit = false;
+        const Gpoint up = applySegmentVector({0, 1}, matrix);
         gks::forEachMarkerStroke(center, markers.type, radius, [&](const std::vector<Gpoint> &path) {
             gks::forEachClippedPolyline(path, clip, [&](const std::vector<Gpoint> &clipped) {
                 for (size_t index = 1; index < clipped.size() && !hit; ++index)
@@ -9095,7 +9099,7 @@ bool hitsPrimitive(RetainedPolymarker &markers, const Gfloat matrix[2][3],
                         measure.aperture);
                 }
             });
-        });
+        }, up);
         if (hit)
         {
             return true;

@@ -1,13 +1,31 @@
 #include <gks/marker.h>
 
+#include <gks/hp135x_markers.h>
+
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 
 namespace
 {
 void stroke(const Gpoint &center, Gfloat dx, Gfloat dy, const gks::PolylineVisitor &visit)
 {
     visit({{center.x - dx, center.y - dy}, {center.x + dx, center.y + dy}});
+}
+void orientedStroke(const Gpoint &center, Gfloat radius, const Gpoint &direction,
+    std::initializer_list<Gpoint> points, const gks::PolylineVisitor &visit)
+{
+    const Gfloat length = std::hypot(direction.x, direction.y);
+    const Gpoint up = length > 0 && std::isfinite(length)
+        ? Gpoint{direction.x / length, direction.y / length} : Gpoint{0, 1};
+    std::vector<Gpoint> path;
+    path.reserve(points.size());
+    for (const Gpoint &point : points)
+    {
+        path.push_back({center.x + radius * (point.x * up.y + point.y * up.x),
+            center.y + radius * (-point.x * up.x + point.y * up.y)});
+    }
+    visit(path);
 }
 } // namespace
 
@@ -37,12 +55,18 @@ gks::MarkerPixelClip gks::markerPixelClip(const Gtran &transform, const Glimit *
 }
 
 void gks::forEachMarkerStroke(const Gpoint &center, Gint type, Gfloat radius,
-    const PolylineVisitor &visit)
+    const PolylineVisitor &visit, const Gpoint &up)
 {
     constexpr Gfloat diagonal = 0.70710678f;
     constexpr Gfloat starSlope = 0.8660254f;
     switch (type)
     {
+    case GMK_HP135X_HORIZONTAL_TICK:
+        orientedStroke(center, radius, up, {{-1, 0}, {1, 0}}, visit);
+        break;
+    case GMK_HP135X_VERTICAL_TICK:
+        orientedStroke(center, radius, up, {{0, -1}, {0, 1}}, visit);
+        break;
     case GMK_DOT:
         stroke(center, radius, 0.0f, visit);
         break;
