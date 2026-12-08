@@ -971,10 +971,7 @@ WorkstationType hpVectorWorkstationType(Gwstype id, Gipoint size, gks::Workstati
     lines.widths = gks::hp1350aMaxLineWidth;
     lines.max_width = gks::hp1350aMaxLineWidth;
     type.realizeColor = gks::realizeHp1350aColor;
-    if (id == GWSTYPE_HP1351A)
-    {
-        type.realizeOpenColor = gks::realizeHp1351aColor;
-    }
+    type.realizeOpenColor = gks::realizeHp135xOpenColor;
     type.redrawOnColorChange = true;
     type.description.textFacilities = gks::terminalTextFacilities();
     describeFill(type, tekColorFillFacilities());

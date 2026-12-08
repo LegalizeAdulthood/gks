@@ -18,6 +18,9 @@ namespace
 {
 constexpr std::string_view startupPrefix = "\x03\x14:";
 constexpr std::string_view resetMemory = "EM:EN:EX:SN:SX:";
+constexpr std::array<Gcobundl, 4> hp1338aColors{{
+    {0, 0, 0}, {0, 1, 0}, {1, 1, 0}, {1, 0, 0}
+}};
 
 std::string startupCommands(bool stayBlank)
 {
@@ -169,7 +172,7 @@ public:
           bounds{0, raster.x - 1.0f, 0, raster.y - 1.0f},
           memoryWords(model == GWSTYPE_HP1351A ? 8192 : 2048)
     {
-        levels[1] = maxLevel();
+        levels[1] = quantize({1, 1, 1});
     }
 
     bool open()
@@ -346,7 +349,7 @@ public:
 
     Gcobundl realizedColor(Gint index, const Gcobundl &color) const
     {
-        return gray(index == 0 ? 0 : quantize(color));
+        return levelColor(index == 0 ? 0 : quantize(color));
     }
 
     gks::ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override
@@ -359,7 +362,7 @@ public:
         }
         for (std::size_t index = 0; index < count; ++index)
         {
-            colors[index] = gray(levels[start + index]);
+            colors[index] = levelColor(levels[start + index]);
         }
         return gks::ColorRead::Complete;
     }
@@ -374,8 +377,8 @@ public:
 
     bool supportsResidentSegments() const override
     {
-        // File-speed intensity assigns the file field per primitive.
-        return options.intensity != gks::Hp1351aIntensity::FileSpeed;
+        return options.intensity != gks::Hp1351aIntensity::FileSpeed
+            && options.color != gks::Hp135xColorMode::File;
     }
 
     gks::ResidentSegmentIdRange residentSegmentIdRange() const override
@@ -616,7 +619,7 @@ private:
         }
         std::string reset = "BM:EM:";
         if (options.intensity == gks::Hp1351aIntensity::FileSpeed
-            || committed.residentFiles.any() || queued.residentFiles.any())
+            || options.color == gks::Hp135xColorMode::File || committed.residentFiles.any() || queued.residentFiles.any())
         {
             reset += "EN:SN:";
         }
@@ -678,6 +681,10 @@ private:
 
     Gint maxLevel() const
     {
+        if (options.color != gks::Hp135xColorMode::Monochrome)
+        {
+            return 3;
+        }
         switch (options.intensity)
         {
         case gks::Hp1351aIntensity::BinaryZ: return 7;
@@ -689,6 +696,25 @@ private:
 
     Gint quantize(const Gcobundl &color) const
     {
+        if (options.color != gks::Hp135xColorMode::Monochrome)
+        {
+            Gint best = 0;
+            Gfloat nearest = 4;
+            for (Gint level = 0; level < static_cast<Gint>(hp1338aColors.size()); ++level)
+            {
+                const Gcobundl &entry = hp1338aColors[level];
+                const Gfloat r = color.red - entry.red;
+                const Gfloat g = color.green - entry.green;
+                const Gfloat b = color.blue - entry.blue;
+                const Gfloat distance = r * r + g * g + b * b;
+                if (distance < nearest)
+                {
+                    nearest = distance;
+                    best = level;
+                }
+            }
+            return best;
+        }
         if (options.intensity == gks::Hp1351aIntensity::Monochrome)
         {
             return gks::realizeHp1350aColor(color).red != 0 ? 1 : 0;
@@ -698,8 +724,12 @@ private:
         return static_cast<Gint>(std::lround(average * maxLevel()));
     }
 
-    Gcobundl gray(Gint level) const
+    Gcobundl levelColor(Gint level) const
     {
+        if (options.color != gks::Hp135xColorMode::Monochrome)
+        {
+            return hp1338aColors[level];
+        }
         const Gfloat channel = static_cast<Gfloat>(level) / maxLevel();
         return {channel, channel, channel};
     }
@@ -709,11 +739,9 @@ private:
         return levels[index >= 0 && index <= maxLevel() ? index : 1];
     }
 
-    void selectFileSpeed(Gint level)
+    void selectFile(Gint file)
     {
         // The file name is stored per word. The same file can have several runs.
-        constexpr std::array<Gint, 3> files{0, 63, 32};
-        const Gint file = files[level - 1];
         if (queued.file == file)
         {
             return;
@@ -728,9 +756,17 @@ private:
 
     void selectIntensity(Gint level)
     {
+        if (options.color == gks::Hp135xColorMode::File)
+        {
+            // The 1350A aliases red names 40-47 to physical files 8-15.
+            constexpr std::array<Gint, 3> files{0, 16, 40};
+            selectFile(files[level - 1]);
+            return;
+        }
         if (options.intensity == gks::Hp1351aIntensity::FileSpeed)
         {
-            selectFileSpeed(level);
+            constexpr std::array<Gint, 3> files{0, 63, 32};
+            selectFile(files[level - 1]);
             return;
         }
         if (options.intensity == gks::Hp1351aIntensity::Monochrome)
@@ -869,7 +905,7 @@ Gcobundl gks::realizeHp1350aColor(const Gcobundl &color)
     return {level, level, level};
 }
 
-Gcobundl gks::realizeHp1351aColor(const Workstation &display, Gint index, const Gcobundl &color)
+Gcobundl gks::realizeHp135xOpenColor(const Workstation &display, Gint index, const Gcobundl &color)
 {
     const HpVectorDisplay *const hp = dynamic_cast<const HpVectorDisplay *>(&display);
     return hp ? hp->realizedColor(index, color) : realizeHp1350aColor(color);
@@ -877,21 +913,28 @@ Gcobundl gks::realizeHp1351aColor(const Workstation &display, Gint index, const 
 
 std::unique_ptr<gks::Workstation> gks::openHp1350a(const Gconn *connection)
 {
-    const std::string_view address = connection ? connection : "";
+    std::string_view address = connection ? connection : "";
+    Hp1351aOptions options;
+    constexpr std::string_view colorPrefix = "color=1338a-file:";
+    if (address.substr(0, colorPrefix.size()) == colorPrefix)
+    {
+        options.color = Hp135xColorMode::File;
+        address.remove_prefix(colorPrefix.size());
+    }
     constexpr std::string_view serialPrefix = "serial:";
     if (address.substr(0, serialPrefix.size()) == serialPrefix)
     {
         const std::string_view port = address.substr(serialPrefix.size());
-        return port.empty() ? nullptr : openHp1350aWithSink(openHp1350aSerialPort(port));
+        return port.empty() ? nullptr : openHp1350aWithSink(openHp1350aSerialPort(port), options);
     }
     return isPlotterCapturePath(address)
-        ? openHp1350aWithSink(openTerminalByteStream(connection)) : nullptr;
+        ? openHp1350aWithSink(openTerminalByteStream(address.data()), options) : nullptr;
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp1350aWithSink(
-    std::unique_ptr<TerminalByteSink> sink)
+    std::unique_ptr<TerminalByteSink> sink, Hp1351aOptions options)
 {
-    return openDisplay(std::move(sink), GWSTYPE_HP1350A);
+    return openDisplay(std::move(sink), GWSTYPE_HP1350A, options);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)

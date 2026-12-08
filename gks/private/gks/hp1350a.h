@@ -13,22 +13,25 @@ inline constexpr Gipoint hp1351aRaster{1021, 1021};
 inline constexpr Gint hp1350aMaxLineWidth = 8;
 
 Gcobundl realizeHp1350aColor(const Gcobundl &color);
-Gcobundl realizeHp1351aColor(const Workstation &display, Gint index, const Gcobundl &color);
+Gcobundl realizeHp135xOpenColor(const Workstation &display, Gint index, const Gcobundl &color);
 
 std::unique_ptr<Workstation> openHp1350a(const Gconn *connection);
 std::unique_ptr<Workstation> openHp1351a(const Gconn *connection);
 enum class Hp1351aRom { Standard, AlternateAscii, Unknown };
 enum class Hp1351aIntensity { Monochrome, BinaryZ, AuxiliarySpeed, FileSpeed };
+enum class Hp135xColorMode { Monochrome, File };
 
 struct Hp1351aOptions
 {
     Hp1351aRom rom = Hp1351aRom::Standard;
     Hp1351aIntensity intensity = Hp1351aIntensity::Monochrome;
+    Hp135xColorMode color = Hp135xColorMode::Monochrome;
 };
 
 std::unique_ptr<Workstation> openHp1351aWithSink(std::unique_ptr<TerminalByteSink> sink,
     Hp1351aOptions options = {});
-std::unique_ptr<Workstation> openHp1350aWithSink(std::unique_ptr<TerminalByteSink> sink);
+std::unique_ptr<Workstation> openHp1350aWithSink(std::unique_ptr<TerminalByteSink> sink,
+    Hp1351aOptions options = {});
 
 bool patchHp135xResidentImage(Workstation &display, Gint id,
     const std::function<void(Workstation &)> &draw);
