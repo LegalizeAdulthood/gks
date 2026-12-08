@@ -808,7 +808,19 @@ private:
         const auto [first, last] = std::minmax_element(tile->begin(), tile->end());
         if (*first == *last)
         {
-            selectSolidFill(*first, parameters);
+            const Gint pen = *first;
+            if (pen == 0 || pen == 7)
+            {
+                // The manual lists white and black as fixed dither entries.
+                // Other preset names do not identify the required plane densities.
+                selectAttribute(mode, 2, 'a', parameters);
+                selectAttribute(ditherSource, pen == 7 ? 11 : 12, 'w', parameters);
+                selectAttribute(areaSelector, 0, 'g', parameters);
+            }
+            else
+            {
+                selectSolidFill(pen, parameters);
+            }
             return true;
         }
         if (std::any_of(tile->begin(), tile->end(),

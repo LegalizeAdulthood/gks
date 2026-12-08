@@ -978,6 +978,29 @@ protected:
     }
 };
 
+TEST_F(TestHp2627aDither, selectsAFixedDitherForTheExactWhiteTile)
+{
+    setTile({4, 4}, std::vector<Gint>(16, 7));
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_NE(std::string::npos, stream->output.find("11w0g25,25 75,75E"));
+}
+
+TEST_F(TestHp2627aDither, restoresTheUserDitherAfterAFixedPreset)
+{
+    const std::shared_ptr<const gks::IndexedPattern> original = area.indexedPattern;
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    setTile({4, 4}, std::vector<Gint>(16, 0));
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+    area.indexedPattern = original;
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_NE(std::string::npos, stream->output.find("1w25,25 75,75E"));
+}
+
 TEST_F(TestHp2627aDither, encodesTheDocumentedPriorityMatrix)
 {
     ASSERT_NO_FATAL_FAILURE(drawArea());
