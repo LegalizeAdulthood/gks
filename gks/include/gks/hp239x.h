@@ -22,4 +22,7 @@ typedef struct Ghp239xlinepattern
 // Use with GP_STRING for fixed 27-degree graphics text slant.
 #define GTXF_HP239X_SLANTED (-2391)
 
+/* Prefix the connection with graphics=uk: for a terminal already configured
+ * for UK 7-bit operation. Graphics labels accept the UTF-8 pound sign in
+ * this mode. The prefix goes before status and transport options. */
 #endif

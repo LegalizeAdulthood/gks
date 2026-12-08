@@ -192,13 +192,55 @@ Gint areaSelector(Gint patternIndex, const AreaRows &rows)
         ? index + 3 : 2;
 }
 
+enum class GraphicsCharset
+{
+    Ascii,
+    British
+};
+
+GraphicsCharset parseGraphicsCharset(const Gconn *&connection)
+{
+    constexpr std::string_view british = "graphics=uk:";
+    if (connection && std::string_view(connection).substr(0, british.size()) == british)
+    {
+        connection += british.size();
+        return GraphicsCharset::British;
+    }
+    return GraphicsCharset::Ascii;
+}
+
+std::optional<std::string> encodeBritishGraphics(std::string_view source)
+{
+    // Table D-2 assigns the pound sign to code 35 in UK 7-bit mode.
+    constexpr std::string_view pound = "\xc2\xa3";
+    std::string encoded;
+    encoded.reserve(source.size());
+    while (!source.empty())
+    {
+        if (source.substr(0, pound.size()) == pound)
+        {
+            encoded.push_back('#');
+            source.remove_prefix(pound.size());
+            continue;
+        }
+        const char character = source.front();
+        if (character == '#' || character < ' ' || character > '~')
+        {
+            return std::nullopt;
+        }
+        encoded.push_back(character);
+        source.remove_prefix(1);
+    }
+    return encoded;
+}
+
 class Hp239xProtocol : public gks::hp::CursorProtocol, public gks::TerminalNativePolyline
 {
 public:
     Hp239xProtocol(Gipoint dimensions, gks::hp2393a::StatusFormat statusFormat,
-        bool hasPositioningDevice)
+        bool hasPositioningDevice, GraphicsCharset charset)
         : CursorProtocol(dimensions, statusFormat), hasPositioningDevice(hasPositioningDevice),
-          raster(dimensions.x, dimensions.y) {}
+          charset(charset), raster(dimensions.x, dimensions.y) {}
 
     void open(std::string &output) override
     {
@@ -383,7 +425,19 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(text, transform, extent, true);
+        std::optional<gks::Text> encoded;
+        if (charset == GraphicsCharset::British)
+        {
+            std::optional<std::string> bytes = encodeBritishGraphics(text.string);
+            if (!bytes)
+            {
+                return false;
+            }
+            encoded = text;
+            encoded->string = std::move(*bytes);
+        }
+        const gks::Text &nativeText = encoded ? *encoded : text;
+        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(nativeText, transform, extent, true);
         if (!label)
         {
             return false;
@@ -411,7 +465,7 @@ public:
                 parameters.append(std::to_string(label->justification)).push_back('q');
             }
             gks::hp::appendModeCommand(parameters, *output);
-            gks::hp::appendLabel(label->origin, text.string, *output);
+            gks::hp::appendLabel(label->origin, nativeText.string, *output);
         }
         return true;
     }
@@ -1012,6 +1066,7 @@ protected:
     }
 
     const bool hasPositioningDevice;
+    const GraphicsCharset charset;
     bool hasUsedRubberBand = false;
     mutable gks::TerminalAttribute<bool> rubberBand;
     bool hostLocatorEcho = false;
@@ -1497,15 +1552,10 @@ gks::hp2393a::StatusFormat gks::hp2393a::parseStatusFormat(const Gconn *&connect
     return format;
 }
 
-std::unique_ptr<gks::Workstation> gks::openHp2393a(const Gconn *connection)
-{
-    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
-    return openHp2393aWithSink(openTerminalByteStream(connection), format);
-}
-
 template<typename Protocol>
 static std::unique_ptr<gks::Workstation> openHp239xWithMode(
-    std::unique_ptr<gks::TerminalByteSink> sink, gks::hp2393a::StatusFormat format, gks::TerminalOpenMode mode)
+    std::unique_ptr<gks::TerminalByteSink> sink, gks::hp2393a::StatusFormat format,
+    gks::TerminalOpenMode mode, GraphicsCharset charset = GraphicsCharset::Ascii)
 {
     if (!sink)
     {
@@ -1514,14 +1564,26 @@ static std::unique_ptr<gks::Workstation> openHp239xWithMode(
     const Gipoint raster = readRaster(*sink, format);
     const bool hasPositioningDevice = sink->supportsRead() && readStatus(*sink, 32, format) == "1";
     return gks::openCharacterTerminal(std::move(sink),
-        std::make_unique<Protocol>(raster, format, hasPositioningDevice), raster, mode);
+        std::make_unique<Protocol>(raster, format, hasPositioningDevice, charset), raster, mode);
+}
+
+template<typename Protocol>
+static std::unique_ptr<gks::Workstation> openHp239xConnection(const Gconn *connection,
+    gks::TerminalOpenMode mode)
+{
+    const GraphicsCharset charset = parseGraphicsCharset(connection);
+    const gks::hp2393a::StatusFormat format = gks::hp2393a::parseStatusFormat(connection);
+    return openHp239xWithMode<Protocol>(gks::openTerminalByteStream(connection), format, mode, charset);
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2393a(const Gconn *connection)
+{
+    return openHp239xConnection<Hp239xProtocol>(connection, TerminalOpenMode::Standard);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2393aPreserving(const Gconn *connection)
 {
-    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
-    return openHp239xWithMode<Hp239xProtocol>(
-        openTerminalByteStream(connection), format, TerminalOpenMode::PreservePicture);
+    return openHp239xConnection<Hp239xProtocol>(connection, TerminalOpenMode::PreservePicture);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(
@@ -1639,15 +1701,12 @@ Gcobundl gks::realizeHp2397aColor(const Gcobundl &color)
 
 std::unique_ptr<gks::Workstation> gks::openHp2397a(const Gconn *connection)
 {
-    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
-    return openHp2397aWithSink(openTerminalByteStream(connection), format);
+    return openHp239xConnection<Hp2397aProtocol>(connection, TerminalOpenMode::Standard);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2397aPreserving(const Gconn *connection)
 {
-    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
-    return openHp239xWithMode<Hp2397aProtocol>(
-        openTerminalByteStream(connection), format, TerminalOpenMode::PreservePicture);
+    return openHp239xConnection<Hp2397aProtocol>(connection, TerminalOpenMode::PreservePicture);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2397aWithSink(
