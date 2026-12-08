@@ -752,8 +752,8 @@ WorkstationType hp2627aWorkstationType()
     type.description.lineFacilities.widths = gks::hp2623aMaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::hp2623aMaxLineWidth);
     type.description.textFacilities = gks::terminalTextFacilities();
-    describeFill(type, tekColorFillFacilities());
-    type.predefinedPatterns = 1;
+    describeFill(type, hp239xFillFacilities());
+    type.predefinedPatterns = 9;
     type.predefinedPattern = gks::hp2393aPredefinedPattern;
     type.realizeColor = gks::hp2627a::realizeColor;
     type.redrawOnColorChange = true;
@@ -6914,7 +6914,8 @@ void realizePrimitive(gks::FillArea &area, const GWSState &state, const Primitiv
         {
             area.indexedPattern = state.patterns[area.styleIndex];
             if (!area.indexedPattern && area.styleIndex > 1
-                && (state.type == GWSTYPE_HP2393A || state.type == GWSTYPE_HP2397A))
+                && (state.type == GWSTYPE_HP2393A || state.type == GWSTYPE_HP2397A
+                    || state.type == GWSTYPE_HP2627A))
             {
                 area.indexedPattern = gks::hp239xPresetPattern(area.styleIndex);
             }

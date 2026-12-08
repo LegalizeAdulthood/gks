@@ -666,6 +666,56 @@ TEST_P(TestHp2623aPreset, drawsTheMonochromeHatchThroughTheAreaRegister)
 
 INSTANTIATE_TEST_SUITE_P(Hp2623a, TestHp2623aPreset, testing::Values(GWSTYPE_HP2623A));
 
+class TestHp2627aPreset : public TestHp262xGks {};
+
+TEST_P(TestHp2627aPreset, reportsTheColorPresetRepresentations)
+{
+    Gint count = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqpatfacil(GetParam(), &count));
+
+    ASSERT_EQ(9, count);
+    for (Gint index = 2; index <= count; ++index)
+    {
+        SCOPED_TRACE(index);
+        Gint indices[64]{};
+        Gptbundl pattern{{}, indices};
+        ASSERT_EQ(GERROR_NONE, ginqpredpatrep(GetParam(), index, 64, &pattern));
+        EXPECT_EQ(8u, pattern.dimensions.x_dim);
+        EXPECT_EQ(8u, pattern.dimensions.y_dim);
+        EXPECT_NE(indices + 64, std::find(indices, indices + 64, 1));
+    }
+}
+
+TEST_P(TestHp2627aPreset, selectsTheColorPresetForAMatchingTile)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(8));
+    Gpoint reference{0, 0};
+    Gpoint size{0.08f, 0.08f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&reference));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+    Gpoint box[]{{0.1f, 0.1f}, {0.9f, 0.1f}, {0.9f, 0.9f}, {0.1f, 0.9f}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, box));
+
+    EXPECT_NE(std::string::npos, stream->output.find("9g10,10 90,90E"));
+}
+
+TEST_P(TestHp2627aPreset, drawsTheColorHatchWithTheSelectedPen)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHATCH));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(1));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(3));
+    Gpoint box[]{{0.1f, 0.1f}, {0.9f, 0.1f}, {0.9f, 0.9f}, {0.1f, 0.9f}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, box));
+
+    EXPECT_NE(std::string::npos, stream->output.find("3g10,10 90,90E"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp2627a, TestHp2627aPreset, testing::Values(GWSTYPE_HP2627A));
+
 class TestHp2627aVectors : public TestHp2627a
 {
 protected:

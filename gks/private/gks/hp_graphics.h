@@ -75,6 +75,8 @@ inline void appendVector(const std::vector<Gpoint> &devicePoints, std::string &o
     output.push_back('Z');
 }
 
+std::optional<std::array<unsigned, 8>> areaPresetRows(Gint selector);
+
 bool areaLineMatches(const std::array<unsigned, 8> &rows, const std::vector<Gpoint> &points,
     Gint mask);
 

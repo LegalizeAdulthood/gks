@@ -620,6 +620,13 @@ public:
         std::string &output) override
     {
         const Gfloat scale = gks::workstationScale(transform);
+        if (scale > 0 && std::isfinite(scale) && area.interior == GHATCH)
+        {
+            if (area.styleIndex >= 1 && area.styleIndex <= 8)
+            {
+                return fillPresetHatch(area, transform, scale, output);
+            }
+        }
         if (!(scale > 0) || !std::isfinite(scale) || (!area.indexedPattern && area.interior != GSOLID))
         {
             return false;
@@ -736,6 +743,45 @@ public:
     }
 
 private:
+    bool fillPresetHatch(const gks::FillArea &area, const Gtran &transform,
+        Gfloat scale, std::string &output)
+    {
+        const Gint selector = area.styleIndex + 2;
+        const std::optional<PatternRows> rows = gks::hp::areaPresetRows(selector);
+        if (!rows)
+        {
+            return false;
+        }
+        const bool rectangle = gks::isAxisAlignedRectangle(area.points);
+        const std::size_t edges = rectangle ? 0 : polygonEdges(area, transform, scale);
+        if (!rectangle && edges == 0)
+        {
+            drawHatchSpans(area, transform, scale, *rows, output);
+            return true;
+        }
+        const PixelRectangle pixels = rectangle ? clipRectangle(area, transform, scale) : PixelRectangle{};
+        if (rectangle && (pixels.left > pixels.right || pixels.bottom > pixels.top))
+        {
+            return true;
+        }
+        prepareDrawing(output);
+        const Gint pen = pens[area.colorIndex];
+        std::string parameters;
+        selectAttribute(mode, 2, 'a', parameters);
+        selectAttribute(primary, pen, 'x', parameters);
+        selectAttribute(areaSelector, selector, 'g', parameters);
+        if (rectangle)
+        {
+            appendNativeRectangle(pixels, parameters, output);
+            recordHatch(raster, pixels, pen, *rows);
+        }
+        else
+        {
+            appendNativePolygon(area, transform, scale, edges, parameters, output);
+        }
+        return true;
+    }
+
     void recordPatternRectangle(const PixelRectangle &pixels, const std::array<Gint, 64> &tile)
     {
         for (Gint y = pixels.bottom; y <= pixels.top; ++y)
@@ -771,14 +817,16 @@ private:
             return false;
         }
         const PatternRows rows = patternRows(*tile, [&](Gint pen) { return pen == *last; });
-        if (areaPatterns.select(rows))
+        const Gint preset = area.styleIndex + 1;
+        const Gint selector = gks::hp::areaPresetRows(preset) == rows ? preset : 2;
+        if (selector == 2 && areaPatterns.select(rows))
         {
             appendAreaPattern(rows, output);
         }
         selectAttribute(mode, 4, 'a', parameters);
         selectAttribute(primary, *last, 'x', parameters);
         selectAttribute(secondary, *first, 'y', parameters);
-        selectAttribute(areaSelector, 2, 'g', parameters);
+        selectAttribute(areaSelector, selector, 'g', parameters);
         return true;
     }
 
@@ -954,7 +1002,8 @@ private:
 
     std::optional<PatternRows> activeAreaRows() const override
     {
-        return areaSelector.current() == 2 ? areaPatterns.current() : std::nullopt;
+        const Gint selector = areaSelector.current().value_or(0);
+        return selector == 2 ? areaPatterns.current() : gks::hp::areaPresetRows(selector);
     }
 
     Gint lineRepeatLimit() const override { return 255; }

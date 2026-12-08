@@ -1500,6 +1500,16 @@ std::shared_ptr<const gks::IndexedPattern> gks::hp2393aDefaultPattern()
     return pattern;
 }
 
+std::optional<std::array<unsigned, 8>> gks::hp::areaPresetRows(Gint selector)
+{
+    const Gint index = selector - 3;
+    if (index >= 0 && index < static_cast<Gint>(presetAreas.size()))
+    {
+        return presetAreas[index];
+    }
+    return std::nullopt;
+}
+
 std::shared_ptr<const gks::IndexedPattern> gks::hp239xPresetPattern(Gint index)
 {
     if (index < 2 || index > 9)
