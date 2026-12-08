@@ -666,13 +666,14 @@ WorkstationType tek4112WorkstationType()
     return type;
 }
 
-Gtxfac hp239xTextFacilities()
+template<Gint font>
+Gtxfac hpTextFacilities()
 {
     Gtxfac facilities = gks::terminalTextFacilities();
     static std::vector<Gtxfp> fonts = [] {
         const Gtxfac standard = gks::terminalTextFacilities();
         std::vector<Gtxfp> result(standard.fp_list, standard.fp_list + standard.fps);
-        result.push_back({GTXF_HP239X_SLANTED, GP_STRING});
+        result.push_back({font, GP_STRING});
         return result;
     }();
     facilities.fp_list = fonts.data();
@@ -695,7 +696,7 @@ WorkstationType hp2393aWorkstationType()
         gks::hp2393aHeight, gks::openHp2393a);
     type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
     type.description.lineFacilities.types = {numOf(g_hpLineTypes), g_hpLineTypes};
-    type.description.textFacilities = hp239xTextFacilities();
+    type.description.textFacilities = hpTextFacilities<GTXF_HP239X_SLANTED>();
     describeFill(type, hp239xFillFacilities());
     type.predefinedPatterns = 9;
     type.predefinedPattern = gks::hp2393aPredefinedPattern;
@@ -710,7 +711,7 @@ WorkstationType hp2397aWorkstationType()
         gks::hp2397aColors.data());
     type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
     type.description.lineFacilities.types = {numOf(g_hpLineTypes), g_hpLineTypes};
-    type.description.textFacilities = hp239xTextFacilities();
+    type.description.textFacilities = hpTextFacilities<GTXF_HP239X_SLANTED>();
     describeFill(type, hp239xFillFacilities());
     type.predefinedPatterns = 9;
     type.predefinedPattern = gks::hp2393aPredefinedPattern;
@@ -735,7 +736,7 @@ WorkstationType hp2623aWorkstationType()
     type.description.lineFacilities.types = {numOf(g_hpLineTypes), g_hpLineTypes};
     type.description.lineFacilities.widths = gks::hp2623aMaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::hp2623aMaxLineWidth);
-    type.description.textFacilities = gks::terminalTextFacilities();
+    type.description.textFacilities = hpTextFacilities<GTXF_HP262X_SLANTED>();
     describeFill(type, hp2623aFillFacilities());
     type.predefinedPatterns = 6;
     type.predefinedPattern = gks::hp2623aPredefinedPattern;
@@ -751,7 +752,7 @@ WorkstationType hp2627aWorkstationType()
     type.description.lineFacilities.types = {numOf(g_hpLineTypes), g_hpLineTypes};
     type.description.lineFacilities.widths = gks::hp2623aMaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::hp2623aMaxLineWidth);
-    type.description.textFacilities = gks::terminalTextFacilities();
+    type.description.textFacilities = hpTextFacilities<GTXF_HP262X_SLANTED>();
     describeFill(type, hp239xFillFacilities());
     type.predefinedPatterns = 9;
     type.predefinedPattern = gks::hp2393aPredefinedPattern;

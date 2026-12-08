@@ -14,4 +14,7 @@
 #define GESC_HP262X_SET_LINE_PATTERN GESC_HP239X_SET_LINE_PATTERN
 typedef Ghp239xlinepattern Ghp262xlinepattern;
 
+// Use with GP_STRING for fixed 45-degree graphics text slant.
+#define GTXF_HP262X_SLANTED (-2621)
+
 #endif

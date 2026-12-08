@@ -261,7 +261,7 @@ public:
         programmedMask.outputCompleted(written);
         labelSize.outputCompleted(written);
         labelDirection.outputCompleted(written);
-        labelUpright.outputCompleted(written);
+        labelSlant.outputCompleted(written);
         labelOrigin.outputCompleted(written);
         pointBatch.reset();
         if (!written)
@@ -312,9 +312,9 @@ protected:
         {
             parameters.append(std::to_string(label.orientation)).push_back('n');
         }
-        if (labelUpright.select(true))
+        if (labelSlant.select(label.slanted))
         {
-            parameters.push_back('p');
+            parameters.push_back(label.slanted ? 'o' : 'p');
         }
         if (labelOrigin.select(label.justification))
         {
@@ -449,7 +449,7 @@ protected:
 private:
     mutable gks::TerminalAttribute<int> labelSize;
     mutable gks::TerminalAttribute<int> labelDirection;
-    mutable gks::TerminalAttribute<bool> labelUpright;
+    mutable gks::TerminalAttribute<bool> labelSlant;
     mutable gks::TerminalAttribute<Gint> labelOrigin;
 };
 

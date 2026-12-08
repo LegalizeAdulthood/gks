@@ -2,6 +2,7 @@
 #include <gks/hp2393a.h>
 #include <gks/hp_cursor.h>
 #include <gks/hp2397a.h>
+#include <gks/hp262x.h>
 #include <gks/hp_graphics.h>
 #include <gks/polyline.h>
 #include <gks/raster_pattern.h>
@@ -39,7 +40,8 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
 {
     const bool hasBaselineOrigins = labelOrigins == LabelOrigins::Twelve;
     const bool buffered = text.alignment.hor == GAH_CENTER || text.alignment.hor == GAH_RIGHT;
-    const bool slanted = hasBaselineOrigins && text.font.font == GTXF_HP239X_SLANTED;
+    const Gint slantedFont = hasBaselineOrigins ? GTXF_HP239X_SLANTED : GTXF_HP262X_SLANTED;
+    const bool slanted = text.font.font == slantedFont;
     if ((text.font.font != 1 && !slanted) || text.font.prec != GP_STRING || text.path != GTP_RIGHT
         || text.expansion != 1 || text.spacing != 0 || text.string.empty()
         || (text.string.size() > 73 && (buffered || !hasBaselineOrigins))
@@ -110,7 +112,8 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
     };
     const Gpoint lower = fromDevice(0, 0);
     const Gpoint right = fromDevice(width, 0);
-    const Gfloat overhang = slanted ? 0.50952545f * labelGlyphHeight * size : 0;
+    const Gfloat shear = hasBaselineOrigins ? 0.50952545f : 1.0f;
+    const Gfloat overhang = slanted ? shear * labelGlyphHeight * size : 0;
     const Gpoint upper = fromDevice(width + overhang, height);
     const Gpoint left = fromDevice(0, height);
     for (const Gpoint &corner : {lower, right, upper, left})
