@@ -346,6 +346,22 @@ public:
         return true;
     }
 
+    Ghp135xpresentation currentPresentation() const { return presentation; }
+
+    GError setPresentation(const Ghp135xpresentation &value)
+    {
+        const bool auxiliaryInUse = options.color == gks::Hp135xColorMode::Auxiliary
+            || options.intensity == gks::Hp1351aIntensity::BinaryZ
+            || options.intensity == gks::Hp1351aIntensity::AuxiliarySpeed;
+        if (value.displayMask < 0 || value.displayMask > 15
+            || (auxiliaryInUse && value.displayMask != 15))
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        presentation = value;
+        return GERROR_NONE;
+    }
+
     std::optional<Gint> realizableColorCount() const override { return maxLevel() + 1; }
 
     Gcobundl realizedColor(Gint index, const Gcobundl &color) const
@@ -491,6 +507,7 @@ public:
 
         HpVectorDisplay image(nullptr, model, options);
         image.levels = levels;
+        image.queued.auxiliary = queued.auxiliary;
         Gsegattr attributes{};
         attributes.seg = id;
         if (!image.beginResidentSegment(attributes))
@@ -614,6 +631,11 @@ private:
                 }
             }
         }
+        // UF with WX active can apply that routing to the unblanked file.
+        if (queued.auxiliary && (changed & previous).any())
+        {
+            return "SX:" + commands + addressedCommand("WX", *queued.auxiliary);
+        }
         return commands;
     }
 
@@ -643,7 +665,7 @@ private:
         {
             reset += "EN:SN:";
         }
-        if (options.color == gks::Hp135xColorMode::Auxiliary
+        if (committed.auxiliary || options.color == gks::Hp135xColorMode::Auxiliary
             || options.intensity == gks::Hp1351aIntensity::BinaryZ
             || options.intensity == gks::Hp1351aIntensity::AuxiliarySpeed)
         {
@@ -837,6 +859,7 @@ private:
         if (options.color == gks::Hp135xColorMode::File)
         {
             selectColorFile(level);
+            selectRouting();
             return;
         }
         if (options.color == gks::Hp135xColorMode::Auxiliary)
@@ -848,10 +871,12 @@ private:
         {
             constexpr std::array<Gint, 3> files{0, 63, 32};
             selectFile(files[level - 1]);
+            selectRouting();
             return;
         }
         if (options.intensity == gks::Hp1351aIntensity::Monochrome)
         {
+            selectRouting();
             return;
         }
         const Gint code = options.intensity == gks::Hp1351aIntensity::BinaryZ
@@ -859,11 +884,17 @@ private:
         selectAuxiliary(code);
     }
 
-    void selectAuxiliary(Gint code)
+    void selectRouting()
+    {
+        const Gint mask = presentation.displayMask;
+        selectAuxiliary(mask == 15 ? std::nullopt : std::optional<Gint>{15 ^ mask});
+    }
+
+    void selectAuxiliary(std::optional<Gint> code)
     {
         if (queued.auxiliary != code)
         {
-            pending += addressedCommand("WX", code);
+            pending += code ? addressedCommand("WX", *code) : "SX:";
             queued.auxiliary = code;
         }
     }
@@ -951,6 +982,7 @@ private:
     gks::Hp1351aSerialSink *serial52105;
     Gwstype model;
     gks::Hp1351aOptions options;
+    Ghp135xpresentation presentation{15};
     Gipoint raster;
     Glimit bounds;
     // Sequential writes enable the 1351A's optional refresh pages as needed.
@@ -991,6 +1023,18 @@ Gcobundl gks::realizeHp1350aColor(const Gcobundl &color)
 {
     const Gfloat level = color.red + color.green + color.blue >= 1.5f ? 1.0f : 0.0f;
     return {level, level, level};
+}
+
+std::optional<Ghp135xpresentation> gks::hp135xPresentation(const Workstation &display)
+{
+    const HpVectorDisplay *hp = dynamic_cast<const HpVectorDisplay *>(&display);
+    return hp ? std::optional<Ghp135xpresentation>{hp->currentPresentation()} : std::nullopt;
+}
+
+GError gks::setHp135xPresentation(Workstation &display, const Ghp135xpresentation &presentation)
+{
+    HpVectorDisplay *hp = dynamic_cast<HpVectorDisplay *>(&display);
+    return hp ? hp->setPresentation(presentation) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 Gcobundl gks::realizeHp135xOpenColor(const Workstation &display, Gint index, const Gcobundl &color)

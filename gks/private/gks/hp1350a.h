@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/terminal_escapes.h>
 #include <gks/workstation.h>
 
 #include <functional>
@@ -14,6 +15,8 @@ inline constexpr Gint hp1350aMaxLineWidth = 8;
 
 Gcobundl realizeHp1350aColor(const Gcobundl &color);
 Gcobundl realizeHp135xOpenColor(const Workstation &display, Gint index, const Gcobundl &color);
+std::optional<Ghp135xpresentation> hp135xPresentation(const Workstation &display);
+GError setHp135xPresentation(Workstation &display, const Ghp135xpresentation &presentation);
 
 std::unique_ptr<Workstation> openHp1350a(const Gconn *connection);
 std::unique_ptr<Workstation> openHp1351a(const Gconn *connection);

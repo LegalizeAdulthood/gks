@@ -3,6 +3,7 @@
 #include <gks/hp1350a_serial.h>
 #include <gks/gkserror.h>
 #include <gks/resident_segment_edit.h>
+#include <gks/terminal_escapes.h>
 
 #include <TestGKSOpen.h>
 
@@ -1368,6 +1369,106 @@ TEST_F(TestHp1351aAuxColor, hidesAnAuxiliaryColoredSegmentWithOneResidentFile)
 
     EXPECT_EQ("BF1,:", capture().substr(before));
 }
+
+class TestHp135xRouting : public TestHp1350a, public testing::WithParamInterface<Gwstype>
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp1350a::SetUp());
+        ASSERT_NO_FATAL_FAILURE(beginDrawing(GetParam()));
+    }
+
+    Gint route(Gint mask)
+    {
+        const Ghp135xpresentation presentation{mask};
+        Gescin input{};
+        input.workstation = {wsId, &presentation, sizeof(presentation)};
+        return gescape(GESC_HP135X_SET_PRESENTATION, &input, 0, nullptr, nullptr);
+    }
+
+    void drawLine(Gfloat y)
+    {
+        Gpoint line[]{{0.1f, y}, {0.2f, y}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    }
+
+    void placeSegment(Gint id, Gint mask, Gfloat y)
+    {
+        ASSERT_EQ(GERROR_NONE, route(mask));
+        ASSERT_EQ(GERROR_NONE, gcreateseg(id));
+        ASSERT_NO_FATAL_FAILURE(drawLine(y));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+    }
+};
+
+TEST_P(TestHp135xRouting, stopsAuxiliaryRoutingWhenRestoringAllDisplays)
+{
+    ASSERT_EQ(GERROR_NONE, route(1));
+    ASSERT_NO_FATAL_FAILURE(drawLine(0.1f));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, route(15));
+
+    ASSERT_NO_FATAL_FAILURE(drawLine(0.2f));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, capture().find(
+        "WX14,:PE0,:PA10,10;:PE1,:PA20,10;:SX:PE0,:PA10,20;:PE1,:PA20,20;:"));
+}
+
+TEST_P(TestHp135xRouting, restoresTheDisplayMaskOfEachResidentSegment)
+{
+    ASSERT_NO_FATAL_FAILURE(placeSegment(101, 1, 0.1f));
+    ASSERT_NO_FATAL_FAILURE(placeSegment(202, 2, 0.2f));
+    ASSERT_EQ(GERROR_NONE, route(15));
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string commands = capture().substr(before);
+    EXPECT_NE(std::string::npos, commands.find("NF1,:WX14,:PE0,:PA10,10;:PE1,:PA20,10;:SN:"));
+    EXPECT_NE(std::string::npos, commands.find("NF2,:WX13,:PE0,:PA10,20;:PE1,:PA20,20;:SN:"));
+}
+
+TEST_P(TestHp135xRouting, rewritesAResidentFileWithItsOriginalDisplayMask)
+{
+    ASSERT_NO_FATAL_FAILURE(placeSegment(101, 1, 0.1f));
+    ASSERT_NO_FATAL_FAILURE(placeSegment(202, 2, 0.2f));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    ASSERT_EQ(GERROR_NONE, route(15));
+    const std::size_t before = capture().size();
+    const Gfloat move[2][3]{{1, 0, 0.1f}, {0, 1, 0}};
+
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(101, move));
+
+    EXPECT_EQ("FL0,:NF1,:WX14,:PE0,:PA20,10;:PE1,:PA30,10;:SN:FL4,:",
+        capture().substr(before));
+}
+
+TEST_P(TestHp135xRouting, unblanksAFileWithoutApplyingAnotherOutputsMask)
+{
+    ASSERT_NO_FATAL_FAILURE(placeSegment(101, 1, 0.1f));
+    ASSERT_NO_FATAL_FAILURE(placeSegment(202, 2, 0.2f));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    ASSERT_EQ(GERROR_NONE, gsetvis(101, GINVISIBLE));
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, gsetvis(101, GVISIBLE));
+
+    EXPECT_EQ("SX:UF1,:WX13,:", capture().substr(before));
+}
+
+TEST_P(TestHp135xRouting, rejectsBitsOutsideTheFourOutputs)
+{
+    const Gint result = route(16);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, result);
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp135x, TestHp135xRouting,
+    testing::Values(GWSTYPE_HP1350A, GWSTYPE_HP1351A));
 
 class TestHp1351a : public TestHp1350a {};
 

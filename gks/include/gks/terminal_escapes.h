@@ -29,4 +29,17 @@ typedef struct Gaedantialias
     Gint firstRampIndex;  // 128 through 240, or zero to disable
 } Gaedantialias;
 
+// Prefix the connection with color=1338a-file: for file-controlled color
+// on either model, or color=1338a-aux: for auxiliary-controlled color on the
+// HP 1351A. Configure the monitor and generator for the selected source.
+
+// Route subsequent HP 1350A or 1351A picture data to selected CRT outputs.
+// Bits 0 through 3 select outputs 1 through 4, and 15 restores all outputs.
+// A restricted mask requires a configuration with independent CRT routing.
+#define GESC_HP135X_SET_PRESENTATION (-22)
+typedef struct Ghp135xpresentation
+{
+    Gint displayMask;
+} Ghp135xpresentation;
+
 #endif

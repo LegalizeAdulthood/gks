@@ -1279,6 +1279,7 @@ struct PictureEntry
     std::optional<PrimitiveTransform> placement;
     Gint pickIdentifier = 0;
     gks::FileStrokeStyle fileStroke{};
+    std::optional<Ghp135xpresentation> hpPresentation;
     bool discardAfterPresentation = false;
 };
 
@@ -1470,6 +1471,10 @@ static void retainPictureEntry(GWSState &state, PictureEntry entry)
 {
     state.residentPictureCurrent = false;
     entry.fileStroke = state.fileStroke;
+    if (state.type == GWSTYPE_HP1350A || state.type == GWSTYPE_HP1351A)
+    {
+        entry.hpPresentation = gks::hp135xPresentation(*state.backend);
+    }
     entry.discardAfterPresentation = !state.retainNonsegment && !entry.segment;
     state.pendingUnretainedOutput = state.pendingUnretainedOutput || entry.discardAfterPresentation;
     state.primitives.push_back(std::move(entry));
@@ -2491,6 +2496,10 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     if (function == GESC_AED_SET_ANTIALIASING)
     {
         return setWorkstationEscape(inData, escOutSize, gks::setAedAntialiasing);
+    }
+    if (function == GESC_HP135X_SET_PRESENTATION)
+    {
+        return setWorkstationEscape(inData, escOutSize, gks::setHp135xPresentation);
     }
     if (function == GESC_DISPLAY_SET_VIEW)
     {
@@ -7182,6 +7191,32 @@ void drawPlacedPictureEntry(gks::Workstation &backend, const GWSState &state,
     }, primitive);
 }
 
+class HpPresentationScope
+{
+public:
+    HpPresentationScope(gks::Workstation &target,
+        const std::optional<Ghp135xpresentation> &presentation) : target(target)
+    {
+        if (presentation)
+        {
+            previous = gks::hp135xPresentation(target);
+            gks::setHp135xPresentation(target, *presentation);
+        }
+    }
+
+    ~HpPresentationScope()
+    {
+        if (previous)
+        {
+            gks::setHp135xPresentation(target, *previous);
+        }
+    }
+
+private:
+    gks::Workstation &target;
+    std::optional<Ghp135xpresentation> previous;
+};
+
 bool patchHpResidentPicture(GWSState &state, const Segment &segment, Gint id)
 {
     const Gtran transform = nativeWorkstationTransform(state, state.transform.current);
@@ -7192,6 +7227,7 @@ bool patchHpResidentPicture(GWSState &state, const Segment &segment, Gint id)
             {
                 if (entry.segment.get() == &segment)
                 {
+                    const HpPresentationScope scope(image, entry.hpPresentation);
                     drawPlacedPictureEntry(image, state, entry, transform);
                 }
             }
@@ -7207,6 +7243,7 @@ void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &t
         return;
     }
     const FileStrokeScope scope(state, entry);
+    const HpPresentationScope hpScope(*state.backend, entry.hpPresentation);
     if (!entry.segment && !entry.placement)
     {
         drawRetainedPrimitive(*state.backend, entry.primitive, transform);
