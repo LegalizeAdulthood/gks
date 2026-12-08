@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <set>
 #include <utility>
 
 namespace
@@ -180,6 +181,7 @@ public:
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
         hostLocatorEcho = tracksCursorWithoutTrigger(prompt);
+        hostEchoType = prompt.promptEchoType;
         if (canUseRubberBand(prompt))
         {
             std::string parameters;
@@ -223,12 +225,19 @@ public:
             const Glimit bounds{std::max(0.0f, echo->area.xmin),
                 std::min(dimensions.x - 1.0f, echo->area.xmax), std::max(0.0f, echo->area.ymin),
                 std::min(dimensions.y - 1.0f, echo->area.ymax)};
-            for (const gks::EchoPath &path : echo->paths)
+            if (hostEchoType == 5)
             {
-                gks::forEachClippedPolyline(path.points, bounds, [&](const std::vector<Gpoint> &span)
+                appendEchoRectangle(*echo, bounds, next);
+            }
+            else
+            {
+                for (const gks::EchoPath &path : echo->paths)
                 {
-                    gks::hp::appendVector(span, next);
-                });
+                    gks::forEachClippedPolyline(path.points, bounds, [&](const std::vector<Gpoint> &span)
+                    {
+                        gks::hp::appendVector(span, next);
+                    });
+                }
             }
         }
         replaceLocatorEcho(std::move(next), output);
@@ -515,7 +524,54 @@ protected:
     bool tracksCursorWithoutTrigger(const gks::InputPrompt &prompt) const override
     {
         return prompt.function == GFN_REQUEST_LOCATOR && prompt.echo == GECHO
-            && prompt.promptEchoType == 4 && !canUseRubberBand(prompt);
+            && (prompt.promptEchoType == 5
+                || (prompt.promptEchoType == 4 && !canUseRubberBand(prompt)));
+    }
+
+    static void appendEchoRectangle(const gks::InputEcho &echo, const Glimit &bounds,
+        std::string &output)
+    {
+        // Shared endpoints in a closed outline must be complemented only once.
+        std::set<std::pair<Gint, Gint>> pixels;
+        const auto addSpan = [&](const Gpoint &from, const Gpoint &to)
+        {
+            const Gint left = std::max<Gint>(std::ceil(bounds.xmin), std::lround(std::min(from.x, to.x)));
+            const Gint right = std::min<Gint>(std::floor(bounds.xmax), std::lround(std::max(from.x, to.x)));
+            const Gint bottom = std::max<Gint>(std::ceil(bounds.ymin), std::lround(std::min(from.y, to.y)));
+            const Gint top = std::min<Gint>(std::floor(bounds.ymax), std::lround(std::max(from.y, to.y)));
+            for (Gint y = bottom; y <= top; ++y)
+            {
+                for (Gint x = left; x <= right; ++x)
+                {
+                    pixels.emplace(y, x);
+                }
+            }
+        };
+        for (const gks::EchoPath &path : echo.paths)
+        {
+            gks::forEachClippedPolyline(path.points, bounds, [&](const std::vector<Gpoint> &span)
+            {
+                for (std::size_t i = 1; i < span.size(); ++i)
+                {
+                    addSpan(span[i - 1], span[i]);
+                }
+            });
+        }
+        for (const gks::EchoRectangle &rectangle : echo.rectangles)
+        {
+            addSpan(rectangle.rectangle.ul, rectangle.rectangle.lr);
+        }
+        if (!pixels.empty())
+        {
+            std::string_view delimiter = "\x1b*pfb";
+            for (const std::pair<Gint, Gint> &pixel : pixels)
+            {
+                output.append(delimiter).append(std::to_string(pixel.second)).push_back(',');
+                output.append(std::to_string(pixel.first));
+                delimiter = " ";
+            }
+            output.push_back('Z');
+        }
     }
 
     void replaceLocatorEcho(std::string next, std::string &output) const
@@ -529,7 +585,7 @@ protected:
         std::string parameters;
         // Both models implement mode 3 as an involution on set mask pixels.
         selectMode('3', parameters);
-        selectLinePattern(1, parameters);
+        selectLinePattern(hostEchoType == 5 ? 11 : 1, parameters);
         gks::hp::appendModeCommand(parameters, output);
         output.append(locatorEcho).append(next).append("\x1b*pA");
         locatorEcho = std::move(next);
@@ -563,6 +619,7 @@ protected:
     bool hasUsedRubberBand = false;
     mutable gks::TerminalAttribute<bool> rubberBand;
     bool hostLocatorEcho = false;
+    Gint hostEchoType = 1;
     mutable std::string locatorEcho;
     mutable gks::TerminalRasterShadow raster;
     mutable gks::TerminalAttribute<char> drawingMode;

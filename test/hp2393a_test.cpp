@@ -1303,6 +1303,41 @@ TEST_P(TestHp239xLocatorEcho, removesTheHostLineBeforeDrawingAnotherPrimitive)
     EXPECT_LT(undo, line);
 }
 
+TEST_P(TestHp239xLocatorEcho, complementsEachVisibleRectangleCornerOnce)
+{
+    gks::InputPrompt prompt = locator();
+    prompt.promptEchoType = 5;
+    ASSERT_TRUE(input->begin(prompt));
+    stream->output.clear();
+    gks::InputEcho echo{{10, 13, 30, 35}};
+    echo.paths.push_back({{{12, 34}, {14, 34}, {14, 35}, {12, 35}, {12, 34}},
+        {GLN_SOLID, 1, 1}});
+
+    input->setEcho(GFN_REQUEST_LOCATOR, echo);
+
+    EXPECT_EQ("\x1b*m3a11B\x1b*pfb12,34 13,34 12,35 13,35Z"
+        "\x1b*pA\x1b*m2a1B", stream->output);
+}
+
+TEST_P(TestHp239xLocatorEcho, erasesACollapsedRectangleWithTheSamePixels)
+{
+    gks::InputPrompt prompt = locator();
+    prompt.promptEchoType = 5;
+    ASSERT_TRUE(input->begin(prompt));
+    gks::InputEcho echo{{10, 13, 30, 35}};
+    echo.paths.push_back({{{12, 34}, {12, 34}, {12, 35}, {12, 35}, {12, 34}},
+        {GLN_SOLID, 1, 1}});
+    stream->output.clear();
+    input->setEcho(GFN_REQUEST_LOCATOR, echo);
+    const std::string drawn = stream->output;
+    stream->output.clear();
+
+    input->setEcho(GFN_REQUEST_LOCATOR, std::nullopt);
+
+    EXPECT_EQ(drawn, stream->output);
+    EXPECT_NE(std::string::npos, drawn.find("\x1b*pfb12,34 12,35Z"));
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xLocatorEcho,
     testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
 

@@ -662,7 +662,7 @@ WorkstationType hp2393aWorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2393A, gks::hp2393aWidth,
         gks::hp2393aHeight, gks::openHp2393a);
-    type.promptEchoTypes[0] |= 1u << 3;
+    type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
     describeFill(type, tekColorFillFacilities());
@@ -677,7 +677,7 @@ WorkstationType hp2397aWorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2397A, gks::hp2393aWidth,
         gks::hp2393aHeight, gks::openHp2397a, {colors, GCOLOR, colors},
         gks::hp2397aColors.data());
-    type.promptEchoTypes[0] |= 1u << 3;
+    type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
     describeFill(type, tekColorFillFacilities());
