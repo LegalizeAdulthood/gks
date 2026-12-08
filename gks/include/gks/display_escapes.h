@@ -49,4 +49,26 @@ typedef struct Gdisplayview
     Gipoint zoom;
 } Gdisplayview;
 
+// Read a rectangular region of the workstation raster. Supply a Gpixelread
+// in Gescin.workstation and a Gint array in Gescout.extension. The origin
+// is a native pixel with upward Y. Samples are tightly packed in rows
+// from top to bottom and left to right. The region must fit the raster.
+// Pass no Gescout and zero capacity to query the required size in bytes.
+// The escape reports unavailable formats as GERROR_WS_NO_PIXEL_READBACK.
+#define GESC_DISPLAY_READ_PIXELS (-21)
+
+typedef enum Gpixelformat
+{
+    GPIXEL_INDEX, // Native palette index
+    GPIXEL_RGB,   // Packed 8-bit channels as 0xRRGGBB
+    GPIXEL_MASK   // Zero or one
+} Gpixelformat;
+
+typedef struct Gpixelread
+{
+    Gipoint upperLeft;
+    Gipoint dimensions;
+    Gpixelformat format;
+} Gpixelread;
+
 #endif

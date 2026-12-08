@@ -2092,13 +2092,13 @@ static Gint nameNextCgmPicture(const Gescin *input, Gint *outputSize)
     return GERROR_NONE;
 }
 
-#if defined(GKS_X11) || defined(GKS_WIN32) || defined(GKS_DIRECT2D)
 namespace
 {
 Gint presentPendingOutput(GWSState &state, GFunction function);
 Gint updateWorkstation(GWSState &state, bool perform, GFunction function, bool segmentsOnly);
 }
 
+#if defined(GKS_X11) || defined(GKS_WIN32) || defined(GKS_DIRECT2D)
 template<typename Record, typename Read>
 static Gint inquireWindowHandles(const Gescin *input, Gint capacity, Gescout *output,
     Gint *outputSize, std::optional<Gwstype> type, Read readHandles)
@@ -2325,8 +2325,69 @@ static bool setWindowsDisplayRedraw(gks::Workstation &backend, Gint wsId,
 }
 #endif
 
-Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
-    [[maybe_unused]] Gescout *outData, Gint *escOutSize)
+static bool fitsDeviceRaster(const GWSState &ws, const Gpixelread &request)
+{
+    const Gipoint origin = request.upperLeft;
+    const Gipoint size = request.dimensions;
+    const Glimit &raster = ws.nativeDisplayViewport;
+    return origin.x >= 0 && origin.y >= size.y - 1
+        && static_cast<double>(origin.x) + size.x - 1 <= raster.xmax
+        && origin.y <= static_cast<double>(raster.ymax);
+}
+
+static Gint readDeviceRaster(const Gescin *input, Gint capacity, Gescout *output, Gint *outputSize)
+{
+    const Gpixelread *request = escapePayload<Gpixelread>(input);
+    constexpr Gint maxSamples = std::numeric_limits<Gint>::max() / sizeof(Gint);
+    if (!request || request->dimensions.x <= 0 || request->dimensions.y <= 0
+        || request->dimensions.x > maxSamples / request->dimensions.y
+        || !(request->format == GPIXEL_INDEX || request->format == GPIXEL_RGB
+            || request->format == GPIXEL_MASK))
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+
+    GWSState *ws = nullptr;
+    if (const GError status = findEscapeWorkstation(input->workstation.wsId, ws))
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+    if (!ws->backend->supportsDevicePixelReadback(request->format))
+    {
+        return reportError(GERROR_WS_NO_PIXEL_READBACK, GFN_ESCAPE, g_errFile);
+    }
+    if (!fitsDeviceRaster(*ws, *request))
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+
+    const Gint size = request->dimensions.x * request->dimensions.y * sizeof(Gint);
+    if (!output && capacity == 0 && outputSize)
+    {
+        *outputSize = size;
+        return GERROR_NONE;
+    }
+    if (outputSize)
+    {
+        *outputSize = size;
+    }
+    if (!output || !output->extension || capacity < size)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    if (const Gint status = updateWorkstation(*ws, false, GFN_ESCAPE, false))
+    {
+        return status;
+    }
+    if (!fitsDeviceRaster(*ws, *request))
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    return ws->backend->readDevicePixels(*request, static_cast<Gint *>(output->extension))
+        ? GERROR_NONE : reportError(GERROR_IO_ERROR_WHILE_READING_WS, GFN_ESCAPE, g_errFile);
+}
+
+Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint *escOutSize)
 {
     if (g_inErrorHandler)
     {
@@ -2388,6 +2449,10 @@ Gint gescape(Gint function, Gescin *inData, [[maybe_unused]] Gint bufSize,
         return drawOnWindow(inData, escOutSize, GWSTYPE_WIN32, gks::drawWin32Native);
     }
 #endif
+    if (function == GESC_DISPLAY_READ_PIXELS)
+    {
+        return readDeviceRaster(inData, bufSize, outData, escOutSize);
+    }
     if (function == GESC_SET_PAGE_SIZE)
     {
         return setFileGeometry(inData, escOutSize, gks::setPostScriptPageSize, gks::setPdfPageSize);

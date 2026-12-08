@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/display_escapes.h>
 #include <gks/text.h>
 #include <gks/gkserror.h>
 
@@ -141,6 +142,12 @@ public:
     {
         return GERROR_INVALID_CONNID;
     }
+    virtual bool supportsDevicePixelReadback([[maybe_unused]] Gpixelformat format) const
+    {
+        return false;
+    }
+    virtual bool readDevicePixels([[maybe_unused]] const Gpixelread &request,
+        [[maybe_unused]] Gint *pixels) { return false; }
     virtual bool supportsPixelReadback() const { return false; }
     // The origin is in upward device coordinates. Rows run down the surface.
     virtual bool readPixels([[maybe_unused]] Gipoint upperLeft,

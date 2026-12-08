@@ -13,6 +13,7 @@
 #include <TestWSOpen.h>
 
 #include <gks/gks.h>
+#include <gks/display_escapes.h>
 
 #include <gtest/gtest.h>
 
@@ -3224,6 +3225,16 @@ public:
         return &script;
     }
 
+    bool supportsDevicePixelReadback(Gpixelformat format) const override
+    {
+        return readablePixels && format == GPIXEL_INDEX;
+    }
+
+    bool readDevicePixels(const Gpixelread &request, Gint *pixels) override
+    {
+        return readPixels(request.upperLeft, request.dimensions, pixels, request.dimensions.x);
+    }
+
     bool supportsPixelReadback() const override
     {
         return readablePixels;
@@ -4637,6 +4648,79 @@ TEST_F(TestPolylineDispatch, rejectsInputOnAnOutputOnlyConnection)
     const Gint result = ginitstring(wsId, 1, "", &setup);
 
     EXPECT_EQ(GERROR_WS_NOT_INPUT_OUTIN, result);
+}
+
+class TestDevicePixelRead : public TestPolylineDispatch
+{
+protected:
+    Gint read(const Gpixelread &request, Gint *pixels, Gint capacity, Gint *required)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        Gescout output{};
+        output.extension = pixels;
+        return gescape(GESC_DISPLAY_READ_PIXELS, &input, capacity, pixels ? &output : nullptr, required);
+    }
+
+    const Gpixelread region{{1, 3}, {2, 2}, GPIXEL_INDEX};
+};
+
+TEST_F(TestDevicePixelRead, returnsDevicePixelsInTopToBottomOrder)
+{
+    workstation->readablePixels = true;
+    Gint pixels[4]{};
+
+    const Gint result = read(region, pixels, sizeof(pixels), nullptr);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ((std::vector<Gint>{31, 32, 21, 22}),
+        (std::vector<Gint>{std::begin(pixels), std::end(pixels)}));
+}
+
+TEST_F(TestDevicePixelRead, discoversBufferSizeWithoutPresentingThePicture)
+{
+    workstation->readablePixels = true;
+    Gint required = 0;
+
+    const Gint result = read(region, nullptr, 0, &required);
+
+    ASSERT_EQ(GERROR_NONE, result);
+    EXPECT_EQ(4 * sizeof(Gint), required);
+    EXPECT_EQ(0, workstation->updates);
+}
+
+TEST_F(TestDevicePixelRead, rejectsAnUndersizedBuffer)
+{
+    workstation->readablePixels = true;
+    Gint pixels[3]{-1, -1, -1};
+    Gint required = 0;
+
+    const Gint result = read(region, pixels, sizeof(pixels), &required);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, result);
+    EXPECT_EQ(4 * sizeof(Gint), required);
+    EXPECT_EQ((std::vector<Gint>{-1, -1, -1}),
+        (std::vector<Gint>{std::begin(pixels), std::end(pixels)}));
+}
+
+TEST_F(TestDevicePixelRead, rejectsARegionOutsideTheRaster)
+{
+    workstation->readablePixels = true;
+    const Gpixelread outside{{1, 0}, {2, 2}, GPIXEL_INDEX};
+    Gint required = 0;
+
+    const Gint result = read(outside, nullptr, 0, &required);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, result);
+}
+
+TEST_F(TestDevicePixelRead, reportsUnavailableRasterData)
+{
+    Gint required = 0;
+
+    const Gint result = read(region, nullptr, 0, &required);
+
+    EXPECT_EQ(GERROR_WS_NO_PIXEL_READBACK, result);
 }
 
 TEST_F(TestPolylineDispatch, rejectsPixelInquiriesWithoutReadback)
