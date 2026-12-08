@@ -665,6 +665,15 @@ WorkstationType tek4112WorkstationType()
     return type;
 }
 
+gks::FillFacilities hp239xFillFacilities()
+{
+    gks::FillFacilities facilities = tekColorFillFacilities();
+    static Gint hatches[]{-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11,
+        1, 2, 3, 4, 5, 6, 7, 8};
+    facilities.hatches = {numOf(hatches), hatches};
+    return facilities;
+}
+
 WorkstationType hp2393aWorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2393A, gks::hp2393aWidth,
@@ -672,8 +681,8 @@ WorkstationType hp2393aWorkstationType()
     type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
     type.description.lineFacilities.types = {numOf(g_hp239xLineTypes), g_hp239xLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
-    describeFill(type, tekColorFillFacilities());
-    type.predefinedPatterns = 1;
+    describeFill(type, hp239xFillFacilities());
+    type.predefinedPatterns = 9;
     type.predefinedPattern = gks::hp2393aPredefinedPattern;
     return type;
 }
@@ -687,8 +696,8 @@ WorkstationType hp2397aWorkstationType()
     type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
     type.description.lineFacilities.types = {numOf(g_hp239xLineTypes), g_hp239xLineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
-    describeFill(type, tekColorFillFacilities());
-    type.predefinedPatterns = 1;
+    describeFill(type, hp239xFillFacilities());
+    type.predefinedPatterns = 9;
     type.predefinedPattern = gks::hp2393aPredefinedPattern;
     type.realizeColor = gks::realizeHp2397aColor;
     return type;
@@ -6876,6 +6885,11 @@ void realizePrimitive(gks::FillArea &area, const GWSState &state, const Primitiv
         if (area.styleIndex >= 1 && area.styleIndex <= maxPatternIndex)
         {
             area.indexedPattern = state.patterns[area.styleIndex];
+            if (!area.indexedPattern && area.styleIndex > 1
+                && (state.type == GWSTYPE_HP2393A || state.type == GWSTYPE_HP2397A))
+            {
+                area.indexedPattern = gks::hp239xPresetPattern(area.styleIndex);
+            }
         }
     }
 }

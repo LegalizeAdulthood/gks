@@ -135,6 +135,32 @@ std::array<unsigned, 8> binaryPatternRows(const std::array<Gint, 64> &tile,
     return rows;
 }
 
+using AreaRows = std::array<unsigned, 8>;
+
+// Figure 3-5, expressed as bottom-up rows with x in most-significant-bit order.
+constexpr std::array<AreaRows, 8> presetAreas{{
+    {128, 0, 32, 0, 8, 0, 2, 0},
+    {128, 64, 32, 16, 8, 0, 0, 0},
+    {128, 64, 32, 16, 8, 4, 2, 1},
+    {129, 66, 36, 24, 24, 36, 66, 129},
+    {136, 68, 34, 17, 136, 68, 34, 17},
+    {204, 204, 51, 51, 204, 204, 51, 51},
+    {170, 85, 170, 85, 170, 85, 170, 85},
+    {119, 221, 119, 221, 119, 221, 119, 221}
+}};
+
+bool presetAreaBit(const AreaRows &rows, Gint x, Gint y)
+{
+    return (rows[y % 8] & (128u >> (x % 8))) != 0;
+}
+
+Gint areaSelector(Gint patternIndex, const AreaRows &rows)
+{
+    const Gint index = patternIndex - 2;
+    return index >= 0 && index < static_cast<Gint>(presetAreas.size()) && rows == presetAreas[index]
+        ? index + 3 : 2;
+}
+
 class Hp239xProtocol : public gks::hp::CursorProtocol, public gks::TerminalNativePolyline
 {
 public:
@@ -360,6 +386,11 @@ public:
         std::string &output) override
     {
         const Gfloat scale = gks::workstationScale(transform);
+        if (area.interior == GHATCH && area.styleIndex >= 1
+            && area.styleIndex <= static_cast<Gint>(presetAreas.size()))
+        {
+            return fillPresetHatch(area, transform, scale, output);
+        }
         if (!canFillPolygon(area, transform, scale))
         {
             return false;
@@ -395,12 +426,17 @@ public:
     }
 
 protected:
-    void invalidateGraphics(std::string &output) const
+    void preparePictureOutput(std::string &output) const
     {
         stopRubberBand(output);
         replaceLocatorEcho({}, output);
-        raster.invalidate();
         interruptCursorRead();
+    }
+
+    void invalidateGraphics(std::string &output) const
+    {
+        preparePictureOutput(output);
+        raster.invalidate();
     }
 
     void appendPoint(const Gpoint &point, Gint color, std::string &output)
@@ -452,13 +488,138 @@ protected:
         {
             return false;
         }
-        invalidateGraphics(output);
-        appendPatternRows(binaryPatternRows(*tile, [](Gint color) { return color != 0; }), output);
+        preparePictureOutput(output);
+        const AreaRows rows = binaryPatternRows(*tile, [](Gint color) { return color != 0; });
+        const Gint selector = areaSelector(area.styleIndex, rows);
+        if (selector == 2)
+        {
+            appendPatternRows(rows, output);
+        }
         std::string parameters;
         selectMode('4', parameters); // Jam writes the foreground and background bits.
-        selectAreaPattern(2, parameters);
+        selectAreaPattern(selector, parameters);
         gks::hp::appendModeCommand(parameters, output);
+        if (selector != 2 && drawPresetRectangle(area, transform, scale, rows, 1, 0, output))
+        {
+            return true;
+        }
+        raster.invalidate();
         appendPolygon(area.points, transform, scale, output);
+        return true;
+    }
+
+    template<typename Emit>
+    void visitPresetRuns(const AreaRows &rows, Gint left, Gint right, Gint y,
+        Gint primary, std::optional<Gint> secondary, const Emit &emit)
+    {
+        left = std::max(0, left);
+        right = std::min(dimensions.x - 1, right);
+        if (y < 0 || y >= dimensions.y)
+        {
+            return;
+        }
+        const Gint top = dimensions.y - 1 - y;
+        for (Gint start = left; start <= right;)
+        {
+            const bool on = presetAreaBit(rows, start, y);
+            Gint end = start + 1;
+            while (end <= right && presetAreaBit(rows, end, y) == on)
+            {
+                ++end;
+            }
+            if (on || secondary)
+            {
+                emit(gks::CellPixelRect{start, top, end, top + 1}, on ? primary : *secondary);
+            }
+            start = end;
+        }
+    }
+
+    bool drawPresetRectangle(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
+        const AreaRows &rows, Gint primary, std::optional<Gint> secondary, std::string &output)
+    {
+        if (area.points.size() != 4)
+        {
+            return false;
+        }
+        const Gpoint a = gks::mapWorkstationPoint(area.points[0], transform, scale);
+        const Gpoint b = gks::mapWorkstationPoint(area.points[2], transform, scale);
+        const Gpoint lower{std::min(a.x, b.x), std::min(a.y, b.y)};
+        const Gpoint upper{std::max(a.x, b.x), std::max(a.y, b.y)};
+        if (!(lower.x < upper.x && lower.y < upper.y))
+        {
+            return false;
+        }
+        unsigned corners = 0;
+        for (const Gpoint &point : area.points)
+        {
+            const Gpoint device = gks::mapWorkstationPoint(point, transform, scale);
+            if ((device.x != lower.x && device.x != upper.x)
+                || (device.y != lower.y && device.y != upper.y))
+            {
+                return false;
+            }
+            corners |= 1u << ((device.x == upper.x ? 1 : 0) + (device.y == upper.y ? 2 : 0));
+        }
+        if (corners != 15)
+        {
+            return false;
+        }
+        const Gint left = static_cast<Gint>(std::lround(lower.x));
+        const Gint right = static_cast<Gint>(std::lround(upper.x));
+        const Gint bottom = static_cast<Gint>(std::lround(lower.y));
+        const Gint top = static_cast<Gint>(std::lround(upper.y));
+        output.append("\x1b*m");
+        gks::hp::appendRectangle(lower, upper, output);
+        for (Gint y = bottom; y <= top; ++y)
+        {
+            visitPresetRuns(rows, left, right, y, primary, secondary,
+                [&](const gks::CellPixelRect &cell, Gint color)
+                {
+                    raster.fill(cell.left, cell.top, cell.right, cell.bottom, color);
+                });
+        }
+        return true;
+    }
+
+    bool fillPresetHatch(const gks::FillArea &area, const Gtran &transform,
+        Gfloat scale, std::string &output)
+    {
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return false;
+        }
+        const AreaRows &rows = presetAreas[area.styleIndex - 1];
+        preparePictureOutput(output);
+        if (canFillPolygon(area, transform, scale))
+        {
+            selectFill(area.colorIndex, area.styleIndex + 2, output);
+            if (!drawPresetRectangle(area, transform, scale, rows, cellMix(area.colorIndex),
+                    std::nullopt, output))
+            {
+                raster.invalidate();
+                appendPolygon(area.points, transform, scale, output);
+            }
+            return true;
+        }
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        const Gfloat minX = clip ? std::max(transform.w.xmin, clip->xmin) : transform.w.xmin;
+        const Gfloat maxX = clip ? std::min(transform.w.xmax, clip->xmax) : transform.w.xmax;
+        gks::forEachFillSpan(area.points, transform, clip, [&](const std::vector<Gpoint> &span)
+        {
+            const Gfloat left = std::max(span.front().x, minX);
+            const Gfloat right = std::min(span.back().x, maxX);
+            if (left > right)
+            {
+                return;
+            }
+            const Gpoint a = gks::mapWorkstationPoint({left, span.front().y}, transform, scale);
+            const Gpoint b = gks::mapWorkstationPoint({right, span.back().y}, transform, scale);
+            visitPresetRuns(rows, static_cast<Gint>(std::ceil(a.x)),
+                static_cast<Gint>(std::floor(b.x)), static_cast<Gint>(std::lround(a.y)),
+                area.colorIndex, std::nullopt,
+                [&](const gks::CellPixelRect &cell, Gint color) { appendCell(cell, color, output); });
+        });
         return true;
     }
 
@@ -549,9 +710,14 @@ protected:
         gks::hp::appendModeCommand(parameters, output);
     }
 
-    std::optional<std::array<unsigned, 8>> activeAreaRows() const
+    std::optional<AreaRows> activeAreaRows() const
     {
-        return areaPattern.current() == 2 ? patternRows.current() : std::nullopt;
+        const Gint selector = areaPattern.current().value_or(0);
+        if (selector >= 3)
+        {
+            return presetAreas[selector - 3];
+        }
+        return selector == 2 ? patternRows.current() : std::nullopt;
     }
 
     bool matchesAreaLine(const std::vector<Gpoint> &points, Gint mask, Gint repeat) const
@@ -953,9 +1119,13 @@ private:
         {
             return false;
         }
-        invalidateGraphics(output);
-        appendPatternRows(binaryPatternRows(*tile, [&](Gint index) { return index == *high; }),
-            output);
+        preparePictureOutput(output);
+        const AreaRows rows = binaryPatternRows(*tile, [&](Gint index) { return index == *high; });
+        const Gint selector = areaSelector(area.styleIndex, rows);
+        if (selector == 2)
+        {
+            appendPatternRows(rows, output);
+        }
         std::string parameters;
         selectMode('4', parameters);
         selectPrimaryPen(*high, parameters);
@@ -964,8 +1134,13 @@ private:
             parameters.append(std::to_string(*low)).push_back('y');
         }
         prepareFill(parameters);
-        selectAreaPattern(2, parameters);
+        selectAreaPattern(selector, parameters);
         gks::hp::appendModeCommand(parameters, output);
+        if (selector != 2 && drawPresetRectangle(area, transform, scale, rows, *high, *low, output))
+        {
+            return true;
+        }
+        raster.invalidate();
         appendPolygon(area.points, transform, scale, output);
         return true;
     }
@@ -1210,9 +1385,31 @@ std::shared_ptr<const gks::IndexedPattern> gks::hp2393aDefaultPattern()
     return pattern;
 }
 
-void gks::hp2393aPredefinedPattern([[maybe_unused]] Gint index, Gint capacity, Gptbundl &value)
+std::shared_ptr<const gks::IndexedPattern> gks::hp239xPresetPattern(Gint index)
 {
-    const std::shared_ptr<const IndexedPattern> pattern = hp2393aDefaultPattern();
+    if (index < 2 || index > 9)
+    {
+        return nullptr;
+    }
+    const AreaRows &rows = presetAreas[index - 2];
+    std::vector<Gint> colors(64);
+    for (Gint y = 0; y < 8; ++y)
+    {
+        for (Gint x = 0; x < 8; ++x)
+        {
+            colors[y * 8 + x] = presetAreaBit(rows, x, (8 - y) % 8) ? 1 : 0;
+        }
+    }
+    return std::make_shared<IndexedPattern>(IndexedPattern{{8, 8}, std::move(colors)});
+}
+
+void gks::hp2393aPredefinedPattern(Gint index, Gint capacity, Gptbundl &value)
+{
+    std::shared_ptr<const IndexedPattern> pattern = hp239xPresetPattern(index);
+    if (!pattern)
+    {
+        pattern = hp2393aDefaultPattern();
+    }
     value.dimensions = pattern->dimensions;
     if (value.colors && capacity > 0)
     {

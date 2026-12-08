@@ -1530,6 +1530,52 @@ TEST_P(TestHp239xGks, usesTheProgrammedLineWhenTheAreaRowPhaseDiffers)
     EXPECT_NE(std::string::npos, stream->output.find("204 1C"));
 }
 
+TEST_P(TestHp239xGks, reportsEachPresetAsAnEightByEightTile)
+{
+    Gint count = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqpatfacil(GetParam(), &count));
+
+    ASSERT_EQ(9, count);
+    for (Gint index = 2; index <= count; ++index)
+    {
+        SCOPED_TRACE(index);
+        Gint indices[64]{};
+        Gptbundl pattern{{}, indices};
+        ASSERT_EQ(GERROR_NONE, ginqpredpatrep(GetParam(), index, 64, &pattern));
+        EXPECT_EQ(8u, pattern.dimensions.x_dim);
+        EXPECT_EQ(8u, pattern.dimensions.y_dim);
+        EXPECT_NE(indices + 64, std::find(indices, indices + 64, 1));
+    }
+}
+
+TEST_P(TestHp239xGks, usesTheNativeSelectorForAPhaseMatchingPresetTile)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(8));
+    Gpoint reference{0, 0};
+    Gpoint size{0.08f, 0.08f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&reference));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+    Gpoint box[]{{0.1f, 0.1f}, {0.9f, 0.1f}, {0.9f, 0.9f}, {0.1f, 0.9f}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, box));
+
+    EXPECT_NE(std::string::npos, stream->output.find("9G\x1b*m10,10 90,90E"));
+}
+
+TEST_P(TestHp239xGks, appliesTheFirmwareHatchWithTheSelectedPen)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHATCH));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(1));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(GetParam() == GWSTYPE_HP2397A ? 3 : 1));
+    Gpoint box[]{{0.1f, 0.1f}, {0.9f, 0.1f}, {0.9f, 0.9f}, {0.1f, 0.9f}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, box));
+
+    EXPECT_NE(std::string::npos, stream->output.find("3G\x1b*m10,10 90,90E"));
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xGks,
     testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
 
