@@ -221,6 +221,8 @@ public:
         vectorPattern.outputCompleted(written);
         areaPattern.outputCompleted(written);
         textSize.outputCompleted(written);
+        textDirection.outputCompleted(written);
+        textUpright.outputCompleted(written);
     }
 
     void resynchronize(std::string &output) override
@@ -270,55 +272,32 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const Gfloat scale = gks::workstationScale(transform);
-        const Gfloat cellScale = text.up.y * scale / gks::hp::labelGlyphHeight;
-        const Gfloat size = std::round(cellScale);
-        if (!supportsLabel(text) || !(size >= 1 && size <= 8)
-            || std::abs(cellScale - size) > 0.0001f)
+        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(
+            text, transform, extent, gks::hp::LabelModel::Hp2648a);
+        if (!label)
         {
             return false;
         }
-
-        const Gfloat width = gks::hp::labelCellWidth * size * static_cast<Gfloat>(text.string.size());
-        const Gfloat height = gks::hp::labelCellHeight * size;
-        Gpoint origin = gks::mapWorkstationPoint(text.anchor, transform, scale);
-        if (text.alignment.hor == GAH_CENTER)
-        {
-            origin.x -= width / 2.0f;
-        }
-        else if (text.alignment.hor == GAH_RIGHT)
-        {
-            origin.x -= width;
-        }
-        origin = {std::round(origin.x), std::round(origin.y)};
-        const auto toNdc = [&](Gfloat x, Gfloat y) -> Gpoint
-        {
-            return {transform.w.xmin + (x - transform.v.xmin) / scale,
-                transform.w.ymin + (y - transform.v.ymin) / scale};
-        };
-        const Gpoint lower = toNdc(origin.x, origin.y);
-        const Gpoint upper = toNdc(origin.x + width, origin.y + height);
-        if (!containsLabel(transform.w, lower, upper)
-            || (text.clip && !containsLabel(*text.clip, lower, upper)))
-        {
-            return false;
-        }
-
-        extent = {{upper.x, lower.y}, lower, {upper.x, lower.y}, upper, {lower.x, upper.y}};
         if (output)
         {
             raster.invalidate();
             std::string parameters;
             selectDrawingColor(text.colorIndex, parameters);
             selectSolidAreaPattern(parameters);
-            const char labelSize = static_cast<char>('0' + static_cast<int>(size));
-            if (textSize.select(labelSize))
+            if (textSize.select(label->size))
             {
-                parameters.push_back(labelSize);
-                parameters.append("m1np1q");
+                parameters.append(std::to_string(label->size)).push_back('m');
+            }
+            if (textDirection.select(label->orientation))
+            {
+                parameters.append(std::to_string(label->orientation)).push_back('n');
+            }
+            if (textUpright.select(true))
+            {
+                parameters.append("p1q");
             }
             gks::hp::appendModeCommand(parameters, *output);
-            gks::hp::appendLabel(origin, text.string, *output);
+            gks::hp::appendLabel(label->origin, label->bytes(text.string), *output);
         }
         return true;
     }
@@ -561,27 +540,12 @@ private:
         output.push_back('D');
     }
 
-    static bool supportsLabel(const gks::Text &text)
-    {
-        return text.font.font == 1 && text.font.prec == GP_STRING
-            && text.path == GTP_RIGHT && text.alignment.ver == GAV_BOTTOM
-            && text.expansion == 1 && text.spacing == 0
-            && text.up.x == 0 && text.base.y == 0 && text.base.x == text.up.y
-            && !text.string.empty() && text.string.size() <= 80
-            && std::all_of(text.string.begin(), text.string.end(),
-                [](char character) { return character >= ' ' && character <= '~'; });
-    }
-
-    static bool containsLabel(const Glimit &bounds, const Gpoint &lower, const Gpoint &upper)
-    {
-        return lower.x >= bounds.xmin && upper.x <= bounds.xmax
-            && lower.y >= bounds.ymin && upper.y <= bounds.ymax;
-    }
-
     mutable gks::TerminalAttribute<char> drawingColor;
     mutable gks::TerminalAttribute<char> vectorPattern;
     gks::TerminalAttribute<std::array<unsigned, 8>> areaPattern;
-    mutable gks::TerminalAttribute<char> textSize;
+    mutable gks::TerminalAttribute<Gint> textSize;
+    mutable gks::TerminalAttribute<Gint> textDirection;
+    mutable gks::TerminalAttribute<bool> textUpright;
     bool graphicsInput = false;
     bool cursorRequestPending = false;
     bool samplingCursor = false;

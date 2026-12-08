@@ -341,6 +341,58 @@ TEST_F(TestHp2648aText, drawsCenteredNativeLabel)
         readOutput());
 }
 
+struct Hp2648aLabelDirection
+{
+    Gpoint up;
+    Gint selector;
+    Gpoint end;
+};
+
+void PrintTo(const Hp2648aLabelDirection &value, std::ostream *out)
+{
+    *out << (value.selector - 1) * 90 << " degrees";
+}
+
+class TestHp2648aRotatedText : public TestHp2648aText,
+    public testing::WithParamInterface<Hp2648aLabelDirection>
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2648aText::SetUp());
+        Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+        ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+        Gpoint up = GetParam().up;
+        ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+    }
+};
+
+TEST_P(TestHp2648aRotatedText, drawsTheNativeRightAngleLabel)
+{
+    const std::string expected = std::to_string(GetParam().selector) + "np1Q\x1b*pfa50,25Z\x1b*lAB\r";
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(expected));
+}
+
+TEST_P(TestHp2648aRotatedText, reportsTheRotatedConcatenationPoint)
+{
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(GetParam().end.x, extent.concat.x);
+    EXPECT_FLOAT_EQ(GetParam().end.y, extent.concat.y);
+}
+
+INSTANTIATE_TEST_SUITE_P(RightAngles, TestHp2648aRotatedText, testing::Values(
+    Hp2648aLabelDirection{{-1, 0}, 2, {0.50f, 0.39f}},
+    Hp2648aLabelDirection{{0, -1}, 3, {0.36f, 0.25f}},
+    Hp2648aLabelDirection{{1, 0}, 4, {0.50f, 0.11f}}));
+
+
 TEST_F(TestHp2648aText, reportsRealizedLabelExtent)
 {
     Gextent extent{};

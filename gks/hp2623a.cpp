@@ -580,7 +580,7 @@ public:
         std::string *output) const override
     {
         const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(
-            text, transform, extent, gks::hp::LabelOrigins::Nine, charset);
+            text, transform, extent, gks::hp::LabelModel::Hp262x, charset);
         if (!label)
         {
             return false;
@@ -1128,7 +1128,7 @@ public:
         std::string *output) const override
     {
         const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(
-            text, transform, extent, gks::hp::LabelOrigins::Nine, charset);
+            text, transform, extent, gks::hp::LabelModel::Hp262x, charset);
         if (!label)
         {
             return false;

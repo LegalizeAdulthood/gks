@@ -75,9 +75,10 @@ std::optional<std::string> encodeBritishGraphics(std::string_view source)
 }
 
 std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, const Gtran &transform,
-    Gextent &extent, LabelOrigins labelOrigins, GraphicsCharset charset)
+    Gextent &extent, LabelModel model, GraphicsCharset charset)
 {
-    const bool hasBaselineOrigins = labelOrigins == LabelOrigins::Twelve;
+    const bool hasBaselineOrigins = model == LabelModel::Hp239x;
+    const bool hp2648 = model == LabelModel::Hp2648a;
     std::optional<std::string> encoded;
     if (charset == GraphicsCharset::British)
     {
@@ -90,10 +91,11 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
     const std::string_view glyphs = encoded ? *encoded : text.string;
     const bool buffered = text.alignment.hor == GAH_CENTER || text.alignment.hor == GAH_RIGHT;
     const Gint slantedFont = hasBaselineOrigins ? GTXF_HP239X_SLANTED : GTXF_HP262X_SLANTED;
-    const bool slanted = text.font.font == slantedFont;
+    const bool slanted = !hp2648 && text.font.font == slantedFont;
     if ((text.font.font != 1 && !slanted) || text.font.prec != GP_STRING || text.path != GTP_RIGHT
         || text.expansion != 1 || text.spacing != 0 || glyphs.empty()
-        || (glyphs.size() > 73 && (buffered || !hasBaselineOrigins))
+        || (hp2648 && text.alignment.ver != GAV_BOTTOM)
+        || (glyphs.size() > (hp2648 ? 80u : 73u) && (buffered || !hasBaselineOrigins))
         || !std::all_of(glyphs.begin(), glyphs.end(),
             [](char ch) { return ch >= ' ' && ch <= '~'; }))
     {
@@ -146,9 +148,10 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
     }
     constexpr Gint origins[][4]{{1, 2, 3, 0}, {4, 5, 6, 10}, {7, 8, 9, 11}};
     const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
-    const Gpoint pen{std::round(anchor.x + penOffset * axes->up.x),
-        std::round(anchor.y + penOffset * axes->up.y)};
-    const Gfloat horizontalOffset = std::floor(along);
+    const Gfloat shift = hp2648 ? along : 0;
+    const Gpoint pen{std::round(anchor.x + penOffset * axes->up.x - shift * axes->right.x),
+        std::round(anchor.y + penOffset * axes->up.y - shift * axes->right.y)};
+    const Gfloat horizontalOffset = hp2648 ? 0 : std::floor(along);
     const Gfloat verticalOffset = vertical + penOffset;
     const Gpoint origin{pen.x - horizontalOffset * axes->right.x - verticalOffset * axes->up.x,
         pen.y - horizontalOffset * axes->right.y - verticalOffset * axes->up.y};
@@ -172,11 +175,11 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
             return std::nullopt;
         }
     }
-    const Gfloat concatX = column == 0 ? width
+    const Gfloat concatX = hp2648 || column == 0 ? width
         : (column == 1 ? horizontalOffset : 0);
     extent = {fromDevice(concatX, vertical), lower, right, upper, left};
     return NativeLabel{pen, static_cast<int>(size), static_cast<int>(axes - labelAxes) + 1,
-        origins[column][row], slanted, std::move(encoded)};
+        hp2648 ? 1 : origins[column][row], slanted, std::move(encoded)};
 }
 
 namespace
@@ -599,7 +602,7 @@ public:
         std::string *output) const override
     {
         const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(
-            text, transform, extent, gks::hp::LabelOrigins::Twelve, charset);
+            text, transform, extent, gks::hp::LabelModel::Hp239x, charset);
         if (!label)
         {
             return false;
