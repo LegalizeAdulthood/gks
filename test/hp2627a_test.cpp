@@ -621,6 +621,49 @@ TEST_P(TestHp262xGks, keepsTheNextAreaFillAfterALine)
     EXPECT_NE(std::string::npos, stream->output.find("10,10 90,90E"));
 }
 
+TEST_P(TestHp262xGks, selectsTheNineOrigins)
+{
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.07f));
+    Gpoint anchor{0.5f, 0.5f};
+    const Gtxhor columns[]{GAH_LEFT, GAH_CENTER, GAH_RIGHT};
+    const Gtxver rows[]{GAV_BOTTOM, GAV_HALF, GAV_TOP};
+    const Gint origins[][3]{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}};
+
+    for (std::size_t column = 0; column < 3; ++column)
+    {
+        for (std::size_t row = 0; row < 3; ++row)
+        {
+            SCOPED_TRACE(origins[column][row]);
+            Gtxalign alignment{columns[column], rows[row]};
+            ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+            stream->output.clear();
+            ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+            const std::string command = std::to_string(origins[column][row]) + "Q\x1b*pfa50,50Z\x1b*lAB\r";
+            EXPECT_NE(std::string::npos, stream->output.find(command));
+        }
+    }
+}
+
+TEST_P(TestHp262xGks, reportsTheNativeCenteredBaseline)
+{
+    Gtxfp font{1, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.07f));
+    Gtxalign alignment{GAH_CENTER, GAV_BASE};
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    Gpoint anchor{0.5f, 0.5f};
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(0.43f, extent.corner_1.x);
+    EXPECT_FLOAT_EQ(0.48f, extent.corner_1.y);
+    EXPECT_FLOAT_EQ(0.50f, extent.concat.x);
+    EXPECT_FLOAT_EQ(0.50f, extent.concat.y);
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp262x, TestHp262xGks, testing::Values(GWSTYPE_HP2623A, GWSTYPE_HP2627A));
 
 class TestHp2623aPreset : public TestHp262xGks {};

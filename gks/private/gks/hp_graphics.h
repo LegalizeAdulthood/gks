@@ -101,8 +101,10 @@ struct NativeLabel
     bool slanted;
 };
 
+enum class LabelOrigins { Nine, Twelve };
+
 std::optional<NativeLabel> realizeLabel(const Text &text, const Gtran &transform,
-    Gextent &extent, bool useNativeJustification = false);
+    Gextent &extent, LabelOrigins origins);
 
 inline void appendLabel(const Gpoint &origin, std::string_view text, std::string &output)
 {

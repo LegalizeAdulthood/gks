@@ -35,14 +35,14 @@ constexpr LabelAxes labelAxes[]{
 }
 
 std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, const Gtran &transform,
-    Gextent &extent, bool useNativeJustification)
+    Gextent &extent, LabelOrigins labelOrigins)
 {
+    const bool hasBaselineOrigins = labelOrigins == LabelOrigins::Twelve;
     const bool buffered = text.alignment.hor == GAH_CENTER || text.alignment.hor == GAH_RIGHT;
-    const bool slanted = useNativeJustification && text.font.font == GTXF_HP239X_SLANTED;
+    const bool slanted = hasBaselineOrigins && text.font.font == GTXF_HP239X_SLANTED;
     if ((text.font.font != 1 && !slanted) || text.font.prec != GP_STRING || text.path != GTP_RIGHT
-        || (!useNativeJustification && text.alignment.ver != GAV_BOTTOM)
         || text.expansion != 1 || text.spacing != 0 || text.string.empty()
-        || (text.string.size() > 73 && (buffered || !useNativeJustification))
+        || (text.string.size() > 73 && (buffered || !hasBaselineOrigins))
         || !std::all_of(text.string.begin(), text.string.end(),
             [](char ch) { return ch >= ' ' && ch <= '~'; }))
     {
@@ -80,26 +80,24 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
     Gfloat vertical = 0;
     Gfloat penOffset = 0;
     Gint row = 0;
-    if (useNativeJustification)
+    switch (text.alignment.ver)
     {
-        switch (text.alignment.ver)
-        {
-        case GAV_BOTTOM: break;
-        case GAV_HALF: row = 1; vertical = height / 2; break;
-        case GAV_TOP: row = 2; vertical = height; break;
-        case GAV_CAP: row = 2; vertical = 9 * size; penOffset = size; break;
-        case GAV_NORMAL:
-        case GAV_BASE: row = 3; vertical = 2 * size; break;
-        }
+    case GAV_BOTTOM: break;
+    case GAV_HALF: row = 1; vertical = height / 2; break;
+    case GAV_TOP: row = 2; vertical = height; break;
+    case GAV_CAP: row = 2; vertical = 9 * size; penOffset = size; break;
+    case GAV_NORMAL:
+    case GAV_BASE:
+        vertical = 2 * size;
+        row = hasBaselineOrigins ? 3 : 0;
+        penOffset = hasBaselineOrigins ? 0 : -vertical;
+        break;
     }
     constexpr Gint origins[][4]{{1, 2, 3, 0}, {4, 5, 6, 10}, {7, 8, 9, 11}};
     const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
-    const Gpoint pen = useNativeJustification
-        ? Gpoint{std::round(anchor.x + penOffset * axes->up.x),
-            std::round(anchor.y + penOffset * axes->up.y)}
-        : Gpoint{std::round(anchor.x - along * axes->right.x),
-            std::round(anchor.y - along * axes->right.y)};
-    const Gfloat horizontalOffset = useNativeJustification ? std::floor(along) : 0;
+    const Gpoint pen{std::round(anchor.x + penOffset * axes->up.x),
+        std::round(anchor.y + penOffset * axes->up.y)};
+    const Gfloat horizontalOffset = std::floor(along);
     const Gfloat verticalOffset = vertical + penOffset;
     const Gpoint origin{pen.x - horizontalOffset * axes->right.x - verticalOffset * axes->up.x,
         pen.y - horizontalOffset * axes->right.y - verticalOffset * axes->up.y};
@@ -122,11 +120,11 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
             return std::nullopt;
         }
     }
-    const Gfloat concatX = !useNativeJustification || column == 0 ? width
+    const Gfloat concatX = column == 0 ? width
         : (column == 1 ? horizontalOffset : 0);
     extent = {fromDevice(concatX, vertical), lower, right, upper, left};
     return NativeLabel{pen, static_cast<int>(size), static_cast<int>(axes - labelAxes) + 1,
-        useNativeJustification ? origins[column][row] : 1, slanted};
+        origins[column][row], slanted};
 }
 
 namespace
@@ -600,7 +598,7 @@ public:
             encoded->string = std::move(*bytes);
         }
         const gks::Text &nativeText = encoded ? *encoded : text;
-        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(nativeText, transform, extent, true);
+        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(nativeText, transform, extent, gks::hp::LabelOrigins::Twelve);
         if (!label)
         {
             return false;

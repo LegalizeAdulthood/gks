@@ -261,7 +261,8 @@ public:
         programmedMask.outputCompleted(written);
         labelSize.outputCompleted(written);
         labelDirection.outputCompleted(written);
-        labelDefaults.outputCompleted(written);
+        labelUpright.outputCompleted(written);
+        labelOrigin.outputCompleted(written);
         pointBatch.reset();
         if (!written)
         {
@@ -311,9 +312,13 @@ protected:
         {
             parameters.append(std::to_string(label.orientation)).push_back('n');
         }
-        if (labelDefaults.select(true))
+        if (labelUpright.select(true))
         {
-            parameters.append("p1q");
+            parameters.push_back('p');
+        }
+        if (labelOrigin.select(label.justification))
+        {
+            parameters.append(std::to_string(label.justification)).push_back('q');
         }
     }
 
@@ -444,7 +449,8 @@ protected:
 private:
     mutable gks::TerminalAttribute<int> labelSize;
     mutable gks::TerminalAttribute<int> labelDirection;
-    mutable gks::TerminalAttribute<bool> labelDefaults;
+    mutable gks::TerminalAttribute<bool> labelUpright;
+    mutable gks::TerminalAttribute<Gint> labelOrigin;
 };
 
 class Hp2627aProtocol : public Hp262xProtocol
@@ -584,7 +590,7 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(text, transform, extent);
+        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(text, transform, extent, gks::hp::LabelOrigins::Nine);
         if (!label)
         {
             return false;
@@ -1131,7 +1137,7 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(text, transform, extent);
+        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(text, transform, extent, gks::hp::LabelOrigins::Nine);
         if (!label)
         {
             return false;
