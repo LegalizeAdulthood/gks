@@ -5259,6 +5259,7 @@ static std::size_t inputClassIndex(Gint Gnumdev::*count)
 }
 
 static void primeContinuousEcho(GWSState &state, GFunction request);
+static Gpoint locatorDevicePosition(const GWSState &state, const Gloc &locator);
 
 static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
     Gint Gnumdev::*count, GFunction function)
@@ -5286,6 +5287,12 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
         if (error)
         {
             return reportError(error, function, g_errFile);
+        }
+        if (mode != GREQUEST && count == &Gnumdev::locator && state->input.locator)
+        {
+            const InputDevice<Gdefloc, Gloc> &locator = *state->input.locator;
+            input->setContinuousPrompt({echo, locator.setup.echoArea, {}, GFN_REQUEST_LOCATOR,
+                true, mode, locatorDevicePosition(*state, locator.initial), 0, locator.setup.promptEchoType});
         }
     }
     if (mode != GREQUEST || mode != control.mode)

@@ -805,6 +805,19 @@ public:
             : std::optional<std::size_t>(found - gks::inputRequests.begin());
     }
 
+    void setContinuousPrompt(const gks::InputPrompt &prompt) override
+    {
+        const auto found = std::find(gks::inputRequests.begin(), gks::inputRequests.end(), prompt.function);
+        if (found != gks::inputRequests.end())
+        {
+            std::optional<Subscription> &entry = subscriptions[found - gks::inputRequests.begin()];
+            if (entry)
+            {
+                entry->prompt = prompt;
+            }
+        }
+    }
+
     void stopContinuousInput() override
     {
         finishContinuousSession();
@@ -908,6 +921,11 @@ public:
                 if (!blocking)
                 {
                     return {InputEventKind::Idle, {}};
+                }
+                protocol->pollInputOnTimeout(pending);
+                if (!pending.empty() && !update())
+                {
+                    return {InputEventKind::Failed, {}};
                 }
                 break;
             case TerminalReadStatus::Closed:

@@ -165,6 +165,7 @@ public:
     }
     virtual bool supportsEventInput() const { return supportsContinuousInput(); }
     virtual void pollInput([[maybe_unused]] std::string &output) {}
+    virtual void pollInputOnTimeout([[maybe_unused]] std::string &output) {}
     virtual bool pollsNativeEvents() const { return false; }
     virtual bool staysArmedAfterTrigger() const { return false; }
     virtual void changeContinuousInput([[maybe_unused]] GFunction function,

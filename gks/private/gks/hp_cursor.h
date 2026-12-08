@@ -22,7 +22,7 @@ public:
         {
             return;
         }
-        if (samplingCursor || keyForPosition)
+        if (samplingCursor || hostCursorEcho || keyForPosition)
         {
             requestCursor(3, output);
         }
@@ -38,7 +38,9 @@ public:
         strokeInput = prompt.function == GFN_REQUEST_STROKE;
         samplingCursor = prompt.continuous && prompt.mode == GSAMPLE;
         cursorEcho = prompt.echo == GECHO;
-        keyDrivenCursor = !samplingCursor && !cursorEcho;
+        hostCursorEcho = tracksCursorWithoutTrigger(prompt);
+        lastHostPosition.reset();
+        keyDrivenCursor = !samplingCursor && (!cursorEcho || hostCursorEcho);
         cursorReadPending = false;
         queuedTrigger = false;
         keyForPosition.reset();
@@ -55,6 +57,10 @@ public:
         if (samplingCursor || keyDrivenCursor)
         {
             output.append(cursorEcho ? "\x1b*dK" : "\x1b*dL");
+            if (hostCursorEcho && !samplingCursor)
+            {
+                requestCursor(3, output);
+            }
         }
         else
         {
@@ -73,7 +79,9 @@ public:
         {
             return gks::InputEvent{InputEventKind::Trigger, {}};
         }
-        if (keyDrivenCursor && !keyForPosition)
+        const bool pendingHostReport = hostCursorEcho && cursorReadPending && !bytes.empty()
+            && (bytes.front() == '+' || bytes.front() == '-');
+        if (keyDrivenCursor && !keyForPosition && !pendingHostReport)
         {
             return requestKeyPosition(bytes, output);
         }
@@ -91,8 +99,14 @@ public:
             return gks::InputEvent{InputEventKind::Failed, {}};
         }
 
-        if (samplingCursor)
+        if (samplingCursor || (hostCursorEcho && !keyForPosition))
         {
+            if (!samplingCursor && lastHostPosition && (lastHostPosition->x == cursor->position.x
+                    && lastHostPosition->y == cursor->position.y))
+            {
+                return gks::InputEvent{InputEventKind::Idle, {}};
+            }
+            lastHostPosition = cursor->position;
             return gks::InputEvent{InputEventKind::Position, cursor->position};
         }
 
@@ -124,6 +138,10 @@ public:
 
 protected:
     virtual bool supportsExtendedSelect() const { return true; }
+    virtual bool tracksCursorWithoutTrigger([[maybe_unused]] const InputPrompt &prompt) const
+    {
+        return false;
+    }
 
     void interruptCursorRead() const
     {
@@ -156,7 +174,10 @@ private:
             return event;
         }
         keyForPosition = event->kind == InputEventKind::Trigger ? '.' : event->key;
-        requestCursor(3, output);
+        if (!cursorReadPending)
+        {
+            requestCursor(3, output);
+        }
         return gks::InputEvent{InputEventKind::Idle, {}};
     }
 
@@ -166,6 +187,8 @@ private:
     bool keyDrivenCursor = false;
     bool samplingCursor = false;
     bool cursorEcho = false;
+    bool hostCursorEcho = false;
+    std::optional<Gpoint> lastHostPosition;
     bool queuedTrigger = false;
     mutable bool cursorReadPending = false;
     std::optional<Gchar> keyForPosition;

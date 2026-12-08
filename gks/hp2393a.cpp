@@ -157,6 +157,7 @@ public:
     void clear(std::string &output) override
     {
         stopRubberBand(output);
+        replaceLocatorEcho({}, output);
         interruptCursorRead();
         raster.clear();
         output.append(gks::hp::clearGraphics);
@@ -178,6 +179,7 @@ public:
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
+        hostLocatorEcho = tracksCursorWithoutTrigger(prompt);
         if (canUseRubberBand(prompt))
         {
             std::string parameters;
@@ -195,7 +197,41 @@ public:
     void endInput(std::string &output) override
     {
         stopRubberBand(output);
+        replaceLocatorEcho({}, output);
+        hostLocatorEcho = false;
         CursorProtocol::endInput(output);
+    }
+
+    void pollInputOnTimeout(std::string &output) override
+    {
+        if (hostLocatorEcho)
+        {
+            CursorProtocol::pollInput(output);
+        }
+    }
+
+    void setInputEcho(GFunction request, const std::optional<gks::InputEcho> &echo,
+        std::string &output) override
+    {
+        if (request != GFN_REQUEST_LOCATOR || !hostLocatorEcho)
+        {
+            return;
+        }
+        std::string next;
+        if (echo)
+        {
+            const Glimit bounds{std::max(0.0f, echo->area.xmin),
+                std::min(dimensions.x - 1.0f, echo->area.xmax), std::max(0.0f, echo->area.ymin),
+                std::min(dimensions.y - 1.0f, echo->area.ymax)};
+            for (const gks::EchoPath &path : echo->paths)
+            {
+                gks::forEachClippedPolyline(path.points, bounds, [&](const std::vector<Gpoint> &span)
+                {
+                    gks::hp::appendVector(span, next);
+                });
+            }
+        }
+        replaceLocatorEcho(std::move(next), output);
     }
 
     bool supportsContinuousInput() const override { return true; }
@@ -206,6 +242,7 @@ public:
         if (!written)
         {
             interruptCursorRead();
+            locatorEcho.clear();
         }
         raster.outputCompleted(written);
         rubberBand.outputCompleted(written);
@@ -221,7 +258,7 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
-        invalidateGraphics();
+        invalidateGraphics(output);
         selectVector(colorIndex, gks::hp::linePattern(lineType) - '0', output);
         gks::hp::appendVector(devicePoints, output);
     }
@@ -233,7 +270,7 @@ public:
         {
             return false;
         }
-        invalidateGraphics();
+        invalidateGraphics(output);
         appendPoint(deviceCenter, colorIndex, output);
         return true;
     }
@@ -250,7 +287,7 @@ public:
         }
         if (output)
         {
-            invalidateGraphics();
+            invalidateGraphics(*output);
             std::string parameters;
             selectTextDrawingMode(text.colorIndex, parameters, *output);
             selectLinePattern(1, parameters);
@@ -290,7 +327,7 @@ public:
         {
             return false;
         }
-        invalidateGraphics();
+        invalidateGraphics(output);
         selectFill(area.colorIndex, 1, output);
         appendPolygon(area.points, transform, scale, output);
         return true;
@@ -306,15 +343,19 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
+        stopRubberBand(output);
+        replaceLocatorEcho({}, output);
         gks::forEachRasterCell(array, transform, dimensions,
             [&](const gks::CellPixelRect &cell, Gint color) { appendCell(cell, color, output); });
     }
 
 protected:
-    void invalidateGraphics() const
+    void invalidateGraphics(std::string &output) const
     {
-        interruptCursorRead();
+        stopRubberBand(output);
+        replaceLocatorEcho({}, output);
         raster.invalidate();
+        interruptCursorRead();
     }
 
     void appendPoint(const Gpoint &point, Gint color, std::string &output)
@@ -366,7 +407,7 @@ protected:
         {
             return false;
         }
-        invalidateGraphics();
+        invalidateGraphics(output);
         appendPatternRows(binaryPatternRows(*tile, [](Gint color) { return color != 0; }), output);
         std::string parameters;
         selectMode('4', parameters); // Jam writes the foreground and background bits.
@@ -471,6 +512,33 @@ protected:
         }
     }
 
+    bool tracksCursorWithoutTrigger(const gks::InputPrompt &prompt) const override
+    {
+        return prompt.function == GFN_REQUEST_LOCATOR && prompt.echo == GECHO
+            && prompt.promptEchoType == 4 && !canUseRubberBand(prompt);
+    }
+
+    void replaceLocatorEcho(std::string next, std::string &output) const
+    {
+        if (next == locatorEcho)
+        {
+            return;
+        }
+        const char previousMode = drawingMode.current().value_or('2');
+        const Gint previousPattern = linePattern.current().value_or(1);
+        std::string parameters;
+        // Both models implement mode 3 as an involution on set mask pixels.
+        selectMode('3', parameters);
+        selectLinePattern(1, parameters);
+        gks::hp::appendModeCommand(parameters, output);
+        output.append(locatorEcho).append(next).append("\x1b*pA");
+        locatorEcho = std::move(next);
+        parameters.clear();
+        selectMode(previousMode, parameters);
+        selectLinePattern(previousPattern, parameters);
+        gks::hp::appendModeCommand(parameters, output);
+    }
+
     bool canUseRubberBand(const gks::InputPrompt &prompt) const
     {
         const Glimit &area = prompt.area;
@@ -482,7 +550,7 @@ protected:
             && prompt.initialPosition->y >= 0 && prompt.initialPosition->y < dimensions.y;
     }
 
-    void stopRubberBand(std::string &output)
+    void stopRubberBand(std::string &output) const
     {
         if (rubberBand.current() == true)
         {
@@ -493,7 +561,9 @@ protected:
 
     const bool hasPositioningDevice;
     bool hasUsedRubberBand = false;
-    gks::TerminalAttribute<bool> rubberBand;
+    mutable gks::TerminalAttribute<bool> rubberBand;
+    bool hostLocatorEcho = false;
+    mutable std::string locatorEcho;
     mutable gks::TerminalRasterShadow raster;
     mutable gks::TerminalAttribute<char> drawingMode;
     mutable gks::TerminalAttribute<Gint> linePattern;
@@ -630,7 +700,7 @@ private:
         {
             return false;
         }
-        invalidateGraphics();
+        invalidateGraphics(output);
         appendPatternRows(binaryPatternRows(*tile, [&](Gint index) { return index == *high; }),
             output);
         std::string parameters;
@@ -657,7 +727,7 @@ private:
             return false;
         }
 
-        invalidateGraphics();
+        invalidateGraphics(output);
         std::string parameters;
         selectMode('2', parameters);
         if (ditherDefinition.select(*densities))

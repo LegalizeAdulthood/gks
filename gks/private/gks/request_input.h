@@ -180,6 +180,7 @@ public:
     virtual bool begin(const InputPrompt &prompt) = 0;
     virtual InputEvent read() = 0;
     virtual InputEvent poll() { return {InputEventKind::Idle, {}}; }
+    virtual void setContinuousPrompt([[maybe_unused]] const InputPrompt &prompt) {}
     virtual void stopContinuousInput() {}
     virtual void selectPollDevice([[maybe_unused]] std::optional<GFunction> request) {}
     virtual GError changeMode([[maybe_unused]] GFunction function,

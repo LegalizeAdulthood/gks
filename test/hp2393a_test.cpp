@@ -1254,6 +1254,55 @@ TEST_P(TestHp239xLocatorEcho, disablesAnUncertainPreviewDuringWriteRecovery)
     EXPECT_NE(std::string::npos, stream->output.find("\x1b*dN\x1b*dL"));
 }
 
+TEST_P(TestHp239xLocatorEcho, clipsAndReversesTheHostLine)
+{
+    gks::InputPrompt prompt = locator();
+    prompt.area = {10, 24, 30, 45};
+    ASSERT_TRUE(input->begin(prompt));
+    stream->output.clear();
+    gks::InputEcho echo{prompt.area};
+    echo.paths.push_back({{{12, 34}, {40, 34}}, {GLN_SOLID, 1, 1}});
+    input->setEcho(GFN_REQUEST_LOCATOR, echo);
+
+    input->setEcho(GFN_REQUEST_LOCATOR, std::nullopt);
+
+    EXPECT_EQ("\x1b*m3a1B\x1b*pfa12,34 24,34Z\x1b*pA\x1b*m2A"
+        "\x1b*m3A\x1b*pfa12,34 24,34Z\x1b*pA\x1b*m2A", stream->output);
+}
+
+TEST_P(TestHp239xLocatorEcho, reportsHostEchoMotionBeforeASelectionKey)
+{
+    gks::InputPrompt prompt = locator();
+    prompt.area = {10, 24, 30, 45};
+    stream->replies = {"+00018,+00036\r"};
+    ASSERT_TRUE(input->begin(prompt));
+
+    const gks::InputEvent event = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, event.kind);
+    EXPECT_FLOAT_EQ(18, event.position.x);
+}
+
+TEST_P(TestHp239xLocatorEcho, removesTheHostLineBeforeDrawingAnotherPrimitive)
+{
+    gks::InputPrompt prompt = locator();
+    prompt.area = {10, 24, 30, 45};
+    ASSERT_TRUE(input->begin(prompt));
+    gks::InputEcho echo{prompt.area};
+    echo.paths.push_back({{{12, 34}, {20, 34}}, {GLN_SOLID, 1, 1}});
+    input->setEcho(GFN_REQUEST_LOCATOR, echo);
+    stream->output.clear();
+    const Gtran transform{{0, 100, 0, 100}, {0, 100, 0, 100}};
+
+    workstation->polyline({{30, 50}, {44, 50}}, transform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    const std::size_t undo = stream->output.find("\x1b*pfa12,34 20,34Z");
+    const std::size_t line = stream->output.find("\x1b*pfa30,50 44,50Z");
+    ASSERT_NE(std::string::npos, line);
+    EXPECT_LT(undo, line);
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xLocatorEcho,
     testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
 
