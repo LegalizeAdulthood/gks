@@ -274,7 +274,12 @@ TEST_P(TestRegisCapture, removesThePrinterLeftMarginFromTheSamples)
 
 INSTANTIATE_TEST_SUITE_P(DecRegis, TestRegisCapture, testing::Values(
     RegisCaptureCase{GWSTYPE_VT125, gks::openVT125WithSink,
-        gks::vt125Height, GPIXEL_MASK, "\x1bP1q@A\x1b\\", {1, 0, 0, 1}}),
+        gks::vt125Height, GPIXEL_MASK, "\x1bP1q@A\x1b\\", {1, 0, 0, 1}},
+    RegisCaptureCase{GWSTYPE_VT240, gks::openVT240WithSink,
+        gks::vt240Height, GPIXEL_MASK, "\x1bP1q@A\x1b\\", {1, 0, 0, 1}},
+    RegisCaptureCase{GWSTYPE_VT241, gks::openVT241WithSink,
+        gks::vt240Height, GPIXEL_RGB, "\x1bP1q#1;2;100;0;0@?#2;2;0;100;0$?A\x1b\\",
+        {0xff0000, 0, 0, 0x00ff00}}),
     [](const testing::TestParamInfo<RegisCaptureCase> &info)
     {
         switch (info.param.type)

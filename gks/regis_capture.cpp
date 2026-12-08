@@ -110,14 +110,34 @@ bool takeNumber(std::string_view &text, Gint &number)
     return true;
 }
 
+template<std::size_t N>
+bool takeParameters(std::string_view &text, std::array<Gint, N> &values)
+{
+    for (Gint &value : values)
+    {
+        if (text.empty() || text.front() != ';')
+        {
+            return false;
+        }
+        text.remove_prefix(1);
+        if (!takeNumber(text, value))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 class SixelRaster
 {
 public:
     explicit SixelRaster(const Gpixelread &request)
-        : size(request.dimensions),
+        : size(request.dimensions), rgb(request.format == GPIXEL_RGB),
           stride(size.x + defaultPrintMargin),
           pixels(static_cast<std::size_t>(stride) * size.y)
-    {}
+    {
+        palette.fill(-1);
+    }
 
     bool complete() const { return rows >= size.y; }
 
@@ -130,6 +150,12 @@ public:
             Gint repeat = 1;
             switch (code)
             {
+            case '#':
+                if (!selectColor(text))
+                {
+                    return false;
+                }
+                continue;
             case '$':
                 left = 0;
                 continue;
@@ -175,6 +201,27 @@ public:
     }
 
 private:
+    bool selectColor(std::string_view &text)
+    {
+        if (!takeNumber(text, color) || color >= static_cast<Gint>(palette.size()))
+        {
+            return false;
+        }
+        if (text.empty() || text.front() != ';')
+        {
+            return true;
+        }
+        std::array<Gint, 4> values{};
+        if (!takeParameters(text, values) || values[0] != 2
+            || std::max({values[1], values[2], values[3]}) > 100)
+        {
+            return false;
+        }
+        const auto channel = [](Gint percentage) { return (percentage * 255 + 50) / 100; };
+        palette[color] = (channel(values[1]) << 16) | (channel(values[2]) << 8) | channel(values[3]);
+        return true;
+    }
+
     bool writeSixels(char code, Gint count)
     {
         if (code < '?' || code > '~' || complete() || count > stride - left)
@@ -182,11 +229,16 @@ private:
             return false;
         }
         const Gint mask = code - '?';
+        const Gint value = rgb ? palette[color] : 1;
+        if (mask && value < 0)
+        {
+            return false;
+        }
         for (Gint bit = 0; bit < 6 && rows + bit < size.y; ++bit)
         {
             if (mask & (1 << bit))
             {
-                std::fill_n(pixels.begin() + (rows + bit) * stride + left, count, 1);
+                std::fill_n(pixels.begin() + (rows + bit) * stride + left, count, value);
             }
         }
         left += count;
@@ -211,8 +263,11 @@ private:
     // The standard DEC printer offset can be encoded as blank columns.
     static constexpr Gint defaultPrintMargin = 50;
     const Gipoint size;
+    const bool rgb;
     const Gint stride;
     std::vector<Gint> pixels;
+    std::array<Gint, 256> palette;
+    Gint color = 0;
     Gint rows = 0;
     Gint left = 0;
     Gint bandWidth = 0;

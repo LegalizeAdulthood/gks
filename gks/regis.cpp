@@ -84,8 +84,7 @@ Gint gigiIntensity(const Gcobundl &color)
 }
 
 enum class InteractiveReport { None, KeyPrefixed, SelectOneShot, Vk100 };
-
-enum class Hardcopy { None, Decwriter };
+enum class Hardcopy { None, Decwriter, Monochrome, Color };
 
 struct RegisProfile
 {
@@ -323,6 +322,7 @@ constexpr RegisProfile vt240 = [] {
     profile.polygonVertexLimit = 256;
     profile.sixelColors = 4;
     profile.graphicsTextCells = true;
+    profile.hardcopy = Hardcopy::Monochrome;
     return profile;
 }();
 
@@ -330,12 +330,14 @@ constexpr RegisProfile vt241 = [] {
     RegisProfile profile = vt240;
     profile.colorDefaults = gks::vt241Colors.data();
     profile.realizeColor = gks::realizeVT241Color;
+    profile.hardcopy = Hardcopy::Color;
     return profile;
 }();
 
 constexpr RegisProfile vt330 = [] {
     RegisProfile profile = vt240;
     profile.arcFills = true;
+    profile.hardcopy = Hardcopy::None;
     profile.polygonVertexLimit = 0;
     profile.sixelColors = 0;
     profile.graphicsTextCells = false;
@@ -816,13 +818,19 @@ public:
         {
             return false;
         }
-        return format == GPIXEL_MASK;
+        return format == (profile.hardcopy == Hardcopy::Color ? GPIXEL_RGB : GPIXEL_MASK);
     }
 
     bool readDevicePixelsFromStream(gks::TerminalByteSink &sink, const Gpixelread &request,
         Gint *pixels, std::string &queuedInput) const override
     {
+        const bool decwriter = profile.hardcopy == Hardcopy::Decwriter;
+        const bool color = profile.hardcopy == Hardcopy::Color;
         std::string command = "\x1b[?2i";
+        if (!decwriter)
+        {
+            command += color ? "\x1b[?44h\x1b[?45h\x1b[?46h" : "\x1b[?44l\x1b[?46l";
+        }
         command.append(profile.frame);
         command += "S(H";
         const Gipoint origin = request.upperLeft;
@@ -833,8 +841,15 @@ public:
         command += '[' + std::to_string(origin.x + size.x - 1) + ',' + std::to_string(bottom) + "])";
         command.append(leaveRegis);
 
-        constexpr gks::RegisHardcopyEncoding encoding = gks::RegisHardcopyEncoding::Decwriter;
-        constexpr std::string_view restore = "\x1b[?0i";
+        const gks::RegisHardcopyEncoding encoding = decwriter ? gks::RegisHardcopyEncoding::Decwriter
+            : gks::RegisHardcopyEncoding::Sixel;
+        // Return hardcopy controls to the standard settings for this profile.
+        std::string restore;
+        if (color)
+        {
+            restore += "\x1b[?44l\x1b[?45l\x1b[?46l";
+        }
+        restore += "\x1b[?0i";
 
         const bool sent = gks::writeTerminalBytes(sink, command);
         const std::optional<std::vector<Gint>> received = sent
