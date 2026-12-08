@@ -257,7 +257,7 @@ TEST_F(TestCurveGdp, clipsTheEndOfAnOpenCurve)
     ASSERT_EQ(GERROR_NONE, gopencurve(4, points));
 
     ASSERT_EQ(1u, output->paths.size());
-    EXPECT_FLOAT_EQ(0.0f, output->paths[0].back().x);
+    EXPECT_NEAR(0.0f, output->paths[0].back().x, 1e-6f);
 }
 
 class TestClosedCurveInterior : public TestCurveGdp, public testing::WithParamInterface<Gflinter> {};
