@@ -299,18 +299,22 @@ protected:
             [&](const std::vector<Gpoint> &device)
             {
                 prepareDrawing(output);
-                if (programmedMask.select(definition))
+                const std::optional<PatternRows> rows = activeAreaRows();
+                const bool useArea = rows && definition.second == 1
+                    && gks::hp::areaLineMatches(*rows, device, definition.first);
+                if (!useArea && programmedMask.select(definition))
                 {
                     output.append("\x1b*m").append(std::to_string(definition.first)).push_back(' ');
                     output.append(std::to_string(definition.second)).push_back('C');
                 }
-                drawDefinedVector(device, color, 2, output);
+                drawDefinedVector(device, color, useArea ? 3 : 2, output);
             },
             [&](const std::vector<Gpoint> &run) { drawDefinedVector(run, color, 1, output); },
             [&](const gks::CellPixelRect &cell) { drawDashCell(cell, color, output); });
         return true;
     }
 
+    virtual std::optional<PatternRows> activeAreaRows() const = 0;
     virtual Gint lineRepeatLimit() const = 0;
     virtual void drawDefinedVector(const std::vector<Gpoint> &points, Gint color, Gint pattern,
         std::string &output) = 0;
@@ -872,6 +876,11 @@ private:
         gks::hp::appendModeCommand(parameters, output);
     }
 
+    std::optional<PatternRows> activeAreaRows() const override
+    {
+        return areaSelector.current() == 2 ? areaPatterns.current() : std::nullopt;
+    }
+
     Gint lineRepeatLimit() const override { return 255; }
 
     void drawDefinedVector(const std::vector<Gpoint> &points, Gint color, Gint pattern,
@@ -1132,6 +1141,11 @@ private:
         selectMode(previousMode, parameters);
         selectPattern(previousPattern, parameters);
         gks::hp::appendModeCommand(parameters, output);
+    }
+
+    std::optional<PatternRows> activeAreaRows() const override
+    {
+        return areaPattern.current();
     }
 
     Gint lineRepeatLimit() const override { return 16; }

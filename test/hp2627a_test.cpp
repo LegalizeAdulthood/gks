@@ -454,6 +454,25 @@ protected:
         TestGKSOpen::TearDown();
     }
 
+    void seedAreaPattern()
+    {
+        Gint colors[64]{};
+        for (Gint i = 0; i < 64; ++i)
+        {
+            colors[i] = i % 4 < 2 ? 1 : 0;
+        }
+        const Gptbundl tile{{8, 8}, colors};
+        Gpoint reference{0, 0};
+        Gpoint size{0.08f, 0.08f};
+        ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 1, 64, &tile));
+        ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&reference));
+        ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+        Gpoint box[]{{0.1f, 0.1f}, {0.9f, 0.1f}, {0.9f, 0.9f}, {0.1f, 0.9f}};
+        ASSERT_EQ(GERROR_NONE, gfillarea(4, box));
+        stream->output.clear();
+    }
+
     Gint programLine(Gint lineType, Gint mask, Gint repeat)
     {
         const Ghp262xlinepattern pattern{lineType, mask, repeat};
@@ -560,6 +579,46 @@ TEST_P(TestHp262xGks, checksTheModelRepeatLimit)
     const Gint result = programLine(GLN_HP262X_PRESET_7, 170, 17);
 
     EXPECT_EQ(expected, result);
+}
+
+TEST_P(TestHp262xGks, usesTheMatchingAreaRowInsteadOfProgrammingItAgain)
+{
+    ASSERT_NO_FATAL_FAILURE(seedAreaPattern());
+    ASSERT_EQ(GERROR_NONE, programLine(GLN_HP262X_PRESET_7, 51, 1));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_HP262X_PRESET_7));
+
+    ASSERT_NO_FATAL_FAILURE(line(0.2f));
+
+    const char *expected = GetParam() == GWSTYPE_HP2623A
+        ? "\x1b*m2A\x1b*pfa10,20 80,20Z"
+        : "\x1b*m2a3B\x1b*pfa10,20 80,20Z";
+    EXPECT_EQ(expected, stream->output);
+}
+
+TEST_P(TestHp262xGks, usesTheProgrammedLineWhenTheAreaRowPhaseDiffers)
+{
+    ASSERT_NO_FATAL_FAILURE(seedAreaPattern());
+    ASSERT_EQ(GERROR_NONE, programLine(GLN_HP262X_PRESET_7, 204, 1));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_HP262X_PRESET_7));
+
+    ASSERT_NO_FATAL_FAILURE(line(0.2f));
+
+    EXPECT_NE(std::string::npos, stream->output.find("204 1C"));
+}
+
+TEST_P(TestHp262xGks, keepsTheNextAreaFillAfterALine)
+{
+    ASSERT_NO_FATAL_FAILURE(seedAreaPattern());
+    ASSERT_EQ(GERROR_NONE, programLine(GLN_HP262X_PRESET_7, 51, 1));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_HP262X_PRESET_7));
+    ASSERT_NO_FATAL_FAILURE(line(0.2f));
+    stream->output.clear();
+    Gpoint box[]{{0.1f, 0.1f}, {0.9f, 0.1f}, {0.9f, 0.9f}, {0.1f, 0.9f}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, box));
+
+    EXPECT_EQ(std::string::npos, stream->output.find('D'));
+    EXPECT_NE(std::string::npos, stream->output.find("10,10 90,90E"));
 }
 
 INSTANTIATE_TEST_SUITE_P(Hp262x, TestHp262xGks, testing::Values(GWSTYPE_HP2623A, GWSTYPE_HP2627A));

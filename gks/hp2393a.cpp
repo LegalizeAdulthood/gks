@@ -225,6 +225,27 @@ void gks::hp::renderDefinedLine(const std::vector<Gpoint> &points, const Gtran &
     drawDefinedLineFallback(device, width, dimensions, bounds, mask, repeat, drawThin, drawWide);
 }
 
+bool gks::hp::areaLineMatches(const std::array<unsigned, 8> &rows, const std::vector<Gpoint> &points,
+    Gint mask)
+{
+    const Gpoint &start = points.front();
+    const Gpoint &end = points.back();
+    const Gint dx = (end.x > start.x) - (end.x < start.x);
+    const Gint dy = (end.y > start.y) - (end.y < start.y);
+    const Gint x = static_cast<Gint>(start.x);
+    const Gint y = static_cast<Gint>(start.y);
+    for (Gint bit = 0; bit < 8; ++bit)
+    {
+        const unsigned row = rows[(y + dy * bit + 8) % 8];
+        const bool areaBit = (row & (128u >> ((x + dx * bit + 8) % 8))) != 0;
+        if (areaBit != ((mask & (128 >> bit)) != 0))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 void gks::hp::appendEchoRectangle(const gks::InputEcho &echo, const Glimit &bounds,
     std::string &output)
 {
@@ -959,22 +980,7 @@ protected:
         {
             return false;
         }
-        const Gpoint &start = points.front();
-        const Gpoint &end = points.back();
-        const Gint dx = (end.x > start.x) - (end.x < start.x);
-        const Gint dy = (end.y > start.y) - (end.y < start.y);
-        const Gint x = static_cast<Gint>(start.x);
-        const Gint y = static_cast<Gint>(start.y);
-        for (Gint bit = 0; bit < 8; ++bit)
-        {
-            const unsigned row = (*rows)[(y + dy * bit + 8) % 8];
-            const bool areaBit = (row & (128u >> ((x + dx * bit + 8) % 8))) != 0;
-            if (areaBit != ((mask & (128 >> bit)) != 0))
-            {
-                return false;
-            }
-        }
-        return true;
+        return gks::hp::areaLineMatches(*rows, points, mask);
     }
 
     void drawNativeDefinedLine(const std::vector<Gpoint> &points, Gint color,

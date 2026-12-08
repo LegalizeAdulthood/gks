@@ -75,6 +75,9 @@ inline void appendVector(const std::vector<Gpoint> &devicePoints, std::string &o
     output.push_back('Z');
 }
 
+bool areaLineMatches(const std::array<unsigned, 8> &rows, const std::vector<Gpoint> &points,
+    Gint mask);
+
 void renderDefinedLine(const std::vector<Gpoint> &points, const Gtran &transform,
     Gfloat width, const Glimit *clip, Gipoint dimensions, Gint mask, Gint repeat,
     const PolylineVisitor &drawNative, const PolylineVisitor &drawThin,
