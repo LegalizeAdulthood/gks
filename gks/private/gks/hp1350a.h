@@ -19,7 +19,7 @@ std::unique_ptr<Workstation> openHp1350a(const Gconn *connection);
 std::unique_ptr<Workstation> openHp1351a(const Gconn *connection);
 enum class Hp1351aRom { Standard, AlternateAscii, Unknown };
 enum class Hp1351aIntensity { Monochrome, BinaryZ, AuxiliarySpeed, FileSpeed };
-enum class Hp135xColorMode { Monochrome, File };
+enum class Hp135xColorMode { Monochrome, File, Auxiliary };
 
 struct Hp1351aOptions
 {

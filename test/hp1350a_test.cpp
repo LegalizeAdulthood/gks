@@ -1255,7 +1255,12 @@ protected:
     void SetUp() override
     {
         ASSERT_NO_FATAL_FAILURE(TestHp1350a::SetUp());
-        ASSERT_NO_FATAL_FAILURE(beginDrawing(GWSTYPE_HP1351A, "color=1338a-file:"));
+        ASSERT_NO_FATAL_FAILURE(beginColorDrawing("color=1338a-file:"));
+    }
+
+    void beginColorDrawing(std::string_view options)
+    {
+        ASSERT_NO_FATAL_FAILURE(beginDrawing(GWSTYPE_HP1351A, options));
         Gcobundl green{0, 1, 0};
         Gcobundl yellow{1, 1, 0};
         Gcobundl red{1, 0, 0};
@@ -1314,6 +1319,54 @@ TEST_F(TestHp1351aFileColor, reallocatesTheFileWhenAColorRepresentationChanges)
 
     const std::string commands = capture().substr(before);
     EXPECT_NE(std::string::npos, commands.find("NF49,:PE0,:PA10,10;:PE1,:PA20,10;:"));
+}
+
+class TestHp1351aAuxColor : public TestHp1351aFileColor
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp1350a::SetUp());
+        ASSERT_NO_FATAL_FAILURE(beginColorDrawing("color=1338a-aux:"));
+    }
+};
+
+TEST_F(TestHp1351aAuxColor, selectsTheAuxiliaryColorForEachRun)
+{
+    ASSERT_NO_FATAL_FAILURE(drawPicture());
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string commands = capture().substr(before);
+    EXPECT_NE(std::string::npos, commands.find("NF1,:WX0,:PE0,:PA10,10;:PE1,:PA20,10;:"
+        "WX4,:PE0,:PA10,20;:PE1,:PA20,20;:WX8,:PE0,:PA10,30;:PE1,:PA20,30;:"));
+}
+
+TEST_F(TestHp1351aAuxColor, reusesTheAuxiliarySettingForAnotherLineOfTheSameColor)
+{
+    Gpoint first[]{{0.1f, 0.1f}, {0.2f, 0.1f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, first));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t before = capture().size();
+    Gpoint second[]{{0.1f, 0.2f}, {0.2f, 0.2f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, second));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ("PE0,:PA10,20;:PE1,:PA20,20;:", capture().substr(before));
+}
+
+TEST_F(TestHp1351aAuxColor, hidesAnAuxiliaryColoredSegmentWithOneResidentFile)
+{
+    ASSERT_NO_FATAL_FAILURE(drawPicture());
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, gsetvis(100, GINVISIBLE));
+
+    EXPECT_EQ("BF1,:", capture().substr(before));
 }
 
 class TestHp1351a : public TestHp1350a {};

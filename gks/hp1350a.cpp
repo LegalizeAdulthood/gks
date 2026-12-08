@@ -643,7 +643,8 @@ private:
         {
             reset += "EN:SN:";
         }
-        if (options.intensity == gks::Hp1351aIntensity::BinaryZ
+        if (options.color == gks::Hp135xColorMode::Auxiliary
+            || options.intensity == gks::Hp1351aIntensity::BinaryZ
             || options.intensity == gks::Hp1351aIntensity::AuxiliarySpeed)
         {
             reset += "EX:SX:";
@@ -838,6 +839,11 @@ private:
             selectColorFile(level);
             return;
         }
+        if (options.color == gks::Hp135xColorMode::Auxiliary)
+        {
+            selectAuxiliary(4 * (level - 1));
+            return;
+        }
         if (options.intensity == gks::Hp1351aIntensity::FileSpeed)
         {
             constexpr std::array<Gint, 3> files{0, 63, 32};
@@ -850,9 +856,14 @@ private:
         }
         const Gint code = options.intensity == gks::Hp1351aIntensity::BinaryZ
             ? 7 - level : 4 * (level - 1);
+        selectAuxiliary(code);
+    }
+
+    void selectAuxiliary(Gint code)
+    {
         if (queued.auxiliary != code)
         {
-            pending.append("WX").append(std::to_string(code)).append(",:");
+            pending += addressedCommand("WX", code);
             queued.auxiliary = code;
         }
     }
@@ -1036,6 +1047,10 @@ std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
         else if (option == "color=1338a-file")
         {
             options.color = Hp135xColorMode::File;
+        }
+        else if (option == "color=1338a-aux")
+        {
+            options.color = Hp135xColorMode::Auxiliary;
         }
         else if (option == "intensity=binary-z")
         {
