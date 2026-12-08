@@ -1385,6 +1385,25 @@ protected:
         TestGKSOpen::TearDown();
     }
 
+    void seedAreaPattern()
+    {
+        Gint colors[64]{};
+        for (Gint i = 0; i < 64; ++i)
+        {
+            colors[i] = i % 4 < 2 ? 1 : 0;
+        }
+        const Gptbundl tile{{8, 8}, colors};
+        Gpoint reference{0, 0};
+        Gpoint size{0.08f, 0.08f};
+        ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 1, 64, &tile));
+        ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&reference));
+        ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+        ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+        Gpoint box[]{{0.1f, 0.1f}, {0.9f, 0.1f}, {0.9f, 0.9f}, {0.1f, 0.9f}};
+        ASSERT_EQ(GERROR_NONE, gfillarea(4, box));
+        stream->output.clear();
+    }
+
     Gint programLine(Gint type, Gint mask, Gint repeat)
     {
         const Ghp239xlinepattern pattern{type, mask, repeat};
@@ -1487,6 +1506,28 @@ TEST_P(TestHp239xGks, preservesProgrammableDashPhaseWhenTheLineIsClipped)
     ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
 
     EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa9,20 17,20Z"));
+}
+
+TEST_P(TestHp239xGks, usesTheMatchingAreaRowInsteadOfProgrammingItAgain)
+{
+    ASSERT_NO_FATAL_FAILURE(seedAreaPattern());
+    ASSERT_EQ(GERROR_NONE, programLine(GLN_HP239X_PRESET_7, 51, 1));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_HP239X_PRESET_7));
+
+    ASSERT_NO_FATAL_FAILURE(line(0.2f));
+
+    EXPECT_NE(std::string::npos, stream->output.find("3B\x1b*pfa10,20 80,20Z"));
+}
+
+TEST_P(TestHp239xGks, usesTheProgrammedLineWhenTheAreaRowPhaseDiffers)
+{
+    ASSERT_NO_FATAL_FAILURE(seedAreaPattern());
+    ASSERT_EQ(GERROR_NONE, programLine(GLN_HP239X_PRESET_7, 204, 1));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_HP239X_PRESET_7));
+
+    ASSERT_NO_FATAL_FAILURE(line(0.2f));
+
+    EXPECT_NE(std::string::npos, stream->output.find("204 1C"));
 }
 
 INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xGks,

@@ -549,16 +549,47 @@ protected:
         gks::hp::appendModeCommand(parameters, output);
     }
 
+    std::optional<std::array<unsigned, 8>> activeAreaRows() const
+    {
+        return areaPattern.current() == 2 ? patternRows.current() : std::nullopt;
+    }
+
+    bool matchesAreaLine(const std::vector<Gpoint> &points, Gint mask, Gint repeat) const
+    {
+        const std::optional<std::array<unsigned, 8>> rows = activeAreaRows();
+        if (!rows || repeat != 1)
+        {
+            return false;
+        }
+        const Gpoint &start = points.front();
+        const Gpoint &end = points.back();
+        const Gint dx = (end.x > start.x) - (end.x < start.x);
+        const Gint dy = (end.y > start.y) - (end.y < start.y);
+        const Gint x = static_cast<Gint>(start.x);
+        const Gint y = static_cast<Gint>(start.y);
+        for (Gint bit = 0; bit < 8; ++bit)
+        {
+            const unsigned row = (*rows)[(y + dy * bit + 8) % 8];
+            const bool areaBit = (row & (128u >> ((x + dx * bit + 8) % 8))) != 0;
+            if (areaBit != ((mask & (128 >> bit)) != 0))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void drawNativeDefinedLine(const std::vector<Gpoint> &points, Gint color,
         std::pair<Gint, Gint> definition, std::string &output)
     {
         invalidateGraphics(output);
-        if (programmedMask.select(definition))
+        const bool useArea = matchesAreaLine(points, definition.first, definition.second);
+        if (!useArea && programmedMask.select(definition))
         {
             output.append("\x1b*m").append(std::to_string(definition.first)).push_back(' ');
             output.append(std::to_string(definition.second)).push_back('C');
         }
-        selectVector(color, 2, output);
+        selectVector(color, useArea ? 3 : 2, output);
         gks::hp::appendVector(points, output);
     }
 
