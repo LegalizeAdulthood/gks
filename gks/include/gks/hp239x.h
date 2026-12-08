@@ -19,4 +19,7 @@ typedef struct Ghp239xlinepattern
     Gint repeat;
 } Ghp239xlinepattern;
 
+// Use with GP_STRING for fixed 27-degree graphics text slant.
+#define GTXF_HP239X_SLANTED (-2391)
+
 #endif

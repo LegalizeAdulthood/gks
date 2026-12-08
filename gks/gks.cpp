@@ -665,6 +665,20 @@ WorkstationType tek4112WorkstationType()
     return type;
 }
 
+Gtxfac hp239xTextFacilities()
+{
+    Gtxfac facilities = gks::terminalTextFacilities();
+    static std::vector<Gtxfp> fonts = [] {
+        const Gtxfac standard = gks::terminalTextFacilities();
+        std::vector<Gtxfp> result(standard.fp_list, standard.fp_list + standard.fps);
+        result.push_back({GTXF_HP239X_SLANTED, GP_STRING});
+        return result;
+    }();
+    facilities.fp_list = fonts.data();
+    facilities.fps = static_cast<Gint>(fonts.size());
+    return facilities;
+}
+
 gks::FillFacilities hp239xFillFacilities()
 {
     gks::FillFacilities facilities = tekColorFillFacilities();
@@ -680,7 +694,7 @@ WorkstationType hp2393aWorkstationType()
         gks::hp2393aHeight, gks::openHp2393a);
     type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
     type.description.lineFacilities.types = {numOf(g_hp239xLineTypes), g_hp239xLineTypes};
-    type.description.textFacilities = gks::terminalTextFacilities();
+    type.description.textFacilities = hp239xTextFacilities();
     describeFill(type, hp239xFillFacilities());
     type.predefinedPatterns = 9;
     type.predefinedPattern = gks::hp2393aPredefinedPattern;
@@ -695,7 +709,7 @@ WorkstationType hp2397aWorkstationType()
         gks::hp2397aColors.data());
     type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
     type.description.lineFacilities.types = {numOf(g_hp239xLineTypes), g_hp239xLineTypes};
-    type.description.textFacilities = gks::terminalTextFacilities();
+    type.description.textFacilities = hp239xTextFacilities();
     describeFill(type, hp239xFillFacilities());
     type.predefinedPatterns = 9;
     type.predefinedPattern = gks::hp2393aPredefinedPattern;

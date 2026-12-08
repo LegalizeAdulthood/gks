@@ -1,5 +1,7 @@
 #include <gks/stroke_text.h>
 
+#include <gks/hp239x.h>
+
 #include <algorithm>
 #include <array>
 #include <sstream>
@@ -227,8 +229,9 @@ struct Layout
 
     Gpoint map(Gpoint point) const
     {
-        const Gfloat x = (point.x - alignment.x) * text.expansion / font.width;
         const Gfloat y = (point.y - alignment.y) / font.height;
+        const Gfloat shear = text.font.font == GTXF_HP239X_SLANTED ? 0.50952545f * y : 0;
+        const Gfloat x = (point.x - alignment.x) * text.expansion / font.width + shear;
         return {text.anchor.x + x * text.base.x + y * text.up.x,
             text.anchor.y + x * text.base.y + y * text.up.y};
     }

@@ -38,7 +38,8 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
     Gextent &extent, bool useNativeJustification)
 {
     const bool buffered = text.alignment.hor == GAH_CENTER || text.alignment.hor == GAH_RIGHT;
-    if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+    const bool slanted = useNativeJustification && text.font.font == GTXF_HP239X_SLANTED;
+    if ((text.font.font != 1 && !slanted) || text.font.prec != GP_STRING || text.path != GTP_RIGHT
         || (!useNativeJustification && text.alignment.ver != GAV_BOTTOM)
         || text.expansion != 1 || text.spacing != 0 || text.string.empty()
         || (text.string.size() > 73 && (buffered || !useNativeJustification))
@@ -111,7 +112,8 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
     };
     const Gpoint lower = fromDevice(0, 0);
     const Gpoint right = fromDevice(width, 0);
-    const Gpoint upper = fromDevice(width, height);
+    const Gfloat overhang = slanted ? 0.50952545f * labelGlyphHeight * size : 0;
+    const Gpoint upper = fromDevice(width + overhang, height);
     const Gpoint left = fromDevice(0, height);
     for (const Gpoint &corner : {lower, right, upper, left})
     {
@@ -124,7 +126,7 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
         : (column == 1 ? horizontalOffset : 0);
     extent = {fromDevice(concatX, vertical), lower, right, upper, left};
     return NativeLabel{pen, static_cast<int>(size), static_cast<int>(axes - labelAxes) + 1,
-        useNativeJustification ? origins[column][row] : 1};
+        useNativeJustification ? origins[column][row] : 1, slanted};
 }
 
 namespace
@@ -318,7 +320,7 @@ public:
         programmedMask.outputCompleted(written);
         labelSize.outputCompleted(written);
         labelOrientation.outputCompleted(written);
-        labelUpright.outputCompleted(written);
+        labelSlant.outputCompleted(written);
         labelJustification.outputCompleted(written);
         areaPattern.outputCompleted(written);
         patternRows.outputCompleted(written);
@@ -400,9 +402,9 @@ public:
             {
                 parameters.append(std::to_string(label->orientation)).push_back('n');
             }
-            if (labelUpright.select(true))
+            if (labelSlant.select(label->slanted))
             {
-                parameters.push_back('p');
+                parameters.push_back(label->slanted ? 'o' : 'p');
             }
             if (labelJustification.select(label->justification))
             {
@@ -1022,7 +1024,7 @@ protected:
     gks::TerminalAttribute<std::pair<Gint, Gint>> programmedMask;
     mutable gks::TerminalAttribute<int> labelSize;
     mutable gks::TerminalAttribute<int> labelOrientation;
-    mutable gks::TerminalAttribute<bool> labelUpright;
+    mutable gks::TerminalAttribute<bool> labelSlant;
     mutable gks::TerminalAttribute<Gint> labelJustification;
     gks::TerminalAttribute<Gint> areaPattern;
     gks::TerminalAttribute<std::array<unsigned, 8>> patternRows;

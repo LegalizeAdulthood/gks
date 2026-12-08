@@ -1619,6 +1619,56 @@ TEST_P(TestHp239xGks, reportsTheNativeBaselineAndConcatenation)
     EXPECT_FLOAT_EQ(0.50f, extent.concat.y);
 }
 
+TEST_P(TestHp239xGks, selectsAndReusesTheNativeSlant)
+{
+    Gtxfp font{GTXF_HP239X_SLANTED, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.07f));
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    Gpoint anchor{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+    const std::string first = stream->output;
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    EXPECT_NE(std::string::npos, first.find("o1Q"));
+    EXPECT_EQ("\x1b*pfa50,50Z\x1b*lAB\r", stream->output);
+}
+
+TEST_P(TestHp239xGks, restoresUprightTextAfterASlantedLabel)
+{
+    Gtxfp font{GTXF_HP239X_SLANTED, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.07f));
+    Gpoint anchor{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+    font.font = 1;
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "AB"));
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*mP"));
+}
+
+TEST_P(TestHp239xGks, includesNativeSlantOverhangInTextExtents)
+{
+    Gtxfp font{GTXF_HP239X_SLANTED, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.07f));
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    Gpoint anchor{0.5f, 0.5f};
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(0.64f, extent.concat.x);
+    EXPECT_NEAR(0.67567f, extent.corner_3.x, 0.00002f);
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xGks,
     testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
 

@@ -69,6 +69,7 @@ struct NativeLabel
     int size;
     int orientation;
     int justification;
+    bool slanted;
 };
 
 std::optional<NativeLabel> realizeLabel(const Text &text, const Gtran &transform,
