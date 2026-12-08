@@ -4559,15 +4559,15 @@ static bool editResidentPicture(GWSState &state, const Segment &segment,
     }
     if (kind == gks::ResidentSegmentEditKind::Transform)
     {
+        if (state.type == GWSTYPE_HP1350A || state.type == GWSTYPE_HP1351A)
+        {
+            return patchHpResidentPicture(state, segment, *id);
+        }
         const std::optional<gks::ResidentImageTransform> transform =
             residentImageTransform(state, segment, *id);
         if (!transform)
         {
             return false;
-        }
-        if (state.type == GWSTYPE_HP1350A || state.type == GWSTYPE_HP1351A)
-        {
-            return patchHpResidentPicture(state, segment, *id);
         }
         edit.imageTransform = *transform;
     }

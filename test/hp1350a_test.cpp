@@ -978,6 +978,41 @@ TEST_P(TestHp135xResidentEdits, appendsAtTheEndAfterPatchingAFile)
     EXPECT_EQ(std::string::npos, commands.find("NF"));
 }
 
+TEST_P(TestHp135xResidentEdits, erasesTheObsoleteTailOfAClippedReplacement)
+{
+    Gpoint line[]{{0.1f, 0.2f}, {0.4f, 0.2f}, {0.8f, 0.2f}};
+    ASSERT_EQ(GERROR_NONE, gcreateseg(101));
+    ASSERT_EQ(GERROR_NONE, gpolyline(3, line));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_NO_FATAL_FAILURE(lineInSegment(202, {0.5f, 0.6f}, {0.7f, 0.8f}));
+    ASSERT_NO_FATAL_FAILURE(makeResident());
+    const std::size_t before = capture().size();
+    const Gfloat translation[2][3]{{1, 0, 0.7f}, {0, 1, 0}};
+
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(101, translation));
+
+    EXPECT_EQ("EF1,:FL0,:NF1,:PE0,:PA80,20;:PE1,:PA100,20;:SN:FL5,:",
+        capture().substr(before));
+}
+
+TEST_P(TestHp135xResidentEdits, replaysThePictureWhenReplacementExceedsTheFile)
+{
+    Gpoint line[]{{0.1f, 0.1f}, {0.9f, 0.5f}, {0.1f, 0.9f}};
+    ASSERT_EQ(GERROR_NONE, gcreateseg(101));
+    ASSERT_EQ(GERROR_NONE, gpolyline(3, line));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_NO_FATAL_FAILURE(lineInSegment(202, {0.5f, 0.6f}, {0.7f, 0.8f}));
+    ASSERT_NO_FATAL_FAILURE(makeResident());
+    const std::size_t before = capture().size();
+    const Gfloat translation[2][3]{{1, 0, 0.2f}, {0, 1, 0}};
+
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(101, translation));
+
+    const std::string commands = capture().substr(before);
+    EXPECT_EQ(0u, commands.find("BM:EM:"));
+    EXPECT_NE(std::string::npos, commands.find("NF2,:"));
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp135x, TestHp135xResidentEdits,
     testing::Values(GWSTYPE_HP1350A, GWSTYPE_HP1351A));
 

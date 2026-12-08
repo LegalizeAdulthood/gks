@@ -465,13 +465,21 @@ public:
         }
         draw(image);
         const WordSpan allocated = queued.allocations[id];
-        if (image.queued.words != allocated.count || !image.endResidentSegment())
+        if (image.overflow || image.queued.words > allocated.count)
         {
             return false;
         }
 
-        pending += addressedCommand("FL", allocated.first);
-        pending += image.pending;
+        if (image.queued.words < allocated.count)
+        {
+            // EF leaves the entire allocation addressable with pen-off words.
+            pending += addressedCommand("EF", id);
+        }
+        if (image.queued.words && image.endResidentSegment())
+        {
+            pending += addressedCommand("FL", allocated.first);
+            pending += image.pending;
+        }
         if (queued.blankedFiles.test(id))
         {
             pending += addressedCommand("BF", id);
