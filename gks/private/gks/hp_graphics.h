@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/hp239x.h>
+#include <gks/polyline.h>
 #include <gks/raster_cell.h>
 
 #include <array>
@@ -73,6 +74,11 @@ inline void appendVector(const std::vector<Gpoint> &devicePoints, std::string &o
     }
     output.push_back('Z');
 }
+
+void renderDefinedLine(const std::vector<Gpoint> &points, const Gtran &transform,
+    Gfloat width, const Glimit *clip, Gipoint dimensions, Gint mask, Gint repeat,
+    const PolylineVisitor &drawNative, const PolylineVisitor &drawThin,
+    const std::function<void(const CellPixelRect &cell)> &drawWide);
 
 using DitherDensities = std::array<int, 3>;
 std::optional<DitherDensities> realizeDither(const std::array<Gint, 16> &tile);

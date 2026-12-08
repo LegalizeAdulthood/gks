@@ -4,9 +4,11 @@
 #include <gks/hp_cursor.h>
 #include <gks/hp_graphics.h>
 #include <gks/raster_pattern.h>
+#include <gks/terminal_control.h>
 #include <gks/terminal_stroke.h>
 
 #include <array>
+#include <map>
 
 namespace
 {
@@ -123,7 +125,7 @@ void selectAttribute(gks::TerminalAttribute<Gint> &current, Gint value, char com
     }
 }
 
-class Hp262xProtocol : public gks::hp::CursorProtocol
+class Hp262xProtocol : public gks::hp::CursorProtocol, public gks::TerminalNativePolyline
 {
 public:
     explicit Hp262xProtocol(gks::hp2393a::StatusFormat format)
@@ -182,6 +184,28 @@ public:
         replaceLocatorEcho(std::move(geometry), output);
     }
 
+    GError setLinePattern(const Ghp262xlinepattern &pattern, bool &changed)
+    {
+        const bool standard = pattern.lineType >= GLN_SOLID && pattern.lineType <= GLN_DASHDOT;
+        if ((!standard && gks::hp::nativeLinePattern(pattern.lineType) == 1)
+            || pattern.mask < 0 || pattern.mask > 255
+            || pattern.repeat < 1 || pattern.repeat > lineRepeatLimit())
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        const std::pair<Gint, Gint> definition{pattern.mask, pattern.repeat};
+        const auto existing = lineDefinitions.find(pattern.lineType);
+        changed = existing == lineDefinitions.end() || existing->second != definition;
+        lineDefinitions.insert_or_assign(pattern.lineType, definition);
+        return GERROR_NONE;
+    }
+
+    bool tryNativePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, const Glimit *clip, std::string &output) override
+    {
+        return drawDefinedLine(points, transform, lineType, color, 1, clip, output);
+    }
+
     bool supportsContinuousInput() const override { return true; }
     bool pollsNativeEvents() const override { return true; }
 
@@ -201,6 +225,7 @@ public:
 
     void outputCompleted(bool written) override
     {
+        programmedMask.outputCompleted(written);
         labelSize.outputCompleted(written);
         labelDirection.outputCompleted(written);
         labelDefaults.outputCompleted(written);
@@ -258,6 +283,41 @@ protected:
             parameters.append("p1q");
         }
     }
+
+    bool drawDefinedLine(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output)
+    {
+        const auto entry = lineDefinitions.find(lineType);
+        if (entry == lineDefinitions.end())
+        {
+            return false;
+        }
+        const std::pair<Gint, Gint> definition = entry->second;
+        gks::hp::renderDefinedLine(points, transform,
+            std::min(width, static_cast<Gfloat>(gks::hp2623aMaxLineWidth)),
+            clip, dimensions, definition.first, definition.second,
+            [&](const std::vector<Gpoint> &device)
+            {
+                prepareDrawing(output);
+                if (programmedMask.select(definition))
+                {
+                    output.append("\x1b*m").append(std::to_string(definition.first)).push_back(' ');
+                    output.append(std::to_string(definition.second)).push_back('C');
+                }
+                drawDefinedVector(device, color, 2, output);
+            },
+            [&](const std::vector<Gpoint> &run) { drawDefinedVector(run, color, 1, output); },
+            [&](const gks::CellPixelRect &cell) { drawDashCell(cell, color, output); });
+        return true;
+    }
+
+    virtual Gint lineRepeatLimit() const = 0;
+    virtual void drawDefinedVector(const std::vector<Gpoint> &points, Gint color, Gint pattern,
+        std::string &output) = 0;
+    virtual void drawDashCell(const gks::CellPixelRect &cell, Gint color, std::string &output) = 0;
+
+    std::map<Gint, std::pair<Gint, Gint>> lineDefinitions;
+    gks::TerminalAttribute<std::pair<Gint, Gint>> programmedMask;
 
     void appendDot(const Gpoint &point, Gint colorIndex, std::string &output)
     {
@@ -414,6 +474,10 @@ public:
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
     {
+        if (drawDefinedLine(points, transform, lineType, color, width, clip, output))
+        {
+            return true;
+        }
         return gks::strokeTerminalPolyline(points, transform, lineType, width, clip, dimensions,
             gks::hp2623aMaxLineWidth,
             [&](const gks::CellPixelRect &span) {
@@ -808,6 +872,20 @@ private:
         gks::hp::appendModeCommand(parameters, output);
     }
 
+    Gint lineRepeatLimit() const override { return 255; }
+
+    void drawDefinedVector(const std::vector<Gpoint> &points, Gint color, Gint pattern,
+        std::string &output) override
+    {
+        forgetPath(raster, points);
+        appendPenVector(points, pens[color], pattern, output);
+    }
+
+    void drawDashCell(const gks::CellPixelRect &cell, Gint color, std::string &output) override
+    {
+        appendSolidRectangle(cellRectangle(cell, dimensions.y), pens[color], output);
+    }
+
     bool canUseRubberBand(const gks::InputPrompt &prompt) const
     {
         const Glimit &area = prompt.area;
@@ -879,6 +957,10 @@ public:
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
     {
+        if (drawDefinedLine(points, transform, lineType, color, width, clip, output))
+        {
+            return true;
+        }
         return gks::strokeTerminalPolyline(points, transform, lineType, width, clip, dimensions,
             gks::hp2623aMaxLineWidth,
             [&](const gks::CellPixelRect &span) { appendCell(span, color, output); });
@@ -1052,6 +1134,23 @@ private:
         gks::hp::appendModeCommand(parameters, output);
     }
 
+    Gint lineRepeatLimit() const override { return 16; }
+
+    void drawDefinedVector(const std::vector<Gpoint> &points, Gint color, Gint pattern,
+        std::string &output) override
+    {
+        prepareDrawing(output);
+        pointBatch.reset();
+        forgetPath(raster, points);
+        selectDrawing(color, pattern, output);
+        gks::hp::appendVector(points, output);
+    }
+
+    void drawDashCell(const gks::CellPixelRect &cell, Gint color, std::string &output) override
+    {
+        appendCell(cell, color, output);
+    }
+
     void selectMode(char mode, std::string &parameters) const
     {
         if (drawingMode.select(mode))
@@ -1091,6 +1190,13 @@ bool gks::hp2623a::checkStatus(TerminalByteSink &sink, Report report, hp2393a::S
     case Report::Shading: return reply == "1,8,8";
     }
     return false;
+}
+
+GError gks::setHp262xLinePattern(Workstation &display, const Ghp262xlinepattern &pattern,
+    bool &changed)
+{
+    Hp262xProtocol *target = dynamic_cast<Hp262xProtocol *>(characterTerminalProtocol(display));
+    return target ? target->setLinePattern(pattern, changed) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2623a(const Gconn *connection)

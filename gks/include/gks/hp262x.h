@@ -9,4 +9,9 @@
 #define GLN_HP262X_PRESET_6 GLN_HP239X_PRESET_6
 #define GLN_HP262X_PRESET_7 GLN_HP239X_PRESET_7
 
+// Associate a GKS line type with a dot mask. The repeat limit is
+// 16 on the HP 2623A and 255 on the HP 2627A.
+#define GESC_HP262X_SET_LINE_PATTERN GESC_HP239X_SET_LINE_PATTERN
+typedef Ghp239xlinepattern Ghp262xlinepattern;
+
 #endif

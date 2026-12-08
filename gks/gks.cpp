@@ -491,7 +491,8 @@ static WorkstationType polylineWorkstation(Gwstype id, Gint width, Gint height,
 
 bool keepsPolylineBeforeClipping(Gwstype type)
 {
-    return type == GWSTYPE_WMF || type == GWSTYPE_HP2393A || type == GWSTYPE_HP2397A;
+    return type == GWSTYPE_WMF || type == GWSTYPE_HP2393A || type == GWSTYPE_HP2397A
+        || type == GWSTYPE_HP2623A || type == GWSTYPE_HP2627A;
 }
 
 void describeFill(WorkstationType &type, const gks::FillFacilities &fill)
@@ -2550,7 +2551,9 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
             return reportError(lookup, GFN_ESCAPE, g_errFile);
         }
         bool changed = false;
-        const GError error = gks::setHp239xLinePattern(*state->backend, *pattern, changed);
+        const GError error = state->type == GWSTYPE_HP2623A || state->type == GWSTYPE_HP2627A
+            ? gks::setHp262xLinePattern(*state->backend, *pattern, changed)
+            : gks::setHp239xLinePattern(*state->backend, *pattern, changed);
         if (error != GERROR_NONE)
         {
             return reportError(error, GFN_ESCAPE, g_errFile);

@@ -129,6 +129,102 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
         useNativeJustification ? origins[column][row] : 1, slanted};
 }
 
+namespace
+{
+bool eligibleDefinedLine(const std::vector<Gpoint> &line, const Glimit &bounds)
+{
+    return (line[0].x == line[1].x || line[0].y == line[1].y)
+        && std::all_of(line.begin(), line.end(), [&](const Gpoint &point)
+        {
+            return point.x == std::round(point.x) && point.y == std::round(point.y)
+                && point.x >= bounds.xmin && point.x <= bounds.xmax
+                && point.y >= bounds.ymin && point.y <= bounds.ymax;
+        });
+}
+
+void drawDefinedLineFallback(const std::vector<Gpoint> &device, Gfloat width, Gipoint dimensions,
+    const Glimit &bounds, Gint mask, Gint repeat, const gks::PolylineVisitor &drawThin,
+    const std::function<void(const gks::CellPixelRect &cell)> &drawWide)
+{
+    std::vector<Gint> lengths{0};
+    for (Gint bit = 7; bit >= 0; --bit)
+    {
+        const bool on = (mask & (1 << bit)) != 0;
+        if (on != (lengths.size() % 2 != 0))
+        {
+            lengths.push_back(0);
+        }
+        lengths.back() += repeat;
+    }
+    if (lengths.size() % 2 != 0)
+    {
+        lengths.push_back(0);
+    }
+    double phase = 0;
+    const auto distance = [](const Gpoint &one, const Gpoint &other) {
+        return std::hypot(static_cast<double>(one.x) - other.x,
+            static_cast<double>(one.y) - other.y);
+    };
+    for (std::size_t index = 1; index < device.size(); ++index)
+    {
+        const Gpoint &start = device[index - 1];
+        const Gpoint &stop = device[index];
+        gks::forEachClippedPolyline({start, stop}, bounds, [&](const std::vector<Gpoint> &span)
+        {
+            gks::forEachDashedPolyline(span, lengths.data(), lengths.size(),
+                [&](const std::vector<Gpoint> &run)
+                {
+                    if (width < 1.5f)
+                    {
+                        drawThin(run);
+                        return;
+                    }
+                    for (std::size_t i = 1; i < run.size(); ++i)
+                    {
+                        gks::strokeTerminalSegment(run[i - 1], run[i], std::round(width) / 2,
+                            bounds, dimensions, drawWide);
+                    }
+                }, 1, phase + distance(start, span.front()));
+        });
+        phase += distance(start, stop);
+    }
+}
+}
+
+void gks::hp::renderDefinedLine(const std::vector<Gpoint> &points, const Gtran &transform,
+    Gfloat width, const Glimit *clip, Gipoint dimensions, Gint mask, Gint repeat,
+    const PolylineVisitor &drawNative, const PolylineVisitor &drawThin,
+    const std::function<void(const CellPixelRect &cell)> &drawWide)
+{
+    const Gfloat scale = gks::workstationScale(transform);
+    if (mask == 0 || points.size() < 2 || !(scale > 0) || !std::isfinite(scale) || !std::isfinite(width))
+    {
+        return;
+    }
+    Glimit window = transform.w;
+    if (clip)
+    {
+        window = {std::max(window.xmin, clip->xmin), std::min(window.xmax, clip->xmax),
+            std::max(window.ymin, clip->ymin), std::min(window.ymax, clip->ymax)};
+    }
+    const Gpoint lower = gks::mapWorkstationPoint({window.xmin, window.ymin}, transform, scale);
+    const Gpoint upper = gks::mapWorkstationPoint({window.xmax, window.ymax}, transform, scale);
+    const Glimit bounds{std::max(0.0f, lower.x), std::min(dimensions.x - 1.0f, upper.x),
+        std::max(0.0f, lower.y), std::min(dimensions.y - 1.0f, upper.y)};
+    std::vector<Gpoint> device;
+    device.reserve(points.size());
+    for (const Gpoint &point : points)
+    {
+        device.push_back(gks::mapWorkstationPoint(point, transform, scale));
+    }
+    if (width < 1.5f && device.size() == 2 && eligibleDefinedLine(device, bounds))
+    {
+        drawNative(device);
+        return;
+    }
+    drawDefinedLineFallback(device, width, dimensions, bounds, mask, repeat, drawThin, drawWide);
+}
+
 void gks::hp::appendEchoRectangle(const gks::InputEcho &echo, const Glimit &bounds,
     std::string &output)
 {
@@ -898,103 +994,23 @@ protected:
     bool drawDefinedLine(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output)
     {
-        const auto definition = lineDefinitions.find(lineType);
-        if (definition == lineDefinitions.end())
+        const auto entry = lineDefinitions.find(lineType);
+        if (entry == lineDefinitions.end())
         {
             return false;
         }
-        const auto [mask, repeat] = definition->second;
-        const Gfloat scale = gks::workstationScale(transform);
-        if (mask == 0 || points.size() < 2 || !(scale > 0))
-        {
-            return true;
-        }
-        Glimit window = transform.w;
-        if (clip)
-        {
-            window = {std::max(window.xmin, clip->xmin), std::min(window.xmax, clip->xmax),
-                std::max(window.ymin, clip->ymin), std::min(window.ymax, clip->ymax)};
-        }
-        const Gpoint lower = gks::mapWorkstationPoint({window.xmin, window.ymin}, transform, scale);
-        const Gpoint upper = gks::mapWorkstationPoint({window.xmax, window.ymax}, transform, scale);
-        const Glimit bounds{std::max(0.0f, lower.x), std::min(dimensions.x - 1.0f, upper.x),
-            std::max(0.0f, lower.y), std::min(dimensions.y - 1.0f, upper.y)};
-        std::vector<Gpoint> device;
-        device.reserve(points.size());
-        for (const Gpoint &point : points)
-        {
-            device.push_back(gks::mapWorkstationPoint(point, transform, scale));
-        }
-        if (width < 1.5f && device.size() == 2 && eligibleDefinedLine(device, bounds))
-        {
-            drawNativeDefinedLine(device, color, definition->second, output);
-            return true;
-        }
-        drawDefinedLineFallback(device, color, width, bounds, mask, repeat, output);
+        const std::pair<Gint, Gint> definition = entry->second;
+        gks::hp::renderDefinedLine(points, transform, width, clip, dimensions,
+            definition.first, definition.second,
+            [&](const std::vector<Gpoint> &device) { drawNativeDefinedLine(device, color, definition, output); },
+            [&](const std::vector<Gpoint> &run)
+            {
+                invalidateGraphics(output);
+                selectVector(color, 1, output);
+                gks::hp::appendVector(run, output);
+            },
+            [&](const gks::CellPixelRect &cell) { appendCell(cell, color, output); });
         return true;
-    }
-
-    static bool eligibleDefinedLine(const std::vector<Gpoint> &line, const Glimit &bounds)
-    {
-        return (line[0].x == line[1].x || line[0].y == line[1].y)
-            && std::all_of(line.begin(), line.end(), [&](const Gpoint &point)
-            {
-                return point.x == std::round(point.x) && point.y == std::round(point.y)
-                    && point.x >= bounds.xmin && point.x <= bounds.xmax
-                    && point.y >= bounds.ymin && point.y <= bounds.ymax;
-            });
-    }
-
-    void drawDefinedLineFallback(const std::vector<Gpoint> &device, Gint color, Gfloat width,
-        const Glimit &bounds, Gint mask, Gint repeat, std::string &output)
-    {
-        std::vector<Gint> lengths{0};
-        for (Gint bit = 7; bit >= 0; --bit)
-        {
-            const bool on = (mask & (1 << bit)) != 0;
-            if (on != (lengths.size() % 2 != 0))
-            {
-                lengths.push_back(0);
-            }
-            lengths.back() += repeat;
-        }
-        if (lengths.size() % 2 != 0)
-        {
-            lengths.push_back(0);
-        }
-        double phase = 0;
-        const auto distance = [](const Gpoint &one, const Gpoint &other) {
-            return std::hypot(static_cast<double>(one.x) - other.x,
-                static_cast<double>(one.y) - other.y);
-        };
-        for (std::size_t index = 1; index < device.size(); ++index)
-        {
-            const Gpoint &start = device[index - 1];
-            const Gpoint &stop = device[index];
-            gks::forEachClippedPolyline({start, stop}, bounds, [&](const std::vector<Gpoint> &span)
-            {
-                gks::forEachDashedPolyline(span, lengths.data(), lengths.size(),
-                    [&](const std::vector<Gpoint> &run)
-                    {
-                        invalidateGraphics(output);
-                        selectVector(color, 1, output);
-                        if (width < 1.5f)
-                        {
-                            gks::hp::appendVector(run, output);
-                            return;
-                        }
-                        for (std::size_t i = 1; i < run.size(); ++i)
-                        {
-                            gks::strokeTerminalSegment(run[i - 1], run[i], std::round(width) / 2,
-                                bounds, dimensions, [&](const gks::CellPixelRect &cell)
-                                {
-                                    appendCell(cell, color, output);
-                                });
-                        }
-                    }, 1, phase + distance(start, span.front()));
-            });
-            phase += distance(start, stop);
-        }
     }
 
     void selectLinePattern(Gint pattern, std::string &parameters) const

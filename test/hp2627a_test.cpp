@@ -454,6 +454,14 @@ protected:
         TestGKSOpen::TearDown();
     }
 
+    Gint programLine(Gint lineType, Gint mask, Gint repeat)
+    {
+        const Ghp262xlinepattern pattern{lineType, mask, repeat};
+        Gescin input{};
+        input.workstation = {wsId, &pattern, sizeof(pattern)};
+        return gescape(GESC_HP262X_SET_LINE_PATTERN, &input, 0, nullptr, nullptr);
+    }
+
     void line(Gfloat y)
     {
         Gpoint points[]{{0.1f, y}, {0.8f, y}};
@@ -502,6 +510,56 @@ TEST_P(TestHp262xGks, choosesTheFirmwareLineStyleFromABundle)
     ASSERT_NO_FATAL_FAILURE(line(0.2f));
 
     EXPECT_NE(std::string::npos, stream->output.find("6B\x1b*pfa10,20 80,20Z"));
+}
+
+TEST_P(TestHp262xGks, programsTheDashMaskOnlyOnceForConsecutiveLines)
+{
+    ASSERT_EQ(GERROR_NONE, programLine(GLN_HP262X_PRESET_7, 170, 3));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_HP262X_PRESET_7));
+    ASSERT_NO_FATAL_FAILURE(line(0.2f));
+
+    ASSERT_NO_FATAL_FAILURE(line(0.3f));
+
+    const std::size_t first = stream->output.find("170 3C");
+    ASSERT_NE(std::string::npos, first);
+    EXPECT_EQ(std::string::npos, stream->output.find("170 3C", first + 1));
+}
+
+TEST_P(TestHp262xGks, redrawsRetainedLinesAfterAMaskChange)
+{
+    ASSERT_EQ(GERROR_NONE, programLine(GLN_HP262X_PRESET_7, 170, 3));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_HP262X_PRESET_7));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(101));
+    ASSERT_NO_FATAL_FAILURE(line(0.2f));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    stream->output.clear();
+    ASSERT_EQ(GERROR_NONE, programLine(GLN_HP262X_PRESET_7, 204, 4));
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, stream->output.find("204 4C"));
+}
+
+TEST_P(TestHp262xGks, preservesProgrammablePhaseWhenTheLineIsClipped)
+{
+    ASSERT_EQ(GERROR_NONE, programLine(GLN_HP262X_PRESET_7, 240, 2));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_HP262X_PRESET_7));
+    Gpoint points[]{{-0.07f, 0.2f}, {0.30f, 0.2f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa9,20 17,20Z"));
+}
+
+
+TEST_P(TestHp262xGks, checksTheModelRepeatLimit)
+{
+    const Gint expected = GetParam() == GWSTYPE_HP2623A
+        ? GERROR_INVALID_ESCAPE_DATA : GERROR_NONE;
+
+    const Gint result = programLine(GLN_HP262X_PRESET_7, 170, 17);
+
+    EXPECT_EQ(expected, result);
 }
 
 INSTANTIATE_TEST_SUITE_P(Hp262x, TestHp262xGks, testing::Values(GWSTYPE_HP2623A, GWSTYPE_HP2627A));

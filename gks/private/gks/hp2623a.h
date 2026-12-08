@@ -1,10 +1,13 @@
 #pragma once
 
 #include <gks/hp2393a.h>
+#include <gks/hp262x.h>
 
 namespace gks
 {
 class TerminalByteSink;
+
+GError setHp262xLinePattern(Workstation &display, const Ghp262xlinepattern &pattern, bool &changed);
 
 inline constexpr Gint hp2623aWidth = 512;
 inline constexpr Gint hp2623aHeight = 390;
