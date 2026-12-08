@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstring>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -47,35 +46,13 @@ private:
     XErrorHandler previous;
 };
 
-Window findGksWindow(Display *display, Window parent)
+Gint inquireX11Handles(Gint wsId, Gx11handles &handles)
 {
-    Window root = None;
-    Window owner = None;
-    Window *children = nullptr;
-    unsigned int count = 0;
-    if (!XQueryTree(display, parent, &root, &owner, &children, &count))
-    {
-        return None;
-    }
-
-    const std::unique_ptr<Window, decltype(&XFree)> ownedChildren(children, XFree);
-    for (unsigned int i = 0; i < count; ++i)
-    {
-        char *name = nullptr;
-        XFetchName(display, children[i], &name);
-        const std::unique_ptr<char, decltype(&XFree)> ownedName(name, XFree);
-        if (name && std::strcmp(name, "GKS") == 0)
-        {
-            return children[i];
-        }
-
-        const Window nested = findGksWindow(display, children[i]);
-        if (nested != None)
-        {
-            return nested;
-        }
-    }
-    return None;
+    Gescin input{};
+    input.workstation = {wsId, nullptr, 0};
+    Gescout output{};
+    output.extension = &handles;
+    return gescape(GESC_X11_INQUIRE_HANDLES, &input, sizeof(handles), &output, nullptr);
 }
 
 class TestX11 : public TestGKSOpen
@@ -97,13 +74,16 @@ protected:
         }
 
         ASSERT_EQ(GERROR_NONE, gopenws(wsId, nullptr, GWSTYPE_X11));
+        Gx11handles handles{};
+        ASSERT_EQ(GERROR_NONE, inquireX11Handles(wsId, handles));
+        ASSERT_NE(None, handles.window);
+        window = handles.window;
+
         const ObserveWindowErrors observeErrors;
         for (int attempt = 0; attempt < 100; ++attempt)
         {
-            Display *display = observer.get();
-            window = findGksWindow(display, DefaultRootWindow(display));
             XWindowAttributes attributes{};
-            if (window != None && XGetWindowAttributes(display, window, &attributes)
+            if (XGetWindowAttributes(observer.get(), window, &attributes)
                 && attributes.map_state == IsViewable)
             {
                 lineY = attributes.height - 1;
@@ -199,18 +179,6 @@ protected:
         return BlackPixel(display, DefaultScreen(display));
     }
 };
-
-namespace
-{
-Gint inquireX11Handles(Gint wsId, Gx11handles &handles)
-{
-    Gescin input{};
-    input.workstation = {wsId, nullptr, 0};
-    Gescout output{};
-    output.extension = &handles;
-    return gescape(GESC_X11_INQUIRE_HANDLES, &input, sizeof(handles), &output, nullptr);
-}
-}
 
 TEST_F(TestX11, inquiresBorrowedHandlesForTheOpenWorkstation)
 {
