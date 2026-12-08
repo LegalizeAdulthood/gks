@@ -754,7 +754,7 @@ INSTANTIATE_TEST_SUITE_P(Vt125, TestRegisGdp, testing::Values(GWSTYPE_VT125));
 
 class TestRegisCurvedFill : public TestRegisGdp {};
 
-TEST_P(TestRegisCurvedFill, sendsACircleAsThePolygonFillCurveOption)
+TEST_P(TestRegisCurvedFill, shadesACircleToItsCenterline)
 {
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
     ASSERT_EQ(GERROR_NONE, gsetfillcolorind(2));
@@ -764,7 +764,7 @@ TEST_P(TestRegisCurvedFill, sendsACircleAsThePolygonFillCurveOption)
 
     const std::string output = readOutput().bytes.substr(before);
     EXPECT_NE(std::string::npos, output.find("W(I2)"));
-    EXPECT_NE(std::string::npos, output.find("F(C["));
+    EXPECT_NE(std::string::npos, output.find("C(W(S1,S[,"));
 }
 
 TEST_P(TestRegisCurvedFill, fillsAnInterpolatedBoundaryWithTheSelectedColor)
@@ -795,7 +795,7 @@ TEST_P(TestVT240CurvedFill, keepsACircleWithinTheVertexBudget)
 
     ASSERT_EQ(GERROR_NONE, gcircle(&center, &radiusPoint));
 
-    EXPECT_NE(std::string::npos, readOutput().bytes.find("F(C[", before));
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("C(W(S1,S[,", before));
 }
 
 TEST_P(TestVT240CurvedFill, usesAFlattenedContourForACircleAboveTheVertexBudget)

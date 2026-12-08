@@ -683,6 +683,10 @@ public:
     bool nativeGdpFill(const gks::GdpPath &curve, const Gtran &transform, const gks::FillArea &area,
         std::string &output) override
     {
+        if (area.interior == GSOLID && shadeCircle(curve, transform, area, output))
+        {
+            return true;
+        }
         const bool circularArcFill = curve.identifier == GGDP_CHORD || curve.identifier == GGDP_SECTOR;
         if (area.interior != GHOLLOW && (area.interior != GSOLID || !profile.curvedFills
                 || (circularArcFill && !profile.arcFills)))
@@ -1465,6 +1469,43 @@ private:
             requestInteractivePosition(output);
         }
         return InputEvent{InputEventKind::Position, cursor};
+    }
+
+    bool shadeCircle(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::FillArea &area, std::string &output)
+    {
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        if (!profile.nativeCurves || curve.identifier != GGDP_CIRCLE
+            || !gdpDegrees(curve) || !gks::gdpBoundsWithin(curve, transform.w)
+            || (clip && !gks::gdpBoundsWithin(curve, *clip)))
+        {
+            return false;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint center = gks::mapWorkstationPoint(curve.center, transform, scale);
+        const Gpoint edge = gks::mapWorkstationPoint(curve.start, transform, scale);
+        if (profile.polygonVertexLimit && !circleFitsVertexLimit(center, edge))
+        {
+            return false;
+        }
+        const double dx = std::lround(edge.x) - std::lround(center.x);
+        const double dy = (std::lround(edge.y) - std::lround(center.y)) * profile.scanLinePitch;
+        const double radius = std::hypot(dx, dy);
+        if (!(radius > 0) || std::lround(center.x) - radius < 0
+            || std::lround(center.x) + radius > profile.width - 1
+            || std::lround(center.y) - radius / profile.scanLinePitch < 0
+            || std::lround(center.y) + radius / profile.scanLinePitch > profile.height - 1)
+        {
+            return false;
+        }
+
+        raster.invalidate();
+        beginVector(center, GLN_SOLID, area.colorIndex, output);
+        output += 'C';
+        appendShading(center.y, output);
+        appendPosition(edge, output);
+        output.append(leaveRegis);
+        return true;
     }
 
     std::optional<Gint> gdpDegrees(const gks::GdpPath &curve) const
