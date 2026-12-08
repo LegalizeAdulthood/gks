@@ -59,6 +59,7 @@ struct DisplayState
     std::bitset<64> residentFiles;
     std::array<WordSpan, 64> allocations{};
     std::bitset<64> blankedFiles;
+    std::array<std::bitset<3>, 16> residentColors;
 };
 
 Gipoint nearestEndpoint(const Gpoint &point)
@@ -377,12 +378,15 @@ public:
 
     bool supportsResidentSegments() const override
     {
-        return options.intensity != gks::Hp1351aIntensity::FileSpeed
-            && options.color != gks::Hp135xColorMode::File;
+        return options.intensity != gks::Hp1351aIntensity::FileSpeed;
     }
 
     gks::ResidentSegmentIdRange residentSegmentIdRange() const override
     {
+        if (residentFileColors())
+        {
+            return {1, model == GWSTYPE_HP1351A ? 15 : 7};
+        }
         return {1, model == GWSTYPE_HP1351A ? 63 : 31};
     }
 
@@ -390,14 +394,23 @@ public:
     {
         const gks::ResidentSegmentIdRange range = residentSegmentIdRange();
         if ((deviceStateLost && !replacing) || !supportsResidentSegments()
-            || queued.file || attributes.seg < range.first
+            || residentId || attributes.seg < range.first
             || attributes.seg > range.last || queued.residentFiles.test(attributes.seg))
         {
             return false;
         }
-        pending += addressedCommand("NF", attributes.seg);
-        queued.file = attributes.seg;
-        queued.blankedFiles.set(attributes.seg, attributes.vis == GINVISIBLE);
+        residentId = attributes.seg;
+        residentBlanked = attributes.vis == GINVISIBLE;
+        if (residentFileColors())
+        {
+            stopNaming();
+            queued.residentColors[*residentId].reset();
+        }
+        else
+        {
+            selectFile(attributes.seg);
+            queued.blankedFiles.set(attributes.seg, residentBlanked);
+        }
         queued.position.reset();
         fileStart = queued.words;
         return true;
@@ -409,12 +422,12 @@ public:
         {
             return false;
         }
-        queued.residentFiles.set(*queued.file);
-        queued.allocations[*queued.file] = {*fileStart, queued.words - *fileStart};
-        pending += "SN:";
-        queued.file.reset();
+        queued.residentFiles.set(*residentId);
+        queued.allocations[*residentId] = {*fileStart, queued.words - *fileStart};
+        stopNaming();
         queued.position.reset();
         fileStart.reset();
+        residentId.reset();
         return true;
     }
 
@@ -434,14 +447,20 @@ public:
         }
         if (edit.kind == gks::ResidentSegmentEditKind::Visibility)
         {
-            queued.blankedFiles.set(edit.id, edit.visibility == GINVISIBLE);
+            forResidentFiles(edit.id, [&](Gint file)
+            {
+                queued.blankedFiles.set(file, edit.visibility == GINVISIBLE);
+            });
             return true;
         }
         if (edit.kind != gks::ResidentSegmentEditKind::Delete)
         {
             return false;
         }
-        pending += addressedCommand("EF", edit.id);
+        forResidentFiles(edit.id, [&](Gint file)
+        {
+            pending += addressedCommand("EF", file);
+        });
         // EF leaves pen-off words and rewinds the device write pointer.
         const WordSpan allocation = queued.allocations[edit.id];
         if (allocation.first + allocation.count == queued.words)
@@ -463,7 +482,7 @@ public:
 
     bool patchResidentImage(Gint id, const std::function<void(gks::Workstation &)> &draw)
     {
-        if (deviceStateLost || overflow || replacing || queued.file
+        if (deviceStateLost || overflow || replacing || queued.file || residentFileColors()
             || id < residentSegmentIdRange().first || id > residentSegmentIdRange().last
             || !queued.residentFiles.test(id))
         {
@@ -525,6 +544,7 @@ public:
         pending.clear();
         queued = {};
         fileStart.reset();
+        residentId.reset();
         overflow = false;
         replacing = true;
         return true;
@@ -537,6 +557,7 @@ public:
             pending.clear();
             queued = committed;
             fileStart.reset();
+            residentId.reset();
             overflow = false;
             replacing = false;
             return false;
@@ -561,10 +582,9 @@ public:
 
     bool close() override
     {
-        if (!overflow && queued.file)
+        if (!overflow)
         {
-            pending += "SN:";
-            queued.file.reset();
+            stopNaming();
         }
         return update();
     }
@@ -739,28 +759,83 @@ private:
         return levels[index >= 0 && index <= maxLevel() ? index : 1];
     }
 
-    void selectFile(Gint file)
+    bool residentFileColors() const
     {
-        // The file name is stored per word. The same file can have several runs.
-        if (queued.file == file)
+        return options.color == gks::Hp135xColorMode::File;
+    }
+
+    Gint colorFile(Gint id, Gint level) const
+    {
+        // The 1350A aliases red names 40-47 to physical files 8-15.
+        constexpr std::array<Gint, 3> hp1350aGroups{0, 16, 40};
+        // 1351A Appendix C and the service manual's 1338A interface test.
+        constexpr std::array<Gint, 3> hp1351aGroups{0, 32, 48};
+        const std::array<Gint, 3> &groups = model == GWSTYPE_HP1351A ? hp1351aGroups : hp1350aGroups;
+        return groups[level - 1] + id;
+    }
+
+    Gint physicalFile(Gint name) const
+    {
+        return model == GWSTYPE_HP1351A ? name : name % 32;
+    }
+
+    template<class Visitor>
+    void forResidentFiles(Gint id, Visitor visit) const
+    {
+        if (!residentFileColors())
         {
+            visit(id);
             return;
         }
+        for (Gint level = 1; level <= 3; ++level)
+        {
+            if (queued.residentColors[id].test(level - 1))
+            {
+                visit(physicalFile(colorFile(id, level)));
+            }
+        }
+    }
+
+    void stopNaming()
+    {
         if (queued.file)
         {
             pending += "SN:";
+            queued.file.reset();
         }
-        pending.append("NF").append(std::to_string(file)).append(",:");
-        queued.file = file;
+    }
+
+    void selectFile(Gint file)
+    {
+        // The file name is stored per word. The same file can have several runs.
+        if (queued.file != file)
+        {
+            stopNaming();
+            pending += addressedCommand("NF", file);
+            queued.file = file;
+        }
+    }
+
+    void selectColorFile(Gint level)
+    {
+        const Gint file = colorFile(residentId.value_or(0), level);
+        if (residentId && !queued.residentColors[*residentId].test(level - 1))
+        {
+            queued.residentColors[*residentId].set(level - 1);
+            queued.blankedFiles.set(physicalFile(file), residentBlanked);
+        }
+        if (queued.file != file)
+        {
+            queued.position.reset();
+        }
+        selectFile(file);
     }
 
     void selectIntensity(Gint level)
     {
         if (options.color == gks::Hp135xColorMode::File)
         {
-            // The 1350A aliases red names 40-47 to physical files 8-15.
-            constexpr std::array<Gint, 3> files{0, 16, 40};
-            selectFile(files[level - 1]);
+            selectColorFile(level);
             return;
         }
         if (options.intensity == gks::Hp1351aIntensity::FileSpeed)
@@ -821,6 +896,7 @@ private:
 
     void encodePath(const std::vector<Gpoint> &points, Gint level)
     {
+        selectIntensity(level);
         const Gipoint start = nearestEndpoint(points.front());
         const bool move = !queued.position || queued.position->x != start.x
             || queued.position->y != start.y;
@@ -828,7 +904,6 @@ private:
         {
             return;
         }
-        selectIntensity(level);
         if (move)
         {
             moveBeam(start);
@@ -874,6 +949,8 @@ private:
     DisplayState committed;
     DisplayState queued;
     std::optional<std::size_t> fileStart;
+    std::optional<Gint> residentId;
+    bool residentBlanked = false;
     std::array<Gint, 8> levels{};
     bool overflow = false;
     bool replacing = false;
@@ -956,6 +1033,10 @@ std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
                 options.rom = option == "rom=ascii" ? Hp1351aRom::AlternateAscii : Hp1351aRom::Unknown;
             }
         }
+        else if (option == "color=1338a-file")
+        {
+            options.color = Hp135xColorMode::File;
+        }
         else if (option == "intensity=binary-z")
         {
             options.intensity = Hp1351aIntensity::BinaryZ;
@@ -973,6 +1054,10 @@ std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
             break;
         }
         address.remove_prefix(delimiter + 1);
+    }
+    if (options.color != Hp135xColorMode::Monochrome && options.intensity != Hp1351aIntensity::Monochrome)
+    {
+        return nullptr;
     }
     constexpr std::string_view serialPrefix = "serial:";
     if (address.substr(0, serialPrefix.size()) == serialPrefix)

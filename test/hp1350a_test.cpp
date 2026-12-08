@@ -1194,8 +1194,126 @@ TEST_F(TestHp1350aColor, replaysRedAndGreenInDistinctPhysicalFiles)
     ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
 
     const std::string commands = capture().substr(before);
-    EXPECT_NE(std::string::npos, commands.find("NF0,:PE0,:PA10,10;:PE1,:PA20,10;:"
-        "SN:NF40,:PE0,:PA10,20;:PE1,:PA20,20;:SN:NF0,:PE0,:PA10,30;:PE1,:PA20,30;:"));
+    EXPECT_NE(std::string::npos, commands.find("NF1,:PE0,:PA10,10;:PE1,:PA20,10;:"
+        "SN:NF41,:PE0,:PA10,20;:PE1,:PA20,20;:SN:NF1,:PE0,:PA10,30;:PE1,:PA20,30;:"));
+}
+
+TEST_F(TestHp1350aColor, hidesRedByItsPhysicalFileAlias)
+{
+    Gcobundl green{0, 1, 0};
+    Gcobundl red{1, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &green));
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &red));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(100));
+    ASSERT_NO_FATAL_FAILURE(drawLine(1, 0.1f));
+    ASSERT_NO_FATAL_FAILURE(drawLine(2, 0.2f));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, gsetvis(100, GINVISIBLE));
+
+    EXPECT_EQ("BF1,:BF9,:", capture().substr(before));
+}
+
+TEST(TestHp1351aFileColorRecovery, restoresTheColorFilesAfterAShortWrite)
+{
+    std::string bytes;
+    std::unique_ptr<Hp1350aSink> transport = std::make_unique<Hp1350aSink>(bytes);
+    Hp1350aSink *const sink = transport.get();
+    gks::Hp1351aOptions options;
+    options.color = gks::Hp135xColorMode::File;
+    std::unique_ptr<gks::Workstation> display = gks::openHp1351aWithSink(std::move(transport), options);
+    ASSERT_NE(nullptr, display);
+    Gsegattr segment{};
+    segment.seg = 1;
+    segment.vis = GVISIBLE;
+    ASSERT_TRUE(display->beginResidentSegment(segment));
+    display->setColor(1, {1, 0, 0});
+    display->setColor(2, {0, 1, 0});
+    const Gtran transform{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    display->polyline({{10, 10}, {20, 20}}, transform, GLN_SOLID, 1, 1, nullptr);
+    display->polyline({{30, 30}, {40, 40}}, transform, GLN_SOLID, 2, 1, nullptr);
+    ASSERT_TRUE(display->endResidentSegment());
+    sink->limit = 4;
+    sink->fail = true;
+    ASSERT_FALSE(display->update());
+    sink->limit = std::string_view::npos;
+    sink->fail = false;
+    bytes.clear();
+
+    ASSERT_TRUE(display->update());
+
+    EXPECT_NE(std::string::npos, bytes.find("NF49,:PE0,:PA10,10;:PE1,:PA20,20;:"
+        "SN:NF1,:PE0,:PA30,30;:PE1,:PA40,40;:SN:UM:"));
+}
+
+class TestHp1351aFileColor : public TestHp1350a
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp1350a::SetUp());
+        ASSERT_NO_FATAL_FAILURE(beginDrawing(GWSTYPE_HP1351A, "color=1338a-file:"));
+        Gcobundl green{0, 1, 0};
+        Gcobundl yellow{1, 1, 0};
+        Gcobundl red{1, 0, 0};
+        ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &green));
+        ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 2, &yellow));
+        ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &red));
+    }
+
+    void drawPicture()
+    {
+        ASSERT_EQ(GERROR_NONE, gcreateseg(100));
+        for (Gint color = 1; color <= 3; ++color)
+        {
+            const Gfloat y = color / 10.0f;
+            Gpoint line[]{{0.1f, y}, {0.2f, y}};
+            ASSERT_EQ(GERROR_NONE, gsetlinecolorind(color));
+            ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+        }
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+    }
+};
+
+TEST_F(TestHp1351aFileColor, writesTheDocumentedColorGroups)
+{
+    ASSERT_NO_FATAL_FAILURE(drawPicture());
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string commands = capture().substr(before);
+    EXPECT_NE(std::string::npos, commands.find("NF1,:PE0,:PA10,10;:PE1,:PA20,10;:"
+        "SN:NF33,:PE0,:PA10,20;:PE1,:PA20,20;:SN:NF49,:PE0,:PA10,30;:PE1,:PA20,30;:"));
+}
+
+TEST_F(TestHp1351aFileColor, hidesAllTheResidentColorFilesTogether)
+{
+    ASSERT_NO_FATAL_FAILURE(drawPicture());
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, gsetvis(100, GINVISIBLE));
+
+    EXPECT_EQ("BF1,:BF33,:BF49,:", capture().substr(before));
+}
+
+TEST_F(TestHp1351aFileColor, reallocatesTheFileWhenAColorRepresentationChanges)
+{
+    ASSERT_NO_FATAL_FAILURE(drawPicture());
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = capture().size();
+    Gcobundl red{1, 0, 0};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &red));
+
+    const std::string commands = capture().substr(before);
+    EXPECT_NE(std::string::npos, commands.find("NF49,:PE0,:PA10,10;:PE1,:PA20,10;:"));
 }
 
 class TestHp1351a : public TestHp1350a {};
