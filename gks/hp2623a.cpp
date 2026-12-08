@@ -161,8 +161,8 @@ void selectAttribute(gks::TerminalAttribute<Gint> &current, Gint value, char com
 class Hp262xProtocol : public gks::hp::CursorProtocol, public gks::TerminalNativePolyline
 {
 public:
-    explicit Hp262xProtocol(gks::hp2393a::StatusFormat format)
-        : CursorProtocol({gks::hp2623aWidth, gks::hp2623aHeight}, format) {}
+    Hp262xProtocol(gks::hp2393a::StatusFormat format, gks::hp::GraphicsCharset charset)
+        : CursorProtocol({gks::hp2623aWidth, gks::hp2623aHeight}, format), charset(charset) {}
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
@@ -281,6 +281,7 @@ protected:
     virtual void appendReversibleEcho([[maybe_unused]] const std::string &geometry,
         [[maybe_unused]] std::string &output) const {}
 
+    const gks::hp::GraphicsCharset charset;
     Gint hostEchoType = 1;
 
 private:
@@ -590,7 +591,8 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(text, transform, extent, gks::hp::LabelOrigins::Nine);
+        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(
+            text, transform, extent, gks::hp::LabelOrigins::Nine, charset);
         if (!label)
         {
             return false;
@@ -615,7 +617,7 @@ public:
             selectAttribute(linePattern, 1, 'b', parameters);
             appendLabelSettings(*label, parameters);
             gks::hp::appendModeCommand(parameters, *output);
-            gks::hp::appendLabel(label->origin, text.string, *output);
+            gks::hp::appendLabel(label->origin, label->bytes(text.string), *output);
         }
         return true;
     }
@@ -1137,7 +1139,8 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(text, transform, extent, gks::hp::LabelOrigins::Nine);
+        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(
+            text, transform, extent, gks::hp::LabelOrigins::Nine, charset);
         if (!label)
         {
             return false;
@@ -1151,7 +1154,7 @@ public:
             selectPattern(1, parameters);
             appendLabelSettings(*label, parameters);
             gks::hp::appendModeCommand(parameters, *output);
-            gks::hp::appendLabel(label->origin, text.string, *output);
+            gks::hp::appendLabel(label->origin, label->bytes(text.string), *output);
         }
         return true;
     }
@@ -1418,25 +1421,32 @@ GError gks::setHp262xLinePattern(Workstation &display, const Ghp262xlinepattern 
     return target ? target->setLinePattern(pattern, changed) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
-std::unique_ptr<gks::Workstation> gks::openHp2623a(const Gconn *connection)
+template<typename Protocol>
+static std::unique_ptr<gks::Workstation> openHp262xWithMode(
+    std::unique_ptr<gks::TerminalByteSink> sink, gks::hp2393a::StatusFormat format,
+    gks::TerminalOpenMode mode, gks::hp::GraphicsCharset charset = gks::hp::GraphicsCharset::Ascii)
 {
-    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
-    return openHp2623aWithSink(openTerminalByteStream(connection), format);
+    return gks::openCharacterTerminal(std::move(sink), std::make_unique<Protocol>(format, charset),
+        Gipoint{gks::hp2623aWidth, gks::hp2623aHeight}, mode);
 }
 
 template<typename Protocol>
-static std::unique_ptr<gks::Workstation> openHp262xWithMode(
-    std::unique_ptr<gks::TerminalByteSink> sink, gks::hp2393a::StatusFormat format, gks::TerminalOpenMode mode)
+static std::unique_ptr<gks::Workstation> openHp262xConnection(const Gconn *connection,
+    gks::TerminalOpenMode mode)
 {
-    return gks::openCharacterTerminal(std::move(sink), std::make_unique<Protocol>(format),
-        Gipoint{gks::hp2623aWidth, gks::hp2623aHeight}, mode);
+    const gks::hp::GraphicsCharset charset = gks::hp::parseGraphicsCharset(connection);
+    const gks::hp2393a::StatusFormat format = gks::hp2393a::parseStatusFormat(connection);
+    return openHp262xWithMode<Protocol>(gks::openTerminalByteStream(connection), format, mode, charset);
+}
+
+std::unique_ptr<gks::Workstation> gks::openHp2623a(const Gconn *connection)
+{
+    return openHp262xConnection<Hp2623aProtocol>(connection, TerminalOpenMode::Standard);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2623aPreserving(const Gconn *connection)
 {
-    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
-    return openHp262xWithMode<Hp2623aProtocol>(
-        openTerminalByteStream(connection), format, TerminalOpenMode::PreservePicture);
+    return openHp262xConnection<Hp2623aProtocol>(connection, TerminalOpenMode::PreservePicture);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2623aWithSink(std::unique_ptr<TerminalByteSink> sink,
@@ -1487,15 +1497,12 @@ bool gks::hp2627a::checkStatus(TerminalByteSink &sink, Report report, hp2393a::S
 
 std::unique_ptr<gks::Workstation> gks::openHp2627a(const Gconn *connection)
 {
-    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
-    return openHp2627aWithSink(openTerminalByteStream(connection), format);
+    return openHp262xConnection<Hp2627aProtocol>(connection, TerminalOpenMode::Standard);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2627aPreserving(const Gconn *connection)
 {
-    const hp2393a::StatusFormat format = hp2393a::parseStatusFormat(connection);
-    return openHp262xWithMode<Hp2627aProtocol>(
-        openTerminalByteStream(connection), format, TerminalOpenMode::PreservePicture);
+    return openHp262xConnection<Hp2627aProtocol>(connection, TerminalOpenMode::PreservePicture);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2627aWithSink(

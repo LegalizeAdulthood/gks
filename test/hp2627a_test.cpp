@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -808,6 +809,97 @@ TEST_P(TestHp2627aPreset, drawsTheColorHatchWithTheSelectedPen)
 }
 
 INSTANTIATE_TEST_SUITE_P(Hp2627a, TestHp2627aPreset, testing::Values(GWSTYPE_HP2627A));
+
+class TestHp262xNationalLabel : public TestGKSOpen, public testing::WithParamInterface<Gwstype>
+{
+protected:
+    static constexpr Gint wsId = 31;
+    static constexpr const char *pound = "\xc2\xa3";
+    Gpoint anchor{0.5f, 0.5f};
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        const testing::TestInfo *test = testing::UnitTest::GetInstance()->current_test_info();
+        std::string name = test->name();
+        std::replace(name.begin(), name.end(), '/', '-');
+        path = std::filesystem::temp_directory_path() / ("gks-hp262x-" + name + ".tmp");
+        const std::string connection = "graphics=uk:" + path.string();
+        ASSERT_EQ(GERROR_NONE, gopenws(wsId, connection.c_str(), GetParam()));
+        opened = true;
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        active = true;
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        Gtxfp font{1, GP_STRING};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.07f));
+        Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+        ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    }
+
+    void TearDown() override
+    {
+        close();
+        std::error_code error;
+        std::filesystem::remove(path, error);
+        EXPECT_FALSE(error);
+        TestGKSOpen::TearDown();
+    }
+
+    void close()
+    {
+        if (active)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+            active = false;
+        }
+        if (opened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+            opened = false;
+        }
+    }
+
+    std::string commandStream() const
+    {
+        std::ifstream stream(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    }
+
+private:
+    std::filesystem::path path;
+    bool opened = false;
+    bool active = false;
+};
+
+TEST_P(TestHp262xNationalLabel, encodesTheBritishPoundInTheGraphicsLabel)
+{
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, pound));
+    close();
+
+    EXPECT_NE(std::string::npos, commandStream().find("\x1b*l#\r"));
+}
+
+TEST_P(TestHp262xNationalLabel, reportsTheNativeExtentOfOneNationalGlyph)
+{
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, pound, &extent));
+
+    EXPECT_FLOAT_EQ(0.57f, extent.concat.x);
+}
+
+TEST_P(TestHp262xNationalLabel, fallsBackWhenTheTerminalWouldSubstituteAnAsciiGlyph)
+{
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "#"));
+    close();
+
+    EXPECT_EQ(std::string::npos, commandStream().find("\x1b*l"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp262x, TestHp262xNationalLabel,
+    testing::Values(GWSTYPE_HP2623A, GWSTYPE_HP2627A));
 
 class TestHp2627aVectors : public TestHp2627a
 {

@@ -17,4 +17,7 @@ typedef Ghp239xlinepattern Ghp262xlinepattern;
 // Use with GP_STRING for fixed 45-degree graphics text slant.
 #define GTXF_HP262X_SLANTED (-2621)
 
+// Prefix the connection with graphics=uk: for a terminal already configured
+// for the UK 7-bit character set and fitted with the national graphics ROM.
+// Put the prefix before status and transport options.
 #endif

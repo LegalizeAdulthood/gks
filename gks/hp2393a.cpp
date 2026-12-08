@@ -35,17 +35,66 @@ constexpr LabelAxes labelAxes[]{
 
 }
 
+gks::hp::GraphicsCharset gks::hp::parseGraphicsCharset(const Gconn *&connection)
+{
+    constexpr std::string_view british = "graphics=uk:";
+    if (connection && std::string_view(connection).substr(0, british.size()) == british)
+    {
+        connection += british.size();
+        return GraphicsCharset::British;
+    }
+    return GraphicsCharset::Ascii;
+}
+
+namespace
+{
+std::optional<std::string> encodeBritishGraphics(std::string_view source)
+{
+    // The HP national replacement tables assign code 35 to the UK pound.
+    constexpr std::string_view pound = "\xc2\xa3";
+    std::string encoded;
+    encoded.reserve(source.size());
+    while (!source.empty())
+    {
+        if (source.substr(0, pound.size()) == pound)
+        {
+            encoded.push_back('#');
+            source.remove_prefix(pound.size());
+            continue;
+        }
+        const char character = source.front();
+        if (character == '#' || character < ' ' || character > '~')
+        {
+            return std::nullopt;
+        }
+        encoded.push_back(character);
+        source.remove_prefix(1);
+    }
+    return encoded;
+}
+}
+
 std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, const Gtran &transform,
-    Gextent &extent, LabelOrigins labelOrigins)
+    Gextent &extent, LabelOrigins labelOrigins, GraphicsCharset charset)
 {
     const bool hasBaselineOrigins = labelOrigins == LabelOrigins::Twelve;
+    std::optional<std::string> encoded;
+    if (charset == GraphicsCharset::British)
+    {
+        encoded = encodeBritishGraphics(text.string);
+        if (!encoded)
+        {
+            return std::nullopt;
+        }
+    }
+    const std::string_view glyphs = encoded ? *encoded : text.string;
     const bool buffered = text.alignment.hor == GAH_CENTER || text.alignment.hor == GAH_RIGHT;
     const Gint slantedFont = hasBaselineOrigins ? GTXF_HP239X_SLANTED : GTXF_HP262X_SLANTED;
     const bool slanted = text.font.font == slantedFont;
     if ((text.font.font != 1 && !slanted) || text.font.prec != GP_STRING || text.path != GTP_RIGHT
-        || text.expansion != 1 || text.spacing != 0 || text.string.empty()
-        || (text.string.size() > 73 && (buffered || !hasBaselineOrigins))
-        || !std::all_of(text.string.begin(), text.string.end(),
+        || text.expansion != 1 || text.spacing != 0 || glyphs.empty()
+        || (glyphs.size() > 73 && (buffered || !hasBaselineOrigins))
+        || !std::all_of(glyphs.begin(), glyphs.end(),
             [](char ch) { return ch >= ' ' && ch <= '~'; }))
     {
         return std::nullopt;
@@ -74,7 +123,7 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
         return std::nullopt;
     }
 
-    const Gfloat width = gks::hp::labelCellWidth * size * static_cast<Gfloat>(text.string.size());
+    const Gfloat width = gks::hp::labelCellWidth * size * static_cast<Gfloat>(glyphs.size());
     const Gfloat height = gks::hp::labelCellHeight * size;
     const Gint column = text.alignment.hor == GAH_CENTER ? 1
         : (text.alignment.hor == GAH_RIGHT ? 2 : 0);
@@ -127,7 +176,7 @@ std::optional<gks::hp::NativeLabel> gks::hp::realizeLabel(const Text &text, cons
         : (column == 1 ? horizontalOffset : 0);
     extent = {fromDevice(concatX, vertical), lower, right, upper, left};
     return NativeLabel{pen, static_cast<int>(size), static_cast<int>(axes - labelAxes) + 1,
-        origins[column][row], slanted};
+        origins[column][row], slanted, std::move(encoded)};
 }
 
 namespace
@@ -356,47 +405,7 @@ Gint areaSelector(Gint patternIndex, const AreaRows &rows)
         ? index + 3 : 2;
 }
 
-enum class GraphicsCharset
-{
-    Ascii,
-    British
-};
-
-GraphicsCharset parseGraphicsCharset(const Gconn *&connection)
-{
-    constexpr std::string_view british = "graphics=uk:";
-    if (connection && std::string_view(connection).substr(0, british.size()) == british)
-    {
-        connection += british.size();
-        return GraphicsCharset::British;
-    }
-    return GraphicsCharset::Ascii;
-}
-
-std::optional<std::string> encodeBritishGraphics(std::string_view source)
-{
-    // Table D-2 assigns the pound sign to code 35 in UK 7-bit mode.
-    constexpr std::string_view pound = "\xc2\xa3";
-    std::string encoded;
-    encoded.reserve(source.size());
-    while (!source.empty())
-    {
-        if (source.substr(0, pound.size()) == pound)
-        {
-            encoded.push_back('#');
-            source.remove_prefix(pound.size());
-            continue;
-        }
-        const char character = source.front();
-        if (character == '#' || character < ' ' || character > '~')
-        {
-            return std::nullopt;
-        }
-        encoded.push_back(character);
-        source.remove_prefix(1);
-    }
-    return encoded;
-}
+using gks::hp::GraphicsCharset;
 
 class Hp239xProtocol : public gks::hp::CursorProtocol, public gks::TerminalNativePolyline
 {
@@ -589,19 +598,8 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        std::optional<gks::Text> encoded;
-        if (charset == GraphicsCharset::British)
-        {
-            std::optional<std::string> bytes = encodeBritishGraphics(text.string);
-            if (!bytes)
-            {
-                return false;
-            }
-            encoded = text;
-            encoded->string = std::move(*bytes);
-        }
-        const gks::Text &nativeText = encoded ? *encoded : text;
-        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(nativeText, transform, extent, gks::hp::LabelOrigins::Twelve);
+        const std::optional<gks::hp::NativeLabel> label = gks::hp::realizeLabel(
+            text, transform, extent, gks::hp::LabelOrigins::Twelve, charset);
         if (!label)
         {
             return false;
@@ -629,7 +627,7 @@ public:
                 parameters.append(std::to_string(label->justification)).push_back('q');
             }
             gks::hp::appendModeCommand(parameters, *output);
-            gks::hp::appendLabel(label->origin, nativeText.string, *output);
+            gks::hp::appendLabel(label->origin, label->bytes(text.string), *output);
         }
         return true;
     }
@@ -1592,7 +1590,7 @@ template<typename Protocol>
 static std::unique_ptr<gks::Workstation> openHp239xConnection(const Gconn *connection,
     gks::TerminalOpenMode mode)
 {
-    const GraphicsCharset charset = parseGraphicsCharset(connection);
+    const GraphicsCharset charset = gks::hp::parseGraphicsCharset(connection);
     const gks::hp2393a::StatusFormat format = gks::hp2393a::parseStatusFormat(connection);
     return openHp239xWithMode<Protocol>(gks::openTerminalByteStream(connection), format, mode, charset);
 }

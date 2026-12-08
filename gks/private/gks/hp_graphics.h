@@ -99,12 +99,18 @@ struct NativeLabel
     int orientation;
     int justification;
     bool slanted;
+    std::optional<std::string> encoded;
+
+    std::string_view bytes(std::string_view source) const { return encoded ? *encoded : source; }
 };
 
 enum class LabelOrigins { Nine, Twelve };
+enum class GraphicsCharset { Ascii, British };
+
+GraphicsCharset parseGraphicsCharset(const Gconn *&connection);
 
 std::optional<NativeLabel> realizeLabel(const Text &text, const Gtran &transform,
-    Gextent &extent, LabelOrigins origins);
+    Gextent &extent, LabelOrigins origins, GraphicsCharset charset = GraphicsCharset::Ascii);
 
 inline void appendLabel(const Gpoint &origin, std::string_view text, std::string &output)
 {
