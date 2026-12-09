@@ -873,6 +873,29 @@ TEST_P(TestVT240CurvedFill, usesAFlattenedContourForAnInterpolantWithoutABound)
 INSTANTIATE_TEST_SUITE_P(VT240Series, TestVT240CurvedFill,
     testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
 
+class TestVT241SectorFill : public TestRegisGdp {};
+
+TEST_P(TestVT241SectorFill, fillsTheClosedNativeSectorWithTheSelectedColor)
+{
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Gpoint background[]{{0.20f, 0.20f}, {0.80f, 0.20f}, {0.80f, 0.80f}, {0.20f, 0.80f}};
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, background));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(3));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gsector(&start, &top, &left));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    const std::size_t color = bytes.find("W(I3)");
+    ASSERT_NE(std::string::npos, color) << testing::PrintToString(bytes);
+    EXPECT_NE(std::string::npos, bytes.find("F(C(A180C)[50,378]V[50,378][75,378])", color))
+        << testing::PrintToString(bytes);
+}
+
+INSTANTIATE_TEST_SUITE_P(Color, TestVT241SectorFill, testing::Values(GWSTYPE_VT241));
+
 class TestVT240Sixel : public terminal_test::TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {

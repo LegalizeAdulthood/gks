@@ -347,7 +347,6 @@ constexpr RegisProfile vt240 = [] {
 
 constexpr RegisProfile vt241 = [] {
     RegisProfile profile = vt240;
-    profile.arcFills = false;
     profile.colorDefaults = gks::vt241Colors.data();
     profile.realizeColor = gks::realizeVT241Color;
     profile.hardcopy = Hardcopy::Color;
