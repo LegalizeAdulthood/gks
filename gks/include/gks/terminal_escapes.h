@@ -28,6 +28,14 @@ typedef struct Gaedplanes
     Gint visible;
 } Gaedplanes;
 
+// Select the IBM 7371/7372 pen velocity in centimeters per second (1-38).
+// Zero restores the plotter default. This applies to every pen.
+#define GESC_PLOTTER_SET_PEN_VELOCITY (-45)
+typedef struct Gpenvelocity
+{
+    Gint centimetersPerSecond;
+} Gpenvelocity;
+
 // Control the non-destructive AED 767/1024 grid and cursor constraint.
 // snapStep is a power of two from 1 through 128. One permits movement
 // by a single pixel. Grid visibility does not change captured pixels.

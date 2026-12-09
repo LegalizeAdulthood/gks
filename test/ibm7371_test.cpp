@@ -22,6 +22,53 @@ TEST_F(TestIbm7371Type, registersThePlotterCategory)
     EXPECT_EQ(GOUTIN, category);
 }
 
+class TestIbmPlotterVelocity : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestIbmPlotterVelocity() : TestTerminalCapture(GetParam()) {}
+
+    Gint setVelocity(Gint centimetersPerSecond)
+    {
+        const Gpenvelocity request{centimetersPerSecond};
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_PLOTTER_SET_PEN_VELOCITY, &input, 0, nullptr, nullptr);
+    }
+};
+
+TEST_P(TestIbmPlotterVelocity, selectsTheRequestedVelocity)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, setVelocity(38));
+
+    EXPECT_EQ("VS38;", readOutput().bytes.substr(before));
+}
+
+TEST_P(TestIbmPlotterVelocity, restoresTheDefaultVelocity)
+{
+    ASSERT_EQ(GERROR_NONE, setVelocity(10));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, setVelocity(0));
+
+    EXPECT_EQ("VS;", readOutput().bytes.substr(before));
+}
+
+TEST_P(TestIbmPlotterVelocity, suppressesAnUnchangedVelocity)
+{
+    ASSERT_EQ(GERROR_NONE, setVelocity(10));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, setVelocity(10));
+
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
+INSTANTIATE_TEST_SUITE_P(Plotters, TestIbmPlotterVelocity,
+    testing::Values(GWSTYPE_IBM7371, GWSTYPE_IBM7372));
+
 class TestIbm7371CircularGdp : public terminal_test::TestTerminalCapture
 {
 protected:

@@ -6,12 +6,15 @@
 #include <array>
 #include <chrono>
 
+struct Gpenvelocity;
+
 namespace gks
 {
 inline constexpr std::array<Gcobundl, 7> hpglColors{{
     {1, 1, 1}, {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 0, 1}, {0, 1, 1}
 }};
 
+GError setPlotterVelocity(Workstation &display, const Gpenvelocity &request);
 Gtxfac hpglTextFacilities();
 Gcobundl realizeHpglInk(const Gcobundl &color);
 

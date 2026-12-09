@@ -1,4 +1,6 @@
 #include <gks/hpgl.h>
+#include <gks/terminal_escapes.h>
+#include <gks/terminal_control.h>
 #include <gks/gdp.h>
 #include <gks/stroke_text.h>
 #include <gks/plotter_pen.h>
@@ -332,6 +334,9 @@ public:
     void open(std::string &output) override
     {
         output.append("IN;PU;PA;");
+        activeVelocity = {};
+        activeVelocity.select(0);
+        appendVelocity(output);
         linePattern.select(0);
         labelSlant.select(0);
         labelSet.select(0);
@@ -600,6 +605,25 @@ public:
         return gks::ColorRead::Complete;
     }
 
+    GError setVelocity(const Gpenvelocity &request, std::string &output)
+    {
+        if (model == HpglModel::Classic)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if (request.centimetersPerSecond < 0 || request.centimetersPerSecond > 38)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        if (!canWrite())
+        {
+            return GERROR_IO_ERROR_WHILE_WRITING_WS;
+        }
+        wantedVelocity = request.centimetersPerSecond;
+        appendVelocity(output);
+        return GERROR_NONE;
+    }
+
     bool supportsPenExchange() const override { return penExchangeEnabled; }
 
     GError exchangePen(gks::TerminalByteSink &sink, const Gcobundl &ink,
@@ -715,6 +739,7 @@ public:
     void outputCompleted(bool written) override
     {
         selectedPen.outputCompleted(written);
+        activeVelocity.outputCompleted(written);
         linePattern.outputCompleted(written);
         labelDirection.outputCompleted(written);
         labelSize.outputCompleted(written);
@@ -748,6 +773,22 @@ public:
     void resynchronize([[maybe_unused]] std::string &output) override {}
 
 private:
+    void appendVelocity(std::string &output)
+    {
+        if (activeVelocity.select(wantedVelocity))
+        {
+            output.append("VS");
+            if (wantedVelocity)
+            {
+                output.append(std::to_string(wantedVelocity));
+            }
+            output.push_back(';');
+        }
+    }
+
+    Gint wantedVelocity = 0;
+    gks::TerminalAttribute<Gint> activeVelocity;
+
     void emitPolyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output)
     {
@@ -1143,6 +1184,17 @@ std::unique_ptr<gks::Workstation> gks::openHpglWithSink(
 Gcobundl gks::realizeIbm7371Ink(const Gcobundl &color)
 {
     return ibm7371Inks[nearestPlotterInk(color, ibm7371Inks)];
+}
+
+GError gks::setPlotterVelocity(Workstation &display, const Gpenvelocity &request)
+{
+    HpglProtocol *target = dynamic_cast<HpglProtocol *>(characterTerminalProtocol(display));
+    if (!target)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+    return writeCharacterTerminalControl(display,
+        [&](std::string &output) { return target->setVelocity(request, output); });
 }
 
 std::unique_ptr<gks::Workstation> gks::openIbm7371(const Gconn *connection)
