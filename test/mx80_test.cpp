@@ -625,6 +625,53 @@ TEST_F(TestMx80Write, neverRetriesAfterAnAmbiguousPartialPage)
     EXPECT_EQ(5u, state.accepted.size());
 }
 
+class TestMx80NativeLabel : public testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        workstation = gks::openMx80WithSink(std::make_unique<Mx80ShortSink>(state),
+            gks::Mx80Density::Normal, true);
+        ASSERT_TRUE(workstation);
+    }
+
+    gks::Text label{{24, 1304}, {15, 0}, {0, 15}, "ABC", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+    const Gtran coordinates{{0, 960, 0, 1320}, {0, 960, 0, 1320}};
+    Mx80WriteState state;
+    std::unique_ptr<gks::Workstation> workstation;
+};
+
+TEST_F(TestMx80NativeLabel, writesAPicaLabelAndKeepsOtherBandsAsGraphics)
+{
+    workstation->drawText(label, coordinates);
+    workstation->polyline({{30, 1200}, {50, 1210}}, coordinates, GLN_SOLID, 1, 1, nullptr);
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_NE(std::string::npos, state.accepted.find("  ABC\r\n\n"));
+    EXPECT_NE(std::string::npos, state.accepted.find("\x1bK"));
+}
+
+TEST_F(TestMx80NativeLabel, usesRasterTextWhenLaterInkSharesItsBand)
+{
+    workstation->drawText(label, coordinates);
+    workstation->polyline({{120, 1305}, {140, 1305}}, coordinates, GLN_SOLID, 1, 1, nullptr);
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_EQ(std::string::npos, state.accepted.find("  ABC"));
+}
+
+TEST_F(TestMx80NativeLabel, reportsTheTenCharacterPerInchAdvance)
+{
+    Gextent extent{};
+
+    ASSERT_TRUE(workstation->textExtent(label, coordinates, extent));
+
+    EXPECT_FLOAT_EQ(60, extent.concat.x);
+}
+
 TEST_F(TestMx80, rejectsAnUnsupportedDensity)
 {
     const Gint status = open("density=quad:");

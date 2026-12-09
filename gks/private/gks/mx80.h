@@ -26,6 +26,7 @@ struct Mx80Connection
 {
     Mx80Density density = Mx80Density::Normal;
     std::string_view transport;
+    bool nativeText = false;
 };
 
 std::optional<Mx80Connection> parseMx80Connection(std::string_view connection);
@@ -34,5 +35,6 @@ std::optional<std::string> encodeMx80Band(Mx80Density density, Gint columns,
 std::optional<std::string> encodeMx80Page(Mx80Density density, Gipoint size,
     std::string_view ink, bool selectSpacing = true);
 std::unique_ptr<Workstation> openMx80(const Gconn *connection);
-std::unique_ptr<Workstation> openMx80WithSink(std::unique_ptr<TerminalByteSink> sink, Mx80Density density);
+std::unique_ptr<Workstation> openMx80WithSink(std::unique_ptr<TerminalByteSink> sink, Mx80Density density,
+    bool nativeText = false);
 }
