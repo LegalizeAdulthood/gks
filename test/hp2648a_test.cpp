@@ -32,6 +32,77 @@ protected:
     }
 };
 
+class TestHp2648aLinePattern : public TestHp2648a
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2648a::SetUp());
+        ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+        ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    }
+
+    Gint definePattern(Gint mask, Gint repeat)
+    {
+        const Ghp2648alinepattern pattern{GLN_DASHED, mask, repeat};
+        Gescin input{};
+        input.workstation = {wsId, &pattern, sizeof(pattern)};
+        return gescape(GESC_HP2648A_SET_LINE_PATTERN, &input, 0, nullptr, nullptr);
+    }
+
+    void drawLine()
+    {
+        Gpoint points[]{{0, 0.10f}, {0.75f, 0.10f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
+};
+
+TEST_F(TestHp2648aLinePattern, programsTheDocumentedMaskAndScale)
+{
+    ASSERT_EQ(GERROR_NONE, definePattern(170, 2));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.substr(before).find("\x1b*m170 2C"));
+}
+
+TEST_F(TestHp2648aLinePattern, reusesTheMaskWhileItRemainsActive)
+{
+    ASSERT_EQ(GERROR_NONE, definePattern(170, 2));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ(std::string::npos, readOutput().bytes.substr(before).find("\x1b*m170 2C"));
+}
+
+TEST_F(TestHp2648aLinePattern, rejectsARepeatBeyondTheFirmwareLimit)
+{
+    const Gint status = definePattern(170, 17);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+}
+
+TEST_F(TestHp2648aLinePattern, replaysTheLineWithItsUpdatedDefinition)
+{
+    ASSERT_EQ(GERROR_NONE, definePattern(170, 2));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, definePattern(192, 3));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.substr(before).find("\x1b*m192 3C"));
+}
+
 class TestHp2648aNativeInput : public testing::Test
 {
 protected:

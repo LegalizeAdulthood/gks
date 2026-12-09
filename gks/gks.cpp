@@ -2773,9 +2773,20 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
             return reportError(lookup, GFN_ESCAPE, g_errFile);
         }
         bool changed = false;
-        const GError error = state->type == GWSTYPE_HP2623A || state->type == GWSTYPE_HP2627A
-            ? gks::setHp262xLinePattern(*state->backend, *pattern, changed)
-            : gks::setHp239xLinePattern(*state->backend, *pattern, changed);
+        GError error = GERROR_NONE;
+        switch (state->type)
+        {
+        case GWSTYPE_HP2648A:
+            error = gks::setHp2648aLinePattern(*state->backend, *pattern, changed);
+            break;
+        case GWSTYPE_HP2623A:
+        case GWSTYPE_HP2627A:
+            error = gks::setHp262xLinePattern(*state->backend, *pattern, changed);
+            break;
+        default:
+            error = gks::setHp239xLinePattern(*state->backend, *pattern, changed);
+            break;
+        }
         if (error != GERROR_NONE)
         {
             return reportError(error, GFN_ESCAPE, g_errFile);

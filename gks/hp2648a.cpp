@@ -168,7 +168,8 @@ GError readHpRasterTransfer(gks::TerminalByteSink &sink, Gint drive, Gint *pixel
     return GERROR_NONE;
 }
 
-class Hp2648aProtocol : public gks::TerminalProtocol, public gks::TerminalHardcopy
+class Hp2648aProtocol : public gks::TerminalProtocol, public gks::TerminalHardcopy,
+    public gks::TerminalNativePolyline
 {
 public:
     void open(std::string &output) override
@@ -226,6 +227,62 @@ public:
         raster.invalidate();
         raster.outputCompleted(true);
         return status;
+    }
+
+    GError setLinePattern(const Ghp2648alinepattern &pattern, bool &changed)
+    {
+        const bool standard = pattern.lineType >= GLN_SOLID && pattern.lineType <= GLN_DASHDOT;
+        if ((!standard && gks::hp::nativeLinePattern(pattern.lineType) == 1)
+            || pattern.mask < 0 || pattern.mask > 255 || pattern.repeat < 1 || pattern.repeat > 16)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        const std::pair<Gint, Gint> definition{pattern.mask, pattern.repeat};
+        const std::map<Gint, std::pair<Gint, Gint>>::const_iterator prior = lineDefinitions.find(pattern.lineType);
+        changed = prior == lineDefinitions.end() || prior->second != definition;
+        lineDefinitions.insert_or_assign(pattern.lineType, definition);
+        return GERROR_NONE;
+    }
+
+    bool usesSoftwareLineWidths() const override { return true; }
+
+    bool tryNativePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, const Glimit *clip, std::string &output) override
+    {
+        return strokePolyline(points, transform, lineType, color, 1.0f, clip, output);
+    }
+
+    bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip, std::string &output) override
+    {
+        const std::map<Gint, std::pair<Gint, Gint>>::const_iterator entry = lineDefinitions.find(lineType);
+        if (entry == lineDefinitions.end())
+        {
+            return false;
+        }
+        replaceRectangleEcho({}, output);
+        raster.invalidate();
+        const std::pair<Gint, Gint> definition = entry->second;
+        gks::hp::renderDefinedLine(points, transform,
+            std::min(width, static_cast<Gfloat>(gks::hp2648aWidth)),
+            clip, {gks::hp2648aWidth, gks::hp2648aHeight}, definition.first, definition.second,
+            [&](const std::vector<Gpoint> &device)
+            {
+                if (programmedMask.select(definition))
+                {
+                    output.append("\x1b*m").append(std::to_string(definition.first)).push_back(' ');
+                    output.append(std::to_string(definition.second)).push_back('C');
+                }
+                selectVectorSettings(color, 2, output);
+                gks::hp::appendVector(device, output);
+            },
+            [&](const std::vector<Gpoint> &device)
+            {
+                selectVectorSettings(color, 1, output);
+                gks::hp::appendVector(device, output);
+            },
+            [&](const gks::CellPixelRect &cell) { appendCell(cell, color, output); });
+        return true;
     }
 
     bool supportsRequests() const override { return true; }
@@ -401,6 +458,7 @@ public:
     {
         drawingColor.outputCompleted(written);
         vectorPattern.outputCompleted(written);
+        programmedMask.outputCompleted(written);
         areaPattern.outputCompleted(written);
         textSize.outputCompleted(written);
         textDirection.outputCompleted(written);
@@ -897,6 +955,8 @@ private:
 
     mutable gks::TerminalAttribute<char> drawingColor;
     mutable gks::TerminalAttribute<Gint> vectorPattern;
+    std::map<Gint, std::pair<Gint, Gint>> lineDefinitions;
+    gks::TerminalAttribute<std::pair<Gint, Gint>> programmedMask;
     gks::TerminalAttribute<std::array<unsigned, 8>> areaPattern;
     mutable gks::TerminalAttribute<Gint> textSize;
     mutable gks::TerminalAttribute<Gint> textDirection;
@@ -942,6 +1002,13 @@ GError gks::restoreHp2648aSnapshot(Workstation &workstation,
         changed = true;
         return protocol->restoreSnapshot(sink, request, queuedInput);
     });
+}
+
+GError gks::setHp2648aLinePattern(Workstation &workstation, const Ghp2648alinepattern &pattern,
+    bool &changed)
+{
+    Hp2648aProtocol *protocol = dynamic_cast<Hp2648aProtocol *>(characterTerminalProtocol(workstation));
+    return protocol ? protocol->setLinePattern(pattern, changed) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 GError gks::setHp2648aZoom(Workstation &workstation, const Ghp2648azoom &view)

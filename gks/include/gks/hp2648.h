@@ -9,6 +9,11 @@
 #define GLN_HP2648A_PRESET_6 GLN_HP239X_PRESET_6
 #define GLN_HP2648A_PRESET_7 GLN_HP239X_PRESET_7
 
+// Associate a GKS line type with an eight-bit native mask. The repeat
+// factor is 1 through 16 on the HP 2648A.
+#define GESC_HP2648A_SET_LINE_PATTERN GESC_HP262X_SET_LINE_PATTERN
+typedef Ghp262xlinepattern Ghp2648alinepattern;
+
 // Use with GP_STRING for fixed 45-degree HP 2648A graphics text slant.
 #define GTXF_HP2648A_SLANTED GTXF_HP262X_SLANTED
 
