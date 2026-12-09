@@ -2,6 +2,8 @@
 #include <error.h>
 
 #include <gks/hardcopy.h>
+#include <gks/hp2393a.h>
+#include <gks/hp2397a.h>
 #include <gks/hp2623a.h>
 #include <gks/hp2627a.h>
 #include <gks/hp2648a.h>
@@ -756,11 +758,19 @@ struct HpPrinterRoute
 
 void PrintTo(const HpPrinterRoute &route, std::ostream *output)
 {
-    *output << (route.type == GWSTYPE_HP2623A ? "HP 2623A" : "HP 2627A")
-        << " printer device " << route.unit;
+    const char *model = "";
+    switch (route.type)
+    {
+    case GWSTYPE_HP2393A: model = "HP 2393A"; break;
+    case GWSTYPE_HP2397A: model = "HP 2397A"; break;
+    case GWSTYPE_HP2623A: model = "HP 2623A"; break;
+    case GWSTYPE_HP2627A: model = "HP 2627A"; break;
+    default: break;
+    }
+    *output << model << " printer device " << route.unit;
 }
 
-class TestHp262xHardcopy : public TestGKSOpen,
+class TestHpPrinterCopy : public TestGKSOpen,
     public testing::WithParamInterface<HpPrinterRoute>
 {
 protected:
@@ -771,9 +781,14 @@ protected:
         gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
             std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
             terminal = sink.get();
-            return route.type == GWSTYPE_HP2623A
-                ? gks::openHp2623aWithSink(std::move(sink), route.format)
-                : gks::openHp2627aWithSink(std::move(sink), route.format);
+            switch (route.type)
+            {
+            case GWSTYPE_HP2393A: return gks::openHp2393aWithSink(std::move(sink), route.format);
+            case GWSTYPE_HP2397A: return gks::openHp2397aWithSink(std::move(sink), route.format);
+            case GWSTYPE_HP2623A: return gks::openHp2623aWithSink(std::move(sink), route.format);
+            case GWSTYPE_HP2627A: return gks::openHp2627aWithSink(std::move(sink), route.format);
+            default: return std::unique_ptr<gks::Workstation>{};
+            }
         });
         const Gint status = gopenws(wsId, nullptr, route.type);
         gks::setWorkstationFactoryForTest({});
@@ -804,6 +819,8 @@ protected:
     static constexpr Gint wsId = 17;
     RequestByteStream *terminal = nullptr;
 };
+
+class TestHp262xHardcopy : public TestHpPrinterCopy {};
 
 TEST_P(TestHp262xHardcopy, selectsThePrinterWithoutChangingDisplayModes)
 {
@@ -839,6 +856,43 @@ INSTANTIATE_TEST_SUITE_P(Printers, TestHp262xHardcopy, testing::Values(
     HpPrinterRoute{GWSTYPE_HP2623A, 6, "\x1b&p7s6dF\x11", {}},
     HpPrinterRoute{GWSTYPE_HP2627A, 0, "\x1b&p7s4dF\x11", {}},
     HpPrinterRoute{GWSTYPE_HP2627A, 4, "\x1b&p7s4dF", {"\r\n", false}}));
+
+class TestHp239xHardcopy : public TestHpPrinterCopy {};
+
+TEST_P(TestHp239xHardcopy, selectsTheConfiguredDeviceAndKeepsGraphicsModes)
+{
+    reply('S');
+
+    ASSERT_EQ(GERROR_NONE, copy());
+
+    EXPECT_EQ((terminal_test::TerminalBytes{GetParam().commands}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_P(TestHp239xHardcopy, reportsSubmissionSinceSuccessCanMeanPrinterOffline)
+{
+    reply('S');
+    Ghardcopyresult result{GHC_COMPLETED};
+
+    ASSERT_EQ(GERROR_NONE, copy(&result));
+
+    EXPECT_EQ(GHC_SUBMITTED, result.completion);
+}
+
+TEST_P(TestHp239xHardcopy, reportsTheTerminalFailure)
+{
+    reply('F');
+
+    const Gint status = copy();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+}
+
+INSTANTIATE_TEST_SUITE_P(Printers, TestHp239xHardcopy, testing::Values(
+    HpPrinterRoute{GWSTYPE_HP2393A, 0, "\x1b&p7s4dF\x11", {}},
+    HpPrinterRoute{GWSTYPE_HP2393A, 5, "\x1b&p7s5dF\x11", {}},
+    HpPrinterRoute{GWSTYPE_HP2397A, 4, "\x1b&p7s4dF\x11", {}},
+    HpPrinterRoute{GWSTYPE_HP2397A, 6, "\x1b&p7s6dF", {"\x1e", false}}));
 
 class TestAedHardcopy : public terminal_test::TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>

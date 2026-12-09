@@ -86,6 +86,8 @@ typedef struct Ghardcopy
     // Raster Tektronix printers use the SELECT HARDCOPY INTERFACE code.
     // HP 2623A and 2627A use 0 or 4 for the configured external printer.
     // HP 2623A also accepts 6 for the optional integral printer.
+    // HP 2393A and 2397A use 0 (default external device) or 4 through 6
+    // for the configured raster-capable printer.
     // Printer offsets and other unit numbers use the device's units.
     Gipoint paperOffset;
     Gint unit;
@@ -93,7 +95,7 @@ typedef struct Ghardcopy
 
 typedef enum Ghardcopycompletion
 {
-    GHC_SUBMITTED, // The route provides no completion acknowledgement.
+    GHC_SUBMITTED, // The route cannot confirm the copy itself.
     GHC_COMPLETED
 } Ghardcopycompletion;
 

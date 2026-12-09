@@ -175,9 +175,8 @@ public:
     GError copyPicture(gks::TerminalByteSink &sink, const Ghardcopy &request,
         Ghardcopyresult &result, std::string &queuedInput) override
     {
-        const std::string command = request.unit == 6 ? "\x1b&p7s6dF" : "\x1b&p7s4dF";
-        const GError status = gks::hp2393a::completeDeviceOperation(
-            sink, command, queuedInput, commandStatusFormat());
+        const GError status = gks::hp2393a::copyGraphicsToPrinter(
+            sink, request.unit, queuedInput, commandStatusFormat());
         if (status == GERROR_NONE)
         {
             result.completion = GHC_COMPLETED;

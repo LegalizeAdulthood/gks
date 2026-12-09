@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/hardcopy.h>
 #include <gks/hp2393a.h>
 #include <gks/hp_cursor.h>
 #include <gks/hp2397a.h>
@@ -548,13 +549,39 @@ Gint areaSelector(Gint patternIndex, const AreaRows &rows)
 
 using gks::hp::GraphicsCharset;
 
-class Hp239xProtocol : public gks::hp::CursorProtocol, public gks::TerminalNativePolyline
+class Hp239xProtocol : public gks::hp::CursorProtocol, public gks::TerminalNativePolyline,
+    public gks::TerminalHardcopy
 {
 public:
     Hp239xProtocol(Gipoint dimensions, gks::hp2393a::StatusFormat statusFormat,
         bool hasPositioningDevice, GraphicsCharset charset, bool useAccessory)
         : CursorProtocol(dimensions, statusFormat), hasPositioningDevice(hasPositioningDevice),
           charset(charset), raster(dimensions.x, dimensions.y), accessorySelected(useAccessory) {}
+
+    GError validateCopy(const gks::TerminalByteSink &sink, const Ghardcopy &request) const override
+    {
+        if (!sink.supportsRead() || request.destination != GHC_PRINTER)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        const bool printer = request.unit == 0 || (request.unit >= 4 && request.unit <= 6);
+        return printer && request.dimensions.x == 0 && request.copies == 1 && request.options == 0
+            && request.paperOffset.x == 0 && request.paperOffset.y == 0
+            ? GERROR_NONE : GERROR_INVALID_ESCAPE_DATA;
+    }
+
+    GError copyPicture(gks::TerminalByteSink &sink, const Ghardcopy &request,
+        Ghardcopyresult &result, std::string &queuedInput) override
+    {
+        const GError status = gks::hp2393a::copyGraphicsToPrinter(
+            sink, request.unit, queuedInput, commandStatusFormat());
+        if (status == GERROR_NONE)
+        {
+            // The terminal sends S even if the configured printer is offline.
+            result.completion = GHC_SUBMITTED;
+        }
+        return status;
+    }
 
     void open(std::string &output) override
     {
@@ -1612,6 +1639,13 @@ std::optional<std::string> gks::hp2393a::takeStatus(std::string &bytes, StatusFo
 void gks::hp2393a::releaseStatusEcho(std::string &output)
 {
     output.push_back('\r');
+}
+
+GError gks::hp2393a::copyGraphicsToPrinter(TerminalByteSink &sink, Gint unit,
+    std::string &queuedInput, StatusFormat format)
+{
+    return completeDeviceOperation(sink, "\x1b&p7s" + std::to_string(unit ? unit : 4) + "dF",
+        queuedInput, format);
 }
 
 GError gks::hp2393a::completeDeviceOperation(TerminalByteSink &sink, std::string commands,
