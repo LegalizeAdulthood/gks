@@ -1,4 +1,5 @@
 #include <gks/hpgl.h>
+#include <gks/gdp.h>
 #include <gks/stroke_text.h>
 #include <gks/plotter_pen.h>
 #include <gks/plotter_sheet.h>
@@ -289,6 +290,7 @@ struct HpglOptions
     std::chrono::milliseconds locatorTimeout{30000};
     bool penExchange = false;
     std::array<Gcobundl, gks::hpglColors.size()> inks = gks::hpglColors;
+    bool curves7475 = false;
 };
 
 std::optional<Gpoint> parseHpglLocatorPoint(std::string_view reply, Gipoint size)
@@ -323,7 +325,7 @@ public:
         const HpglOptions &options = {})
         : size(size), automaticFeed(automaticFeed), model(model), locatorEnabled(options.locator),
           locatorTimeout(options.locatorTimeout), penExchangeEnabled(options.penExchange),
-          installedInks(options.inks), requestedInks(options.inks)
+          installedInks(options.inks), requestedInks(options.inks), curves7475(options.curves7475)
     {
     }
 
@@ -357,6 +359,46 @@ public:
             requestedInks[index] = color;
             inkSlots[index] = gks::nearestPlotterInk(color, installedInks, colorCount());
         }
+    }
+
+    bool nativeGdpStroke(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::GdpStroke &stroke, const Glimit *clip, std::string &output) override
+    {
+        if (!curves7475 || curve.identifier != GGDP_ARC || stroke.type != GLN_SOLID
+            || stroke.width != 1)
+        {
+            return false;
+        }
+        const std::optional<HpglCircle> circle = qualifyCircle(curve, transform, clip);
+        if (!circle)
+        {
+            return false;
+        }
+
+        const Gpoint start = roundedPoint(gks::mapWorkstationPoint(curve.start, transform, circle->scale));
+        const Gpoint end = gks::mapWorkstationPoint(curve.end, transform, circle->scale);
+        const Gint sweep = static_cast<Gint>(std::lround(circle->angles.sweep * degreesPerRadian));
+        const double angle = sweep / degreesPerRadian;
+        const double dx = start.x - circle->center.x;
+        const double dy = start.y - circle->center.y;
+        const double x = circle->center.x + dx * std::cos(angle) - dy * std::sin(angle);
+        const double y = circle->center.y + dx * std::sin(angle) + dy * std::cos(angle);
+        const std::optional<Gint> chord = chordAngle(std::hypot(dx, dy));
+        if (!sweep || !chord || std::hypot(x - end.x, y - end.y) > 1
+            || !fitsCircle(circle->bounds, circle->center, std::hypot(dx, dy)))
+        {
+            return false;
+        }
+        if (preparePen(stroke.color, output))
+        {
+            selectPattern(GLN_SOLID, output);
+            movePen(start, output);
+            output.append("PD;AA");
+            appendPoint(circle->center, output);
+            output.append("," + std::to_string(sweep) + "," + std::to_string(*chord) + ";PU;");
+            penPosition = {};
+        }
+        return true;
     }
 
     bool drawMarker(const Gpoint &point, Gint marker, Gint color, std::string &output) override
@@ -822,6 +864,65 @@ private:
         }
     }
 
+    static constexpr double degreesPerRadian = 57.2957795130823208768;
+
+    struct HpglCircle
+    {
+        gks::AxisAlignedGdp angles;
+        Gpoint center;
+        Gfloat scale;
+        Glimit bounds;
+    };
+
+    static Gpoint roundedPoint(Gpoint point)
+    {
+        return {std::round(point.x), std::round(point.y)};
+    }
+
+    static bool fitsCircle(const Glimit &bounds, Gpoint center, double radius)
+    {
+        return radius >= 1 && center.x - radius >= bounds.xmin && center.x + radius <= bounds.xmax
+            && center.y - radius >= bounds.ymin && center.y + radius <= bounds.ymax;
+    }
+
+    static std::optional<Gint> chordAngle(double radius)
+    {
+        if (!(radius >= 1))
+        {
+            return std::nullopt;
+        }
+        const double maximum = 2 * std::acos(1 - 0.25 / radius) * degreesPerRadian;
+        const Gint degrees = static_cast<Gint>(std::floor(std::min(5.0, maximum)));
+        return degrees >= 1 ? std::optional<Gint>{degrees} : std::nullopt;
+    }
+
+    std::optional<HpglCircle> qualifyCircle(const gks::GdpPath &curve,
+        const Gtran &transform, const Glimit *clip) const
+    {
+        const std::optional<gks::AxisAlignedGdp> shape = gks::axisAlignedGdp(curve);
+        if (!shape || std::abs(shape->radiusX - shape->radiusY)
+            > 8 * std::numeric_limits<Gfloat>::epsilon() * shape->radiusX
+            || !gks::gdpBoundsWithin(curve, transform.w)
+            || (clip && !gks::gdpBoundsWithin(curve, *clip)))
+        {
+            return std::nullopt;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        Glimit area = transform.w;
+        if (clip)
+        {
+            area = {std::max(area.xmin, clip->xmin), std::min(area.xmax, clip->xmax),
+                std::max(area.ymin, clip->ymin), std::min(area.ymax, clip->ymax)};
+        }
+        const Gpoint lo = gks::mapWorkstationPoint({area.xmin, area.ymin}, transform, scale);
+        const Gpoint hi = gks::mapWorkstationPoint({area.xmax, area.ymax}, transform, scale);
+        const Glimit bounds{std::max(0.0f, lo.x), std::min(size.x - 1.0f, hi.x),
+            std::max(0.0f, lo.y), std::min(size.y - 1.0f, hi.y)};
+        const Gpoint center = roundedPoint(gks::mapWorkstationPoint(curve.center, transform, scale));
+        return fitsCircle(bounds, center, shape->radiusX * scale)
+            ? std::optional<HpglCircle>{{*shape, center, scale, bounds}} : std::nullopt;
+    }
+
     const Gipoint size;
     const bool automaticFeed;
     const HpglModel model;
@@ -830,6 +931,7 @@ private:
     const bool penExchangeEnabled;
     std::array<Gcobundl, gks::hpglColors.size()> installedInks;
     std::array<Gcobundl, gks::hpglColors.size()> requestedInks;
+    const bool curves7475;
     LocatorPhase locatorPhase = LocatorPhase::Idle;
     HpglClock::time_point locatorDeadline;
     bool locatorReplyOutstanding = false;
@@ -908,13 +1010,16 @@ static std::unique_ptr<gks::Workstation> openClassicHpgl(const Gconn *connection
     {
         return nullptr;
     }
+    std::string_view selection(connection);
+    const bool curves7475 = consumePrefix(selection, "curves=7475a:");
+    connection = selection.data();
     constexpr std::string_view feed = "feed=af:";
     const bool automaticFeed = std::string_view(connection).substr(0, feed.size()) == feed;
     if (automaticFeed)
     {
         connection += feed.size();
     }
-    std::string_view selection(connection);
+    selection = connection;
     const std::optional<gks::HpglPaper> paper = consumePaper(selection);
     if (!paper)
     {
@@ -933,7 +1038,7 @@ static std::unique_ptr<gks::Workstation> openClassicHpgl(const Gconn *connection
         }
     }
     return gks::openHpglWithSink(gks::openTerminalByteStream(connection), *paper,
-        automaticFeed, checkBuffer, locator);
+        automaticFeed, checkBuffer, locator, curves7475);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHpgl(const Gconn *connection)
@@ -948,7 +1053,7 @@ std::unique_ptr<gks::Workstation> gks::openHpglLocator(const Gconn *connection)
 
 std::unique_ptr<gks::Workstation> gks::openHpglWithSink(
     std::unique_ptr<TerminalByteSink> sink, HpglPaper paper, bool automaticFeed, bool checkBuffer,
-    bool locator)
+    bool locator, bool curves7475)
 {
     if ((checkBuffer || locator) && (!sink || !sink->supportsRead()))
     {
@@ -959,9 +1064,11 @@ std::unique_ptr<gks::Workstation> gks::openHpglWithSink(
         sink = std::make_unique<BufferedHpglSink>(std::move(sink));
     }
     const Gipoint size = hpglRaster(paper);
+    HpglOptions options;
+    options.locator = locator;
+    options.curves7475 = curves7475;
     return openCharacterTerminal(std::move(sink),
-        std::make_unique<HpglProtocol>(size, automaticFeed, HpglModel::Classic,
-            HpglOptions{locator}), size);
+        std::make_unique<HpglProtocol>(size, automaticFeed, HpglModel::Classic, options), size);
 }
 
 Gcobundl gks::realizeIbm7371Ink(const Gcobundl &color)

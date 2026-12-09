@@ -3,6 +3,7 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 #include <hp_test_stream.h>
+#include <terminal_capture.h>
 
 #include <gtest/gtest.h>
 
@@ -47,6 +48,63 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+class TestHpglNativeGdp : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestHpglNativeGdp() : TestTerminalCapture(GWSTYPE_HPGL, false, "curves=7475a:") {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    std::string output() const { return readOutput().bytes; }
+};
+
+class TestHpglNativeArc : public TestHpglNativeGdp, public testing::WithParamInterface<bool> {};
+
+TEST_P(TestHpglNativeArc, encodesTheSignedSweepAndChordAngle)
+{
+    Gpoint start{0.75f, 0.5f};
+    Gpoint middle{0.5f, GetParam() ? 0.75f : 0.25f};
+    Gpoint end{0.25f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, garc(&start, &middle, &end));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = output();
+    const std::string arc = GetParam() ? "PA75,50;PD;AA50,50,180,5;PU;"
+                                      : "PA75,50;PD;AA50,50,-180,5;PU;";
+    EXPECT_NE(std::string::npos, bytes.find(arc)) << testing::PrintToString(bytes);
+}
+
+INSTANTIATE_TEST_SUITE_P(Sweep, TestHpglNativeArc, testing::Bool(),
+    [](const testing::TestParamInfo<bool> &info) -> std::string
+    {
+        return info.param ? "Counterclockwise" : "Clockwise";
+    });
+
+TEST_F(TestHpglNativeGdp, keepsClippedArcsOnTheSharedPath)
+{
+    Glimit region{0.30f, 0.70f, 0.30f, 0.70f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &region));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &region));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    Gpoint start{0.75f, 0.5f};
+    Gpoint middle{0.5f, 0.75f};
+    Gpoint end{0.25f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, garc(&start, &middle, &end));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = output();
+    EXPECT_EQ(std::string::npos, bytes.find("AA")) << testing::PrintToString(bytes);
+}
 
 class TestHpglPanelLocator : public TestGKSOpen
 {

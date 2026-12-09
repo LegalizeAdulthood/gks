@@ -675,6 +675,10 @@ pages 2 through 7.
 
 ## Classic HP-GL plotter workstation
 
+Prefix a connection with `curves=7475a:` to use native HP 7475A arc
+commands for eligible solid lines. Put the prefix before media and
+transport options. Other profiles use the shared curve renderer.
+
 Open `GWSTYPE_HPGL` with a filename to capture raw HP-GL, or
 `duplex:<device>` for an already configured serial port. Set the port
 and plotter to matching baud rate, framing, and flow control. Use the
