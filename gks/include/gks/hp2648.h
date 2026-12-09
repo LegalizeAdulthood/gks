@@ -24,4 +24,19 @@ typedef struct Ghp2648azoom
     Gipoint center;
 } Ghp2648azoom;
 
+// Use the cartridge at its current file position. READ requires an
+// eight-bit point-to-point host connection and returns a 720 by 360
+// array of Gint indices, top row first. Use a null output and zero
+// capacity to inquire the byte count without reading the cartridge.
+// RESTORE uses JAM mode. Clear first to replace blank rows as well.
+// To capture the current raster to cartridge, use GESC_DISPLAY_HARDCOPY.
+#define GESC_HP2648A_READ_SNAPSHOT (-26)
+#define GESC_HP2648A_RESTORE_SNAPSHOT (-27)
+
+typedef struct Ghp2648asnapshot
+{
+    Gint drive;               // 1 for left, 2 for right
+    Gint clearBeforeRestore;  // 0 for READ or overlay, 1 for replacement
+} Ghp2648asnapshot;
+
 #endif

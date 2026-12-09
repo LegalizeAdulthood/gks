@@ -347,6 +347,21 @@ public:
             ? GERROR_NONE : GERROR_IO_ERROR_WHILE_WRITING_WS;
     }
 
+    GError exchangeControl(
+        const std::function<GError(gks::TerminalByteSink &sink, std::string &queuedInput)> &exchange)
+    {
+        if (inputActive || !sink->supportsRead())
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        const GError status = exchange(*sink, deferredInput);
+        if (status == GERROR_IO_ERROR_WHILE_WRITING_WS)
+        {
+            needsRecovery = true;
+        }
+        return status;
+    }
+
     bool open(gks::TerminalOpenMode mode)
     {
         if (mode == gks::TerminalOpenMode::PreservePicture)
@@ -1235,6 +1250,13 @@ GError gks::writeCharacterTerminalControl(Workstation &workstation,
 {
     CharacterTerminal *terminal = dynamic_cast<CharacterTerminal *>(&workstation);
     return terminal ? terminal->writeControl(control) : GERROR_ESCAPE_NOT_SUPPORTED;
+}
+
+GError gks::exchangeCharacterTerminalControl(Workstation &workstation,
+    const std::function<GError(TerminalByteSink &sink, std::string &queuedInput)> &exchange)
+{
+    CharacterTerminal *terminal = dynamic_cast<CharacterTerminal *>(&workstation);
+    return terminal ? terminal->exchangeControl(exchange) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 GError gks::setCharacterTerminalDisplayView(Workstation &workstation, const Gdisplayview &view)

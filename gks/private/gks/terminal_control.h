@@ -11,6 +11,7 @@ struct Gdisplayview;
 
 namespace gks
 {
+class TerminalByteSink;
 class TerminalProtocol;
 class Workstation;
 
@@ -19,6 +20,8 @@ void selectTerminalResidentPickId(Workstation &workstation, Gint id);
 Gint terminalResidentPickIdLimit(Workstation &workstation);
 GError writeCharacterTerminalControl(Workstation &workstation,
     const std::function<GError(std::string &output)> &control);
+GError exchangeCharacterTerminalControl(Workstation &workstation,
+    const std::function<GError(TerminalByteSink &sink, std::string &queuedInput)> &exchange);
 GError setCharacterTerminalDisplayView(Workstation &workstation, const Gdisplayview &view);
 
 class TerminalDisplayView

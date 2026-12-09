@@ -119,6 +119,102 @@ GError completeHpDeviceOperation(gks::TerminalByteSink &sink, std::string comman
     return GERROR_IO_ERROR_WHILE_READING_WS;
 }
 
+std::string selectCartridge(Gint drive)
+{
+    return "\x1b&p" + std::to_string(drive) + "S";
+}
+
+class HpRasterTransfer
+{
+public:
+    explicit HpRasterTransfer(gks::TerminalByteSink &sink) : sink(sink) {}
+
+    bool read(char *bytes, std::size_t count)
+    {
+        while (count > 0)
+        {
+            const std::chrono::milliseconds remaining =
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+            if (remaining.count() <= 0)
+            {
+                return false;
+            }
+            const gks::TerminalReadResult received =
+                sink.readSomeFor(bytes, count, static_cast<int>(remaining.count()));
+            if (received.status != gks::TerminalReadStatus::Data
+                || received.count == 0 || received.count > count)
+            {
+                return false;
+            }
+            bytes += received.count;
+            count -= received.count;
+        }
+        return true;
+    }
+
+    bool match(std::string_view expected)
+    {
+        std::array<char, 16> data{};
+        return expected.size() <= data.size() && read(data.data(), expected.size())
+            && std::string_view(data.data(), expected.size()) == expected;
+    }
+
+    bool readRow(Gint *row)
+    {
+        std::array<char, 2> count{};
+        if (!match("\x1b*b") || !read(count.data(), count.size()))
+        {
+            return false;
+        }
+        if (count == std::array<char, 2>{'0', 'W'})
+        {
+            return true;
+        }
+        std::array<char, gks::hp2648aWidth / 8> data{};
+        if (count != std::array<char, 2>{'9', '0'} || !match("W") || !read(data.data(), data.size()))
+        {
+            return false;
+        }
+        for (std::size_t x = 0; x < gks::hp2648aWidth; ++x)
+        {
+            row[x] = (static_cast<unsigned char>(data[x / 8]) >> (7 - x % 8)) & 1;
+        }
+        return true;
+    }
+
+private:
+    using Clock = std::chrono::steady_clock;
+    gks::TerminalByteSink &sink;
+    const Clock::time_point deadline = Clock::now() + std::chrono::seconds(95);
+};
+
+GError readHpRasterTransfer(gks::TerminalByteSink &sink, Gint drive, Gint *pixels)
+{
+    if (!gks::writeTerminalBytes(sink, selectCartridge(drive) + "\x1b" "e"))
+    {
+        return GERROR_IO_ERROR_WHILE_WRITING_WS;
+    }
+    HpRasterTransfer transfer(sink);
+    if (!transfer.match("\x1b*r720s360tA"))
+    {
+        return GERROR_IO_ERROR_WHILE_READING_WS;
+    }
+    std::vector<Gint> raster(gks::hp2648aWidth * gks::hp2648aHeight);
+    for (Gint y = 0; y < gks::hp2648aHeight; ++y)
+    {
+        if (!transfer.readRow(raster.data() + y * gks::hp2648aWidth))
+        {
+            return GERROR_IO_ERROR_WHILE_READING_WS;
+        }
+    }
+    if (!transfer.match(std::string_view("\x1b*rB\0\0", 6)))
+    {
+        return GERROR_IO_ERROR_WHILE_READING_WS;
+    }
+    std::copy(raster.begin(), raster.end(), pixels);
+    return GERROR_NONE;
+}
+
 class Hp2648aProtocol : public gks::TerminalProtocol, public gks::TerminalHardcopy
 {
 public:
@@ -160,6 +256,22 @@ public:
         {
             result.completion = request.destination == GHC_PRINTER ? GHC_COMPLETED : GHC_SUBMITTED;
         }
+        return status;
+    }
+
+    GError restoreSnapshot(gks::TerminalByteSink &sink, const Ghp2648asnapshot &request,
+        std::string &queuedInput)
+    {
+        std::string output = request.clearBeforeRestore ? "\x1b*rC" : "";
+        std::string mode;
+        selectMode('4', mode);
+        gks::hp::appendModeCommand(mode, output);
+        output += selectCartridge(request.drive);
+        output += "\x1b&p5u5C";
+        const GError status = completeHpDeviceOperation(sink, output, queuedInput);
+        drawingColor.outputCompleted(status == GERROR_NONE);
+        raster.invalidate();
+        raster.outputCompleted(true);
         return status;
     }
 
@@ -852,6 +964,31 @@ private:
     bool stroke = false;
     bool trigger = false;
 };
+}
+
+GError gks::readHp2648aSnapshot(Workstation &workstation, Gint drive, Gint *pixels)
+{
+    return exchangeCharacterTerminalControl(workstation,
+        [drive, pixels](TerminalByteSink &sink, std::string &)
+    {
+        return readHpRasterTransfer(sink, drive, pixels);
+    });
+}
+
+GError gks::restoreHp2648aSnapshot(Workstation &workstation,
+    const Ghp2648asnapshot &request, bool &changed)
+{
+    Hp2648aProtocol *protocol = dynamic_cast<Hp2648aProtocol *>(characterTerminalProtocol(workstation));
+    if (!protocol)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+    return exchangeCharacterTerminalControl(workstation,
+        [&](TerminalByteSink &sink, std::string &queuedInput)
+    {
+        changed = true;
+        return protocol->restoreSnapshot(sink, request, queuedInput);
+    });
 }
 
 GError gks::setHp2648aZoom(Workstation &workstation, const Ghp2648azoom &view)

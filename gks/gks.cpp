@@ -2571,6 +2571,49 @@ static Gint copyDevicePicture(const Gescin *input, Gint capacity, Gescout *outpu
     return GERROR_NONE;
 }
 
+static Gint transferHp2648aSnapshot(Gint function, const Gescin *input, Gint capacity,
+    Gescout *output, Gint *outputSize)
+{
+    const Ghp2648asnapshot *request = escapePayload<Ghp2648asnapshot>(input);
+    const bool reading = function == GESC_HP2648A_READ_SNAPSHOT;
+    const Gint size = reading ? gks::hp2648aWidth * gks::hp2648aHeight * sizeof(Gint) : 0;
+    const bool sizeOnly = reading && !output && capacity == 0 && outputSize;
+    const bool validOutput = reading
+        ? sizeOnly || (output && output->extension && capacity >= size) : !output && capacity == 0;
+    if (!request || !validOutput || (request->drive != 1 && request->drive != 2)
+        || (request->clearBeforeRestore != 0 && (reading || request->clearBeforeRestore != 1)))
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    GWSState *state = nullptr;
+    if (const GError status = findEscapeWorkstation(input->workstation.wsId, state, GWSTYPE_HP2648A))
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+    if (outputSize)
+    {
+        *outputSize = size;
+    }
+    if (sizeOnly)
+    {
+        return GERROR_NONE;
+    }
+    if (const Gint status = updateWorkstation(*state, false, GFN_ESCAPE, false))
+    {
+        return status;
+    }
+    bool changed = false;
+    const GError status = reading
+        ? gks::readHp2648aSnapshot(*state->backend, request->drive, static_cast<Gint *>(output->extension))
+        : gks::restoreHp2648aSnapshot(*state->backend, *request, changed);
+    if (changed)
+    {
+        state->redrawNeeded = true;
+        state->residentPictureCurrent = false;
+    }
+    return status == GERROR_NONE ? GERROR_NONE : reportError(status, GFN_ESCAPE, g_errFile);
+}
+
 Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint *escOutSize)
 {
     if (g_inErrorHandler)
@@ -2633,6 +2676,10 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
         return drawOnWindow(inData, escOutSize, GWSTYPE_WIN32, gks::drawWin32Native);
     }
 #endif
+    if (function == GESC_HP2648A_READ_SNAPSHOT || function == GESC_HP2648A_RESTORE_SNAPSHOT)
+    {
+        return transferHp2648aSnapshot(function, inData, bufSize, outData, escOutSize);
+    }
     if (function == GESC_DISPLAY_HARDCOPY)
     {
         return copyDevicePicture(inData, bufSize, outData, escOutSize);

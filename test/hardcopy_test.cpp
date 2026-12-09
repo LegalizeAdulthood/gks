@@ -547,8 +547,7 @@ void PrintTo(const Hp2648CopyRoute &route, std::ostream *output)
     }
 }
 
-class TestHp2648HardwareCopy : public TestGKSOpen,
-    public testing::WithParamInterface<Hp2648CopyRoute>
+class TestHp2648Transfer : public TestGKSOpen
 {
 protected:
     void SetUp() override
@@ -574,16 +573,141 @@ protected:
         TestGKSOpen::TearDown();
     }
 
+    static constexpr Gint wsId = 17;
+    RequestByteStream *terminal = nullptr;
+};
+
+class TestHp2648HardwareCopy : public TestHp2648Transfer,
+    public testing::WithParamInterface<Hp2648CopyRoute>
+{
+protected:
     Gint copy(Ghardcopyresult *result = nullptr)
     {
         const Hp2648CopyRoute &route = GetParam();
         const Ghardcopy request{{}, {}, route.target, 1, 0, {}, route.unit};
         return requestHardcopy(wsId, request, result);
     }
-
-    static constexpr Gint wsId = 17;
-    RequestByteStream *terminal = nullptr;
 };
+
+class TestHp2648Snapshot : public TestHp2648Transfer
+{
+protected:
+    Gint snapshot(Gint escape, const Ghp2648asnapshot &request, Gint *size = nullptr)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(escape, &input, 0, nullptr, size);
+    }
+
+    Gint read(std::vector<Gint> &pixels)
+    {
+        const Ghp2648asnapshot request{2, 0};
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        Gescout output{};
+        output.extension = pixels.data();
+        return gescape(GESC_HP2648A_READ_SNAPSHOT, &input,
+            static_cast<Gint>(pixels.size() * sizeof(Gint)), &output, nullptr);
+    }
+
+    void loadImage()
+    {
+        std::string rows = "\x1b*r720s360tA\x1b*b90W";
+        rows += '\x80';
+        rows.append(89, '\0');
+        for (Gint row = 1; row < gks::hp2648aHeight - 1; ++row)
+        {
+            rows += "\x1b*b0W";
+        }
+        rows += "\x1b*b90W";
+        rows.append(89, '\0');
+        rows += '\x01';
+        rows += "\x1b*rB";
+        rows.append(2, '\0');
+        terminal->reads = {rows.substr(0, 8), rows.substr(8)};
+    }
+
+    static constexpr Gint pixelCount = gks::hp2648aWidth * gks::hp2648aHeight;
+};
+
+TEST_F(TestHp2648Snapshot, reportsCapacityWithoutAccessingTape)
+{
+    Gint size = 0;
+
+    ASSERT_EQ(GERROR_NONE, snapshot(GESC_HP2648A_READ_SNAPSHOT, {2, 0}, &size));
+
+    EXPECT_EQ(pixelCount * sizeof(Gint), size);
+    EXPECT_TRUE(terminal->output.empty());
+}
+
+TEST_F(TestHp2648Snapshot, readsTopFirstWithBlankRowsAndHighBitAtLeft)
+{
+    loadImage();
+    std::vector<Gint> actual(pixelCount, -1);
+    std::vector<Gint> expected(pixelCount);
+    expected.front() = 1;
+    expected.back() = 1;
+
+    ASSERT_EQ(GERROR_NONE, read(actual));
+
+    EXPECT_TRUE(actual == expected);
+}
+
+TEST_F(TestHp2648Snapshot, selectsTheTapeAndStartsBinaryRead)
+{
+    loadImage();
+    std::vector<Gint> pixels(pixelCount);
+
+    ASSERT_EQ(GERROR_NONE, read(pixels));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b&p2S\x1b" "e"}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_F(TestHp2648Snapshot, leavesTheOutputUntouchedWhenTheFileIsTruncated)
+{
+    terminal->reads = {"\x1b*r720s360tA\x1b*b0W"};
+    std::vector<Gint> pixels(pixelCount, -1);
+
+    const Gint status = read(pixels);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
+    EXPECT_TRUE(std::all_of(pixels.begin(), pixels.end(), [](Gint pixel) { return pixel == -1; }));
+}
+
+TEST_F(TestHp2648Snapshot, clearsBeforeRestoringBlankRowsInJamMode)
+{
+    terminal->reads = {"S\r"};
+
+    ASSERT_EQ(GERROR_NONE, snapshot(GESC_HP2648A_RESTORE_SNAPSHOT, {1, 1}));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b*rC\x1b*m4A\x1b&p1S\x1b&p5u5C\x11"}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_F(TestHp2648Snapshot, overlaysWithoutClearingTheScreen)
+{
+    terminal->reads = {"S\r"};
+
+    ASSERT_EQ(GERROR_NONE, snapshot(GESC_HP2648A_RESTORE_SNAPSHOT, {2, 0}));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b*m4A\x1b&p2S\x1b&p5u5C\x11"}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_F(TestHp2648Snapshot, invalidatesTheRasterShadowAfterRestore)
+{
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    terminal->reads = {"S\r"};
+    const Gpoint point{0.0f, 0.0f};
+    Gint pixel = -1;
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &point, &pixel));
+    ASSERT_EQ(GERROR_NONE, snapshot(GESC_HP2648A_RESTORE_SNAPSHOT, {1, 0}));
+
+    const Gint status = ginqpixel(wsId, &point, &pixel);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
+}
 
 TEST_P(TestHp2648HardwareCopy, selectsOnlyTheRequestedAccessory)
 {
