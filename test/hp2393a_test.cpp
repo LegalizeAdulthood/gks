@@ -2002,6 +2002,50 @@ TEST_P(TestHp239xAccessoryCursor, ignoresTheReleaseOfAnExistingTouchField)
 INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xAccessoryCursor,
     testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
 
+class TestHp239xContourFill : public TestHp239xAccessoryCursor
+{
+protected:
+    void SetUp() override { ASSERT_NO_FATAL_FAILURE(open(false)); }
+
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    gks::FillArea area{{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}, {0.25f, 0.75f},
+        {0.25f, 0.25f}, {0.4f, 0.4f}, {0.6f, 0.4f}, {0.6f, 0.6f}, {0.4f, 0.6f},
+        {0.4f, 0.4f}, {0.25f, 0.25f}}, {}, GSOLID, 1, 1};
+};
+
+TEST_P(TestHp239xContourFill, usesSeparateLoopsForTheOuterContourAndHole)
+{
+    workstation->fillArea(area, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos,
+        stream->output.find("\x1b*pfas25,25 75,25 75,75 25,75a40,40 60,40 60,60 40,60T"));
+}
+
+TEST_P(TestHp239xContourFill, usesSpansWhenAnEdgeHasToBeClipped)
+{
+    area.clip = Glimit{0.45f, 0.9f, 0, 1};
+
+    workstation->fillArea(area, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
+}
+
+TEST_P(TestHp239xContourFill, disablesTheIndependentBoundaryOnlyOnTheColorModel)
+{
+    workstation->fillArea(area, transform);
+    ASSERT_TRUE(workstation->update());
+
+    const std::size_t end = stream->output.find("\x1b*pfas");
+    ASSERT_NE(std::string::npos, end);
+    EXPECT_EQ(GetParam() == GWSTYPE_HP2397A,
+        stream->output.substr(0, end).find_first_of("hH") != std::string::npos);
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xContourFill,
+    testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
+
 TEST(TestHp2393aHilProbe, selectsAsciiForAnAttachedPositioningDevice)
 {
     std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();

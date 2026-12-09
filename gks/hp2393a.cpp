@@ -1093,12 +1093,21 @@ protected:
         Gfloat scale, std::string &output)
     {
         output.append("\x1b*pfas");
-        const char *separator = "";
+        std::vector<Gpoint> vertices;
+        vertices.reserve(points.size());
         for (const Gpoint &point : points)
         {
-            output.append(separator);
-            gks::hp::appendPosition(gks::mapWorkstationPoint(point, transform, scale), output);
-            separator = " ";
+            vertices.push_back(gks::mapWorkstationPoint(point, transform, scale));
+        }
+        if (const std::optional<std::size_t> inner = gks::hp::rectangularHole(points, transform, scale))
+        {
+            gks::hp::appendPolygonContour(vertices, 0, *inner - 1, output);
+            output.push_back('a');
+            gks::hp::appendPolygonContour(vertices, *inner, 4, output);
+        }
+        else
+        {
+            gks::hp::appendPolygonContour(vertices, 0, vertices.size(), output);
         }
         output.push_back('T');
     }
