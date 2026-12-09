@@ -1,6 +1,8 @@
 #include <terminal_capture.h>
 
 #include <gks/gks.h>
+#include <gks/character_terminal.h>
+#include <gks/regis.h>
 
 namespace
 {
@@ -203,5 +205,135 @@ TEST_F(TestVt125Stipple, preservesTheClippedSpanFallback)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     EXPECT_EQ(std::string::npos, readOutput().bytes.find("L(A3"));
+}
+
+class RegisMacrographCapture : public RegisGraphicsCapture
+{
+protected:
+    explicit RegisMacrographCapture(bool preserve = false) : RegisGraphicsCapture(GWSTYPE_VT125, preserve) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(RegisGraphicsCapture::SetUp());
+        ASSERT_EQ(GERROR_NONE, gcreateseg(21));
+        ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    Gpoint points[6]{{0.125f, 0.125f}, {0.25f, 0.5f}, {0.375f, 0.25f},
+        {0.5f, 0.5f}, {0.625f, 0.25f}, {0.75f, 0.5f}};
+};
+
+class TestRegisMacrograph : public RegisMacrographCapture {};
+
+TEST_F(TestRegisMacrograph, reusesGeometryOnRetainedReplay)
+{
+    const std::size_t first = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    const std::string definition = readOutput().bytes.substr(first);
+    ASSERT_NE(std::string::npos, definition.find("@:ZV["));
+    const std::size_t replay = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string bytes = readOutput().bytes.substr(replay);
+    EXPECT_NE(std::string::npos, bytes.find("@Z"));
+    EXPECT_EQ(std::string::npos, bytes.find("@:Z"));
+}
+
+class TestRegisPreservedMacrograph : public RegisMacrographCapture
+{
+public:
+    TestRegisPreservedMacrograph() : RegisMacrographCapture(true) {}
+};
+
+TEST_F(TestRegisPreservedMacrograph, replaysWithoutBorrowingAnyMacrographSlot)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, bytes.find("V["));
+    EXPECT_EQ(std::string::npos, bytes.find('@'));
+}
+
+class RegisMacrographSink : public gks::TerminalByteSink
+{
+public:
+    std::string bytes;
+    bool failNext = false;
+
+    gks::TerminalWriteResult writeSome(std::string_view command) override
+    {
+        if (failNext)
+        {
+            failNext = false;
+            bytes.append(command.substr(0, 1));
+            return {1, true};
+        }
+        bytes.append(command);
+        return {command.size(), false};
+    }
+};
+
+class TestRegisMacrographWire : public testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        std::unique_ptr<RegisMacrographSink> capture = std::make_unique<RegisMacrographSink>();
+        sink = capture.get();
+        workstation = gks::openVT125WithSink(std::move(capture));
+        ASSERT_NE(nullptr, workstation);
+    }
+
+    void draw(const std::vector<Gpoint> &path)
+    {
+        const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+        workstation->polyline(path, transform, GLN_SOLID, 1, 1, nullptr);
+    }
+
+    RegisMacrographSink *sink = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+};
+
+TEST_F(TestRegisMacrographWire, usesTheVectorAfterLosingTerminalState)
+{
+    const std::vector<Gpoint> path{{0.1f, 0.1f}, {0.2f, 0.5f}, {0.3f, 0.2f},
+        {0.4f, 0.5f}, {0.5f, 0.2f}, {0.6f, 0.5f}};
+    draw(path);
+    ASSERT_TRUE(workstation->update());
+    draw(path);
+    ASSERT_TRUE(workstation->update());
+    ASSERT_NE(std::string::npos, sink->bytes.find("@:Z"));
+    sink->failNext = true;
+    draw(path);
+    ASSERT_FALSE(workstation->update());
+    sink->bytes.clear();
+
+    draw(path);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, sink->bytes.find("V["));
+    EXPECT_EQ(std::string::npos, sink->bytes.find('@'));
+}
+
+TEST_F(TestRegisMacrographWire, keepsOversizedGeometryOutOfTheSlot)
+{
+    std::vector<Gpoint> path;
+    for (Gint i = 0; i < 70; ++i)
+    {
+        path.push_back({i / 100.0f, (i % 2) ? 0.5f : 0.25f});
+    }
+
+    draw(path);
+    ASSERT_TRUE(workstation->update());
+    draw(path);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, sink->bytes.find('@'));
 }
 }

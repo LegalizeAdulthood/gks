@@ -112,6 +112,7 @@ struct RegisProfile
     Gint sixelColors = 0;
     bool graphicsTextCells = false;
     bool vt125Glyphs = false;
+    bool macrographs = false;
     Hardcopy hardcopy = Hardcopy::None;
     bool locatorRubberBandLine = false;
     bool locatorRubberBandRectangle = false;
@@ -317,6 +318,7 @@ constexpr RegisProfile vt125 = [] {
     profile.nativeCurves = true;
     profile.hardcopy = Hardcopy::Decwriter;
     profile.vt125Glyphs = true;
+    profile.macrographs = true;
     return profile;
 }();
 constexpr RegisProfile vt125ExternalColor = [] {
@@ -334,6 +336,7 @@ constexpr RegisProfile vt240 = [] {
     profile.polygonVertexLimit = 256;
     profile.sixelColors = 4;
     profile.graphicsTextCells = true;
+    profile.macrographs = true;
     profile.hardcopy = Hardcopy::Monochrome;
     return profile;
 }();
@@ -380,6 +383,7 @@ constexpr RegisProfile gigi = [] {
     profile.mapSize = gks::gigiColors.size();
     profile.fixedColors = true;
     profile.vt125Glyphs = false;
+    profile.macrographs = false;
     profile.colorGroupWidth = 12;
     profile.hardcopy = Hardcopy::None;
     profile.nativePointAndCircleMarkers = true;
@@ -618,6 +622,11 @@ public:
         pattern.outputCompleted(written);
         textAlphabet.outputCompleted(written);
         stippleMask.outputCompleted(written);
+        cachedMacrograph.outputCompleted(written);
+        if (!written)
+        {
+            previousVector.clear();
+        }
         for (gks::TerminalAttribute<bool> &glyph : loadedNumericGlyphs)
         {
             glyph.outputCompleted(written);
@@ -666,7 +675,15 @@ public:
         configure(output);
     }
 
-    void close(std::string &output) override { output.append(leaveRegis); }
+    void close(std::string &output) override
+    {
+        if (macrographOwned)
+        {
+            output.append(profile.frame);
+            output.append("@:Z@;");
+        }
+        output.append(leaveRegis);
+    }
 
     void polyline(const std::vector<Gpoint> &points, Gint lineType,
         Gint colorIndex, std::string &output,
@@ -680,21 +697,58 @@ public:
         Gint colorIndex, std::string &output) const
     {
         beginVector(points.front(), lineType, colorIndex, output);
-        output += 'V';
+        const bool cacheCandidate = profile.macrographs && !preserving
+            && points.size() >= 4 && points.size() <= 40;
+        std::string body;
+        std::string &vector = cacheCandidate ? body : output;
+        vector += 'V';
         if (profile.nativePointAndCircleMarkers && points.size() == 2
             && std::lround(points.front().x) == std::lround(points.back().x)
             && std::lround(points.front().y) == std::lround(points.back().y))
         {
-            output.append("[]");
+            vector.append("[]");
         }
         else
         {
             for (std::size_t index = 1; index < points.size(); ++index)
             {
-                appendPosition(points[index], output);
+                appendPosition(points[index], vector);
             }
         }
+        if (cacheCandidate)
+        {
+            appendVectorMacrograph(body, output);
+        }
         output.append(leaveRegis);
+    }
+
+    void appendVectorMacrograph(const std::string &vector, std::string &output) const
+    {
+        // A normal open can borrow one bounded slot. Only absolute vector
+        // endpoints are stored, so the preceding position and pen state
+        // still come from the current primitive.
+        constexpr std::size_t minimumBytes = 24;
+        constexpr std::size_t maximumBytes = 256;
+        if (!profile.macrographs || preserving
+            || vector.size() < minimumBytes || vector.size() > maximumBytes)
+        {
+            output.append(vector);
+            return;
+        }
+        if (cachedMacrograph.current() == vector)
+        {
+            output.append("@Z");
+            return;
+        }
+        if (previousVector == vector)
+        {
+            cachedMacrograph.select(vector);
+            output.append("@:Z").append(vector).append("@;@Z");
+            macrographOwned = true;
+            return;
+        }
+        previousVector = vector;
+        output.append(vector);
     }
 
     bool nativeGdpStroke(const gks::GdpPath &curve, const Gtran &transform,
@@ -1952,6 +2006,9 @@ private:
     mutable gks::TerminalAttribute<Gint> textAlphabet;
     mutable gks::TerminalAttribute<unsigned int> stippleMask;
     mutable bool usedVt125Alphabet = false;
+    mutable gks::TerminalAttribute<std::string> cachedMacrograph;
+    mutable std::string previousVector;
+    mutable bool macrographOwned = false;
     mutable std::array<gks::TerminalAttribute<bool>, numericGlyphs.size()> loadedNumericGlyphs;
 };
 
