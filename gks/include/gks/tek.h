@@ -19,4 +19,8 @@
 #define GMK_TEK_HATCHED_DIAMOND (-4269)
 #define GMK_TEK_INVERSE_PLUS (-4270)
 
+/* Use GP_STROKE. The UK 7-bit code '#' selects the pound sign. */
+#define GTXF_TEK_UK (-4201)
+#define GTXF_TEK_UK_SLANTED (-4202)
+
 #endif

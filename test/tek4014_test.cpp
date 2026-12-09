@@ -4801,8 +4801,8 @@ TEST_P(TestTekColorText, reportsStrokeAndOutlineFontFacilities)
     const Gint status = ginqtextfacil(GetParam().type, numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(12, count);
-    ASSERT_EQ(count, facilities.fps);
+    ASSERT_GE(count, 12);
+    ASSERT_EQ(numOf(fonts), facilities.fps);
     EXPECT_EQ(-51, fonts[9].font);
     EXPECT_EQ(GP_STROKE, fonts[9].prec);
 }
@@ -4836,6 +4836,69 @@ protected:
         ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
     }
 };
+
+class TestTek4200StrokeGraphtext : public TestTekGraphicTextBase
+{
+public:
+    TestTek4200StrokeGraphtext() : TestTekGraphicTextBase(GWSTYPE_TEK4205) {}
+
+protected:
+    void useFont(Gint font, Gtxprec precision)
+    {
+        Gtxfp selected{font, precision};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&selected));
+    }
+};
+
+TEST_F(TestTek4200StrokeGraphtext, selectsTheUnitedKingdomPoundGlyph)
+{
+    useFont(GTXF_TEK_UK, GP_STROKE);
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "#"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = readOutput().bytes;
+    EXPECT_NE(std::string::npos, bytes.find("\x1bMQ2\x1bMF3"));
+    EXPECT_NE(std::string::npos, bytes.find("\x1bLT1#"));
+}
+
+TEST_F(TestTek4200StrokeGraphtext, reportsTheSlantedGlyphBox)
+{
+    useFont(GTXF_TEK_UK_SLANTED, GP_STROKE);
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &anchor, "A", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NEAR(0.31f + 0.09f / std::sqrt(3.0f), extent.corner_3.x, 0.00001f);
+    EXPECT_FLOAT_EQ(0.33f, extent.concat.x);
+}
+
+TEST_F(TestTek4200StrokeGraphtext, selectsTheSlantOnlyWhenItChanges)
+{
+    useFont(GTXF_TEK_UK_SLANTED, GP_STROKE);
+
+    ASSERT_NO_FATAL_FAILURE(draw());
+    ASSERT_NO_FATAL_FAILURE(draw());
+
+    const std::string bytes = readOutput().bytes;
+    const std::size_t slant = bytes.find("\x1bMAA>0");
+    ASSERT_NE(std::string::npos, slant);
+    EXPECT_EQ(std::string::npos, bytes.find("\x1bMAA>0", slant + 1));
+}
+
+TEST_F(TestTek4200StrokeGraphtext, restoresStringPrecisionAfterSlantedStrokeText)
+{
+    useFont(GTXF_TEK_UK_SLANTED, GP_STROKE);
+    ASSERT_NO_FATAL_FAILURE(draw());
+    const std::size_t before = readOutput().bytes.size();
+    useFont(1, GP_STRING);
+
+    ASSERT_NO_FATAL_FAILURE(draw());
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, bytes.find("\x1bMQ1\x1bMA00"));
+}
 
 class TestTekGraphicText : public TestTekGraphicTextBase,
     public testing::WithParamInterface<ColorTerminalCase>
@@ -4949,8 +5012,8 @@ TEST_P(TestTekGraphicText, reportsNativeStringPrecision)
     const Gint status = ginqtextfacil(GetParam().type, numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(12, count);
-    ASSERT_EQ(count, facilities.fps);
+    ASSERT_GE(count, 12);
+    ASSERT_EQ(numOf(fonts), facilities.fps);
     EXPECT_EQ(1, fonts[10].font);
     EXPECT_EQ(GP_STRING, fonts[10].prec);
 }

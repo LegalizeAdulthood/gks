@@ -626,7 +626,7 @@ WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
         std::move(open), {colorCount, GCOLOR, predefined}, palette.data());
     type.description.lineFacilities.types = gks::tekColorLineTypes(id);
     type.description.markerFacilities.types = gks::tekColorMarkerTypes(id);
-    type.description.textFacilities = gks::terminalTextFacilities();
+    type.description.textFacilities = gks::tekColorTextFacilities(id);
     type.realizeColor = realizeColor;
     type.description.lineFacilities.widths = maxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(maxLineWidth);

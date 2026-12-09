@@ -2,6 +2,7 @@
 
 #include <gks/hp239x.h>
 #include <gks/hp262x.h>
+#include <gks/tek.h>
 
 #include <algorithm>
 #include <array>
@@ -191,6 +192,27 @@ const Font &strokeFont(Gint number)
     return fonts[number >= 1 && number <= static_cast<Gint>(fonts.size()) ? number - 1 : 0];
 }
 
+const Glyph &tekPoundGlyph()
+{
+    static const Glyph glyph = [] {
+        const Font &font = strokeFont(1);
+        const Gfloat width = font.glyphs['A'].bounds.xmax;
+        const Gfloat height = font.glyphs['A'].bounds.ymax;
+        Glyph pound;
+        pound.addPoint('m', {0.85f * width, 0.82f * height});
+        pound.addPoint('n', {0.68f * width, height});
+        pound.addPoint('n', {0.35f * width, height});
+        pound.addPoint('n', {0.22f * width, 0.8f * height});
+        pound.addPoint('n', {0.38f * width, 0.3f * height});
+        pound.addPoint('n', {0.10f * width, 0});
+        pound.addPoint('n', {width, 0});
+        pound.addPoint('m', {0.10f * width, 0.48f * height});
+        pound.addPoint('n', {0.71f * width, 0.48f * height});
+        return pound;
+    }();
+    return glyph;
+}
+
 Gfloat horizontalReference(const Glimit &box, Gtxhor alignment)
 {
     switch (alignment)
@@ -232,7 +254,8 @@ struct Layout
     {
         const Gfloat y = (point.y - alignment.y) / font.height;
         const Gfloat slant = text.font.font == GTXF_HP262X_SLANTED ? 1.0f
-            : (text.font.font == GTXF_HP239X_SLANTED ? 0.50952545f : 0);
+            : (text.font.font == GTXF_HP239X_SLANTED ? 0.50952545f
+                : (text.font.font == GTXF_TEK_UK_SLANTED ? 0.577350269f : 0));
         const Gfloat shear = slant * y;
         const Gfloat x = (point.x - alignment.x) * text.expansion / font.width + shear;
         return {text.anchor.x + x * text.base.x + y * text.up.x,
@@ -340,9 +363,10 @@ Layout layoutText(const gks::Text &text, bool fill)
     Gpoint origin{};
     const Glyph *previous = nullptr;
     layout.glyphs.reserve(text.string.size());
+    const bool tekUk = text.font.font == GTXF_TEK_UK || text.font.font == GTXF_TEK_UK_SLANTED;
     for (unsigned char character : text.string)
     {
-        const Glyph &glyph = font.get(character);
+        const Glyph &glyph = tekUk && character == '#' ? tekPoundGlyph() : font.get(character);
         const Glimit &bounds = glyph.bounds;
         if (previous)
         {

@@ -10,6 +10,7 @@ enum class TekGinDevice { Keyboard, Thumbwheels, Tablet0, Tablet1, Mouse };
 
 Gintlist tekColorLineTypes(Gwstype type);
 Gintlist tekColorMarkerTypes(Gwstype type);
+Gtxfac tekColorTextFacilities(Gwstype type);
 bool tekSupportsNativeRubberBand(Gwstype type);
 bool tekSupportsSegmentHighlighting(Gwstype type);
 bool tekSupportsSegmentCopy(Gwstype type);

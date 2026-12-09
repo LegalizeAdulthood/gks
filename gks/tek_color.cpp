@@ -1,6 +1,7 @@
 #include <gks/character_terminal.h>
 #include <gks/gdp.h>
 #include <gks/resident_segment_edit.h>
+#include <gks/stroke_text.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
 #include <gks/tek.h>
@@ -322,6 +323,7 @@ struct TekColorProfile
     bool segmentHighlighting = false;
     bool segmentCopy = false;
     bool rasterPresets = false;
+    bool extendedGraphtext = false;
 };
 
 constexpr TekColorProfile tek4105 = [] {
@@ -496,6 +498,7 @@ constexpr TekColorProfile tek4205 = [] {
     profile.segmentHighlighting = true;
     profile.segmentCopy = true;
     profile.rasterPresets = true;
+    profile.extendedGraphtext = true;
     return profile;
 }();
 
@@ -523,6 +526,7 @@ constexpr TekColorProfile tek4224 = [] {
     profile.segmentHighlighting = false;
     profile.segmentCopy = false;
     profile.rasterPresets = false;
+    profile.extendedGraphtext = false;
     profile.width = gks::tek4224Width;
     profile.height = gks::tek4224Height;
     profile.initializeSurface = "\x1bRD18";
@@ -572,6 +576,8 @@ struct GraphicTextLayout
     Gint pitch;
     Gint spacing;
     Gint rotation;
+    Gint strokeFont;
+    Gint slant;
     Gextent extent;
 
     Gpoint at(Gfloat x, Gfloat y) const
@@ -624,14 +630,21 @@ std::optional<GraphicTextDirection> graphicTextDirection(const gks::Text &text, 
 std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
     const Gtran &transform, const TekColorProfile &profile)
 {
+    const bool ukStroke = profile.extendedGraphtext && text.font.prec == GP_STROKE
+        && (text.font.font == GTXF_TEK_UK || text.font.font == GTXF_TEK_UK_SLANTED);
+    const Gint slant = ukStroke && text.font.font == GTXF_TEK_UK_SLANTED ? 30 : 0;
     // Use only glyphs covered by the profile's documented native metrics.
-    if (text.font.font != 1 || text.font.prec != GP_STRING
+    if ((!ukStroke && (text.font.font != 1 || text.font.prec != GP_STRING))
         || text.expansion != 1 || text.spacing != 0 || text.path != GTP_RIGHT
         || text.string.empty() || text.string.size() > static_cast<std::size_t>(profile.width)
         || !std::all_of(text.string.begin(), text.string.end(),
-            [&profile](unsigned char character)
+            [&profile, ukStroke](unsigned char character)
             {
-                if (profile.printableAsciiGraphtext)
+                if (ukStroke && character == '#')
+                {
+                    return true;
+                }
+                if (profile.printableAsciiGraphtext && !ukStroke)
                 {
                     return character >= ' ' && character <= '~';
                 }
@@ -644,8 +657,9 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
     const Gfloat scale = gks::workstationScale(transform);
     const Gfloat requested = std::hypot(text.up.x, text.up.y) * scale;
     const Gint unitHeight = profile.graphicGlyphHeight;
-    const Gint heightStep = profile.storageDisplay ? 1 : unitHeight;
-    const Gint maxHeight = profile.storageDisplay ? profile.height - 1 : 3 * unitHeight;
+    const bool scalable = profile.storageDisplay || ukStroke;
+    const Gint heightStep = scalable ? 1 : unitHeight;
+    const Gint maxHeight = scalable ? profile.height - 1 : 3 * unitHeight;
     if (!(requested >= heightStep - graphicTextTolerance
         && requested <= maxHeight + graphicTextTolerance))
     {
@@ -659,19 +673,28 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
     }
 
     const std::optional<GraphicTextDirection> direction =
-        graphicTextDirection(text, scale, height, profile.storageDisplay ? 1 : 90);
+        graphicTextDirection(text, scale, height, scalable ? 1 : 90);
     if (!direction)
     {
         return std::nullopt;
     }
 
     const Gpoint base = direction->base;
-    const Gpoint up{-base.y, base.x};
-    const Gint width = profile.storageDisplay ? std::max(1, static_cast<Gint>(
-        std::lround(static_cast<double>(height) * profile.graphicGlyphWidth / unitHeight)))
-        : profile.graphicGlyphWidth * multiple;
-    const Gint spacing = profile.storageDisplay
-        ? static_cast<Gint>(std::lround(16.0 * height / unitHeight)) : multiple;
+    const Gfloat shear = slant ? 0.577350269f : 0.0f;
+    const Gpoint up{-base.y + shear * base.x, base.x + shear * base.y};
+    Gint width = profile.graphicGlyphWidth * multiple;
+    Gint spacing = multiple;
+    if (ukStroke)
+    {
+        width = std::max(1, static_cast<Gint>(std::lround(39.0 * height / 59.0)));
+        spacing = static_cast<Gint>(std::lround(12.0 * height / 59.0));
+    }
+    else if (profile.storageDisplay)
+    {
+        width = std::max(1, static_cast<Gint>(
+            std::lround(static_cast<double>(height) * profile.graphicGlyphWidth / unitHeight)));
+        spacing = static_cast<Gint>(std::lround(16.0 * height / unitHeight));
+    }
     const Gint pitch = width + spacing;
     const Gint advance = pitch * static_cast<Gint>(text.string.size());
     const Gint right = advance - spacing;
@@ -690,7 +713,8 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
         std::round(anchor.x - base.x * shiftX - up.x * shiftY),
         std::round(anchor.y - base.y * shiftX - up.y * shiftY)
     };
-    GraphicTextLayout layout{origin, base, up, height, pitch, spacing, direction->degrees, {}};
+    GraphicTextLayout layout{origin, base, up, height, pitch, spacing, direction->degrees,
+        ukStroke ? 3 : -1, slant, {}};
     const Gpoint corners[]{origin, layout.at(static_cast<Gfloat>(right), 0),
         layout.at(static_cast<Gfloat>(right), static_cast<Gfloat>(height)),
         layout.at(0, static_cast<Gfloat>(height))};
@@ -913,7 +937,10 @@ public:
         completePixelTransferState(written);
         textState.initialized.outputCompleted(written);
         textState.rotation.outputCompleted(written);
-        textState.height.outputCompleted(written);
+        textState.geometry.outputCompleted(written);
+        textState.precision.outputCompleted(written);
+        textState.font.outputCompleted(written);
+        textState.slant.outputCompleted(written);
         textState.color.outputCompleted(written);
     }
 
@@ -1232,7 +1259,8 @@ public:
             // RW, RA and TG establish the view and palette. The 4205 also
             // needs string precision and overstrike. The 4105's MG command
             // applies to alphatext, so its Graphic Text setup is empty.
-            if (textState.initialized.select(true))
+            const bool firstText = textState.initialized.select(true);
+            if (firstText)
             {
                 output->append(profile.graphicTextSetup);
                 if (!profile.storageDisplay && profile.graphTextPathSelectable)
@@ -1240,16 +1268,21 @@ public:
                     output->append("\x1bMN0");
                 }
             }
+            if (profile.extendedGraphtext)
+            {
+                selectGraphicTextFont(*layout, firstText, *output);
+            }
             if (textState.rotation.select(layout->rotation))
             {
                 output->append("\x1bMR");
                 appendTekInteger(layout->rotation, *output);
                 output->push_back('0');
             }
-            if (textState.height.select(layout->height))
+            const bool sizeExplicit = profile.sizedGraphicText || layout->strokeFont >= 0;
+            const Gint spacing = sizeExplicit ? layout->spacing : 0;
+            const Gint width = sizeExplicit ? layout->pitch - spacing : 0;
+            if (textState.geometry.select({width, layout->height, spacing}))
             {
-                const Gint spacing = profile.sizedGraphicText ? layout->spacing : 0;
-                const Gint width = profile.sizedGraphicText ? layout->pitch - spacing : 0;
                 output->append("\x1bMC");
                 appendTekInteger(width, *output);
                 appendTekInteger(layout->height, *output);
@@ -2177,6 +2210,27 @@ private:
         return reply.back() == '~';
     }
 
+    void selectGraphicTextFont(const GraphicTextLayout &layout, bool firstText,
+        std::string &output) const
+    {
+        const bool stroke = layout.strokeFont >= 0;
+        if (textState.precision.select(stroke ? 2 : 1) && (stroke || !firstText))
+        {
+            output.append(stroke ? "\x1bMQ2" : "\x1bMQ1");
+        }
+        if (stroke && textState.font.select(layout.strokeFont))
+        {
+            output.append("\x1bMF");
+            appendTekInteger(layout.strokeFont, output);
+        }
+        if ((stroke || textState.slant.current()) && textState.slant.select(layout.slant))
+        {
+            output.append("\x1bMA");
+            appendTekInteger(layout.slant, output);
+            output.push_back('0');
+        }
+    }
+
     void appendPixelOperations(std::string &output) const
     {
         if (pixelOperations.select(true))
@@ -2576,7 +2630,10 @@ private:
     {
         gks::TerminalAttribute<bool> initialized;
         gks::TerminalAttribute<Gint> rotation;
-        gks::TerminalAttribute<Gint> height;
+        gks::TerminalAttribute<std::array<Gint, 3>> geometry;
+        gks::TerminalAttribute<Gint> precision;
+        gks::TerminalAttribute<Gint> font;
+        gks::TerminalAttribute<Gint> slant;
         gks::TerminalAttribute<Gint> color;
     };
     mutable GraphicTextState textState;
@@ -2799,6 +2856,25 @@ Gintlist gks::tekColorMarkerTypes(Gwstype type)
     const TekColorProfile *profile = colorProfileForModel(type);
     return {profile && profile->rasterPresets ? static_cast<Gint>(std::size(markers)) : 5,
         markers};
+}
+
+Gtxfac gks::tekColorTextFacilities(Gwstype type)
+{
+    Gtxfac facilities = terminalTextFacilities();
+    const TekColorProfile *profile = colorProfileForModel(type);
+    if (profile && profile->extendedGraphtext)
+    {
+        static std::vector<Gtxfp> fonts = [] {
+            const Gtxfac standard = terminalTextFacilities();
+            std::vector<Gtxfp> result(standard.fp_list, standard.fp_list + standard.fps);
+            result.push_back({GTXF_TEK_UK, GP_STROKE});
+            result.push_back({GTXF_TEK_UK_SLANTED, GP_STROKE});
+            return result;
+        }();
+        facilities.fp_list = fonts.data();
+        facilities.fps = static_cast<Gint>(fonts.size());
+    }
+    return facilities;
 }
 
 bool gks::tekSupportsNativeRubberBand(Gwstype type)
