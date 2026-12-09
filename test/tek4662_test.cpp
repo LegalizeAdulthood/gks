@@ -3,6 +3,8 @@
 #include <gks/tek4662.h>
 #include <gks/tek4662_serial.h>
 #include <gks/tek4662_gpib.h>
+#include <gks/hp1350a.h>
+#include <gks/hpgl.h>
 #include <gks/gkserror.h>
 
 #include <TestGKSOpen.h>
@@ -860,6 +862,88 @@ TEST_P(TestTek4662GpibOutput, writesTheMoveWithItsCommandAddressAndEoi)
 INSTANTIATE_TEST_SUITE_P(CommandForms, TestTek4662GpibOutput, testing::Bool());
 
 
+
+class TestGpibPlotterOutput : public testing::TestWithParam<Gint>
+{
+protected:
+    std::unique_ptr<gks::Workstation> open(Guint address)
+    {
+        std::unique_ptr<TestTek4662Controller> controller = std::make_unique<TestTek4662Controller>();
+        trace = controller.get();
+        switch (GetParam())
+        {
+        case GWSTYPE_HPGL:
+            return gks::openHpglWithGpib(std::move(controller), address, gks::HpglPaper::A);
+        case GWSTYPE_HP1350A:
+            return gks::openHp1350aWithGpib(std::move(controller), address, {});
+        default:
+            return gks::openHp1351aWithGpib(std::move(controller), address, {});
+        }
+    }
+
+    TestTek4662Controller *trace = nullptr;
+};
+
+TEST_P(TestGpibPlotterOutput, sendsNativeDrawingBytesToTheSpecifiedPrimaryListener)
+{
+    const std::unique_ptr<gks::Workstation> workstation = open(12);
+    ASSERT_TRUE(workstation);
+    trace->events.clear();
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    workstation->polyline({{10, 20}, {30, 40}}, coordinates, GLN_SOLID, 1, 1, nullptr);
+
+    const bool updated = workstation->update();
+
+    ASSERT_TRUE(updated);
+    ASSERT_FALSE(trace->events.empty());
+    ASSERT_EQ(0u, trace->events.size() % 3);
+    std::string bytes;
+    for (std::size_t index = 0; index < trace->events.size(); index += 3)
+    {
+        EXPECT_EQ("L12", trace->events[index]);
+        EXPECT_EQ("UNT/UNL", trace->events[index + 2]);
+        const std::string &record = trace->events[index + 1];
+        ASSERT_GE(record.size(), 6u);
+        EXPECT_EQ(" [EOI]", record.substr(record.size() - 6));
+        bytes.append(record, 0, record.size() - 6);
+    }
+    EXPECT_NE(std::string::npos, bytes.find(GetParam() == GWSTYPE_HPGL ? "PD" : "PA"));
+}
+
+TEST_P(TestGpibPlotterOutput, rejectsAnOutOfRangePrimaryAddress)
+{
+    const std::unique_ptr<gks::Workstation> workstation = open(31);
+
+    EXPECT_FALSE(workstation);
+}
+
+INSTANTIATE_TEST_SUITE_P(Plotter, TestGpibPlotterOutput,
+    testing::Values(GWSTYPE_HPGL, GWSTYPE_HP1350A, GWSTYPE_HP1351A));
+
+struct Tek4663ChannelCase
+{
+    gks::Tek4663GpibChannel channel;
+    std::optional<Guint> secondary;
+};
+
+class TestTek4663GpibFormat : public testing::TestWithParam<Tek4663ChannelCase> {};
+
+TEST_P(TestTek4663GpibFormat, usesTheFormatsDocumentedFunctionChannel)
+{
+    const Tek4663ChannelCase channel = GetParam();
+
+    const std::optional<gks::Tek4663GpibTransfer> transfer =
+        gks::tek4663GpibTransfer(8, channel.channel);
+
+    ASSERT_TRUE(transfer);
+    EXPECT_EQ(channel.secondary, transfer->secondary);
+}
+
+INSTANTIATE_TEST_SUITE_P(Format1, TestTek4663GpibFormat, testing::Values(
+    Tek4663ChannelCase{gks::Tek4663GpibChannel::Text, std::nullopt},
+    Tek4663ChannelCase{gks::Tek4663GpibChannel::Draw, 20},
+    Tek4663ChannelCase{gks::Tek4663GpibChannel::Move, 21},
+    Tek4663ChannelCase{gks::Tek4663GpibChannel::Command, 32}));
 
 class TestTek4662GpibInput : public testing::Test
 {

@@ -57,11 +57,9 @@ public:
             return {0, true};
         }
         talking = false;
-        const bool addressed = controller->listen(address, secondary);
-        const bool written = addressed && (data.empty() || controller->write(data, true));
-        const bool released = controller->unaddress();
-        expectingInput = written && released && (command == "C" || command == "G");
-        return written && released ? gks::TerminalWriteResult{end + 1, false}
+        const bool written = gks::writeGpibRecord(*controller, address, secondary, data);
+        expectingInput = written && (command == "C" || command == "G");
+        return written ? gks::TerminalWriteResult{end + 1, false}
             : gks::TerminalWriteResult{0, true};
     }
 

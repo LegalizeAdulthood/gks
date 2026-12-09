@@ -1,16 +1,13 @@
 #pragma once
 
+#include <gks/plotter_gpib.h>
 #include <gks/tek4662.h>
 
 namespace gks
 {
-class Tek4662GpibController
+class Tek4662GpibController : public GpibListener
 {
 public:
-    virtual ~Tek4662GpibController() = default;
-    virtual bool listen(Guint address, std::optional<Guint> secondary) = 0;
-    virtual bool write(std::string_view data, bool eoi) = 0;
-    virtual bool unaddress() = 0;
     virtual bool talk(Guint address) = 0;
     virtual TerminalReadResult read(char *bytes, std::size_t capacity, bool wait) = 0;
     virtual bool servicePending(Guint address) = 0;
