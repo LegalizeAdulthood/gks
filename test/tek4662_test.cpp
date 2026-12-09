@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <ostream>
 #include <string>
 
 namespace
@@ -925,6 +926,21 @@ struct Tek4663ChannelCase
     gks::Tek4663GpibChannel channel;
     std::optional<Guint> secondary;
 };
+
+void PrintTo(const Tek4663ChannelCase &channel, std::ostream *output)
+{
+    switch (channel.channel)
+    {
+    case gks::Tek4663GpibChannel::Text: *output << "Text"; break;
+    case gks::Tek4663GpibChannel::Draw: *output << "Draw"; break;
+    case gks::Tek4663GpibChannel::Move: *output << "Move"; break;
+    case gks::Tek4663GpibChannel::Command: *output << "Command"; break;
+    }
+    if (channel.secondary)
+    {
+        *output << " (function " << *channel.secondary << ')';
+    }
+}
 
 class TestTek4663GpibFormat : public testing::TestWithParam<Tek4663ChannelCase> {};
 
