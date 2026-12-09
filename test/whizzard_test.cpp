@@ -866,6 +866,132 @@ TEST_F(TestWhizzardEventGKS, flushesOnlyTheRequestedLogicalDevice)
     EXPECT_EQ(GLOCATOR, event.inputClass);
 }
 
+class TestWhizzardHardwarePick : public TestWhizzardEventGKS
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestWhizzardEventGKS::SetUp());
+        Glimit viewport{0, 96, 0, 96};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(workstationId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(workstationId));
+        ASSERT_NO_FATAL_FAILURE(addSegment(101, 42, 43));
+        ASSERT_NO_FATAL_FAILURE(addSegment(202, 45, 78000));
+        ASSERT_EQ(GERROR_NONE, gredrawsegws(workstationId));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(workstationId));
+        }
+        TestWhizzardEventGKS::TearDown();
+    }
+
+    void addSegment(Gint segment, Gint firstId, Gint secondId)
+    {
+        ASSERT_EQ(GERROR_NONE, gcreateseg(segment));
+        ASSERT_EQ(GERROR_NONE, gsetpickid(firstId));
+        Gpoint first[]{{0.125f, 0.25f}, {0.5f, 0.25f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, first));
+        ASSERT_EQ(GERROR_NONE, gsetpickid(secondId));
+        Gpoint second[]{{0.5f, 0.25f}, {0.875f, 0.25f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, second));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+        ASSERT_EQ(GERROR_NONE, gsetdet(segment, GDETECTABLE));
+    }
+
+    static std::string fullPickReply(unsigned segment, unsigned label)
+    {
+        std::string reply(60, '@');
+        reply[8] = gks::whizzard::encodeGroup(segment);
+        reply[14] = gks::whizzard::encodeGroup(label);
+        reply += gks::whizzard::encodeGroup((segment + label) % 63);
+        reply += '\r';
+        return reply;
+    }
+};
+
+TEST_F(TestWhizzardHardwarePick, insertsPickLabelsIntoTheResidentDisplayList)
+{
+    const std::string &output = stream->output;
+
+    EXPECT_NE(std::string::npos, output.find("\x1d" "LP@B\x1f"));
+}
+
+TEST_F(TestWhizzardHardwarePick, requestsTheFullResidentPickIdentity)
+{
+    stream->replies = {fullPickReply(1, 2)};
+    Gqpick result{};
+
+    const Gint status = greqpick(workstationId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(101, result.pick.segment);
+    EXPECT_EQ(43, result.pick.identifier);
+}
+
+TEST_F(TestWhizzardHardwarePick, samplesTheSubsegmentLabel)
+{
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(workstationId, 1, GSAMPLE, GNOECHO));
+    stream->replies = {fullPickReply(2, 2)};
+    Gqpick result{};
+
+    const Gint status = gsamplepick(workstationId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(78000, result.pick.identifier);
+}
+
+TEST_F(TestWhizzardHardwarePick, queuesTheSubsegmentLabel)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(workstationId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(workstationId, 1, GEVENT, GNOECHO));
+    stream->replies = {"@D@" + fullPickReply(1, 1)};
+    Gevent event{};
+    Gqpick result{};
+
+    const Gint status = gawaitevent(0, &event);
+    const Gint pickStatus = ggetpick(&result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GERROR_NONE, pickStatus);
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(42, result.pick.identifier);
+}
+
+TEST_F(TestWhizzardHardwarePick, resolvesThePrimitiveByCoordinatesForACompactReply)
+{
+    std::string reply{"@@A"};
+    const Gipoint address = gks::whizzard1024.vectorAddress({32, 24});
+    gks::whizzard::appendCoordinate(reply, static_cast<unsigned>(address.x));
+    gks::whizzard::appendCoordinate(reply, static_cast<unsigned>(address.y));
+    stream->replies = {reply + '\r'};
+    Gqpick result{};
+
+    const Gint status = greqpick(workstationId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(101, result.pick.segment);
+    EXPECT_EQ(42, result.pick.identifier);
+}
+
+TEST_F(TestWhizzardHardwarePick, rejectsACorruptedPickBlock)
+{
+    std::string reply = fullPickReply(1, 2);
+    reply[reply.size() - 2] = '@';
+    stream->replies = {reply};
+    Gqpick result{};
+
+    const Gint status = greqpick(workstationId, 1, &result);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
+}
+
 class TestWhizzardTek : public testing::TestWithParam<Gwstype>
 {
 protected:

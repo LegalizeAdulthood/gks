@@ -9385,7 +9385,8 @@ bool hitsPictureEntry(const PictureEntry &entry, const PickMeasure &measure)
 }
 }
 
-static const PictureEntry *pickPictureEntry(const GWSState &state, const Gpoint &position)
+static const PictureEntry *pickPictureEntry(const GWSState &state, const Gpoint &position,
+    std::optional<Gint> resident = std::nullopt)
 {
     const Gtran device = nativeWorkstationTransform(state, state.transform.current);
     const Gfloat scale = gks::workstationScale(device);
@@ -9398,6 +9399,7 @@ static const PictureEntry *pickPictureEntry(const GWSState &state, const Gpoint 
     for (const PictureEntry &entry : state.primitives)
     {
         if (entry.segment && entry.segment->attributes.vis == GVISIBLE
+            && (!resident || state.residentSegmentIds.find(entry.segment->attributes.seg) == resident)
             && (!top || entry.segment->attributes.pri >= top->segment->attributes.pri)
             && hitsPictureEntry(entry, measure))
         {
@@ -9733,18 +9735,28 @@ static const PictureEntry *resolvePick(const GWSState &state, const Gpoint &posi
     {
         return pickPictureEntry(state, position);
     }
-    if (!canPickResidentPicture(state) || native->segment <= 0)
+    if (!canPickResidentPicture(state))
+    {
+        // The Whizzard Pick module also reports over host-replayed pictures.
+        return state.type == GWSTYPE_WHIZZARD1645 || state.type == GWSTYPE_WHIZZARD1645_1280
+            ? pickPictureEntry(state, position) : nullptr;
+    }
+    if (native->segment <= 0)
     {
         return nullptr;
     }
 
     const std::map<Gint, ResidentPickIds>::const_iterator labels =
         state.residentPickIds.find(native->segment);
-    if (labels == state.residentPickIds.end() || !native->identifier)
+    if (labels == state.residentPickIds.end())
     {
         return nullptr;
     }
-    const std::optional<Gint> identifier = labels->second.resolve(*native->identifier);
+    if (!native->identifier && labels->second.identifiers.size() != 1)
+    {
+        return pickPictureEntry(state, position, native->segment);
+    }
+    const std::optional<Gint> identifier = labels->second.resolve(native->identifier.value_or(1));
     if (!identifier)
     {
         return nullptr;

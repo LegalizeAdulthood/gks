@@ -65,6 +65,12 @@ Gint signedAddress(std::string_view bytes)
     return packed >= 2048 ? static_cast<Gint>(packed) - 4096 : static_cast<Gint>(packed);
 }
 
+Gint replyWord(std::string_view groups)
+{
+    return static_cast<Gint>(((decodeGroup(groups[0]) & 15) << 12)
+        | (decodeGroup(groups[1]) << 6) | decodeGroup(groups[2]));
+}
+
 class WhizzardInput
 {
 public:
@@ -78,6 +84,7 @@ public:
         echo = prompt.echo == GECHO ? 1u : 0u;
         queued.clear();
         mode = prompt.mode;
+        usePickIdentity = prompt.residentPick;
         queryPending = false;
         strokeButton = false;
         if (mode == GSAMPLE && !eventEcho(device))
@@ -412,7 +419,7 @@ private:
         const unsigned kind = static_cast<unsigned>(device);
         if (device == Peripheral::Pick)
         {
-            command(output, {0x33, kind, echo, 1});
+            command(output, {0x33, kind, echo, usePickIdentity ? 0u : 1u});
         }
         else
         {
@@ -476,23 +483,55 @@ private:
         }
     }
 
-    bool decodePosition(std::string_view reply)
+    bool queuePosition(std::string_view x, std::string_view y,
+        std::optional<gks::ResidentPick> picked = std::nullopt)
     {
-        const bool pick = device == Peripheral::Pick;
-        const std::size_t offset = pick ? 3 : 1;
-        if (reply.size() != (pick ? 7 : 6) || (pick && (decodeGroup(reply[0]) & 0x20) != 0))
-        {
-            return false;
-        }
         const Gpoint position{
-            static_cast<Gfloat>(signedAddress(reply.substr(offset, 2))) / geometry.pitch + geometry.width / 2.0f,
-            static_cast<Gfloat>(signedAddress(reply.substr(offset + 2, 2))) / geometry.pitch + geometry.height / 2.0f};
+            static_cast<Gfloat>(signedAddress(x)) / geometry.pitch + geometry.width / 2.0f,
+            static_cast<Gfloat>(signedAddress(y)) / geometry.pitch + geometry.height / 2.0f};
         if (position.x < 0 || position.y < 0 || position.x >= geometry.width || position.y >= geometry.height)
         {
             return false;
         }
-        queued.push_back({gks::InputEventKind::Position, position});
+        gks::InputEvent event{gks::InputEventKind::Position, position};
+        event.residentPick = picked;
+        queued.push_back(event);
         return true;
+    }
+
+    bool decodePosition(std::string_view reply)
+    {
+        if (device != Peripheral::Pick)
+        {
+            return reply.size() == 6 && queuePosition(reply.substr(1, 2), reply.substr(3, 2));
+        }
+        constexpr std::size_t pickBlockSize = 60;
+        if (reply.size() == pickBlockSize + 1)
+        {
+            unsigned sum = 0;
+            for (const char group : reply.substr(0, pickBlockSize))
+            {
+                sum += decodeGroup(group);
+            }
+            if (sum % 63 != decodeGroup(reply.back()))
+            {
+                return false;
+            }
+            // The second and third words carry segment and subsegment labels.
+            // The ninth word carries the crosshair position.
+            const Gint segment = replyWord(reply.substr(6, 3));
+            const Gint label = replyWord(reply.substr(12, 3));
+            const gks::ResidentPick picked{segment, label > 0 ? std::optional<Gint>{label} : std::nullopt};
+            return queuePosition(reply.substr(49, 2), reply.substr(52, 2), picked);
+        }
+        if (reply.size() != 7 || (decodeGroup(reply[0]) & 0x20) != 0)
+        {
+            return false;
+        }
+        const Gint segment = replyWord(reply.substr(0, 3));
+        const std::optional<gks::ResidentPick> picked = segment > 0
+            ? std::optional<gks::ResidentPick>{{segment, std::nullopt}} : std::nullopt;
+        return queuePosition(reply.substr(3, 2), reply.substr(5, 2), picked);
     }
 
     bool decodeValuator(std::string_view reply)
@@ -501,8 +540,7 @@ private:
         {
             return false;
         }
-        const unsigned packed = ((decodeGroup(reply[0]) & 15) << 12)
-            | (decodeGroup(reply[1]) << 6) | decodeGroup(reply[2]);
+        const unsigned packed = static_cast<unsigned>(replyWord(reply));
         const unsigned biased = packed ^ 0x8000;
         queued.push_back({gks::InputEventKind::Valuator, {}, {}, {}, 0,
             static_cast<Gfloat>(biased) / 65535.0f});
@@ -514,6 +552,7 @@ private:
     GFunction function = GFN_REQUEST_LOCATOR;
     Peripheral device = Peripheral::Joystick;
     unsigned echo = 0;
+    bool usePickIdentity = false;
     Gimode mode = GREQUEST;
     bool queryPending = false;
     unsigned obsoleteReplies = 0;
@@ -525,9 +564,9 @@ private:
 class WhizzardProtocol : public gks::TerminalProtocol
 {
 public:
-    WhizzardProtocol(gks::WhizzardGeometry geometry, ReplyTerminator terminator)
-        : geometry(geometry), terminator(terminator), raster(geometry.width, geometry.height),
-          input(geometry, terminator) {}
+    WhizzardProtocol(gks::WhizzardGeometry geometry, ReplyTerminator terminator, bool interactive)
+        : geometry(geometry), terminator(terminator), interactive(interactive),
+          raster(geometry.width, geometry.height), input(geometry, terminator) {}
 
     bool supportsRequests() const override { return true; }
     bool supportsContinuousInput() const override { return true; }
@@ -569,6 +608,22 @@ public:
         return gks::ResidentSegmentIdRange{1, 2047};
     }
 
+    Gint residentPickIdLimit() const override { return interactive && !preserving ? 65535 : 0; }
+
+    void selectResidentPickId(Gint id, std::string &output) override
+    {
+        if (!activeResidentId || id == residentPickId)
+        {
+            return;
+        }
+        const unsigned label = static_cast<unsigned>(id);
+        std::string payload;
+        appendGroups(payload, {0x0c, 0x10u | (label >> 12)});
+        appendCoordinate(payload, label);
+        appendCommand(output, payload);
+        residentPickId = id;
+    }
+
     bool beginResidentSegment(const Gsegattr &attributes, std::string &output) override
     {
         const std::optional<gks::ResidentSegmentIdRange> range = residentSegmentIds();
@@ -582,11 +637,16 @@ public:
         {
             residentOutputOffset = output.size();
         }
+        if (interactive && residentDetectability.select(attributes.det))
+        {
+            command(output, {0x0e, attributes.det == GDETECTABLE ? 0x21u : 0x20u, 0});
+        }
         std::string payload;
         appendGroups(payload, {0, attributes.vis == GVISIBLE ? 1u : 0u});
         appendCoordinate(payload, static_cast<unsigned>(id));
         appendCommand(output, payload);
         activeResidentId = id;
+        residentPickId = 0;
         activeResidentVisible = attributes.vis == GVISIBLE;
         resetSegmentAttributes();
         return true;
@@ -663,7 +723,15 @@ public:
                 edit.priorityOrder.begin(), edit.priorityOrder.end(),
                 [](const std::pair<const Gint, bool> &resident, Gint id) { return resident.first == id; });
         case gks::ResidentSegmentEditKind::Detectability:
-            return false;
+            if (!interactive)
+            {
+                return false;
+            }
+            appendGroup(payload, 9);
+            appendCoordinate(payload, static_cast<unsigned>(edit.id));
+            appendGroups(payload, {0x10, edit.detectability == GDETECTABLE ? 0x21u : 0x20u, 0});
+            appendCommand(output, payload);
+            return true;
         }
         appendCommand(output, payload);
         repaintResidentPicture(output);
@@ -699,6 +767,7 @@ public:
             residentOutputOffset.reset();
         }
         residentIds.clear();
+        residentDetectability = {};
         activeResidentId = 0;
         hasImmediatePixels = false;
         resetSegmentAttributes();
@@ -726,6 +795,7 @@ public:
             activeResidentId = 0;
         }
         raster.outputCompleted(written);
+        residentDetectability.outputCompleted(written);
         drawColor.outputCompleted(written);
         dashEnabled.outputCompleted(written);
         pattern.outputCompleted(written);
@@ -1246,6 +1316,7 @@ private:
 
     const gks::WhizzardGeometry geometry;
     const ReplyTerminator terminator;
+    const bool interactive;
     mutable gks::TerminalRasterShadow raster;
     WhizzardInput input;
     std::array<Gint, 2> colors{0, 1};
@@ -1256,6 +1327,8 @@ private:
     gks::TerminalAttribute<char> markerGlyph;
     gks::TerminalAttribute<bool> replacePixels;
     std::map<Gint, bool> residentIds;
+    gks::TerminalAttribute<Gsegdet> residentDetectability;
+    Gint residentPickId = 0;
     std::optional<std::size_t> residentOutputOffset;
     Gint activeResidentId = 0;
     bool activeResidentVisible = false;
@@ -1281,8 +1354,9 @@ static std::unique_ptr<gks::Workstation> openWhizzardWithMode(
     std::unique_ptr<gks::TerminalByteSink> sink, gks::WhizzardGeometry geometry,
     gks::whizzard::ReplyTerminator terminator, gks::TerminalOpenMode mode)
 {
-    return gks::openCharacterTerminal(std::move(sink), std::make_unique<WhizzardProtocol>(geometry, terminator),
-        std::nullopt, mode);
+    const bool interactive = sink && sink->supportsRead();
+    return gks::openCharacterTerminal(std::move(sink),
+        std::make_unique<WhizzardProtocol>(geometry, terminator, interactive), std::nullopt, mode);
 }
 
 static std::unique_ptr<gks::Workstation> openNativeWhizzard(const Gconn *connection,
