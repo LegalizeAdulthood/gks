@@ -79,6 +79,34 @@ public:
         changed = true;
     }
 
+    void scroll(Gipoint delta)
+    {
+        if (allUnknown || (delta.x == 0 && delta.y == 0))
+        {
+            return;
+        }
+        const Gint sourceX = std::max(0, -delta.x);
+        const Gint targetX = std::max(0, delta.x);
+        const Gint sourceY = std::max(0, -delta.y);
+        const Gint targetY = std::max(0, delta.y);
+        const Gint columns = width - sourceX - targetX;
+        const Gint rows = height - sourceY - targetY;
+        if (columns <= 0 || rows <= 0)
+        {
+            invalidate();
+            return;
+        }
+
+        std::vector<Gint> shifted(queued.size(), unknown);
+        for (Gint row = 0; row < rows; ++row)
+        {
+            std::copy_n(queued.data() + offset(sourceX, sourceY + row), columns,
+                shifted.data() + offset(targetX, targetY + row));
+        }
+        queued.swap(shifted);
+        changed = true;
+    }
+
     void clear(Gint color = 0)
     {
         std::fill(queued.begin(), queued.end(), color);

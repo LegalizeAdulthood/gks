@@ -506,6 +506,34 @@ public:
         }
     }
 
+    GError scrollBitmap(const Gdisplayscroll &request, bool &changed, std::string &output)
+    {
+        if ((&profile != &vt240 && &profile != &vt241) || graphics)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        const Gipoint delta = request.delta;
+        if (delta.x < -profile.width || delta.x > profile.width
+            || delta.y < -profile.height || delta.y > profile.height)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        if (delta.x == 0 && delta.y == 0)
+        {
+            return GERROR_NONE;
+        }
+        const auto relative = [](Gint value)
+        {
+            return value >= 0 ? "+" + std::to_string(value) : std::to_string(value);
+        };
+        output.append(profile.frame);
+        output += "S[" + relative(-delta.x) + ',' + relative(profile.scanLinePitch * delta.y) + ']';
+        output.append(leaveRegis);
+        raster.scroll(delta);
+        changed = true;
+        return GERROR_NONE;
+    }
+
     GError setDisplayView(const Gdisplayview &view, std::string &output) override
     {
         if (profile.hardcopy != Hardcopy::Decwriter || preserving || graphics)
@@ -2273,6 +2301,15 @@ Gint gks::vt125Intensity(const Gcobundl &color)
 {
     const Gfloat lightness = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue;
     return std::clamp(static_cast<Gint>(lightness * 4.0f), 0, 3);
+}
+
+GError gks::scrollRegisBitmap(Workstation &workstation, const Gdisplayscroll &request, bool &changed)
+{
+    RegisProtocol *protocol = dynamic_cast<RegisProtocol *>(characterTerminalProtocol(workstation));
+    return protocol ? writeCharacterTerminalControl(workstation, [&](std::string &output)
+    {
+        return protocol->scrollBitmap(request, changed, output);
+    }) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 Gcobundl gks::realizeVT125Color(const Gcobundl &color)

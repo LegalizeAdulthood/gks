@@ -145,6 +145,82 @@ TEST_P(TestVt125NativeView, keepsTheLogicalDrawingCoordinates)
 INSTANTIATE_TEST_SUITE_P(Raster, TestVt125NativeView,
     testing::Values(GWSTYPE_VT125, GWSTYPE_VT125_COLOR));
 
+class TestVt24xScroll : public RegisGraphicsCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestVt24xScroll() : RegisGraphicsCapture(GetParam()) {}
+
+    Gint scroll(Gipoint delta)
+    {
+        const Gdisplayscroll request{delta};
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_DISPLAY_SCROLL_BITMAP, &input, 0, nullptr, nullptr);
+    }
+
+    void drawCell()
+    {
+        Grect cell{{0.1f, 0.2f}, {0.13f, 0.17f}};
+        Gidim dimensions{1, 1};
+        Gint index = 2;
+        ASSERT_EQ(GERROR_NONE, gcellarray(&cell, &dimensions, &index));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+    }
+};
+
+TEST_P(TestVt24xScroll, encodesTheNewUpperLeftInPhysicalAddressUnits)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, scroll({8, 3}));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bP1pS[-8,+6]\x1b\\"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestVt24xScroll, movesAStoredPixelInTheRasterShadow)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCell());
+    ASSERT_EQ(GERROR_NONE, scroll({8, 3}));
+    const Gpoint moved{0.19f, 0.21f};
+    Gint index = -1;
+
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &moved, &index));
+
+    EXPECT_EQ(2, index);
+}
+
+TEST_P(TestVt24xScroll, forgetsPixelsDiscardedPastTheRasterEdge)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCell());
+    ASSERT_EQ(GERROR_NONE, scroll({gks::vt240Width, 0}));
+    const Gpoint original{0.11f, 0.18f};
+    Gint index = -1;
+
+    const Gint status = ginqpixel(wsId, &original, &index);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
+}
+
+TEST_P(TestVt24xScroll, redrawsRetainedCellsAtTheirOriginalCoordinates)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    ASSERT_NO_FATAL_FAILURE(drawCell());
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, scroll({8, 3}));
+    const Gpoint original{0.11f, 0.18f};
+    Gint index = -1;
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &original, &index));
+
+    EXPECT_EQ(2, index);
+}
+
+INSTANTIATE_TEST_SUITE_P(Raster, TestVt24xScroll,
+    testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+
 class TestVt125Glyph : public RegisGraphicsCapture
 {
 protected:

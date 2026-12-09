@@ -2571,6 +2571,36 @@ static Gint copyDevicePicture(const Gescin *input, Gint capacity, Gescout *outpu
     return GERROR_NONE;
 }
 
+static Gint scrollDeviceBitmap(const Gescin *input, Gint *outputSize)
+{
+    const Gdisplayscroll *request = escapePayload<Gdisplayscroll>(input);
+    if (!request)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    GWSState *state = nullptr;
+    if (const GError status = findEscapeWorkstation(input->workstation.wsId, state))
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+    bool changed = false;
+    const GError status = gks::scrollRegisBitmap(*state->backend, *request, changed);
+    if (changed)
+    {
+        state->redrawNeeded = true;
+        state->residentPictureCurrent = false;
+    }
+    if (status != GERROR_NONE)
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+    if (outputSize)
+    {
+        *outputSize = 0;
+    }
+    return GERROR_NONE;
+}
+
 static Gint transferHp2648aSnapshot(Gint function, const Gescin *input, Gint capacity,
     Gescout *output, Gint *outputSize)
 {
@@ -2772,6 +2802,10 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     if (function == GESC_HP135X_SET_PRESENTATION)
     {
         return setWorkstationEscape(inData, escOutSize, gks::setHp135xPresentation);
+    }
+    if (function == GESC_DISPLAY_SCROLL_BITMAP)
+    {
+        return scrollDeviceBitmap(inData, escOutSize);
     }
     if (function == GESC_DISPLAY_SET_VIEW)
     {

@@ -51,6 +51,15 @@ typedef struct Gdisplayview
     Gipoint zoom;
 } Gdisplayview;
 
+// Shift the device bitmap by a signed pixel delta with rightward X and
+// upward Y. The operation clips to the physical bitmap. It leaves
+// retained GKS geometry in place for the next regeneration.
+#define GESC_DISPLAY_SCROLL_BITMAP (-30)
+typedef struct Gdisplayscroll
+{
+    Gipoint delta;
+} Gdisplayscroll;
+
 // Read a rectangular region of the workstation raster. Supply a Gpixelread
 // in Gescin.workstation and a Gint array in Gescout.extension. The origin
 // is a native pixel with upward Y. Samples are tightly packed in rows
