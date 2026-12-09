@@ -25,9 +25,10 @@ protected:
         return path;
     }
 
-    static std::string connection(std::string_view library, std::string_view path)
+    static std::string connection(std::string_view library, std::string_view path,
+        std::string_view devicePrefix = "record://")
     {
-        return "provider:" + std::string(library) + "|record://" + std::string(path);
+        return "provider:" + std::string(library) + "|" + std::string(devicePrefix) + std::string(path);
     }
 
     static std::string read(std::string_view path)
@@ -53,9 +54,10 @@ protected:
         return status;
     }
 
-    void beginPlot(const std::string &capture, std::string_view library = GKS_TEST_CALCOMP_PROVIDER)
+    void beginPlot(const std::string &capture, std::string_view library = GKS_TEST_CALCOMP_PROVIDER,
+        std::string_view devicePrefix = "record://")
     {
-        ASSERT_EQ(GERROR_NONE, open(wsId, connection(library, capture)));
+        ASSERT_EQ(GERROR_NONE, open(wsId, connection(library, capture, devicePrefix)));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
         active = true;
         Glimit viewport{0, 4, 0, 4};
@@ -146,6 +148,40 @@ TEST_F(TestCalcompProvider, raisesThePenBeforeClosingAMarkedWorkstation)
     ASSERT_EQ(GERROR_NONE, close(wsId));
 
     EXPECT_EQ("8\nclose\n", read(capture).substr(offset));
+}
+
+TEST_F(TestCalcompProvider, closesAnInterruptedHandleWithoutReplayingUncertainMotion)
+{
+    const std::string capture = capturePath("fault");
+    ASSERT_NO_FATAL_FAILURE(beginPlot(capture, GKS_TEST_CALCOMP_PROVIDER, "record://fault|"));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    const Gint failed = gupdatews(wsId, GPERFORM);
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    const Gint retried = gupdatews(wsId, GPERFORM);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, failed);
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, retried);
+    EXPECT_EQ("open 565 100 250\n8\n7\nuncertain 9\nclose\n", read(capture));
+
+    ASSERT_NO_FATAL_FAILURE(finishPlot());
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, close(wsId));
+}
+
+TEST_F(TestCalcompProvider, reopensTheSameWorkstationTypeWithAnIndependentProvider)
+{
+    const std::string original = capturePath("original");
+    ASSERT_EQ(GERROR_NONE, open(wsId, connection(GKS_TEST_CALCOMP_PROVIDER, original)));
+    ASSERT_EQ(GERROR_NONE, close(wsId));
+    const std::string alternate = capturePath("alternate");
+    ASSERT_NO_FATAL_FAILURE(beginPlot(alternate, GKS_TEST_CALCOMP_ALTERNATE, "raw://"));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(finishPlot());
+
+    ASSERT_EQ(GERROR_NONE, close(wsId));
+
+    EXPECT_EQ("\x08\x07\x09\x06\x08", read(alternate));
 }
 
 class TestCalcompProviderRejected : public TestCalcompProvider,

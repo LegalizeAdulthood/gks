@@ -19,6 +19,11 @@ target_compile_definitions(test-calcomp-bad-version PRIVATE
     GKS_CALCOMP_BUILD_PROVIDER FIXTURE_BAD_VERSION)
 target_compile_features(test-calcomp-bad-version PRIVATE c_std_99)
 
+add_library(test-calcomp-provider-alternate SHARED calcomp_provider_alternate.c)
+target_include_directories(test-calcomp-provider-alternate PRIVATE ../gks/include)
+target_compile_definitions(test-calcomp-provider-alternate PRIVATE GKS_CALCOMP_BUILD_PROVIDER)
+target_compile_features(test-calcomp-provider-alternate PRIVATE c_std_99)
+
 add_executable(test-calcomp-provider-abi calcomp_provider_abi.c)
 target_include_directories(test-calcomp-provider-abi PRIVATE ../gks/include)
 target_link_libraries(test-calcomp-provider-abi PRIVATE test-calcomp-provider)
@@ -77,7 +82,10 @@ add_executable(test-gks
 target_include_directories(test-gks PRIVATE . ../gks/private)
 target_link_libraries(test-gks PUBLIC gks GTest::gtest_main)
 target_folder(test-gks "Tests")
-add_dependencies(test-gks test-calcomp-provider test-calcomp-no-entry test-calcomp-bad-version)
+add_dependencies(test-gks test-calcomp-provider test-calcomp-no-entry
+    test-calcomp-bad-version test-calcomp-provider-alternate)
+set_property(SOURCE calcomp_provider_test.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    GKS_TEST_CALCOMP_ALTERNATE="$<TARGET_FILE:test-calcomp-provider-alternate>")
 target_compile_definitions(test-gks PRIVATE
     GKS_TEST_CALCOMP_PROVIDER="$<TARGET_FILE:test-calcomp-provider>"
     GKS_TEST_CALCOMP_NO_ENTRY="$<TARGET_FILE:test-calcomp-no-entry>"

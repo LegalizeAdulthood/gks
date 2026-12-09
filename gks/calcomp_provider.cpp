@@ -61,10 +61,7 @@ public:
 
     ~ProviderStream() override
     {
-        if (handle)
-        {
-            provider->close(handle);
-        }
+        closeDevice();
         if (module)
         {
             unloadModule(module);
@@ -86,16 +83,35 @@ public:
 
     gks::TerminalWriteResult writeSome(std::string_view bytes) override
     {
+        if (!handle)
+        {
+            return {0, true};
+        }
         const uint32_t count = static_cast<uint32_t>(std::min<std::size_t>(
             bytes.size(), std::numeric_limits<uint32_t>::max()));
         const GcalcompCommand *commands = reinterpret_cast<const GcalcompCommand *>(bytes.data());
         uint32_t completed = 0;
         const int32_t status = provider->submit(handle, commands, count, &completed);
-        const bool failed = status != GKS_CALCOMP_OK || completed != count;
-        return {completed <= count ? completed : 0, failed};
+        if (status == GKS_CALCOMP_OK && completed == count)
+        {
+            return {completed, false};
+        }
+
+        // The first unconfirmed step may have occurred. Close now so the
+        // provider can idle its outputs, and never send another command.
+        closeDevice();
+        return {completed <= count ? completed : 0, true};
     }
 
 private:
+    void closeDevice()
+    {
+        if (handle)
+        {
+            provider->close(std::exchange(handle, nullptr));
+        }
+    }
+
     const Module module;
     const GcalcompProviderV1 *provider = nullptr;
     void *handle = nullptr;

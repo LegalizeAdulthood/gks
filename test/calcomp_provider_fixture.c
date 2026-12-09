@@ -1,7 +1,14 @@
 #include <gks/calcomp_provider.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+typedef struct FixtureHandle
+{
+    FILE *stream;
+    int fail;
+} FixtureHandle;
 
 static int32_t GKS_CALCOMP_CALL fixture_open(const GcalcompDeviceV1 *device,
     const char *address, void **handle)
@@ -11,26 +18,44 @@ static int32_t GKS_CALCOMP_CALL fixture_open(const GcalcompDeviceV1 *device,
     {
         return GKS_CALCOMP_ERROR;
     }
-    FILE *stream = fopen(address + sizeof(prefix) - 1, "wb");
+    address += sizeof(prefix) - 1;
+    static const char fault[] = "fault|";
+    const int fail = strncmp(address, fault, sizeof(fault) - 1) == 0;
+    FILE *stream = fopen(address + (fail ? sizeof(fault) - 1 : 0), "wb");
     if (!stream)
     {
         return GKS_CALCOMP_ERROR;
     }
+    FixtureHandle *state = malloc(sizeof(*state));
+    if (!state)
+    {
+        fclose(stream);
+        return GKS_CALCOMP_ERROR;
+    }
+    state->stream = stream;
+    state->fail = fail;
     fprintf(stream, "open %u %u %u\n", (unsigned)device->model,
         (unsigned)device->step_micrometers, (unsigned)device->max_steps_per_second);
     fflush(stream);
-    *handle = stream;
+    *handle = state;
     return GKS_CALCOMP_OK;
 }
 
 static int32_t GKS_CALCOMP_CALL fixture_submit(void *handle,
     const GcalcompCommand *commands, uint32_t count, uint32_t *completed)
 {
-    FILE *stream = handle;
+    FixtureHandle *state = handle;
     *completed = 0;
     for (uint32_t index = 0; index < count; ++index)
     {
-        if (fprintf(stream, "%u\n", (unsigned)commands[index]) < 0 || fflush(stream) != 0)
+        if (state->fail && index == 1)
+        {
+            fprintf(state->stream, "uncertain %u\n", (unsigned)commands[index]);
+            fflush(state->stream);
+            return GKS_CALCOMP_ERROR;
+        }
+        if (fprintf(state->stream, "%u\n", (unsigned)commands[index]) < 0
+            || fflush(state->stream) != 0)
         {
             return GKS_CALCOMP_ERROR;
         }
@@ -41,9 +66,10 @@ static int32_t GKS_CALCOMP_CALL fixture_submit(void *handle,
 
 static void GKS_CALCOMP_CALL fixture_close(void *handle)
 {
-    FILE *stream = handle;
-    fputs("close\n", stream);
-    fclose(stream);
+    FixtureHandle *state = handle;
+    fputs("close\n", state->stream);
+    fclose(state->stream);
+    free(state);
 }
 
 #if !defined(FIXTURE_NO_ENTRY)
