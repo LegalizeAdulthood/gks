@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace
 {
@@ -92,6 +93,8 @@ public:
         samplingCursor = prompt.continuous && prompt.mode == GSAMPLE;
         cursorRequestPending = false;
         trigger = false;
+        rectangleEcho = graphicsInput && prompt.function == GFN_REQUEST_LOCATOR
+            && prompt.echo == GECHO && prompt.promptEchoType == 5;
         if (canUseRubberBand(prompt))
         {
             std::string parameters;
@@ -194,9 +197,22 @@ public:
             // This also cancels a pending read and leaves graphics memory intact.
             output.append("\x1b*dL");
         }
+        replaceRectangleEcho({}, output);
+        rectangleEcho = false;
         graphicsInput = false;
         cursorRequestPending = false;
         trigger = false;
+    }
+
+    void setInputEcho(GFunction request, const std::optional<gks::InputEcho> &echo,
+        std::string &output) override
+    {
+        if (request != GFN_REQUEST_LOCATOR || !rectangleEcho)
+        {
+            return;
+        }
+        replaceRectangleEcho(echo && output.empty() ? knownOutline(*echo) : RectanglePixels{},
+            output);
     }
 
     bool supportsPixelReadback() const override { return true; }
@@ -209,6 +225,16 @@ public:
 
     void outputCompleted(bool written) override
     {
+        if (written)
+        {
+            echoRecovery.clear();
+        }
+        else
+        {
+            echoRecovery.insert(activeOutline.begin(), activeOutline.end());
+            activeOutline.clear();
+            rectangleEcho = false;
+        }
         raster.outputCompleted(written);
         rubberBand.outputCompleted(written);
         zoomEnabled.outputCompleted(written);
@@ -243,6 +269,17 @@ public:
         {
             output.append("\x1b*dN\x1b*dL");
         }
+        if (!echoRecovery.empty())
+        {
+            output.append("\x1b*dL");
+            for (const RectanglePixels::value_type &pixel : echoRecovery)
+            {
+                const Gint y = pixel.first.first;
+                const Gint x = pixel.first.second;
+                appendDot({static_cast<Gfloat>(x), static_cast<Gfloat>(y)}, pixel.second, output);
+                raster.fill(x, y, x + 1, y + 1, pixel.second);
+            }
+        }
         open(output);
         if (committedZoom)
         {
@@ -271,6 +308,7 @@ public:
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output, [[maybe_unused]] Gfloat widthScale) override
     {
+        replaceRectangleEcho({}, output);
         raster.invalidate();
         appendVector(devicePoints, lineType, colorIndex, output);
     }
@@ -291,6 +329,7 @@ public:
             return false;
         }
 
+        replaceRectangleEcho({}, output);
         raster.invalidate();
         appendDot(deviceCenter, colorIndex, output);
         return true;
@@ -301,8 +340,14 @@ public:
     void drawDots(const std::vector<Gpoint> &points, Gint colorIndex,
         std::string &output) override
     {
+        replaceRectangleEcho({}, output);
         raster.invalidate();
         selectVectorSettings(colorIndex, 11, output);
+        appendPoints(points, output);
+    }
+
+    static void appendPoints(const std::vector<Gpoint> &points, std::string &output)
+    {
         output.append("\x1b*pfa");
         gks::hp::appendPosition(points.front(), output);
         // Draw the first point explicitly after moving with the pen raised.
@@ -321,6 +366,7 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
+        replaceRectangleEcho({}, output);
         gks::forEachRasterCell(array, transform, {gks::hp2648aWidth, gks::hp2648aHeight},
             [&](const gks::CellPixelRect &cell, Gint color) { appendCell(cell, color, output); });
     }
@@ -336,6 +382,7 @@ public:
         }
         if (output)
         {
+            replaceRectangleEcho({}, *output);
             raster.invalidate();
             std::string parameters;
             selectDrawingColor(text.colorIndex, parameters);
@@ -374,6 +421,7 @@ public:
         {
             return false;
         }
+        replaceRectangleEcho({}, output);
         const Glimit bounds = fillBounds(area, transform, scale);
         if (area.indexedPattern)
         {
@@ -396,6 +444,7 @@ public:
     void clear(std::string &output) override
     {
         stopRubberBand(output);
+        replaceRectangleEcho({}, output);
         cursorRequestPending = false;
         // The clear-graphics command erases only the visible region under zoom.
         appendAreaFill({0, 0, gks::hp2648aWidth, gks::hp2648aHeight}, '1', 1, output);
@@ -405,10 +454,75 @@ public:
     void close(std::string &output) override
     {
         stopRubberBand(output);
+        replaceRectangleEcho({}, output);
         output.append(gks::hp::hideGraphics);
     }
 
 private:
+    using RectanglePixels = std::map<std::pair<Gint, Gint>, Gint>;
+
+    RectanglePixels knownOutline(const gks::InputEcho &echo) const
+    {
+        if (!echo.rectangles.empty() || !echo.labels.empty())
+        {
+            return {};
+        }
+        const Glimit bounds{std::max(0.0f, echo.area.xmin),
+            std::min(gks::hp2648aWidth - 1.0f, echo.area.xmax),
+            std::max(0.0f, echo.area.ymin), std::min(gks::hp2648aHeight - 1.0f, echo.area.ymax)};
+        RectanglePixels pixels;
+        for (const Gipoint &point : gks::hp::echoRectanglePixels(echo, bounds))
+        {
+            Gint color = 0;
+            if (!raster.read(point, {1, 1}, &color, 1))
+            {
+                return {};
+            }
+            pixels.emplace(std::pair<Gint, Gint>{point.y, point.x}, color);
+        }
+        return pixels;
+    }
+
+    void replaceRectangleEcho(RectanglePixels next, std::string &output) const
+    {
+        if (activeOutline == next)
+        {
+            return;
+        }
+        const char previousMode = drawingColor.current().value_or('2');
+        const Gint previousPattern = vectorPattern.current().value_or(1);
+        std::string parameters;
+        selectMode('3', parameters);
+        selectPattern(11, parameters);
+        gks::hp::appendModeCommand(parameters, output);
+        complementOutline(activeOutline, output);
+        complementOutline(next, output);
+        activeOutline = std::move(next);
+        output.append("\x1b*pA");
+        parameters.clear();
+        selectMode(previousMode, parameters);
+        selectPattern(previousPattern, parameters);
+        gks::hp::appendModeCommand(parameters, output);
+    }
+
+    void complementOutline(const RectanglePixels &pixels, std::string &output) const
+    {
+        if (pixels.empty())
+        {
+            return;
+        }
+        // Recover a short write by restoring the original colors absolutely.
+        echoRecovery.insert(pixels.begin(), pixels.end());
+        std::vector<Gpoint> points;
+        points.reserve(pixels.size());
+        for (const RectanglePixels::value_type &pixel : pixels)
+        {
+            points.push_back({static_cast<Gfloat>(pixel.first.second),
+                static_cast<Gfloat>(pixel.first.first)});
+        }
+        appendPoints(points, output);
+    }
+
     void enableZoom(const Ghp2648azoom &view, std::string &output)
     {
         if (zoomCenterMayMove)
@@ -649,6 +763,9 @@ private:
     std::optional<Ghp2648azoom> committedZoom;
     std::optional<Ghp2648azoom> pendingZoom;
     bool zoomCenterMayMove = false;
+    mutable RectanglePixels activeOutline;
+    mutable RectanglePixels echoRecovery;
+    bool rectangleEcho = false;
     bool graphicsInput = false;
     bool cursorRequestPending = false;
     bool samplingCursor = false;

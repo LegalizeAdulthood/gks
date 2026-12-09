@@ -111,6 +111,91 @@ TEST_F(TestHp2648aNativeInput, disablesAnUncertainRubberBandDuringRecovery)
     EXPECT_NE(std::string::npos, stream->output.find("\x1b*dN\x1b*dL"));
 }
 
+class TestHp2648aRectangleEcho : public TestHp2648aNativeInput
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2648aNativeInput::SetUp());
+        ASSERT_TRUE(workstation->clear(GALWAYS));
+        gks::CellArray cells{{{0.11f, 0.37f}, {0.14f, 0.32f}}, {1, 1}, 1, {1}, {}};
+        workstation->cellArray(cells, transform);
+        ASSERT_TRUE(workstation->update());
+        gks::InputPrompt prompt = locator();
+        prompt.area = {10, 90, 0, 100};
+        prompt.promptEchoType = 5;
+        ASSERT_TRUE(input->begin(prompt));
+        stream->output.clear();
+    }
+
+    gks::InputEcho clippedOutline() const
+    {
+        gks::InputEcho echo{{10, 90, 0, 100}};
+        echo.paths.push_back({{{12, 34}, {8, 34}, {8, 33}, {12, 33}, {12, 34}},
+            {GLN_SOLID, 1, 1}});
+        return echo;
+    }
+
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const std::string pixels = "\x1b*pfa10,33db11,33 12,33 10,34 11,34 12,34Z";
+};
+
+TEST_F(TestHp2648aRectangleEcho, complementsEachClippedOutlinePixelOnce)
+{
+    input->setEcho(GFN_REQUEST_LOCATOR, clippedOutline());
+
+    EXPECT_EQ((TerminalBytes{"\x1b*m3a11B" + pixels + "\x1b*pA\x1b*m2a1B"}),
+        (TerminalBytes{stream->output}));
+}
+
+TEST_F(TestHp2648aRectangleEcho, removesTheSameOutlineOnCancellation)
+{
+    input->setEcho(GFN_REQUEST_LOCATOR, clippedOutline());
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_EQ((TerminalBytes{"\x1b*dL\x1b*m3a11B" + pixels + "\x1b*pA\x1b*m2a1B"}),
+        (TerminalBytes{stream->output}));
+}
+
+TEST_F(TestHp2648aRectangleEcho, removesTheOutlineBeforeDrawingAPrimitive)
+{
+    input->setEcho(GFN_REQUEST_LOCATOR, clippedOutline());
+    stream->output.clear();
+
+    ASSERT_TRUE(workstation->drawMarker({0.2f, 0.34f}, transform, nullptr, GMK_DOT, 1, 1, 0));
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ((TerminalBytes{"\x1b*m3a11B" + pixels + "\x1b*pA\x1b*m2a1B\x1b*pfa20,34D"}),
+        (TerminalBytes{stream->output}));
+}
+
+TEST_F(TestHp2648aRectangleEcho, restoresKnownInkAfterAnInterruptedComplement)
+{
+    stream->failNextWrite = true;
+    stream->acceptedBeforeFailure = 20;
+    input->setEcho(GFN_REQUEST_LOCATOR, clippedOutline());
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*m1a1B\x1b*pfa10,33D"));
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*m2A\x1b*pfa11,33D"))
+        << testing::PrintToString(TerminalBytes{stream->output});
+}
+
+TEST_F(TestHp2648aRectangleEcho, leavesUnknownRasterPixelsUntouched)
+{
+    ASSERT_TRUE(workstation->drawMarker({0.2f, 0.34f}, transform, nullptr, GMK_DOT, 1, 1, 0));
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    input->setEcho(GFN_REQUEST_LOCATOR, clippedOutline());
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
 class TestHp2648aZoom : public TestHp2648a
 {
 protected:

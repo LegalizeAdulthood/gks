@@ -119,6 +119,8 @@ inline void appendLabel(const Gpoint &origin, std::string_view text, std::string
     output.append("Z\x1b*l").append(text).push_back('\r');
 }
 
+std::vector<Gipoint> echoRectanglePixels(const InputEcho &echo, const Glimit &bounds);
+
 void appendEchoRectangle(const InputEcho &echo, const Glimit &bounds, std::string &output);
 
 inline void appendAreaPattern(const std::array<unsigned, 8> &rows, std::string &output)

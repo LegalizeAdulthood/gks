@@ -1104,7 +1104,7 @@ WorkstationType hp2648aWorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_HP2648A, gks::hp2648aWidth,
         gks::hp2648aHeight, gks::openHp2648a);
-    type.promptEchoTypes[0] |= 1u << 3;
+    type.promptEchoTypes[0] |= (1u << 3) | (1u << 4);
     static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN};
     type.predefinedPatterns = 1;
     type.predefinedPattern = gks::hp2393aPredefinedPattern;

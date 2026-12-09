@@ -297,8 +297,7 @@ bool gks::hp::areaLineMatches(const std::array<unsigned, 8> &rows, const std::ve
     return true;
 }
 
-void gks::hp::appendEchoRectangle(const gks::InputEcho &echo, const Glimit &bounds,
-    std::string &output)
+std::vector<Gipoint> gks::hp::echoRectanglePixels(const gks::InputEcho &echo, const Glimit &bounds)
 {
     // Shared endpoints in a closed outline must be complemented only once.
     std::set<std::pair<Gint, Gint>> pixels;
@@ -330,13 +329,25 @@ void gks::hp::appendEchoRectangle(const gks::InputEcho &echo, const Glimit &boun
     {
         addSpan(rectangle.rectangle.ul, rectangle.rectangle.lr);
     }
+    std::vector<Gipoint> result;
+    result.reserve(pixels.size());
+    for (const std::pair<Gint, Gint> &pixel : pixels)
+    {
+        result.push_back({pixel.second, pixel.first});
+    }
+    return result;
+}
+
+void gks::hp::appendEchoRectangle(const InputEcho &echo, const Glimit &bounds, std::string &output)
+{
+    const std::vector<Gipoint> pixels = echoRectanglePixels(echo, bounds);
     if (!pixels.empty())
     {
         std::string_view delimiter = "\x1b*pfb";
-        for (const std::pair<Gint, Gint> &pixel : pixels)
+        for (const Gipoint &pixel : pixels)
         {
-            output.append(delimiter).append(std::to_string(pixel.second)).push_back(',');
-            output.append(std::to_string(pixel.first));
+            output.append(delimiter).append(std::to_string(pixel.x)).push_back(',');
+            output.append(std::to_string(pixel.y));
             delimiter = " ";
         }
         output.push_back('Z');
