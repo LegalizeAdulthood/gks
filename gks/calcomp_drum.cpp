@@ -296,7 +296,7 @@ bool parseDrumStepOption(std::string_view &address, gks::CalcompDrumModel &model
         if (option.name == name)
         {
             model = gks::makeCalcompDrumModel(model.number, gks::calcompDrumWideDrawingMicrometers,
-                option.micrometers, gks::calcompDrumTiming(option.rate));
+                option.micrometers, option.rate);
             address.remove_prefix(separator + 1);
             return true;
         }
@@ -313,11 +313,26 @@ std::unique_ptr<gks::Workstation> gks::openCalcompDrum(const Gconn *connection,
         return nullptr;
     }
     std::string_view address(connection);
-    if (!parseDrumStepOption(address, model) || !isPlotterCapturePath(address))
+    if (!parseDrumStepOption(address, model))
     {
         return nullptr;
     }
-    return openCalcompDrumWithSink(openTerminalByteStream(address.data()), model);
+    constexpr std::string_view providerPrefix = "provider:";
+    if (address.substr(0, providerPrefix.size()) == providerPrefix)
+    {
+        address.remove_prefix(providerPrefix.size());
+        const std::size_t separator = address.find('|');
+        if (separator == 0 || separator == std::string_view::npos)
+        {
+            return nullptr;
+        }
+        std::unique_ptr<TerminalByteSink> stream =
+            openCalcompProviderStream(address.substr(0, separator), address.data() + separator + 1, model);
+        return openCharacterTerminal(std::move(stream),
+            std::make_unique<CalcompDrumProtocol>(model), model.raster());
+    }
+    return isPlotterCapturePath(address)
+        ? openCalcompDrumWithSink(openTerminalByteStream(address.data()), model) : nullptr;
 }
 
 std::unique_ptr<gks::Workstation> gks::openCalcompDrumWithSink(

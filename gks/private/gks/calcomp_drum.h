@@ -67,6 +67,7 @@ struct CalcompDrumModel
     Gint number;
     Gipoint travel;
     Gint stepMicrometers;
+    Gint maxStepsPerSecond;
     CalcompDrumTiming timing;
 
     constexpr Gipoint raster() const { return {travel.x + 1, travel.y + 1}; }
@@ -86,25 +87,27 @@ constexpr CalcompDrumTiming calcompDrumTiming(Gint stepsPerSecond)
 }
 
 constexpr CalcompDrumModel makeCalcompDrumModel(Gint number, Gint widthMicrometers,
-    Gint stepMicrometers, CalcompDrumTiming timing)
+    Gint stepMicrometers, Gint maxStepsPerSecond)
 {
     constexpr Gint rollMicrometers = 36576000;
     return {number, {widthMicrometers / stepMicrometers, rollMicrometers / stepMicrometers},
-        stepMicrometers, timing};
+        stepMicrometers, maxStepsPerSecond, calcompDrumTiming(maxStepsPerSecond)};
 }
 
 inline constexpr Gint calcompDrumWideDrawingMicrometers = 749300;
 inline constexpr Gint calcompDrumNarrowDrawingMicrometers = 279400;
 
 inline constexpr CalcompDrumModel calcomp565Amsterdam = makeCalcompDrumModel(
-    565, calcompDrumNarrowDrawingMicrometers, 100, calcomp565AmsterdamTiming);
+    565, calcompDrumNarrowDrawingMicrometers, 100, 250);
 inline constexpr CalcompDrumModel calcomp563Standard = makeCalcompDrumModel(
-    563, calcompDrumWideDrawingMicrometers, 254, calcompDrumTiming(200));
+    563, calcompDrumWideDrawingMicrometers, 254, 200);
 inline constexpr CalcompDrumModel calcomp564Standard = makeCalcompDrumModel(
-    564, calcompDrumWideDrawingMicrometers, 127, calcompDrumTiming(300));
+    564, calcompDrumWideDrawingMicrometers, 127, 300);
 inline constexpr CalcompDrumModel calcomp566Standard = makeCalcompDrumModel(
-    566, calcompDrumNarrowDrawingMicrometers, 127, calcompDrumTiming(300));
+    566, calcompDrumNarrowDrawingMicrometers, 127, 300);
 
+std::unique_ptr<TerminalByteSink> openCalcompProviderStream(std::string_view library,
+    const char *address, const CalcompDrumModel &model);
 std::unique_ptr<Workstation> openCalcompDrum(const Gconn *connection, CalcompDrumModel model);
 std::unique_ptr<Workstation> openCalcompDrumWithSink(std::unique_ptr<TerminalByteSink> sink,
     CalcompDrumModel model);

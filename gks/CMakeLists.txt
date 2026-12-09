@@ -16,6 +16,7 @@ add_library(gks
     calcomp81.cpp
     private/gks/calcomp81.h
     calcomp_drum.cpp
+    calcomp_provider.cpp
     private/gks/calcomp_drum.h
     calcomp1043gt.cpp
     private/gks/calcomp1043gt.h
@@ -122,6 +123,10 @@ target_include_directories(gks PUBLIC include "${CMAKE_CURRENT_BINARY_DIR}/gener
     PRIVATE private)
 target_folder(gks "Libraries")
 
+
+if(CMAKE_DL_LIBS)
+    target_link_libraries(gks PRIVATE ${CMAKE_DL_LIBS})
+endif()
 
 if(GKS_ENABLE_X11)
     target_sources(gks PRIVATE x11_workstation.cpp private/gks/x11_workstation.h

@@ -8,6 +8,17 @@ target_include_directories(test-calcomp-provider PRIVATE ../gks/include)
 target_compile_definitions(test-calcomp-provider PRIVATE GKS_CALCOMP_BUILD_PROVIDER)
 target_compile_features(test-calcomp-provider PRIVATE c_std_99)
 
+add_library(test-calcomp-no-entry SHARED calcomp_provider_fixture.c)
+target_include_directories(test-calcomp-no-entry PRIVATE ../gks/include)
+target_compile_definitions(test-calcomp-no-entry PRIVATE FIXTURE_NO_ENTRY)
+target_compile_features(test-calcomp-no-entry PRIVATE c_std_99)
+
+add_library(test-calcomp-bad-version SHARED calcomp_provider_fixture.c)
+target_include_directories(test-calcomp-bad-version PRIVATE ../gks/include)
+target_compile_definitions(test-calcomp-bad-version PRIVATE
+    GKS_CALCOMP_BUILD_PROVIDER FIXTURE_BAD_VERSION)
+target_compile_features(test-calcomp-bad-version PRIVATE c_std_99)
+
 add_executable(test-calcomp-provider-abi calcomp_provider_abi.c)
 target_include_directories(test-calcomp-provider-abi PRIVATE ../gks/include)
 target_link_libraries(test-calcomp-provider-abi PRIVATE test-calcomp-provider)
@@ -40,6 +51,7 @@ add_executable(test-gks
     calcomp81_test.cpp
     calcomp1043gt_test.cpp
     calcomp_drum_test.cpp
+    calcomp_provider_test.cpp
     aed512_test.cpp
     aed767_test.cpp
     tek4014_test.cpp
@@ -65,6 +77,11 @@ add_executable(test-gks
 target_include_directories(test-gks PRIVATE . ../gks/private)
 target_link_libraries(test-gks PUBLIC gks GTest::gtest_main)
 target_folder(test-gks "Tests")
+add_dependencies(test-gks test-calcomp-provider test-calcomp-no-entry test-calcomp-bad-version)
+target_compile_definitions(test-gks PRIVATE
+    GKS_TEST_CALCOMP_PROVIDER="$<TARGET_FILE:test-calcomp-provider>"
+    GKS_TEST_CALCOMP_NO_ENTRY="$<TARGET_FILE:test-calcomp-no-entry>"
+    GKS_TEST_CALCOMP_BAD_VERSION="$<TARGET_FILE:test-calcomp-bad-version>")
 
 if(GKS_ENABLE_PDF_FLATE)
     set_source_files_properties(pdf_test.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_PDF_FLATE)

@@ -1,11 +1,17 @@
 #include <gks/calcomp_provider.h>
 
 #include <stdio.h>
+#include <string.h>
 
 static int32_t GKS_CALCOMP_CALL fixture_open(const GcalcompDeviceV1 *device,
     const char *address, void **handle)
 {
-    FILE *stream = fopen(address, "wb");
+    static const char prefix[] = "record://";
+    if (strncmp(address, prefix, sizeof(prefix) - 1) != 0)
+    {
+        return GKS_CALCOMP_ERROR;
+    }
+    FILE *stream = fopen(address + sizeof(prefix) - 1, "wb");
     if (!stream)
     {
         return GKS_CALCOMP_ERROR;
@@ -40,10 +46,17 @@ static void GKS_CALCOMP_CALL fixture_close(void *handle)
     fclose(stream);
 }
 
+#if !defined(FIXTURE_NO_ENTRY)
 const GcalcompProviderV1 *GKS_CALCOMP_CALL gks_calcomp_provider_v1(void)
 {
     static const GcalcompProviderV1 provider = {
-        GKS_CALCOMP_ABI_V1, sizeof(GcalcompProviderV1), fixture_open, fixture_submit, fixture_close
+#if defined(FIXTURE_BAD_VERSION)
+        2,
+#else
+        GKS_CALCOMP_ABI_V1,
+#endif
+        sizeof(GcalcompProviderV1), fixture_open, fixture_submit, fixture_close
     };
     return &provider;
 }
+#endif

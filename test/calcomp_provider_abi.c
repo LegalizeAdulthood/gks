@@ -14,7 +14,7 @@ int main(void)
     const char *address = "calcomp-provider-abi.txt";
     const GcalcompDeviceV1 device = {565, 100, 250};
     void *handle = NULL;
-    if (provider->open(&device, address, &handle) != GKS_CALCOMP_OK)
+    if (provider->open(&device, "record://calcomp-provider-abi.txt", &handle) != GKS_CALCOMP_OK)
     {
         return 2;
     }
