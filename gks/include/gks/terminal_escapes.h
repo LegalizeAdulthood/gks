@@ -80,7 +80,8 @@ typedef struct Ghardcopy
     Ghardcopytarget destination;
     Gint copies;
     Gint options;
-    // Printer offsets and optional unit numbers use the device's units.
+    // Raster Tektronix printers use the SELECT HARDCOPY INTERFACE code.
+    // Printer offsets and other unit numbers use the device's units.
     Gipoint paperOffset;
     Gint unit;
 } Ghardcopy;

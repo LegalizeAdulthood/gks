@@ -13,6 +13,17 @@
 
 namespace
 {
+Gint requestHardcopy(Gint workstation, const Ghardcopy &request,
+    Ghardcopyresult *result = nullptr, Gint *size = nullptr)
+{
+    Gescin input{};
+    input.workstation = {workstation, &request, sizeof(request)};
+    Gescout output{};
+    output.extension = result;
+    return gescape(GESC_DISPLAY_HARDCOPY, &input, result ? sizeof(*result) : 0,
+        result ? &output : nullptr, size);
+}
+
 class HardcopyRecorder : public gks::Workstation, public gks::PhysicalHardcopy
 {
 public:
@@ -75,12 +86,7 @@ protected:
 
     Gint copy(Ghardcopyresult *result = nullptr, Gint *size = nullptr)
     {
-        Gescin input{};
-        input.workstation = {wsId, &request, sizeof(request)};
-        Gescout output{};
-        output.extension = result;
-        return gescape(GESC_DISPLAY_HARDCOPY, &input, result ? sizeof(*result) : 0,
-            result ? &output : nullptr, size);
+        return requestHardcopy(wsId, request, result, size);
     }
 
     static constexpr Gint wsId = 17;
@@ -186,11 +192,7 @@ protected:
     Gint copy(Ghardcopyresult &result)
     {
         const Ghardcopy request{{}, {}, GHC_STORAGE_COPIER, 1};
-        Gescin input{};
-        input.workstation = {wsId, &request, sizeof(request)};
-        Gescout output{};
-        output.extension = &result;
-        return gescape(GESC_DISPLAY_HARDCOPY, &input, sizeof(result), &output, nullptr);
+        return requestHardcopy(wsId, request, &result);
     }
 
     static constexpr Gint wsId = 17;
@@ -257,4 +259,87 @@ TEST_P(TestTekStorageHardcopy, locatesAfterHardcopy)
 
 INSTANTIATE_TEST_SUITE_P(StorageModels, TestTekStorageHardcopy,
     testing::Values(GWSTYPE_TEK4010, GWSTYPE_TEK4014, GWSTYPE_TEK4014_ENHANCED));
+
+class TestTekRasterHardcopy : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestTekRasterHardcopy() : TestTerminalCapture(GetParam()) {}
+
+    const Ghardcopy colorScreen{{}, {}, GHC_COLOR_COPIER, 1, GHC_POSITIVE, {}, 2};
+};
+
+TEST_P(TestTekRasterHardcopy, selectsTheColorCopierAndThePositiveWholeScreenMode)
+{
+    const std::size_t before = readOutput().bytes.size();
+    Ghardcopyresult result{GHC_COMPLETED};
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, colorScreen, &result));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bQD2\x1bKH2"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+    EXPECT_EQ(GHC_SUBMITTED, result.completion);
+}
+
+TEST_P(TestTekRasterHardcopy, reusesTheSameCopierSelection)
+{
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, colorScreen));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, colorScreen));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bKH2"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestTekRasterHardcopy, rejectsARectangleWithNoNativeCopyEquivalent)
+{
+    const std::size_t before = readOutput().bytes.size();
+    Ghardcopy bounded = colorScreen;
+    bounded.upperLeft = {1, 2};
+    bounded.dimensions = {2, 2};
+
+    const Gint status = requestHardcopy(wsId, bounded);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
+INSTANTIATE_TEST_SUITE_P(ColorModels, TestTekRasterHardcopy,
+    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4107, GWSTYPE_TEK4205, GWSTYPE_TEK4207,
+        GWSTYPE_TEK4208, GWSTYPE_TEK4209, GWSTYPE_TEK4224, GWSTYPE_TEK4225));
+
+class TestTek4205Copier : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4205Copier() : TestTerminalCapture(GWSTYPE_TEK4205) {}
+};
+
+TEST_F(TestTek4205Copier, rejectsTheSerialLaserJetRoute)
+{
+    const Ghardcopy request{{}, {}, GHC_PRINTER, 1, 0, {}, 5};
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = requestHardcopy(wsId, request);
+
+    EXPECT_EQ(GERROR_ESCAPE_NOT_SUPPORTED, status);
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
+class TestTek4207Copier : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4207Copier() : TestTerminalCapture(GWSTYPE_TEK4207) {}
+};
+
+TEST_F(TestTek4207Copier, selectsPortZeroForAnExplicitLaserJet)
+{
+    const Ghardcopy request{{}, {}, GHC_PRINTER, 1, 0, {}, 5};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, request));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bQD5\x1bKH0"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
 }

@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/hardcopy.h>
 #include <gks/gdp.h>
 #include <gks/resident_segment_edit.h>
 #include <gks/stroke_text.h>
@@ -325,6 +326,7 @@ struct TekColorProfile
     bool rasterPresets = false;
     bool extendedGraphtext = false;
     bool nativeCellRuns = false;
+    Gint rasterCopierLimit = -1;
 };
 
 constexpr TekColorProfile tek4105 = [] {
@@ -333,6 +335,7 @@ constexpr TekColorProfile tek4105 = [] {
         "", "", "", toTektronixHls, 5, 7, {}
     };
     profile.rasterPresets = true;
+    profile.rasterCopierLimit = 4;
     return profile;
 }();
 
@@ -343,11 +346,13 @@ constexpr TekColorProfile tek4107 = [] {
     };
     profile.nativeRubberBand = true;
     profile.rasterPresets = true;
+    profile.rasterCopierLimit = 2;
     return profile;
 }();
 
 constexpr TekColorProfile tek4111 = [] {
     TekColorProfile profile = tek4107;
+    profile.rasterCopierLimit = -1;
     profile.width = gks::tek4111Width;
     profile.height = gks::tek4111Height;
     profile.setup = "\x1bTM411\x1bRC1";
@@ -499,6 +504,7 @@ constexpr TekColorProfile tek4205 = [] {
     profile.segmentHighlighting = true;
     profile.segmentCopy = true;
     profile.rasterPresets = true;
+    profile.rasterCopierLimit = 4;
     profile.extendedGraphtext = true;
     profile.nativeCellRuns = true;
     return profile;
@@ -512,6 +518,7 @@ constexpr TekColorProfile withSegmentMemory(TekColorProfile profile, std::size_t
 
 constexpr TekColorProfile tek4207 = [] {
     TekColorProfile profile = withSegmentMemory(tek4205, 256 * 1024);
+    profile.rasterCopierLimit = 6;
     profile.width = gks::tek4207Width;
     profile.height = gks::tek4207Height;
     return profile;
@@ -876,7 +883,7 @@ Gint ginDeviceCode(gks::TekGinDevice device)
     }
 }
 
-class TekColorProtocol : public gks::TerminalProtocol
+class TekColorProtocol : public gks::TerminalProtocol, public gks::TerminalHardcopy
 {
 public:
     TekColorProtocol(const TekColorProfile &profile, bool interactive, bool extendedCoordinates,
@@ -887,6 +894,52 @@ public:
           residentBudget(profile.segmentMemoryBytes),
           raster(profile.storageDisplay ? 0 : profile.width, profile.storageDisplay ? 0 : profile.height)
     {
+    }
+
+    GError validateCopy([[maybe_unused]] const gks::TerminalByteSink &sink,
+        const Ghardcopy &request) const override
+    {
+        if (request.unit < 0 || request.unit > profile.rasterCopierLimit)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        const bool color = request.unit == 1 || request.unit == 2;
+        if (request.destination != (color ? GHC_COLOR_COPIER : GHC_PRINTER)
+            || (request.unit == 0 && request.options != GHC_DIALOG_ONLY))
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if (request.dimensions.x != 0 || request.copies != 1
+            || request.paperOffset.x != 0 || request.paperOffset.y != 0
+            || (request.options != 0 && request.options != GHC_POSITIVE
+                && request.options != GHC_DIALOG_ONLY))
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        return GERROR_NONE;
+    }
+
+    GError copyPicture(gks::TerminalByteSink &sink, const Ghardcopy &request,
+        Ghardcopyresult &result, [[maybe_unused]] std::string &queuedInput) override
+    {
+        std::string commands;
+        if (selectedCopier != request.unit)
+        {
+            commands.append("\x1bQD");
+            appendTekInteger(request.unit, commands);
+        }
+        commands.append("\x1bKH");
+        const Gint mode = request.options == GHC_DIALOG_ONLY ? 3
+            : request.options == GHC_POSITIVE ? 2 : 0;
+        appendTekInteger(mode, commands);
+        if (!gks::writeTerminalBytes(sink, commands))
+        {
+            selectedCopier.reset();
+            return GERROR_IO_ERROR_WHILE_WRITING_WS;
+        }
+        selectedCopier = request.unit;
+        result.completion = GHC_SUBMITTED;
+        return GERROR_NONE;
     }
 
     bool supportsDevicePixelReadback(Gpixelformat format) const override
@@ -1214,6 +1267,7 @@ public:
 
     void resynchronize(std::string &output) override
     {
+        selectedCopier.reset();
         output.append(preserving ? profile.preservedRecoveryPrefix : profile.recoveryPrefix);
         if (downloadedGlyphInterrupted)
         {
@@ -2830,6 +2884,7 @@ private:
             static_cast<Gint>(std::lround(last.y)), color);
     }
     const TekColorProfile &profile;
+    std::optional<Gint> selectedCopier;
     bool interactive;
     bool extendedCoordinates;
     const std::optional<gks::TekGinDevice> ginDevice;
