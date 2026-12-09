@@ -138,6 +138,7 @@ public:
     }
 
 protected:
+    hp2393a::StatusFormat commandStatusFormat() const { return statusFormat; }
     virtual bool supportsExtendedSelect() const { return true; }
     virtual bool waitForAccessory([[maybe_unused]] const InputPrompt &prompt) const
     {

@@ -1614,6 +1614,60 @@ void gks::hp2393a::releaseStatusEcho(std::string &output)
     output.push_back('\r');
 }
 
+GError gks::hp2393a::completeDeviceOperation(TerminalByteSink &sink, std::string commands,
+    std::string &queuedInput, StatusFormat format)
+{
+    if (format.dc1)
+    {
+        commands.push_back('\x11');
+    }
+    if (!writeTerminalBytes(sink, commands))
+    {
+        return GERROR_IO_ERROR_WHILE_WRITING_WS;
+    }
+
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point deadline = Clock::now() + std::chrono::seconds(95);
+    std::string frame;
+    for (int index = 0; index < 4096; ++index)
+    {
+        const std::chrono::milliseconds remaining =
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+        if (remaining.count() <= 0)
+        {
+            break;
+        }
+        char byte = 0;
+        const TerminalReadResult response =
+            sink.readSomeFor(&byte, 1, static_cast<int>(remaining.count()));
+        if (response.status != TerminalReadStatus::Data || response.count != 1)
+        {
+            break;
+        }
+        if (byte == '\n' && frame.empty())
+        {
+            continue;
+        }
+        frame += byte;
+        const std::string_view terminator = byte == '\x04' && format.terminator == "\r"
+            ? "\x04" : format.terminator;
+        const std::string_view received(frame);
+        if (received.size() >= terminator.size()
+            && received.substr(received.size() - terminator.size()) == terminator)
+        {
+            const std::string_view status = received.substr(0, received.size() - terminator.size());
+            if (status == "S" || status == "F" || status == "U")
+            {
+                return status == "S" ? GERROR_NONE : GERROR_IO_ERROR_WHILE_WRITING_WS;
+            }
+            queuedInput += frame;
+            frame.clear();
+        }
+    }
+    queuedInput += frame;
+    return GERROR_IO_ERROR_WHILE_READING_WS;
+}
+
 std::optional<gks::hp2393a::CursorStatus> gks::hp2393a::decodeCursorStatus(
     std::string_view reply, bool withKey)
 {

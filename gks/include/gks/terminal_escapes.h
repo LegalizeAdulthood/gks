@@ -84,6 +84,8 @@ typedef struct Ghardcopy
     Gint copies;
     Gint options;
     // Raster Tektronix printers use the SELECT HARDCOPY INTERFACE code.
+    // HP 2623A and 2627A use 0 or 4 for the configured external printer.
+    // HP 2623A also accepts 6 for the optional integral printer.
     // Printer offsets and other unit numbers use the device's units.
     Gipoint paperOffset;
     Gint unit;

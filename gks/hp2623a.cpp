@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/hardcopy.h>
 #include <gks/hp2623a.h>
 #include <gks/hp2627a.h>
 #include <gks/hp_cursor.h>
@@ -147,13 +148,42 @@ void selectAttribute(gks::TerminalAttribute<Gint> &current, Gint value, char com
     }
 }
 
-class Hp262xProtocol : public gks::hp::CursorProtocol, public gks::TerminalNativePolyline
+class Hp262xProtocol : public gks::hp::CursorProtocol, public gks::TerminalNativePolyline,
+    public gks::TerminalHardcopy
 {
 public:
+    virtual bool hasIntegralPrinterOption() const { return false; }
+
     Hp262xProtocol(gks::hp2393a::StatusFormat format, gks::hp::GraphicsCharset charset,
         bool tablet)
         : CursorProtocol({gks::hp2623aWidth, gks::hp2623aHeight}, format), charset(charset),
           tablet(tablet) {}
+
+    GError validateCopy(const gks::TerminalByteSink &sink, const Ghardcopy &request) const override
+    {
+        if (!sink.supportsRead() || request.destination != GHC_PRINTER)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        const bool printer = request.unit == 0 || request.unit == 4
+            || (request.unit == 6 && hasIntegralPrinterOption());
+        return printer && request.dimensions.x == 0 && request.copies == 1 && request.options == 0
+            && request.paperOffset.x == 0 && request.paperOffset.y == 0
+            ? GERROR_NONE : GERROR_INVALID_ESCAPE_DATA;
+    }
+
+    GError copyPicture(gks::TerminalByteSink &sink, const Ghardcopy &request,
+        Ghardcopyresult &result, std::string &queuedInput) override
+    {
+        const std::string command = request.unit == 6 ? "\x1b&p7s6dF" : "\x1b&p7s4dF";
+        const GError status = gks::hp2393a::completeDeviceOperation(
+            sink, command, queuedInput, commandStatusFormat());
+        if (status == GERROR_NONE)
+        {
+            result.completion = GHC_COMPLETED;
+        }
+        return status;
+    }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
@@ -1148,6 +1178,8 @@ class Hp2623aProtocol : public Hp262xProtocol
 {
 public:
     using Hp262xProtocol::Hp262xProtocol;
+    bool hasIntegralPrinterOption() const override { return true; }
+
     void clear(std::string &output) override
     {
         prepareDrawing(output);
