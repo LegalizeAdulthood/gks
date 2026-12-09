@@ -952,12 +952,19 @@ public:
 
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform, std::string &output) override
     {
-        if (area.indexedPattern || area.interior != GSOLID || area.points.size() < 3
+        constexpr std::size_t maxNativeVertices = 600;
+        if (area.indexedPattern || (area.interior != GSOLID && area.interior != GHATCH)
+            || area.points.size() < 3 || area.points.size() >= maxNativeVertices
             || !std::all_of(area.points.begin(), area.points.end(), [&](Gpoint point) {
                 return contains(transform.w, point) && (!area.clip || contains(*area.clip, point));
             }) || !isConvex(area.points))
         {
             return false;
+        }
+
+        if (area.interior == GHATCH)
+        {
+            return appendHatchRectangle(area, transform, output);
         }
 
         std::string payload;
@@ -1238,6 +1245,63 @@ private:
         }
     }
 
+    bool appendHatchRectangle(const gks::FillArea &area, const Gtran &transform,
+        std::string &output)
+    {
+        if ((area.styleIndex != -2 && area.styleIndex != -8) || !fillRectangle(area.points))
+        {
+            return false;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0 && std::isfinite(scale)))
+        {
+            return false;
+        }
+
+        // Use the vector renderer's first and last rows to preserve the hatch phase.
+        std::vector<std::array<Gipoint, 2>> spans;
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        gks::forEachGliHatchSpan(area.points, transform.w, clip, area.styleIndex,
+            [&](const std::vector<Gpoint> &points)
+            {
+                spans.push_back({geometry.vectorAddress(gks::mapWorkstationPoint(points[0], transform, scale)),
+                    geometry.vectorAddress(gks::mapWorkstationPoint(points[1], transform, scale))});
+            });
+        if (spans.size() < 2)
+        {
+            return false;
+        }
+
+        const Gipoint lower = spans.front()[0];
+        const Gipoint upper = spans.back()[1];
+        const Gint spacing = spans[1][0].y - lower.y;
+        if (lower.x >= upper.x || spacing < geometry.pitch || spacing > 128
+            || (spacing & (spacing - 1)) != 0)
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < spans.size(); ++i)
+        {
+            if (spans[i][0].x != lower.x || spans[i][1].x != upper.x
+                || spans[i][0].y != lower.y + static_cast<Gint>(i) * spacing)
+            {
+                return false;
+            }
+        }
+
+        std::string payload;
+        raster.invalidate();
+        selectAttributes(payload, GLN_SOLID, area.colorIndex);
+        appendGroups(payload, {0x3e, 0x0e, 0x20});
+        appendAddress(payload, {lower.x, upper.y});
+        appendAddress(payload, {upper.x, lower.y});
+        appendGroup(payload, static_cast<unsigned>(colors[area.colorIndex]));
+        appendCoordinate(payload, static_cast<unsigned>(spacing));
+        appendCommand(output, payload);
+        return true;
+    }
+
     void appendFillSettings(std::string &payload, Gint colorIndex) const
     {
         appendGroup(payload, static_cast<unsigned>(colors[colorIndex]));
@@ -1308,7 +1372,11 @@ private:
 
     void appendPosition(std::string &payload, Gpoint point) const
     {
-        const Gipoint address = geometry.vectorAddress(point);
+        appendAddress(payload, geometry.vectorAddress(point));
+    }
+
+    static void appendAddress(std::string &payload, Gipoint address)
+    {
         appendCoordinate(payload, static_cast<unsigned>(address.x));
         appendCoordinate(payload, static_cast<unsigned>(address.y));
     }

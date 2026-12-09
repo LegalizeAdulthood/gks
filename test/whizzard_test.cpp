@@ -103,6 +103,9 @@ struct WhizzardStream : gks::TerminalByteSink
 class TestWhizzard : public testing::Test
 {
 protected:
+    explicit TestWhizzard(gks::WhizzardGeometry geometry = gks::whizzard1024) : geometry(geometry) {}
+
+    const gks::WhizzardGeometry geometry;
     WhizzardStream *stream = nullptr;
     std::unique_ptr<gks::Workstation> workstation;
     const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
@@ -111,7 +114,7 @@ protected:
     {
         std::unique_ptr<WhizzardStream> sink = std::make_unique<WhizzardStream>();
         stream = sink.get();
-        workstation = gks::openWhizzardWithSink(std::move(sink));
+        workstation = gks::openWhizzardWithSink(std::move(sink), geometry);
         ASSERT_TRUE(workstation);
     }
 };
@@ -1236,6 +1239,56 @@ TEST_F(TestWhizzardFill, usesClippedHostSpansWhenNativeFillWouldCrossTheClip)
     EXPECT_NE(std::string::npos, stream->output.find('Q'));
     EXPECT_EQ(std::string::npos, stream->output.find("~H"));
 }
+
+class TestWhizzardHatch : public TestWhizzard,
+    public testing::WithParamInterface<gks::WhizzardGeometry>
+{
+protected:
+    TestWhizzardHatch() : TestWhizzard(GetParam()) {}
+
+    gks::FillArea area{{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.375f}, {0.25f, 0.375f}},
+        {}, GHATCH, -8, 1, {}, {}, {}, {}};
+};
+
+TEST_P(TestWhizzardHatch, usesTheHostScanlinePhaseAndSpacingInTheNativeRectangle)
+{
+    stream->output.clear();
+
+    workstation->fillArea(area, transform);
+    ASSERT_TRUE(workstation->update());
+
+    const terminal_test::TerminalBytes expected{GetParam().width == 1024
+        ? "\x1dKAKh~N" "\x60" "addTdlcdA@H\x1f"
+        : "\x1dKAKh~N" "\x60" "lrrJnVqrA@D\x1f"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{stream->output}));
+}
+
+TEST_P(TestWhizzardHatch, usesIndividualSpansWhenClipped)
+{
+    area.clip = Glimit{0.4f, 0.6f, 0.25f, 0.375f};
+    stream->output.clear();
+
+    workstation->fillArea(area, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find('Q'));
+    EXPECT_EQ(std::string::npos, stream->output.find("~N"));
+}
+
+TEST_P(TestWhizzardHatch, retainsSpansForChangingContourWidth)
+{
+    area.points[2].x = 0.5f;
+    stream->output.clear();
+
+    workstation->fillArea(area, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find('Q'));
+    EXPECT_EQ(std::string::npos, stream->output.find("~N"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Native, TestWhizzardHatch,
+    testing::Values(gks::whizzard1024, gks::whizzard1280));
 
 class TestWhizzardText : public TestWhizzard
 {
