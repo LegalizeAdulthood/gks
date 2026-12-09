@@ -3802,6 +3802,67 @@ TEST_F(TestTek4014, reportsStockRasterSize)
     EXPECT_EQ(780, size.raster.y);
 }
 
+class TestTek4014IncrementalPlot : public TestTek4014Enhanced
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTek4014Enhanced::SetUp());
+        Glimit viewport{0, 128, 0, 128};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+};
+
+TEST_F(TestTek4014IncrementalPlot, packsShortExactStepsAfterTheFirstVector)
+{
+    Gpoint points[]{{32.0f / 128, 0.25f}, {36.0f / 128, 0.25f},
+        {37.0f / 128, 0.25f}, {38.0f / 128, 0.25f}, {38.0f / 128, 33.0f / 128}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+
+    EXPECT_EQ((TerminalBytes{"\x1d\x20\x60\x68\x20\x48\x20\x60\x68\x20\x49"
+        "\x1ePAAD\x1f"}), (TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4014IncrementalPlot, stopsIncrementingAtTheClippedEndpoint)
+{
+    Gpoint points[]{{124.0f / 128, 0.25f}, {126.0f / 128, 0.25f},
+        {127.0f / 128, 0.25f}, {1.125f, 0.25f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1ePAA\x1f", before));
+}
+
+TEST_F(TestTek4014IncrementalPlot, preservesTheNativeDashedVectorMode)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    Gpoint points[]{{32.0f / 128, 0.25f}, {36.0f / 128, 0.25f},
+        {37.0f / 128, 0.25f}, {38.0f / 128, 0.25f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1b" "c"));
+    EXPECT_EQ(std::string::npos, added.find('\x1e'));
+}
+
+TEST_F(TestTek4014IncrementalPlot, keepsAbsoluteEncodingWhenTheStepsWouldCostMore)
+{
+    Gpoint points[]{{24.0f / 128, 0.25f}, {32.0f / 128, 0.25f}, {40.0f / 128, 0.25f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, added.find('\x1e'));
+    EXPECT_EQ(16u, added.size());
+}
+
 TEST_F(TestTek4014Enhanced, reportsEnhancedRasterSize)
 {
     Gdspsize size{};
@@ -6247,6 +6308,30 @@ TEST(TestTekColorState, selectsColorIndependentlyOnTwoOpenTerminals)
     ASSERT_TRUE(second->update());
 
     EXPECT_EQ(0u, secondTerminal->output.bytes.find("\x1bML3"));
+}
+
+TEST(TestTek4014IncrementalRecovery, leavesIncrementalModeBeforeRestartingAfterAShortWrite)
+{
+    std::unique_ptr<ScriptedByteSink> sink = std::make_unique<ScriptedByteSink>();
+    ScriptedByteSink *terminal = sink.get();
+    std::unique_ptr<gks::Workstation> workstation =
+        gks::openTek4014WithSink(std::move(sink), GWSTYPE_TEK4014_ENHANCED);
+    ASSERT_NE(nullptr, workstation);
+    const Gtran transform{{0, 1, 0, 1}, {0, 128, 0, 128}};
+    const std::vector<Gpoint> shortPath{{32.0f / 128, 0.25f}, {36.0f / 128, 0.25f},
+        {37.0f / 128, 0.25f}, {38.0f / 128, 0.25f}};
+    workstation->polyline(shortPath, transform, GLN_SOLID, 1, 1, nullptr);
+    terminal->output.bytes.clear();
+    terminal->writes = {{13, true}};
+    ASSERT_FALSE(workstation->update());
+    ASSERT_EQ('\x1e', terminal->output.bytes[11]);
+    terminal->output.bytes.clear();
+    const std::vector<Gpoint> next{{0, 0}, {1, 1}};
+
+    workstation->polyline(next, transform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(0u, terminal->output.bytes.find("\x1f\x1f\x1b\x60\x1d"));
 }
 
 class TestTek4014WriteRecovery : public TestGKSOpen

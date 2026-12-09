@@ -3,6 +3,7 @@
 #include <gks/raster_cell.h>
 #include <gks/tek4014.h>
 #include <gks/tek_profile.h>
+#include <gks/terminal_control.h>
 #include <gks/terminal_stroke.h>
 #include <gks/wy370.h>
 #include <gks/wy370_palette.h>
@@ -20,6 +21,7 @@ namespace
 {
 constexpr char graphMode = '\x1d';
 constexpr char pointPlotMode = '\x1c';
+constexpr char incrementalPlotMode = '\x1e';
 constexpr char alphaMode = '\x1f';
 constexpr char solidVectors = '`';
 constexpr char transientSolidVectors = 'p';
@@ -103,7 +105,7 @@ char vectorStyle(Gint lineType)
     }
 }
 
-class TekStorageProtocol : public gks::TerminalProtocol
+class TekStorageProtocol : public gks::TerminalProtocol, public gks::TerminalNativePolyline
 {
 public:
     TekStorageProtocol(gks::tek::Profile profile, gks::TekGinTerminator terminator,
@@ -329,6 +331,42 @@ public:
         {
             appendVectorMode(solidVectors, output);
         }
+    }
+
+    bool tryNativePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint colorIndex, const Glimit *clip, std::string &output) override
+    {
+        if (!isEnhanced() || wyse || lineType != GLN_SOLID || colorIndex == 0
+            || vectorMode.current() == transientSolidVectors)
+        {
+            return false;
+        }
+
+        std::string packed;
+        bool eligible = true;
+        const gks::PolylineVisitor encodePath = [&](const std::vector<Gpoint> &path)
+        {
+            gks::forEachDevicePolyline(path, transform, [&](const std::vector<Gpoint> &devicePath)
+            {
+                eligible = eligible && appendIncrementalGraph(devicePath, packed);
+            });
+        };
+        if (clip)
+        {
+            gks::forEachClippedPolyline(points, *clip, encodePath);
+        }
+        else
+        {
+            encodePath(points);
+        }
+        if (!eligible || packed.empty())
+        {
+            return false;
+        }
+
+        selectVectorMode(solidVectors, output);
+        output.append(packed);
+        return true;
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
@@ -704,13 +742,16 @@ private:
             ? bounded : bounded * maximum / lastPixel));
     }
 
+    Gipoint wirePoint(const Gpoint &point) const
+    {
+        return {wireCoordinate(point.x, profile.raster.x, profile.wireMaximum.x),
+            wireCoordinate(point.y, profile.raster.y, profile.wireMaximum.y)};
+    }
+
     void appendAddress(const Gpoint &point, std::string &output) const
     {
-        const bool enhanced = isEnhanced();
-        const int x = wireCoordinate(point.x, profile.raster.x, profile.wireMaximum.x);
-        const int y = wireCoordinate(point.y, profile.raster.y, profile.wireMaximum.y);
-
-        gks::appendTekCoordinate(x, y, enhanced, wyse && wyse->escapeDel, output);
+        const Gipoint address = wirePoint(point);
+        gks::appendTekCoordinate(address.x, address.y, isEnhanced(), wyse && wyse->escapeDel, output);
     }
 
     void appendCellSpans(const gks::CellPixelRect &cell, int bottomRow,
@@ -744,6 +785,53 @@ private:
         // The first address after GS moves the beam with the beam dark.
         output.push_back(graphMode);
         appendAddress(point, output);
+    }
+
+    bool appendIncrementalGraph(const std::vector<Gpoint> &points, std::string &output) const
+    {
+        if (points.size() < 3)
+        {
+            return false;
+        }
+
+        Gipoint previous = wirePoint(points[1]);
+        const Gipoint start = wirePoint(points[0]);
+        if (previous.x == start.x && previous.y == start.y)
+        {
+            return false;
+        }
+
+        // Keep the initial dark move and first vector absolute. The first
+        // incremental point is one step beyond that already-drawn vector.
+        constexpr char directions[3][3]{{'J', 'H', 'I'}, {'B', 0, 'A'}, {'F', 'D', 'E'}};
+        const std::size_t absoluteBytes = (points.size() - 2) * (isEnhanced() ? 5 : 4);
+        std::string steps{incrementalPlotMode, 'P'};
+        for (std::size_t i = 2; i < points.size(); ++i)
+        {
+            const Gipoint next = wirePoint(points[i]);
+            const Gint dx = next.x - previous.x;
+            const Gint dy = next.y - previous.y;
+            if (dx && dy && std::abs(dx) != std::abs(dy))
+            {
+                return false;
+            }
+
+            const std::size_t count = std::max(std::abs(dx), std::abs(dy));
+            if (count == 0 || steps.size() + count + 1 >= absoluteBytes)
+            {
+                return false;
+            }
+            const Gint xDirection = 1 + (dx > 0) - (dx < 0);
+            const Gint yDirection = 1 + (dy > 0) - (dy < 0);
+            steps.append(count, directions[yDirection][xDirection]);
+            previous = next;
+        }
+
+        beginGraph(points[0], output);
+        appendAddress(points[1], output);
+        output.append(steps);
+        output.push_back(alphaMode);
+        return true;
     }
 
     void appendGraph(const std::vector<Gpoint> &points, std::string &output) const
