@@ -383,7 +383,7 @@ public:
         const double dy = start.y - circle->center.y;
         const double x = circle->center.x + dx * std::cos(angle) - dy * std::sin(angle);
         const double y = circle->center.y + dx * std::sin(angle) + dy * std::cos(angle);
-        const std::optional<Gint> chord = chordAngle(std::hypot(dx, dy));
+        const std::optional<Gint> chord = chordAngle(std::hypot(dx, dy), sweep);
         if (!sweep || !chord || std::hypot(x - end.x, y - end.y) > 1
             || !fitsCircle(circle->bounds, circle->center, std::hypot(dx, dy)))
         {
@@ -397,6 +397,56 @@ public:
             appendPoint(circle->center, output);
             output.append("," + std::to_string(sweep) + "," + std::to_string(*chord) + ";PU;");
             penPosition = {};
+        }
+        return true;
+    }
+
+    bool nativeGdpFill(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::FillArea &area, std::string &output) override
+    {
+        const bool circleGdp = curve.identifier == GGDP_CIRCLE && area.interior == GHOLLOW;
+        const bool wedge = curve.identifier == GGDP_SECTOR
+            && (area.interior == GHOLLOW || area.interior == GSOLID);
+        if (!curves7475 || (!circleGdp && !wedge))
+        {
+            return false;
+        }
+        const std::optional<HpglCircle> circle = qualifyCircle(curve, transform,
+            area.clip ? &*area.clip : nullptr);
+        if (!circle)
+        {
+            return false;
+        }
+
+        const double radius = std::round(circle->angles.radiusX * circle->scale);
+        const Gint sweep = wedge ? static_cast<Gint>(std::lround(circle->angles.sweep * degreesPerRadian)) : 360;
+        const std::optional<Gint> chord = chordAngle(radius, sweep);
+        if (!chord || !fitsCircle(circle->bounds, circle->center, radius))
+        {
+            return false;
+        }
+        const Gint start = static_cast<Gint>(std::lround(circle->angles.start * degreesPerRadian));
+        if (wedge && (std::abs(sweep) > 90 * *chord
+                || !matchesWedgeEdge(curve.start, transform, *circle, radius, start)
+                || !matchesWedgeEdge(curve.end, transform, *circle, radius, start + sweep)))
+        {
+            return false;
+        }
+        if (preparePen(area.colorIndex, output))
+        {
+            selectPattern(GLN_SOLID, output);
+            if (area.interior == GSOLID)
+            {
+                selectSolidFill(output);
+            }
+            movePen(circle->center, output);
+            output.append(circleGdp ? "CI" : area.interior == GHOLLOW ? "EW" : "WG");
+            output.append(std::to_string(static_cast<Gint>(radius))).push_back(',');
+            if (wedge)
+            {
+                output.append(std::to_string(start) + "," + std::to_string(sweep) + ",");
+            }
+            output.append(std::to_string(*chord)).push_back(';');
         }
         return true;
     }
@@ -790,6 +840,16 @@ private:
         sheet.discard();
     }
 
+    void selectSolidFill(std::string &output)
+    {
+        if (solidFill.select(true))
+        {
+            output.append("FT1;PT");
+            appendDecimal(gks::hpglNibUnits / 40.0f, output);
+            output.push_back(';');
+        }
+    }
+
     void shadeRectangle(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
         std::string &output)
     {
@@ -798,12 +858,7 @@ private:
             return;
         }
         selectPattern(GLN_SOLID, output);
-        if (solidFill.select(true))
-        {
-            output.append("FT1;PT");
-            appendDecimal(gks::hpglNibUnits / 40.0f, output);
-            output.push_back(';');
-        }
+        selectSolidFill(output);
         const Gpoint a = gks::mapWorkstationPoint(area.points[0], transform, scale);
         const Gpoint b = gks::mapWorkstationPoint(area.points[2], transform, scale);
         movePen({std::min(a.x, b.x), std::min(a.y, b.y)}, output);
@@ -885,15 +940,29 @@ private:
             && center.y - radius >= bounds.ymin && center.y + radius <= bounds.ymax;
     }
 
-    static std::optional<Gint> chordAngle(double radius)
+    static std::optional<Gint> chordAngle(double radius, Gint sweep)
     {
-        if (!(radius >= 1))
+        if (!(radius >= 1) || sweep == 0)
         {
             return std::nullopt;
         }
         const double maximum = 2 * std::acos(1 - 0.25 / radius) * degreesPerRadian;
-        const Gint degrees = static_cast<Gint>(std::floor(std::min(5.0, maximum)));
+        Gint degrees = static_cast<Gint>(std::floor(std::min(5.0, maximum)));
+        // Divide the sweep exactly so firmware cannot round the chord angle up.
+        while (degrees > 1 && sweep % degrees != 0)
+        {
+            --degrees;
+        }
         return degrees >= 1 ? std::optional<Gint>{degrees} : std::nullopt;
+    }
+
+    static bool matchesWedgeEdge(Gpoint point, const Gtran &transform,
+        const HpglCircle &circle, double radius, Gint angle)
+    {
+        const Gpoint edge = gks::mapWorkstationPoint(point, transform, circle.scale);
+        const double radians = angle / degreesPerRadian;
+        return std::hypot(circle.center.x + radius * std::cos(radians) - edge.x,
+            circle.center.y + radius * std::sin(radians) - edge.y) <= 1;
     }
 
     std::optional<HpglCircle> qualifyCircle(const gks::GdpPath &curve,

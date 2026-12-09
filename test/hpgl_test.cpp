@@ -106,6 +106,47 @@ TEST_F(TestHpglNativeGdp, keepsClippedArcsOnTheSharedPath)
     EXPECT_EQ(std::string::npos, bytes.find("AA")) << testing::PrintToString(bytes);
 }
 
+TEST_F(TestHpglNativeGdp, drawsAHollowCircleAndRetainsTheCenterAsThePenPosition)
+{
+    Gpoint center{0.5f, 0.5f};
+    Gpoint edge{0.75f, 0.5f};
+    Gpoint line[]{center, {0.7f, 0.6f}};
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &edge));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = output();
+    EXPECT_NE(std::string::npos, bytes.find("PA50,50;CI25,5;PD70,60;PU;"))
+        << testing::PrintToString(bytes);
+}
+
+class TestHpglNativeSector : public TestHpglNativeGdp,
+    public testing::WithParamInterface<bool> {};
+
+TEST_P(TestHpglNativeSector, usesTheMatchingWedgeInterior)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GetParam() ? GSOLID : GHOLLOW));
+    Gpoint begin{0.5f, 0.75f};
+    Gpoint middle{0.25f, 0.5f};
+    Gpoint end{0.5f, 0.25f};
+
+    ASSERT_EQ(GERROR_NONE, gsector(&begin, &middle, &end));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = output();
+    const std::string expected = GetParam() ? "FT1;PT0.3000;PA50,50;WG25,90,180,5;"
+                                           : "PA50,50;EW25,90,180,5;";
+    EXPECT_NE(std::string::npos, bytes.find(expected)) << testing::PrintToString(bytes);
+}
+
+INSTANTIATE_TEST_SUITE_P(Interior, TestHpglNativeSector, testing::Bool(),
+    [](const testing::TestParamInfo<bool> &info) -> std::string
+    {
+        return info.param ? "Solid" : "Hollow";
+    });
+
 class TestHpglPanelLocator : public TestGKSOpen
 {
 protected:
