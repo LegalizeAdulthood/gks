@@ -731,6 +731,67 @@ TEST_F(TestHp2648aText, replaysNativeLabelAtNewPosition)
         (TerminalBytes{readOutput().bytes.substr(offset)}));
 }
 
+class TestHp2648aDotBatch : public TestHp2648a
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2648a::SetUp());
+        ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+        ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    }
+
+    Gpoint dots[2]{{0.2f, 0.3f}, {0.6f, 0.7f}};
+};
+
+TEST_F(TestHp2648aDotBatch, plotsTheFirstAndLastVisibleDot)
+{
+    Gpoint points[]{{-0.05f, 0.1f}, dots[0], dots[1], {1.05f, 0.9f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m2a11B\x1b*pfa20,30db60,70Z"}), readOutput());
+}
+
+TEST_F(TestHp2648aDotBatch, usesBackgroundModeForTheWholeBatch)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(0));
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(numOf(dots), dots));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m1a11B\x1b*pfa20,30db60,70Z"}), readOutput());
+}
+
+TEST_F(TestHp2648aDotBatch, restoresTheVectorPatternForTheNextLine)
+{
+    ASSERT_EQ(GERROR_NONE, gpolymarker(numOf(dots), dots));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t start = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(dots), dots));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ((TerminalBytes{"\x1b*m1B\x1b*pfa20,30 60,70Z"}),
+        (TerminalBytes{readOutput().bytes.substr(start)}));
+}
+
+TEST_F(TestHp2648aDotBatch, replaysTheBatchAtTheNewViewport)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(23));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(numOf(dots), dots));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const std::size_t start = readOutput().bytes.size();
+    Glimit viewport{0, 50, 0, 50};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.substr(start).find("\x1b*pfa10,15db30,35Z"));
+}
+
 TEST_F(TestHp2648a, clipsHollowBoundaryWithoutClosingAlongClipEdge)
 {
     ASSERT_NO_FATAL_FAILURE(activateWithViewport());

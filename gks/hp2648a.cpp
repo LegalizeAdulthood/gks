@@ -296,6 +296,28 @@ public:
         return true;
     }
 
+    bool supportsDotBatch() const override { return true; }
+
+    void drawDots(const std::vector<Gpoint> &points, Gint colorIndex,
+        std::string &output) override
+    {
+        raster.invalidate();
+        selectVectorSettings(colorIndex, 11, output);
+        output.append("\x1b*pfa");
+        gks::hp::appendPosition(points.front(), output);
+        // Draw the first point explicitly after moving with the pen raised.
+        output.append("db");
+        for (std::size_t i = 1; i < points.size(); ++i)
+        {
+            if (i != 1)
+            {
+                output.push_back(' ');
+            }
+            gks::hp::appendPosition(points[i], output);
+        }
+        output.push_back('Z');
+    }
+
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
@@ -665,7 +687,7 @@ static std::unique_ptr<gks::Workstation> openHp2648aWithMode(
     std::unique_ptr<gks::TerminalByteSink> sink, gks::TerminalOpenMode mode)
 {
     return gks::openCharacterTerminal(std::move(sink), std::make_unique<Hp2648aProtocol>(),
-        std::nullopt, mode);
+        Gipoint{gks::hp2648aWidth, gks::hp2648aHeight}, mode);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2648aPreserving(const Gconn *connection)
