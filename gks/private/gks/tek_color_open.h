@@ -9,6 +9,7 @@ class TerminalByteSink;
 enum class TekGinDevice { Keyboard, Thumbwheels, Tablet0, Tablet1, Mouse };
 
 bool tekSupportsNativeRubberBand(Gwstype type);
+bool tekSupportsSegmentHighlighting(Gwstype type);
 std::unique_ptr<Workstation> openTekColorWithGinDevice(
     std::unique_ptr<TerminalByteSink> sink, Gwstype type, TekGinDevice device);
 

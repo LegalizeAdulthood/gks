@@ -4427,12 +4427,15 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
             drawPictureEntry(state, *entry, transform);
         }
     }
-    drawSegmentHighlights(state, transform);
+    const bool nativeHighlighting = usedResident && gks::tekSupportsSegmentHighlighting(state.type);
+    if (!nativeHighlighting)
+    {
+        drawSegmentHighlights(state, transform);
+    }
     state.residentPictureCurrent = usedResident && !ordered.empty()
-        && std::none_of(ordered.begin(), ordered.end(), [](const PictureEntry *entry)
-        {
+        && (nativeHighlighting || std::none_of(ordered.begin(), ordered.end(), [](const PictureEntry *entry) {
             return entry->segment->attributes.hilight == GHIGHLIGHTED;
-        })
+        }))
         && (segmentsOnly || ordered.size() == state.primitives.size());
     regenerated = true;
     return true;
@@ -4703,6 +4706,7 @@ static bool editResidentPicture(GWSState &state, const Segment &segment,
         return false;
     }
     gks::ResidentSegmentEdit edit{kind, *id, attributes.vis, attributes.det, {}};
+    edit.highlighting = attributes.hilight;
     if (kind == gks::ResidentSegmentEditKind::Priority)
     {
         edit.priorityOrder = residentPriorityOrder(state);
@@ -4879,7 +4883,9 @@ static Gint regenerateAssociatedWorkstations(const Segment &segment, GFunction f
             || (function == GFN_SET_SEGMENT_PRIORITY
                 && editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Priority))
             || (function == GFN_SET_SEGMENT_TRANSFORMATION
-                && editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Transform));
+                && editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Transform))
+            || (function == GFN_SET_SEGMENT_HIGHLIGHTING
+                && editResidentPicture(state, segment, gks::ResidentSegmentEditKind::Highlighting));
         state.redrawNeeded = state.redrawNeeded || !edited;
     }
     for (Gint wsId : segment.workstations)
@@ -5153,8 +5159,9 @@ Gint ginqnumsegpri(Gwstype wsType, Gint *value)
 
 Gint ginqmodsegattr(Gwstype wsType, Gmodseg *value)
 {
+    const Gmodtype highlighting = gks::tekSupportsSegmentHighlighting(wsType) ? GIMM : GIRG;
     return inquireOutputCapability(wsType, value,
-        Gmodseg{GIRG, GIRG, GIRG, GIRG, GIRG, GIRG, GIRG});
+        Gmodseg{GIRG, GIRG, GIRG, highlighting, GIRG, GIRG, GIRG});
 }
 
 Gint ginqmodwsattr(Gwstype wsType, Gmodws *value)

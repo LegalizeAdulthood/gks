@@ -281,8 +281,8 @@ TEST_F(TestResidentSegmentIds, picksTheOriginalGksIdentityOfAResidentSegment)
 class TestTek4205ResidentSegments : public terminal_test::TestTerminalCapture
 {
 protected:
-    explicit TestTek4205ResidentSegments(bool preserve = false)
-        : TestTerminalCapture(GWSTYPE_TEK4205, preserve) {}
+    explicit TestTek4205ResidentSegments(bool preserve = false, Gwstype type = GWSTYPE_TEK4205)
+        : TestTerminalCapture(type, preserve) {}
 
     void SetUp() override
     {
@@ -514,7 +514,84 @@ TEST_F(TestTek4205ResidentSegments, keepsResidentDetectabilityInStepWithGks)
     EXPECT_EQ(GDETECTABLE, attributes.det);
 }
 
-TEST_F(TestTek4205ResidentSegments, drawsTheGksHighlightOutlineAroundAResidentSegment)
+TEST_F(TestTek4205ResidentSegments, highlightsTheResidentSegmentWithoutRedefiningIt)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsethighlight(1000000, GHIGHLIGHTED);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bSH;1"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4205ResidentSegments, removesHighlightingWithoutRedefiningTheSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    ASSERT_EQ(GERROR_NONE, gsethighlight(1000000, GHIGHLIGHTED));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsethighlight(1000000, GNORMAL);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bSH;0"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestTek4205ResidentSegments, reportsImmediateHighlighting)
+{
+    Gmodseg modifications{};
+
+    const Gint status = ginqmodsegattr(GWSTYPE_TEK4205, &modifications);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GIMM, modifications.highlight);
+}
+
+TEST_F(TestTek4205ResidentSegments, appliesDeferredHighlightingToTheRebuiltResidentSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GSUPPRESSED));
+    ASSERT_EQ(GERROR_NONE, gsethighlight(1000000, GHIGHLIGHTED));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gredrawsegws(wsId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    const std::size_t end = added.find("\x1bSC");
+    ASSERT_NE(std::string::npos, end);
+    EXPECT_NE(std::string::npos, added.find("\x1bSH;1", end));
+}
+
+class TestTek4114ResidentHighlight : public TestTek4205ResidentSegments
+{
+protected:
+    TestTek4114ResidentHighlight() : TestTek4205ResidentSegments(false, GWSTYPE_TEK4114) {}
+};
+
+TEST_F(TestTek4114ResidentHighlight, blinksTheRefreshSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gsethighlight(1000000, GHIGHLIGHTED);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bSH;1"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+class TestTek4107ResidentHighlight : public TestTek4205ResidentSegments
+{
+protected:
+    TestTek4107ResidentHighlight() : TestTek4205ResidentSegments(false, GWSTYPE_TEK4107) {}
+};
+
+TEST_F(TestTek4107ResidentHighlight, drawsTheHostOutlineWhenBlinkingIsUnavailable)
 {
     ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
     ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
@@ -526,7 +603,7 @@ TEST_F(TestTek4205ResidentSegments, drawsTheGksHighlightOutlineAroundAResidentSe
     const std::string added = readOutput().bytes.substr(before);
     const std::size_t closed = added.find("\x1bSC");
     ASSERT_NE(std::string::npos, closed);
-    EXPECT_NE(std::string::npos, added.find("\x1bMV3", closed));
+    EXPECT_NE(std::string::npos, added.find("\x1bMV7", closed));
 }
 
 class TestTek4205ResidentWiss : public TestTek4205ResidentSegments

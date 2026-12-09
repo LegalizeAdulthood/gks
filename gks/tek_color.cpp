@@ -318,6 +318,7 @@ struct TekColorProfile
     gks::TekGinReport ginReport = gks::TekGinReport::Legacy;
     bool nativeRubberBand = false;
     bool ginPickFormatConfigurable = false;
+    bool segmentHighlighting = false;
 };
 
 constexpr TekColorProfile tek4105{
@@ -363,6 +364,7 @@ constexpr TekColorProfile tek4112 = [] {
     profile.escapeCoordinateDel = true;
     profile.grayPalette = true;
     profile.nativeRubberBand = true;
+    profile.segmentHighlighting = true;
     profile.backgroundColorCommand = "\x1bRB";
     profile.graphicsPlanes = gks::tek4112GraphicsPlanes;
     profile.dialogPlanes = gks::tek4112DialogPlanes;
@@ -415,6 +417,7 @@ constexpr TekColorProfile makeTek4110StorageProfile(Gint width, Gint height,
         static_cast<Gint>(tek4110StorageColors.size()), "", "", "", nullptr, 40, 60, "\x1bMQ2\x1bMF0"};
     profile.storageDisplay = true;
     profile.nativeRubberBand = true;
+    profile.segmentHighlighting = true;
     profile.dashedLineStyle = 4;
     profile.maxLineWidth = 2;
     profile.ginBypassConfigurable = true;
@@ -481,6 +484,7 @@ constexpr TekColorProfile tek4205 = [] {
     };
     profile.nativeRubberBand = true;
     profile.ginPickFormatConfigurable = true;
+    profile.segmentHighlighting = true;
     return profile;
 }();
 
@@ -505,6 +509,7 @@ constexpr TekColorProfile tek4224 = [] {
     // The 4220 catalog allocates 3 MiB to the standard display list.
     TekColorProfile profile = withSegmentMemory(tek4207, 3 * 1024 * 1024);
     profile.nativeRubberBand = false;
+    profile.segmentHighlighting = false;
     profile.width = gks::tek4224Width;
     profile.height = gks::tek4224Height;
     profile.initializeSurface = "\x1bRD18";
@@ -966,6 +971,7 @@ public:
         residentPickId = 1;
         residentUsesRasterCells = false;
         activeResidentDetectability = attributes.det;
+        activeResidentHighlighting = attributes.hilight;
         lineColor = {};
         lineStyle = {};
         markerSymbol = {};
@@ -984,6 +990,10 @@ public:
         appendTekInteger(priority, output);
         residentSegments.emplace(activeResidentId, priority);
         appendResidentDetectability(activeResidentId, activeResidentDetectability, output);
+        if (profile.segmentHighlighting && activeResidentHighlighting == GHIGHLIGHTED)
+        {
+            appendResidentHighlighting(activeResidentId, activeResidentHighlighting, output);
+        }
         activeResidentId = 0;
         if (profile.storageDisplay)
         {
@@ -1034,6 +1044,14 @@ public:
             return setResidentPriorities(edit.priorityOrder, output);
         case gks::ResidentSegmentEditKind::Detectability:
             appendResidentDetectability(edit.id, edit.detectability, output);
+            return true;
+        case gks::ResidentSegmentEditKind::Highlighting:
+            if (!profile.segmentHighlighting)
+            {
+                return false;
+            }
+            appendResidentHighlighting(edit.id, edit.highlighting, output);
+            raster.invalidate();
             return true;
         case gks::ResidentSegmentEditKind::Transform:
             if (!setResidentImageTransform(edit, output))
@@ -1734,6 +1752,13 @@ private:
             raster.invalidate();
         }
         return true;
+    }
+
+    static void appendResidentHighlighting(Gint id, Gseghi highlighting, std::string &output)
+    {
+        output.append("\x1bSH");
+        appendTekInteger(id, output);
+        appendTekInteger(highlighting == GHIGHLIGHTED ? 1 : 0, output);
     }
 
     void appendRenewView(std::string &output) const
@@ -2456,6 +2481,7 @@ private:
     std::map<Gint, Gint> residentSegments;
     Gint activeResidentId = 0;
     bool residentUsesRasterCells = false;
+    Gseghi activeResidentHighlighting = GNORMAL;
     Gsegdet activeResidentDetectability = GUNDETECTABLE;
     std::optional<std::size_t> residentOutputOffset;
     std::optional<std::size_t> pageBoundary;
@@ -2660,6 +2686,12 @@ std::unique_ptr<gks::Workstation> openColorModel(const Gconn *connection, Gwstyp
     }
     return openTekColor(gks::openTerminalByteStream(address.data()), *profile, mode, extended);
 }
+}
+
+bool gks::tekSupportsSegmentHighlighting(Gwstype type)
+{
+    const TekColorProfile *profile = colorProfileForModel(type);
+    return profile && profile->segmentHighlighting;
 }
 
 bool gks::tekSupportsNativeRubberBand(Gwstype type)

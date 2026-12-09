@@ -722,6 +722,8 @@ public:
             return std::equal(residentIds.begin(), residentIds.end(),
                 edit.priorityOrder.begin(), edit.priorityOrder.end(),
                 [](const std::pair<const Gint, bool> &resident, Gint id) { return resident.first == id; });
+        case gks::ResidentSegmentEditKind::Highlighting:
+            return false;
         case gks::ResidentSegmentEditKind::Detectability:
             if (!interactive)
             {
