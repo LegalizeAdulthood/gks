@@ -60,6 +60,19 @@ typedef struct Gdisplayscroll
     Gipoint delta;
 } Gdisplayscroll;
 
+// Select VT330 or VT340 graphics pages on a single session configured
+// with two graphics pages. Declare this setup with pages=2: before the
+// workstation connection. The page numbers are 0 and 1.
+// GKS drawing and shadow pixel inquiries use the drawing page. Device
+// hardcopy captures the displayed page and regeneration redraws the GKS
+// picture on the drawing page.
+#define GESC_DISPLAY_SET_PAGES (-31)
+typedef struct Gdisplaypages
+{
+    Gint drawing;
+    Gint displayed;
+} Gdisplaypages;
+
 // Read a rectangular region of the workstation raster. Supply a Gpixelread
 // in Gescin.workstation and a Gint array in Gescout.extension. The origin
 // is a native pixel with upward Y. Samples are tightly packed in rows

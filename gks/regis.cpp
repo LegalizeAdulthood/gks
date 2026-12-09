@@ -484,16 +484,30 @@ void appendVt125View(const Gdisplayview &view, const Gdisplayview *previous, std
     }
 }
 
+void appendDrawingPage(Gint index, std::string &output)
+{
+    output.append("P(P").append(std::to_string(index)).push_back(')');
+}
+
+void appendDisplayPage(Gint index, std::string &output)
+{
+    output.append("S(P").append(std::to_string(index)).push_back(')');
+}
+
 class RegisProtocol : public gks::TerminalProtocol, public gks::TerminalHardcopy,
     public gks::TerminalDisplayView
 {
 public:
-    RegisProtocol(const RegisProfile &profile, bool interactive)
+    RegisProtocol(const RegisProfile &profile, bool interactive, bool secondPage = false)
         : profile(profile), interactive(interactive), raster(profile.width, profile.height),
           palette(profile.fixedColors ? 0 : profile.mapSize),
           paletteOverrides(palette.size()),
           fixedPalette(profile.fixedColors ? profile.mapSize : 0)
     {
+        if (secondPage)
+        {
+            inactivePage.emplace(profile.width, profile.height);
+        }
         for (std::size_t index = 0; index < fixedPalette.size(); ++index)
         {
             fixedPalette[index] = profile.intensity(profile.colorDefaults[index]);
@@ -504,6 +518,34 @@ public:
             palette[index] = profile.colorDefaults ? encodeColorMapValue(profile.realizeColor(profile.colorDefaults[index]))
                 : "L" + std::to_string(profile.lightness[defaultLevels[index]]);
         }
+    }
+
+    GError setPages(const Gdisplaypages &desired, std::string &output)
+    {
+        if (!inactivePage || preserving || graphics)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if (desired.drawing < 0 || desired.drawing > 1 || desired.displayed < 0 || desired.displayed > 1)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        if (desired.drawing == pages.drawing && desired.displayed == pages.displayed)
+        {
+            return GERROR_NONE;
+        }
+        output.append(profile.frame);
+        if (desired.drawing != pages.drawing)
+        {
+            appendDrawingPage(desired.drawing, output);
+        }
+        if (desired.displayed != pages.displayed)
+        {
+            appendDisplayPage(desired.displayed, output);
+        }
+        output.append(leaveRegis);
+        pendingPages = desired;
+        return GERROR_NONE;
     }
 
     GError scrollBitmap(const Gdisplayscroll &request, bool &changed, std::string &output)
@@ -582,7 +624,8 @@ public:
             cursor = {std::clamp(prompt.initialPosition->x, 0.0f, profile.width - 1.0f),
                 std::clamp(prompt.initialPosition->y, 0.0f, profile.height - 1.0f)};
         }
-        nativeRubberBand = rubberBand && canUseNativeRubberBand(prompt) ? prompt.promptEchoType : 0;
+        nativeRubberBand = rubberBand && !drawingHidden() && canUseNativeRubberBand(prompt)
+            ? prompt.promptEchoType : 0;
         nativeReport = graphics && echo && !prompt.continuous && (!rubberBand || nativeRubberBand)
             && profile.interactiveReport != InteractiveReport::None;
         if (nativeReport)
@@ -679,6 +722,12 @@ public:
         if (graphics)
         {
             output.append(leaveRegis);
+            if (drawingHidden())
+            {
+                output.append(profile.frame);
+                appendDrawingPage(pages.drawing, output);
+                output.append(leaveRegis);
+            }
         }
         nativeRubberBand = 0;
         graphics = false;
@@ -707,6 +756,15 @@ public:
         }
         pendingVt125View.reset();
         raster.outputCompleted(written);
+        if (pendingPages && written)
+        {
+            if (pendingPages->drawing != pages.drawing)
+            {
+                std::swap(raster, *inactivePage);
+            }
+            pages = *pendingPages;
+        }
+        pendingPages.reset();
         intensity.outputCompleted(written);
         background.outputCompleted(written);
         pattern.outputCompleted(written);
@@ -747,6 +805,14 @@ public:
     {
         locatorEcho.clear();
         raster.clear();
+        if (drawingHidden())
+        {
+            // Shade the drawing page in place. Screen erase targets the visible screen.
+            beginShadedFill(0, output);
+            appendShadedSpan(0, profile.width - 1, profile.height - 1, 0, output);
+            output.append(leaveRegis);
+            return;
+        }
         output.append(profile.frame);
         if (profile.fixedColors)
         {
@@ -768,14 +834,22 @@ public:
 
     void close(std::string &output) override
     {
-        if (vt125View)
+        const bool resetPages = pages.drawing != 0 || pages.displayed != 0;
+        if (resetPages || vt125View || macrographOwned)
         {
             output.append(profile.frame);
+        }
+        if (resetPages)
+        {
+            appendDrawingPage(0, output);
+            appendDisplayPage(0, output);
+        }
+        if (vt125View)
+        {
             appendVt125View(defaultVt125View, &*vt125View, output);
         }
         if (macrographOwned)
         {
-            output.append(profile.frame);
             output.append("@:Z@;");
         }
         output.append(leaveRegis);
@@ -1218,7 +1292,7 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
-        if (profile.sixelColors && (!profile.sixelDrawingPage || !preserving)
+        if (profile.sixelColors && (!profile.sixelDrawingPage || (!preserving && !drawingHidden()))
             && appendSixelImage(array, transform, output))
         {
             return;
@@ -1255,6 +1329,24 @@ public:
     }
 
 private:
+    bool drawingHidden() const { return pages.drawing != pages.displayed; }
+
+    void temporarilySelectVisiblePage(std::string &output) const
+    {
+        if (drawingHidden())
+        {
+            appendDrawingPage(pages.displayed, output);
+        }
+    }
+
+    void restoreDrawingPage(std::string &output) const
+    {
+        if (drawingHidden())
+        {
+            appendDrawingPage(pages.drawing, output);
+        }
+    }
+
     void appendTextOptions(const RegisTextCell &cell, const RegisTextWidths &widths,
         const RegisTextAxes &axes, const Gpoint &advance, Gtxpath path, bool italic, std::string &output) const
     {
@@ -1444,7 +1536,7 @@ private:
         if (profile.sixelDrawingPage)
         {
             output.append(profile.frame);
-            output.append("P(P0)");
+            appendDrawingPage(pages.drawing, output);
             output.append(profile.initialWriteOptions);
             output.append(leaveRegis);
         }
@@ -1833,7 +1925,12 @@ private:
         {
             return {};
         }
-        return std::string(profile.frame) + "P(B)" + commands + "P(E)" + std::string(leaveRegis);
+        std::string output(profile.frame);
+        temporarilySelectVisiblePage(output);
+        output += "P(B)" + commands + "P(E)";
+        restoreDrawingPage(output);
+        output.append(leaveRegis);
+        return output;
     }
 
     std::optional<Gint> reversibleGigiColor(Gpoint a, Gpoint b) const
@@ -1870,12 +1967,14 @@ private:
     void positionCursor(bool request, std::string &output) const
     {
         output.append(profile.frame);
+        temporarilySelectVisiblePage(output);
         output += 'P';
         appendPosition(cursor, output);
         if (request)
         {
             output.append("R(P)");
         }
+        restoreDrawingPage(output);
         output.append(leaveRegis);
     }
 
@@ -1937,6 +2036,7 @@ private:
     {
         awaitingPosition = true;
         output.append(profile.frame);
+        temporarilySelectVisiblePage(output);
         if (nativeRubberBand)
         {
             output.append("P(B)");
@@ -1949,6 +2049,7 @@ private:
         }
         output.append(profile.interactiveReport == InteractiveReport::SelectOneShot
             ? "R(I0)R(P(I))" : "R(P(I))");
+        restoreDrawingPage(output);
         output.append(leaveRegis);
     }
 
@@ -2174,7 +2275,8 @@ private:
         output.append(profile.frame);
         if (profile.sixelDrawingPage && !preserving)
         {
-            output.append("S(P0)P(P0)");
+            appendDisplayPage(pages.displayed, output);
+            appendDrawingPage(pages.drawing, output);
         }
         for (Gint index = 0; index < static_cast<Gint>(palette.size()); ++index)
         {
@@ -2237,6 +2339,9 @@ private:
     bool trigger = false;
     Gpoint cursor{};
     mutable gks::TerminalRasterShadow raster;
+    std::optional<gks::TerminalRasterShadow> inactivePage;
+    Gdisplaypages pages{};
+    std::optional<Gdisplaypages> pendingPages;
     std::vector<std::string> palette;
     std::vector<bool> paletteOverrides;
     std::vector<Gint> fixedPalette;
@@ -2258,11 +2363,25 @@ private:
 };
 
 std::unique_ptr<gks::Workstation> openRegisWithMode(
-    std::unique_ptr<gks::TerminalByteSink> sink, const RegisProfile &profile, gks::TerminalOpenMode mode)
+    std::unique_ptr<gks::TerminalByteSink> sink, const RegisProfile &profile,
+    gks::TerminalOpenMode mode, bool secondPage = false)
 {
     const bool interactive = sink && sink->supportsRead();
-    return gks::openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(profile, interactive),
+    return gks::openCharacterTerminal(std::move(sink),
+        std::make_unique<RegisProtocol>(profile, interactive, secondPage),
         std::nullopt, mode);
+}
+
+std::unique_ptr<gks::Workstation> openVt3xxConnection(const Gconn *connection, const RegisProfile &profile)
+{
+    constexpr std::string_view prefix = "pages=2:";
+    const bool secondPage = connection && std::string_view(connection).substr(0, prefix.size()) == prefix;
+    if (secondPage)
+    {
+        connection += prefix.size();
+    }
+    return openRegisWithMode(gks::openTerminalByteStream(connection), profile,
+        gks::TerminalOpenMode::Standard, secondPage);
 }
 }
 
@@ -2301,6 +2420,15 @@ Gint gks::vt125Intensity(const Gcobundl &color)
 {
     const Gfloat lightness = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue;
     return std::clamp(static_cast<Gint>(lightness * 4.0f), 0, 3);
+}
+
+GError gks::setRegisPages(Workstation &workstation, const Gdisplaypages &pages)
+{
+    RegisProtocol *protocol = dynamic_cast<RegisProtocol *>(characterTerminalProtocol(workstation));
+    return protocol ? writeCharacterTerminalControl(workstation, [&](std::string &output)
+    {
+        return protocol->setPages(pages, output);
+    }) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 GError gks::scrollRegisBitmap(Workstation &workstation, const Gdisplayscroll &request, bool &changed)
@@ -2353,7 +2481,7 @@ Gcobundl gks::realizeVT340Color(const Gcobundl &color)
 
 std::unique_ptr<gks::Workstation> gks::openVT340(const Gconn *connection)
 {
-    return openVT340WithSink(openTerminalByteStream(connection));
+    return openVt3xxConnection(connection, vt340);
 }
 
 std::unique_ptr<gks::Workstation> gks::openVT340WithSink(
@@ -2371,7 +2499,7 @@ Gcobundl gks::realizeVT330Color(const Gcobundl &color)
 
 std::unique_ptr<gks::Workstation> gks::openVT330(const Gconn *connection)
 {
-    return openVT330WithSink(openTerminalByteStream(connection));
+    return openVt3xxConnection(connection, vt330);
 }
 
 std::unique_ptr<gks::Workstation> gks::openVT330WithSink(

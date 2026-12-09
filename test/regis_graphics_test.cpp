@@ -82,8 +82,9 @@ TEST_F(TestVt125ExternalColor, keepsTheStoredPixelIndexAfterAColorChange)
 class RegisGraphicsCapture : public terminal_test::TestTerminalCapture
 {
 protected:
-    explicit RegisGraphicsCapture(Gwstype type = GWSTYPE_VT125, bool preserve = false)
-        : TestTerminalCapture(type, preserve) {}
+    explicit RegisGraphicsCapture(Gwstype type = GWSTYPE_VT125, bool preserve = false,
+        std::string_view prefix = {})
+        : TestTerminalCapture(type, preserve, prefix) {}
 
     void SetUp() override
     {
@@ -220,6 +221,75 @@ TEST_P(TestVt24xScroll, redrawsRetainedCellsAtTheirOriginalCoordinates)
 
 INSTANTIATE_TEST_SUITE_P(Raster, TestVt24xScroll,
     testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+
+class TestVt3xxPages : public RegisGraphicsCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestVt3xxPages() : RegisGraphicsCapture(GetParam(), false, "pages=2:") {}
+
+    Gint setPages(Gint drawing, Gint displayed)
+    {
+        const Gdisplaypages pages{drawing, displayed};
+        Gescin input{};
+        input.workstation = {wsId, &pages, sizeof(pages)};
+        return gescape(GESC_DISPLAY_SET_PAGES, &input, 0, nullptr, nullptr);
+    }
+
+    void drawCell(Gint index)
+    {
+        Grect cell{{0.2f, 0.35f}, {0.3f, 0.25f}};
+        Gidim dimensions{1, 1};
+        ASSERT_EQ(GERROR_NONE, gcellarray(&cell, &dimensions, &index));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+    }
+};
+
+TEST_P(TestVt3xxPages, drawsIntoTheHiddenPageBeforeDisplaySelection)
+{
+    const std::size_t before = readOutput().bytes.size();
+    ASSERT_EQ(GERROR_NONE, setPages(1, 0));
+    ASSERT_NO_FATAL_FAILURE(drawCell(2));
+
+    ASSERT_EQ(GERROR_NONE, setPages(1, 1));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    const std::size_t drawing = commands.find("P(P1)");
+    const std::size_t cell = commands.find("V[");
+    const std::size_t display = commands.find("S(P1)");
+    ASSERT_NE(std::string::npos, display);
+    EXPECT_LT(drawing, cell);
+    EXPECT_LT(cell, display);
+}
+
+TEST_P(TestVt3xxPages, restoresTheDrawingPageShadow)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCell(2));
+    ASSERT_EQ(GERROR_NONE, setPages(1, 0));
+    ASSERT_NO_FATAL_FAILURE(drawCell(3));
+    ASSERT_EQ(GERROR_NONE, setPages(0, 0));
+    const Gpoint position{0.25f, 0.30f};
+    Gint pixel = -1;
+
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &position, &pixel));
+
+    EXPECT_EQ(2, pixel);
+}
+
+TEST_P(TestVt3xxPages, clearsTheHiddenPageWithoutChangingTheDisplayedPage)
+{
+    ASSERT_EQ(GERROR_NONE, setPages(1, 0));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, commands.find("P[0,0]V(W(S1,S[,479]))[799,0]"));
+    EXPECT_EQ(std::string::npos, commands.find("S(P1)"));
+}
+
+INSTANTIATE_TEST_SUITE_P(SecondPage, TestVt3xxPages,
+    testing::Values(GWSTYPE_VT330, GWSTYPE_VT340));
 
 class TestVt125Glyph : public RegisGraphicsCapture
 {
