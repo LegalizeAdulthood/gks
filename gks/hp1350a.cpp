@@ -11,6 +11,8 @@
 
 #include <array>
 #include <bitset>
+#include <charconv>
+#include <cstdint>
 #include <cmath>
 #include <utility>
 
@@ -46,11 +48,14 @@ struct WordSpan
 {
     std::size_t first;
     std::size_t count;
+    std::size_t refreshTicks;
 };
 
 struct DisplayState
 {
     std::size_t words = 0;
+    std::size_t refreshTicks = 0;
+    std::size_t highestWord = 0;
     std::optional<bool> beam;
     std::optional<Gipoint> position;
     std::optional<Gint> characterSize;
@@ -171,7 +176,7 @@ public:
           serial52105(model == GWSTYPE_HP1351A ? dynamic_cast<gks::Hp1351aSerialSink *>(serial) : nullptr),
           model(model), options(options), raster(model == GWSTYPE_HP1351A ? gks::hp1351aRaster : gks::hp1350aRaster),
           bounds{0, raster.x - 1.0f, 0, raster.y - 1.0f},
-          memoryWords(model == GWSTYPE_HP1351A ? 8192 : 2048)
+          memoryWords(model == GWSTYPE_HP1351A ? 8192 : options.lineSync ? 2047 : 2048)
     {
         levels[1] = quantize({1, 1, 1});
     }
@@ -424,6 +429,7 @@ public:
         }
         queued.position.reset();
         fileStart = queued.words;
+        fileStartRefresh = queued.refreshTicks;
         return true;
     }
 
@@ -434,7 +440,8 @@ public:
             return false;
         }
         queued.residentFiles.set(*residentId);
-        queued.allocations[*residentId] = {*fileStart, queued.words - *fileStart};
+        queued.allocations[*residentId] = {*fileStart, queued.words - *fileStart,
+            queued.refreshTicks - fileStartRefresh};
         stopNaming();
         queued.position.reset();
         fileStart.reset();
@@ -479,6 +486,7 @@ public:
             // Only a trailing allocation can be reused without changing
             // the relative order of subsequent GKS output and live files.
             queued.words = allocation.first;
+            queued.refreshTicks -= allocation.refreshTicks;
         }
         queued.residentFiles.reset(edit.id);
         queued.allocations[edit.id] = {};
@@ -494,6 +502,7 @@ public:
     bool patchResidentImage(Gint id, const std::function<void(gks::Workstation &)> &draw)
     {
         if (deviceStateLost || overflow || replacing || queued.file || usesGroupedFiles()
+            || options.refreshLimitUs != 0
             || id < residentSegmentIdRange().first || id > residentSegmentIdRange().last
             || !queued.residentFiles.test(id))
         {
@@ -555,6 +564,7 @@ public:
     {
         pending.clear();
         queued = {};
+        queued.highestWord = committed.highestWord;
         fileStart.reset();
         residentId.reset();
         overflow = false;
@@ -981,24 +991,77 @@ private:
         pending += ':';
     }
 
-    bool reserveWords(std::size_t count)
+    // The manual expresses refresh in microseconds. Use half-microsecond ticks.
+    std::size_t endpointTicks(std::optional<Gipoint> start, Gipoint finish, bool blank) const
+    {
+        const bool fasterBlank = blank && model == GWSTYPE_HP1351A;
+        if (!start)
+        {
+            return fasterBlank ? 12 : 96;
+        }
+        const double span = std::max(std::abs(start->x - finish.x), std::abs(start->y - finish.y))
+            / static_cast<double>(raster.x - 1);
+        std::size_t ticks = 3;
+        for (double threshold = 1.0 / 32; span >= threshold && ticks < 96; threshold *= 2)
+        {
+            ticks *= 2;
+        }
+        return fasterBlank ? std::min<std::size_t>(ticks, 12) : ticks;
+    }
+
+    std::size_t openWords(std::size_t highest) const
+    {
+        if (model != GWSTYPE_HP1351A)
+        {
+            return 2048;
+        }
+        constexpr std::size_t first = 2560;
+        constexpr std::size_t page = 512;
+        return highest <= first ? first : first + (highest - first + page - 1) / page * page;
+    }
+
+    bool reserveWords(std::size_t count, std::size_t refreshTicks)
     {
         if (overflow || count > memoryWords - queued.words)
         {
             overflow = true;
             return false;
         }
-        queued.words += count;
+        const std::size_t words = queued.words + count;
+        const std::size_t highest = std::max(queued.highestWord, words);
+        const std::size_t ticks = queued.refreshTicks + refreshTicks;
+        if (options.refreshLimitUs != 0 && ticks + (openWords(highest) - words) * 3
+                > static_cast<std::uint64_t>(options.refreshLimitUs) * 2)
+        {
+            overflow = true;
+            return false;
+        }
+        queued.words = words;
+        queued.highestWord = highest;
+        queued.refreshTicks = ticks;
         return true;
     }
 
     void encodePath(const std::vector<Gpoint> &points, Gint level)
     {
+        const std::optional<Gipoint> previous = queued.position;
         selectIntensity(level);
         const Gipoint start = nearestEndpoint(points.front());
         const bool move = !queued.position || queued.position->x != start.x
             || queued.position->y != start.y;
-        if (!reserveWords(points.size() - (move ? 0 : 1)))
+        std::size_t ticks = 0;
+        if (options.refreshLimitUs != 0)
+        {
+            ticks = move ? endpointTicks(previous, start, true) : 0;
+            const bool slower = options.intensity == gks::Hp1351aIntensity::FileSpeed
+                || options.intensity == gks::Hp1351aIntensity::AuxiliarySpeed;
+            for (std::size_t i = 1; i < points.size(); ++i)
+            {
+                ticks += endpointTicks(nearestEndpoint(points[i - 1]), nearestEndpoint(points[i]), false)
+                    * (slower ? (1u << (level - 1)) : 1u);
+            }
+        }
+        if (!reserveWords(points.size() - (move ? 0 : 1), ticks))
         {
             return;
         }
@@ -1017,12 +1080,22 @@ private:
 
     void encodeText(const Gipoint &origin, Gint size, std::string_view text, Gint level)
     {
-        if (!reserveWords(text.size() + 1))
+        const std::optional<Gipoint> previous = queued.position;
+        selectIntensity(level);
+        const bool move = options.refreshLimitUs == 0 || !queued.position
+            || queued.position->x != origin.x || queued.position->y != origin.y;
+        const bool slower = options.intensity == gks::Hp1351aIntensity::FileSpeed
+            || options.intensity == gks::Hp1351aIntensity::AuxiliarySpeed;
+        const std::size_t ticks = (move ? endpointTicks(previous, origin, true) : 0)
+            + text.size() * 30 * (slower ? (1u << (level - 1)) : 1u);
+        if (!reserveWords(text.size() + (move ? 1 : 0), ticks))
         {
             return;
         }
-        selectIntensity(level);
-        moveBeam(origin);
+        if (move)
+        {
+            moveBeam(origin);
+        }
         selectBeam(true);
         if (queued.characterSize != size)
         {
@@ -1048,6 +1121,7 @@ private:
     DisplayState committed;
     DisplayState queued;
     std::optional<std::size_t> fileStart;
+    std::size_t fileStartRefresh = 0;
     std::optional<Gint> residentId;
     bool residentBlanked = false;
     std::array<Gint, 8> levels{};
@@ -1055,6 +1129,14 @@ private:
     bool replacing = false;
     bool deviceStateLost = false;
 };
+
+bool parseRefreshLimit(std::string_view option, gks::Hp1351aOptions &options)
+{
+    option.remove_prefix(std::string_view("refresh-us=").size());
+    const char *end = option.data() + option.size();
+    const std::from_chars_result result = std::from_chars(option.data(), end, options.refreshLimitUs);
+    return result.ec == std::errc{} && result.ptr == end && options.refreshLimitUs != 0;
+}
 
 bool parseBlinkOutputs(std::string_view option, gks::Hp1351aOptions &options)
 {
@@ -1117,9 +1199,20 @@ std::unique_ptr<gks::Workstation> gks::openHp1350a(const Gconn *connection)
          delimiter = address.find(':'))
     {
         const std::string_view option = address.substr(0, delimiter);
-        if (option == "color=1338a-file")
+        if (option == "line-sync")
+        {
+            options.lineSync = true;
+        }
+        else if (option == "color=1338a-file")
         {
             options.color = Hp135xColorMode::File;
+        }
+        else if (option.substr(0, 11) == "refresh-us=")
+        {
+            if (!parseRefreshLimit(option, options))
+            {
+                return nullptr;
+            }
         }
         else if (option.substr(0, 6) == "blink=")
         {
@@ -1167,6 +1260,13 @@ std::unique_ptr<gks::Workstation> gks::openHp1351a(const Gconn *connection)
             else
             {
                 options.rom = option == "rom=ascii" ? Hp1351aRom::AlternateAscii : Hp1351aRom::Unknown;
+            }
+        }
+        else if (option.substr(0, 11) == "refresh-us=")
+        {
+            if (!parseRefreshLimit(option, options))
+            {
+                return nullptr;
             }
         }
         else if (option.substr(0, 6) == "blink=")

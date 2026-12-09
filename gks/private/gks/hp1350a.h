@@ -31,6 +31,8 @@ struct Hp1351aOptions
     Hp1351aIntensity intensity = Hp1351aIntensity::Monochrome;
     Hp135xColorMode color = Hp135xColorMode::Monochrome;
     Gint blinkOutputs = 0;
+    unsigned refreshLimitUs = 0;
+    bool lineSync = false;
 };
 
 std::unique_ptr<Workstation> openHp1351aWithSink(std::unique_ptr<TerminalByteSink> sink,

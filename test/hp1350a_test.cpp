@@ -1831,6 +1831,66 @@ protected:
     std::unique_ptr<gks::Workstation> display;
 };
 
+class TestHp1351aRefreshBudget : public TestHp1351aVectors
+{
+protected:
+    void SetUp() override
+    {
+        gks::Hp1351aOptions options;
+        options.refreshLimitUs = 3850;
+        ASSERT_NO_FATAL_FAILURE(open(options));
+    }
+};
+
+TEST_F(TestHp1351aRefreshBudget, keepsShortPathsWithinTheRefreshBudget)
+{
+    path({{1, 1}, {2, 2}});
+
+    EXPECT_TRUE(display->update());
+}
+
+TEST_F(TestHp1351aRefreshBudget, rejectsALongVectorBeforeWritingAnyWords)
+{
+    path({{1, 1}, {800, 1}});
+
+    EXPECT_FALSE(display->update());
+    EXPECT_TRUE(bytes.empty());
+}
+
+TEST_F(TestHp1351aRefreshBudget, doesNotOpenAnExtraPageForARejectedFrame)
+{
+    const std::vector<Gpoint> shortLine{{1, 1}, {2, 2}};
+    for (std::size_t i = 0; i < 1280; ++i)
+    {
+        path(shortLine);
+    }
+    ASSERT_TRUE(display->update());
+    bytes.clear();
+    path(shortLine);
+
+    EXPECT_FALSE(display->update());
+    EXPECT_TRUE(bytes.empty());
+}
+
+TEST(TestHp1350aLineSync, leavesTheLastWordAvailableForLineSync)
+{
+    std::string bytes;
+    gks::Hp1351aOptions options;
+    options.lineSync = true;
+    const std::unique_ptr<gks::Workstation> display =
+        gks::openHp1350aWithSink(std::make_unique<Hp1350aSink>(bytes), options);
+    ASSERT_TRUE(display);
+    bytes.clear();
+    const Gtran transform{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    for (std::size_t i = 0; i < 1024; ++i)
+    {
+        display->polyline({{1, 1}, {2, 2}}, transform, GLN_SOLID, 1, 1, nullptr);
+    }
+
+    EXPECT_FALSE(display->update());
+    EXPECT_TRUE(bytes.empty());
+}
+
 TEST_F(TestHp1351aVectors, terminatesTextAfterTheEtxByte)
 {
     const gks::Text label{{10, 10}, {12, 0}, {0, 12}, "A:B", {},
