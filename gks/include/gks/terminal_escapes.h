@@ -47,6 +47,15 @@ typedef struct Ghp135xpresentation
     Gint blink;  // 0 for steady output, 1 for hardware blink
 } Ghp135xpresentation;
 
+// Blink writes made after this setting on a GIGI. The terminal shares
+// color and blink within 12-pixel groups. Turning this off makes future
+// writes steady. Pixel inquiries return the stored color index.
+#define GESC_GIGI_SET_WRITE_BLINK (-33)
+typedef struct Ggigiblink
+{
+    Gint enabled;
+} Ggigiblink;
+
 // Set persistent ReGIS writing controls on VT125, VT240 and VT241.
 // Bits 0 and 1 select the writable planes. The custom table is available
 // on the VT125. Its entries are indexed by the old pixel value and apply

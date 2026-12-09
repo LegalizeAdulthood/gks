@@ -567,6 +567,27 @@ public:
         }
     }
 
+    GError setWriteBlink(const Ggigiblink &settings, std::string &output)
+    {
+        if (&profile != &gigi || preserving || graphics)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if (settings.enabled != 0 && settings.enabled != 1)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        const bool enabled = settings.enabled != 0;
+        if (enabled != gigiBlink)
+        {
+            output.append(profile.frame);
+            output.append(enabled ? "W(A1)" : "W(A0)");
+            output.append(leaveRegis);
+            pendingGigiBlink = enabled;
+        }
+        return GERROR_NONE;
+    }
+
     GError setWriteControls(const Gregiswrite &desired, std::string &output)
     {
         const bool vt125Model = profile.hardcopy == Hardcopy::Decwriter;
@@ -854,6 +875,12 @@ public:
             writeControls = *pendingWrite;
         }
         pendingWrite.reset();
+        if (pendingGigiBlink && written)
+        {
+            gigiBlink = *pendingGigiBlink;
+            gigiBlinkUsed = gigiBlinkUsed || gigiBlink;
+        }
+        pendingGigiBlink.reset();
         intensity.outputCompleted(written);
         background.outputCompleted(written);
         pattern.outputCompleted(written);
@@ -925,9 +952,13 @@ public:
     {
         const bool resetPages = pages.drawing != 0 || pages.displayed != 0;
         const bool resetWrite = writeControls.mode != GREGIS_REPLACE || writeControls.planeMask != 3;
-        if (resetPages || vt125View || macrographOwned || resetWrite)
+        if (resetPages || vt125View || macrographOwned || resetWrite || gigiBlink)
         {
             output.append(profile.frame);
+        }
+        if (gigiBlink)
+        {
+            output.append("W(A0)");
         }
         if (resetWrite)
         {
@@ -2066,13 +2097,21 @@ private:
                 writing += linePattern(path.line.type);
                 if (profile.fixedColors)
                 {
-                    const std::optional<Gint> ink = reversibleGigiColor(a, b);
-                    if (!ink)
+                    if (gigiBlinkUsed)
                     {
-                        reversible = false;
-                        return;
+                        // A bare I preserves each group's foreground and blink.
+                        writing += ",I";
                     }
-                    writing += ",A0,I" + std::to_string(*ink);
+                    else
+                    {
+                        const std::optional<Gint> ink = reversibleGigiColor(a, b);
+                        if (!ink)
+                        {
+                            reversible = false;
+                            return;
+                        }
+                        writing += ",A0,I" + std::to_string(*ink);
+                    }
                 }
                 else
                 {
@@ -2499,6 +2538,10 @@ private:
         }
         output.append(profile.initialWriteOptions);
         appendRegisWrite(writeControls, defaultRegisWrite, output);
+        if (gigiBlink)
+        {
+            output.append("W(A1)");
+        }
         if (vt125View)
         {
             appendVt125View(*vt125View, nullptr, output);
@@ -2549,6 +2592,9 @@ private:
     std::optional<Gdisplaypages> pendingPages;
     Gregiswrite writeControls = defaultRegisWrite;
     std::optional<Gregiswrite> pendingWrite;
+    bool gigiBlink = false;
+    bool gigiBlinkUsed = false;
+    std::optional<bool> pendingGigiBlink;
     std::vector<std::string> palette;
     std::vector<bool> paletteOverrides;
     std::vector<Gint> fixedPalette;
@@ -2627,6 +2673,15 @@ Gint gks::vt125Intensity(const Gcobundl &color)
 {
     const Gfloat lightness = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue;
     return std::clamp(static_cast<Gint>(lightness * 4.0f), 0, 3);
+}
+
+GError gks::setGigiWriteBlink(Workstation &workstation, const Ggigiblink &settings)
+{
+    RegisProtocol *protocol = dynamic_cast<RegisProtocol *>(characterTerminalProtocol(workstation));
+    return protocol ? writeCharacterTerminalControl(workstation, [&](std::string &output)
+    {
+        return protocol->setWriteBlink(settings, output);
+    }) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 GError gks::setRegisWriteControls(Workstation &workstation, const Gregiswrite &settings)

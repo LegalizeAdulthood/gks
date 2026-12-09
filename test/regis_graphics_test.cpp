@@ -382,6 +382,57 @@ TEST_P(TestVt125CustomWrite, looksUpTheNewIndexUsingTheOldPixel)
 
 INSTANTIATE_TEST_SUITE_P(Vt125, TestVt125CustomWrite, testing::Values(GWSTYPE_VT125));
 
+class TestGigiWriteBlink : public RegisGraphicsCapture
+{
+protected:
+    TestGigiWriteBlink() : RegisGraphicsCapture(GWSTYPE_GIGI) {}
+
+    Gint setBlink(Gint enabled)
+    {
+        const Ggigiblink request{enabled};
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_GIGI_SET_WRITE_BLINK, &input, 0, nullptr, nullptr);
+    }
+};
+
+TEST_F(TestGigiWriteBlink, selectsAlternateWriting)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, setBlink(1));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bPp;W(A1)\x1b\\"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestGigiWriteBlink, returnsFutureWritesToSteadyMode)
+{
+    ASSERT_EQ(GERROR_NONE, setBlink(1));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, setBlink(0));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bPp;W(A0)\x1b\\"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestGigiWriteBlink, retainsTheBaseCellColorDuringBlink)
+{
+    ASSERT_EQ(GERROR_NONE, setBlink(1));
+    Grect cell{{0.12f, 0.3f}, {0.24f, 0.2f}};
+    Gidim dimensions{1, 1};
+    Gint ink = 3;
+    ASSERT_EQ(GERROR_NONE, gcellarray(&cell, &dimensions, &ink));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+    const Gpoint position{0.18f, 0.25f};
+    Gint readback = -1;
+
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &position, &readback));
+
+    EXPECT_EQ(ink, readback);
+}
+
 class TestVt125Glyph : public RegisGraphicsCapture
 {
 protected:

@@ -24,6 +24,7 @@ protected:
             terminal = sink.get();
             switch (GetParam())
             {
+            case GWSTYPE_GIGI: return gks::openGigiWithSink(std::move(sink));
             case GWSTYPE_VT125: return gks::openVT125WithSink(std::move(sink));
             case GWSTYPE_VT330: return gks::openVT330WithSink(std::move(sink));
             default: return gks::openVT340WithSink(std::move(sink));
@@ -100,6 +101,26 @@ TEST_P(TestVt125ViewInput, restoresScaleAfterReadingNativeSizePixels)
 }
 
 INSTANTIATE_TEST_SUITE_P(Scaled, TestVt125ViewInput, testing::Values(GWSTYPE_VT125));
+
+class TestGigiBlinkEcho : public TestRegisInputWithSink {};
+
+TEST_P(TestGigiBlinkEcho, complementsWithoutChangingGroupAttributes)
+{
+    ASSERT_NO_FATAL_FAILURE(initializeLocator(4, {0, {0.25f, 0.25f}}, {0, 95, 0, 95}));
+    const Ggigiblink request{1};
+    Gescin input{};
+    input.workstation = {wsId, &request, sizeof(request)};
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_GIGI_SET_WRITE_BLINK, &input, 0, nullptr, nullptr));
+    terminal->output.clear();
+    terminal->reads = {"\x1b[C", "\x03"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_NE(std::string::npos, terminal->output.find("V(W(C,N0,S0,P11111111,I))"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Gigi, TestGigiBlinkEcho, testing::Values(GWSTYPE_GIGI));
 
 class TestVT330NativeRubberBand : public TestRegisInputWithSink
 {

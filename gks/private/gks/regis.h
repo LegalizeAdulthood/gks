@@ -14,6 +14,7 @@ Gtxfac vt125TextFacilities();
 GError scrollRegisBitmap(Workstation &workstation, const Gdisplayscroll &request, bool &changed);
 GError setRegisPages(Workstation &workstation, const Gdisplaypages &pages);
 GError setRegisWriteControls(Workstation &workstation, const Gregiswrite &settings);
+GError setGigiWriteBlink(Workstation &workstation, const Ggigiblink &settings);
 inline constexpr std::array<Gcobundl, 4> vt125ExternalColors{{
     {0, 0, 0}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}
 }};
