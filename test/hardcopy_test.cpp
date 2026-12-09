@@ -527,6 +527,40 @@ TEST_F(TestGigiHardcopy, rejectsAHorizontalCrop)
     EXPECT_EQ(before, readOutput().bytes.size());
 }
 
+class TestAedHardcopy : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestAedHardcopy() : TestTerminalCapture(GetParam()) {}
+};
+
+TEST_P(TestAedHardcopy, sendsTheCopierDeviceAndCopyCountAsBinaryOperands)
+{
+    const Ghardcopy request{{}, {}, GHC_COLOR_COPIER, 3, 0, {}, 11};
+    const std::size_t before = readOutput().bytes.size();
+    Ghardcopyresult result{GHC_COMPLETED};
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, request, &result));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{")\x0b\x03"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+    EXPECT_EQ(GHC_SUBMITTED, result.completion);
+}
+
+TEST_P(TestAedHardcopy, rejectsCountsOutsideTheFirmwareRange)
+{
+    const Ghardcopy request{{}, {}, GHC_COLOR_COPIER, 16, 0, {}, 11};
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = requestHardcopy(wsId, request);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
+INSTANTIATE_TEST_SUITE_P(AuxCopiers, TestAedHardcopy,
+    testing::Values(GWSTYPE_AED512, GWSTYPE_AED767, GWSTYPE_AED1024));
+
 class TestTek4205Copier : public terminal_test::TestTerminalCapture
 {
 protected:

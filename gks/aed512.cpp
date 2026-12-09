@@ -8,6 +8,7 @@
 #include <gks/aed_wire.h>
 #include <gks/character_terminal.h>
 #include <gks/gdp.h>
+#include <gks/hardcopy.h>
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 #include <gks/terminal_stroke.h>
@@ -187,7 +188,7 @@ struct AntialiasRamp
 };
 
 class AedProtocol : public gks::TerminalProtocol, public gks::TerminalNativePolyline,
-    public gks::TerminalDisplayView
+    public gks::TerminalDisplayView, public gks::TerminalHardcopy
 {
 public:
     AedProtocol(gks::aed::Profile model, std::optional<gks::aed::TabletMapping> tablet)
@@ -198,6 +199,34 @@ public:
         std::transform(gks::aedPalette.begin(), gks::aedPalette.end(), sent.begin(), encodeColor);
         desired = sent;
         dirty.fill(true);
+    }
+
+    GError validateCopy([[maybe_unused]] const gks::TerminalByteSink &sink,
+        const Ghardcopy &request) const override
+    {
+        if (request.destination != GHC_COLOR_COPIER)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        constexpr Gint maxOperand = 15;
+        return request.unit >= 0 && request.unit <= maxOperand && request.copies <= maxOperand
+            && request.dimensions.x == 0 && request.options == 0
+            && request.paperOffset.x == 0 && request.paperOffset.y == 0
+            ? GERROR_NONE : GERROR_INVALID_ESCAPE_DATA;
+    }
+
+    GError copyPicture(gks::TerminalByteSink &sink, const Ghardcopy &request,
+        Ghardcopyresult &result, [[maybe_unused]] std::string &queuedInput) override
+    {
+        std::string command{')'};
+        gks::aed::appendByte(command, request.unit);
+        gks::aed::appendByte(command, request.copies);
+        if (!gks::writeTerminalBytes(sink, command))
+        {
+            return GERROR_IO_ERROR_WHILE_WRITING_WS;
+        }
+        result.completion = GHC_SUBMITTED;
+        return GERROR_NONE;
     }
 
     void setColor(Gint index, const Gcobundl &color,
