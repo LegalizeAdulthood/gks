@@ -11,6 +11,7 @@ namespace gks
 {
 class TerminalByteSink;
 
+GError writeHp239xRaster(Workstation &display, const Ghp239xrasterwrite &request, bool &changed);
 GError setHp239xLayers(Workstation &display, const Ghp239xlayers &request);
 GError setHp239xLinePattern(Workstation &display, const Ghp239xlinepattern &pattern, bool &changed);
 

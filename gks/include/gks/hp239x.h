@@ -46,6 +46,19 @@ typedef struct Ghp2397apalette
     const Gcobundl *colors;
 } Ghp2397apalette;
 
+// Replace a rectangle of native indices in graphics memory. The upper
+// left pixel uses upward Y and the data is packed top to bottom. Indices
+// are 0 through 1 on the HP 2393A or 0 through 7 on the HP 2397A.
+// GKS regeneration restores the retained picture.
+#define GESC_HP239X_WRITE_RASTER (-39)
+typedef struct Ghp239xrasterwrite
+{
+    Gipoint upperLeft;
+    Gipoint dimensions;
+    const Gint *pixels;
+    Gint pixelCount;
+} Ghp239xrasterwrite;
+
 // Use with GP_STRING for fixed 27-degree graphics text slant.
 #define GTXF_HP239X_SLANTED (-2391)
 

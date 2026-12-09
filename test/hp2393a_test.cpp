@@ -1397,6 +1397,13 @@ protected:
         return gescape(GESC_HP239X_SET_LAYERS, &input, 0, nullptr, nullptr);
     }
 
+    Gint writeRaster(const Ghp239xrasterwrite &request)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_HP239X_WRITE_RASTER, &input, 0, nullptr, nullptr);
+    }
+
     void seedAreaPattern()
     {
         Gint colors[64]{};
@@ -1722,6 +1729,34 @@ TEST_P(TestHp239xConfiguredRaster, selectsTheDeclaredHighRasterAtOpen)
 
 INSTANTIATE_TEST_SUITE_P(HighRaster, TestHp239xConfiguredRaster,
     testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
+
+TEST_P(TestHp239xGks, preservesTheTopToBottomOrderOfWrittenIndices)
+{
+    const Gint bright = GetParam() == GWSTYPE_HP2393A ? 1 : 6;
+    const std::array<Gint, 2> pixels{bright, 0};
+    const Ghp239xrasterwrite request{{20, 30}, {1, 2}, pixels.data(), 2};
+    const Gpoint first{0.2f, 0.3f};
+    const Gpoint second{0.2f, 0.29f};
+    Gint sample = -1;
+
+    ASSERT_EQ(GERROR_NONE, writeRaster(request));
+
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &first, &sample));
+    EXPECT_EQ(bright, sample);
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &second, &sample));
+    EXPECT_EQ(0, sample);
+}
+
+TEST_P(TestHp239xGks, rejectsAnInvalidIndexBeforeWriting)
+{
+    const std::array<Gint, 2> pixels{1, 8};
+    const Ghp239xrasterwrite request{{20, 30}, {1, 2}, pixels.data(), 2};
+
+    const Gint status = writeRaster(request);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+    EXPECT_TRUE(stream->output.empty());
+}
 
 class TestHp239xNationalLabel : public TestGKSOpen, public testing::WithParamInterface<Gwstype>
 {

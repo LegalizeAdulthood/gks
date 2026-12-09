@@ -927,6 +927,43 @@ public:
         return raster.read(upperLeft, size, colors, stride);
     }
 
+    GError writeRaster(const Ghp239xrasterwrite &request, bool &changed, std::string &output)
+    {
+        const auto &[left, upper] = request.upperLeft;
+        const auto &[width, height] = request.dimensions;
+        if (!request.pixels || left < 0 || left >= dimensions.x || upper >= dimensions.y
+            || width <= 0 || width > dimensions.x - left || height <= 0 || upper < height - 1
+            || request.pixelCount != width * height)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        const Gint *end = request.pixels + request.pixelCount;
+        const Gint lastIndex = cellMix(7);
+        if (std::any_of(request.pixels, end,
+                [lastIndex](Gint index) { return index < 0 || index > lastIndex; }))
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        preparePictureOutput(output);
+        const Gint top = dimensions.y - 1 - upper;
+        for (Gint row = 0; row < height; ++row)
+        {
+            const Gint *first = request.pixels + row * width;
+            const Gint *last = first + width;
+            for (const Gint *run = first; run != last;)
+            {
+                const Gint color = *run;
+                const Gint *next = std::find_if(run + 1, last,
+                    [color](Gint index) { return index != color; });
+                appendCell({left + static_cast<Gint>(run - first), top + row,
+                    left + static_cast<Gint>(next - first), top + row + 1}, color, output);
+                run = next;
+            }
+        }
+        changed = true;
+        return GERROR_NONE;
+    }
+
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
@@ -1741,6 +1778,18 @@ private:
     std::array<Gcobundl, gks::hp2397aColors.size()> desiredPalette = gks::hp2397aColors;
     std::array<gks::TerminalAttribute<ColorLevels>, gks::hp2397aColors.size()> palette;
 };
+}
+
+GError gks::writeHp239xRaster(Workstation &display, const Ghp239xrasterwrite &request,
+    bool &changed)
+{
+    Hp239xProtocol *target = dynamic_cast<Hp239xProtocol *>(characterTerminalProtocol(display));
+    if (!target)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+    return writeCharacterTerminalControl(display,
+        [&](std::string &output) { return target->writeRaster(request, changed, output); });
 }
 
 GError gks::setHp239xLayers(Workstation &display, const Ghp239xlayers &request)

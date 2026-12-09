@@ -2867,6 +2867,10 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     {
         return editDeviceBitmap(inData, escOutSize, gks::scrollRegisBitmap);
     }
+    if (function == GESC_HP239X_WRITE_RASTER)
+    {
+        return editDeviceBitmap(inData, escOutSize, gks::writeHp239xRaster);
+    }
     if (function == GESC_HP262X_RASTER_OPERATION)
     {
         return editDeviceBitmap(inData, escOutSize, gks::editHp262xRaster);
