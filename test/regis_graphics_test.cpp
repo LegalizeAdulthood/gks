@@ -539,4 +539,47 @@ TEST_F(TestVt330LargeText, loadsTheNumericGlyphAtTheSelectedCellSize)
     EXPECT_NE(std::string::npos, bytes.find("L(A3\"GKSNum\")\"2\""));
     EXPECT_NE(std::string::npos, bytes.find("T(S2,D0,I0)\"2\""));
 }
+
+class TestVt340LargeText : public RegisLargeTextCapture
+{
+protected:
+    TestVt340LargeText() : RegisLargeTextCapture(GWSTYPE_VT340) {}
+};
+
+TEST_F(TestVt340LargeText, selectsTheExistingPaletteSlotForLargeText)
+{
+    Gcobundl color{0.5f, 0.25f, 1.0f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 13, &color));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gsettextcolorind(13));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(label("AB"));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, bytes.find("W(I13)"));
+    EXPECT_NE(std::string::npos, bytes.find("T(S2,D0,I0)\"AB\""));
+    EXPECT_EQ(std::string::npos, bytes.find("S(M"));
+}
+
+TEST_F(TestVt340LargeText, reportsTheAdvanceOfTheSelectedCellSize)
+{
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &anchor, "AB", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.61f, extent.concat.x);
+}
+
+TEST_F(TestVt340LargeText, retainsStrokesWhenTheLabelOverlapsTheClipBoundary)
+{
+    anchor.x = 0.75f;
+
+    ASSERT_NO_FATAL_FAILURE(label("AB"));
+
+    const std::string bytes = readOutput().bytes;
+    EXPECT_EQ(std::string::npos, bytes.find("T(S2,D0,I0)"));
+    EXPECT_NE(std::string::npos, bytes.find("V["));
+}
 }
