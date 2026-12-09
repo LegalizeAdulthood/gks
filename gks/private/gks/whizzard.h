@@ -19,6 +19,7 @@ struct WhizzardGeometry
 inline constexpr WhizzardGeometry whizzard1024{1024, 960, 4};
 inline constexpr WhizzardGeometry whizzard1280{1280, 960, 2};
 
+Gintlist whizzardLineTypes();
 Gcobundl realizeWhizzardColor(const Gcobundl &color);
 std::unique_ptr<Workstation> openWhizzard(const Gconn *connection);
 std::unique_ptr<Workstation> openWhizzard1280(const Gconn *connection);

@@ -1,6 +1,7 @@
 #include <gks/whizzard_wire.h>
 #include <gks/character_terminal.h>
 #include <gks/whizzard.h>
+#include <gks/whizzard1645.h>
 #include <gks/tek4014.h>
 
 #include <TestGKSOpen.h>
@@ -358,6 +359,48 @@ TEST_F(TestWhizzard, encodesAHardwareDashPattern)
 
     EXPECT_NE(std::string::npos, stream->output.find("KiLoCp"));
 }
+
+class TestWhizzardLineTexture : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+public:
+    TestWhizzardLineTexture() : TestTerminalCapture(GetParam()) {}
+};
+
+TEST_P(TestWhizzardLineTexture, listsStandardAndAdditionalTypes)
+{
+    Gint types[6]{};
+    Glnfac facilities{};
+    facilities.types = {numOf(types), types};
+    Gint count{};
+
+    const Gint status = ginqlinefacil(GetParam(), numOf(types), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::vector<Gint>{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT,
+        GLN_WHIZZARD_LONG_DASH, GLN_WHIZZARD_DASH_DOT_DOT}), (std::vector<Gint>{std::begin(types), std::end(types)}));
+    EXPECT_EQ(numOf(types), count);
+}
+
+TEST_P(TestWhizzardLineTexture, selectsTheSameTextureOnceAcrossClippedPaths)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_WHIZZARD_LONG_DASH));
+    Gpoint points[]{{-0.25f, 0.5f}, {1.25f, 0.5f}};
+    const std::string texture = "Lo|@";
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = readOutput().bytes;
+    const std::size_t selected = bytes.find(texture);
+    ASSERT_NE(std::string::npos, selected);
+    EXPECT_EQ(std::string::npos, bytes.find(texture, selected + 1));
+}
+
+INSTANTIATE_TEST_SUITE_P(Native, TestWhizzardLineTexture,
+    testing::Values(GWSTYPE_WHIZZARD1645, GWSTYPE_WHIZZARD1645_1280));
 
 TEST_F(TestWhizzard, placesAPlusUsingTheNativeMarkerCommand)
 {

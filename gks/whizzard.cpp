@@ -3,6 +3,7 @@
 #include <gks/raster_cell.h>
 #include <gks/resident_segment_edit.h>
 #include <gks/whizzard.h>
+#include <gks/whizzard1645.h>
 #include <gks/whizzard_wire.h>
 
 #include <algorithm>
@@ -41,6 +42,8 @@ std::uint16_t dashPattern(Gint lineType)
     case GLN_DASHED: return 0xf0f0;
     case GLN_DOTTED: return 0x8888;
     case GLN_DASHDOT: return 0xe8e8;
+    case GLN_WHIZZARD_LONG_DASH: return 0xff00;
+    case GLN_WHIZZARD_DASH_DOT_DOT: return 0xe880;
     default: return 0xffff;
     }
 }
@@ -1372,6 +1375,13 @@ Gcobundl gks::realizeWhizzardColor(const Gcobundl &color)
     const Gfloat luminance = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue;
     const Gfloat level = luminance >= 0.5f ? 1.0f : 0.0f;
     return {level, level, level};
+}
+
+Gintlist gks::whizzardLineTypes()
+{
+    static Gint types[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT,
+        GLN_WHIZZARD_LONG_DASH, GLN_WHIZZARD_DASH_DOT_DOT};
+    return {static_cast<Gint>(std::size(types)), types};
 }
 
 Gipoint gks::WhizzardGeometry::vectorAddress(Gpoint point) const

@@ -2,6 +2,7 @@ add_library(gks
     include/gks/gks.h
     include/gks/gkserror.h
     include/gks/tek.h
+    include/gks/whizzard1645.h
     include/gks/calcomp_provider.h
     aed512.cpp
     private/gks/aed512.h

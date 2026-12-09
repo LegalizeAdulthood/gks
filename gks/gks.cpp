@@ -1191,7 +1191,7 @@ WorkstationType whizzardWorkstationType(Gwstype id, gks::WhizzardGeometry geomet
     WorkstationType type = polylineWorkstation(id, geometry.width, geometry.height, std::move(open));
     describeFill(type, tekColorFillFacilities());
     type.description.textFacilities = gks::terminalTextFacilities();
-    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.lineFacilities.types = gks::whizzardLineTypes();
     type.realizeColor = gks::realizeWhizzardColor;
     type.maxChoices = 16;
     type.redrawOnColorChange = true;
