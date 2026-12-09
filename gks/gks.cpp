@@ -1041,7 +1041,8 @@ WorkstationType hpVectorWorkstationType(Gwstype id, Gipoint size, gks::Workstati
     type.realizeColor = gks::realizeHp1350aColor;
     type.realizeOpenColor = gks::realizeHp135xOpenColor;
     type.redrawOnColorChange = true;
-    type.description.textFacilities = gks::terminalTextFacilities();
+    type.description.textFacilities = id == GWSTYPE_HP1351A
+        ? gks::hp1351aTextFacilities() : gks::terminalTextFacilities();
     describeFill(type, tekColorFillFacilities());
     return type;
 }

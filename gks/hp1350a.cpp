@@ -121,11 +121,15 @@ bool matchesNativeGlyph(char value)
 std::optional<NativeLabel> realizeLabel(const gks::Text &text, const Gtran &transform,
     const Glimit &bounds, gks::Hp1351aRom rom)
 {
-    if (rom == gks::Hp1351aRom::Unknown || text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+    const bool modified = text.font.font == GTX_HP1351A_MODIFIED_ASCII
+        && rom == gks::Hp1351aRom::AlternateAscii;
+    if (rom == gks::Hp1351aRom::Unknown || (text.font.font != 1 && !modified)
+        || text.font.prec != GP_STRING || text.path != GTP_RIGHT
         || (text.alignment.ver != GAV_BOTTOM && text.alignment.ver != GAV_BASE
             && text.alignment.ver != GAV_NORMAL)
         || text.expansion != 1 || text.spacing != 0 || text.string.empty()
-        || !std::all_of(text.string.begin(), text.string.end(), matchesNativeGlyph))
+        || !std::all_of(text.string.begin(), text.string.end(), [modified](unsigned char value)
+            { return modified ? value >= 32 && value <= 127 : matchesNativeGlyph(value); }))
     {
         return std::nullopt;
     }
@@ -1165,6 +1169,21 @@ bool gks::patchHp135xResidentImage(Workstation &display, Gint id,
 {
     HpVectorDisplay *hp = dynamic_cast<HpVectorDisplay *>(&display);
     return hp && hp->patchResidentImage(id, draw);
+}
+
+Gtxfac gks::hp1351aTextFacilities()
+{
+    const Gtxfac standard = terminalTextFacilities();
+    static std::vector<Gtxfp> fonts = [&standard]
+    {
+        std::vector<Gtxfp> available(standard.fp_list, standard.fp_list + standard.fps);
+        available.push_back({GTX_HP1351A_MODIFIED_ASCII, GP_STRING});
+        return available;
+    }();
+    Gtxfac facilities = standard;
+    facilities.fp_list = fonts.data();
+    facilities.fps = static_cast<Gint>(fonts.size());
+    return facilities;
 }
 
 Gcobundl gks::realizeHp1350aColor(const Gcobundl &color)

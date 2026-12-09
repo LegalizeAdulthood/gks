@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/hp1351a.h>
 #include <gks/hp135x_markers.h>
 #include <gks/terminal_escapes.h>
 #include <gks/workstation.h>
@@ -14,6 +15,7 @@ inline constexpr Gipoint hp1350aRaster{1023, 1024};
 inline constexpr Gipoint hp1351aRaster{1021, 1021};
 inline constexpr Gint hp1350aMaxLineWidth = 8;
 
+Gtxfac hp1351aTextFacilities();
 Gcobundl realizeHp1350aColor(const Gcobundl &color);
 Gcobundl realizeHp135xOpenColor(const Workstation &display, Gint index, const Gcobundl &color);
 std::optional<Ghp135xpresentation> hp135xPresentation(const Workstation &display);

@@ -2081,6 +2081,35 @@ TEST_P(TestHp1351aLabel, selectsTheConfiguredAlternateRom)
     EXPECT_EQ("PE0,:PA390,175;:PE1,:CS" + std::to_string(size + 8) + ",:TXHP\x03:", bytes);
 }
 
+class TestHp1351aModifiedAscii : public TestHp1351aVectors
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(open({gks::Hp1351aRom::AlternateAscii}));
+    }
+
+    const gks::Text label{{20, 30}, {12, 0}, {0, 12}, "\\{~", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {GTX_HP1351A_MODIFIED_ASCII, GP_STRING}, 1, 1, 0};
+};
+
+TEST_F(TestHp1351aModifiedAscii, sendsTheSquareRootPiAndSigmaRomIndices)
+{
+    display->drawText(label, coordinates);
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("PE0,:PA20,30;:PE1,:CS8,:TX\\{~\x03:", bytes);
+}
+
+TEST_F(TestHp1351aModifiedAscii, advancesByThreeNativeCells)
+{
+    Gextent extent{};
+
+    ASSERT_TRUE(display->textExtent(label, coordinates, extent));
+
+    EXPECT_FLOAT_EQ(56, extent.concat.x);
+}
+
 TEST_F(TestHp1351aVectors, fallsBackToStrokesForAnUnknownRom)
 {
     ASSERT_NO_FATAL_FAILURE(open({gks::Hp1351aRom::Unknown}));
