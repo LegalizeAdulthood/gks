@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/hardcopy.h>
 #include <gks/gdp.h>
 #include <gks/marker.h>
 #include <gks/regis.h>
@@ -460,7 +461,7 @@ bool waitForAnsiCursorReport(std::string &bytes)
     return false;
 }
 
-class RegisProtocol : public gks::TerminalProtocol
+class RegisProtocol : public gks::TerminalProtocol, public gks::TerminalHardcopy
 {
 public:
     RegisProtocol(const RegisProfile &profile, bool interactive)
@@ -953,6 +954,79 @@ public:
         output.append(leaveRegis);
         return true;
     }
+    GError validateCopy([[maybe_unused]] const gks::TerminalByteSink &sink,
+        const Ghardcopy &request) const override
+    {
+        if (profile.hardcopy == Hardcopy::None || request.destination != GHC_PRINTER)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        constexpr Gint modes = GHC_COMPRESSED | GHC_EXPANDED;
+        const Gint mode = request.options & modes;
+        const bool setOffset = request.options & GHC_SET_PAPER_OFFSET;
+        if (request.copies != 1 || request.unit != 0 || mode == modes
+            || (request.options & ~(modes | GHC_SET_PAPER_OFFSET))
+            || ((request.paperOffset.x || request.paperOffset.y) && !setOffset))
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        if (mode && profile.hardcopy == Hardcopy::Decwriter)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        return GERROR_NONE;
+    }
+
+    GError copyPicture(gks::TerminalByteSink &sink, const Ghardcopy &request,
+        Ghardcopyresult &result, [[maybe_unused]] std::string &queuedInput) override
+    {
+        std::string command = "\x1b[?0i";
+        if (request.options & (GHC_COMPRESSED | GHC_EXPANDED))
+        {
+            if (profile.scanLinePitch == 1)
+            {
+                command.append("\x1b[?47l");
+            }
+            command.append(request.options & GHC_EXPANDED ? "\x1b[?43h" : "\x1b[?43l");
+        }
+        command.append(profile.frame);
+        command += "S(H";
+        const bool setOffset = request.options & GHC_SET_PAPER_OFFSET;
+        if (setOffset)
+        {
+            command += "(P[" + std::to_string(request.paperOffset.x) + ','
+                + std::to_string(request.paperOffset.y) + "])";
+        }
+        if (request.dimensions.x)
+        {
+            appendHardcopyRegion(request.upperLeft, request.dimensions, command);
+        }
+        command += ')';
+        if (setOffset && !request.dimensions.x && profile.hardcopy == Hardcopy::Decwriter)
+        {
+            // On the VT125 the P option alone only sets the offset.
+            command += "S(H)";
+        }
+        command.append(leaveRegis);
+        if (!gks::writeTerminalBytes(sink, command))
+        {
+            std::string recovery(leaveRegis);
+            recovery.append("\x1b[?0i");
+            gks::writeTerminalBytes(sink, recovery);
+            return GERROR_IO_ERROR_WHILE_WRITING_WS;
+        }
+        result.completion = GHC_SUBMITTED;
+        return GERROR_NONE;
+    }
+
+    void appendHardcopyRegion(Gipoint origin, Gipoint size, std::string &command) const
+    {
+        const Gint top = profile.scanLinePitch * (profile.height - 1 - origin.y);
+        const Gint bottom = top + profile.scanLinePitch * size.y - 1;
+        command += '[' + std::to_string(origin.x) + ',' + std::to_string(top) + ']';
+        command += '[' + std::to_string(origin.x + size.x - 1) + ',' + std::to_string(bottom) + ']';
+    }
+
     bool supportsDevicePixelReadback(Gpixelformat format) const override
     {
         if (preserving || profile.hardcopy == Hardcopy::None)
@@ -979,12 +1053,8 @@ public:
         }
         command.append(profile.frame);
         command += "S(H";
-        const Gipoint origin = request.upperLeft;
-        const Gipoint size = request.dimensions;
-        const Gint top = profile.scanLinePitch * (profile.height - 1 - origin.y);
-        const Gint bottom = top + profile.scanLinePitch * size.y - 1;
-        command += '[' + std::to_string(origin.x) + ',' + std::to_string(top) + ']';
-        command += '[' + std::to_string(origin.x + size.x - 1) + ',' + std::to_string(bottom) + "])";
+        appendHardcopyRegion(request.upperLeft, request.dimensions, command);
+        command += ')';
         command.append(leaveRegis);
 
         const gks::RegisHardcopyEncoding encoding = decwriter ? gks::RegisHardcopyEncoding::Decwriter

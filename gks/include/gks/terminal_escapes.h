@@ -72,7 +72,8 @@ enum
     GHC_COMPRESSED = 16,
     GHC_GRAPHICS_ONLY = 32,
     GHC_INCLUDE_REFRESH = 64, // Fix refreshed marks on a 4114 or 4116.
-    GHC_TEK_OPTION_09 = 128   // Declares a 4113 or 4115 color copier interface.
+    GHC_TEK_OPTION_09 = 128, // Declares a 4113 or 4115 color copier interface.
+    GHC_SET_PAPER_OFFSET = 256 // Set a persistent ReGIS printer offset.
 };
 
 typedef struct Ghardcopy

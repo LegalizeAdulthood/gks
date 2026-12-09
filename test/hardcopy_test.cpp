@@ -411,6 +411,80 @@ TEST_F(TestTek4111Hardcopy, selectsTheBuiltInColorInterface)
         (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
+class TestRegisPrinterHardcopy : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestRegisPrinterHardcopy() : TestTerminalCapture(GetParam()) {}
+
+    bool decwriter() const { return GetParam() == GWSTYPE_VT125; }
+    Gint pitch() const
+    {
+        return GetParam() == GWSTYPE_VT330 || GetParam() == GWSTYPE_VT340 ? 1 : 2;
+    }
+};
+
+TEST_P(TestRegisPrinterHardcopy, routesTheCopyOnlyToThePrinter)
+{
+    const Ghardcopy request{{}, {}, GHC_PRINTER, 1};
+    const std::size_t before = readOutput().bytes.size();
+    Ghardcopyresult result{GHC_COMPLETED};
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, request, &result));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_EQ(0u, bytes.find("\x1b[?0i")) << testing::PrintToString(bytes);
+    EXPECT_EQ(std::string::npos, bytes.find("\x1b[?2i")) << testing::PrintToString(bytes);
+    EXPECT_EQ(GHC_SUBMITTED, result.completion);
+}
+
+TEST_P(TestRegisPrinterHardcopy, copiesTheSelectedNativeRectangle)
+{
+    Gdspsize display{};
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GetParam(), &display));
+    const Ghardcopy request{{3, display.raster.y - 1}, {4, 3}, GHC_PRINTER, 1};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, request));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    const std::string command = "S(H[3,0][6," + std::to_string(3 * pitch() - 1) + "])";
+    EXPECT_NE(std::string::npos, bytes.find(command)) << testing::PrintToString(bytes);
+}
+
+TEST_P(TestRegisPrinterHardcopy, appliesTheExplicitOffsetToOnlyOneCopy)
+{
+    const Ghardcopy request{{}, {}, GHC_PRINTER, 1, GHC_SET_PAPER_OFFSET, {4, 7}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, request));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    const std::string_view command = decwriter() ? "S(H(P[4,7]))S(H)" : "S(H(P[4,7]))";
+    EXPECT_NE(std::string::npos, bytes.find(command)) << testing::PrintToString(bytes);
+    EXPECT_EQ(bytes.find("S(H)"), bytes.rfind("S(H)")) << testing::PrintToString(bytes);
+}
+
+INSTANTIATE_TEST_SUITE_P(DecPrinters, TestRegisPrinterHardcopy,
+    testing::Values(GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241, GWSTYPE_VT330, GWSTYPE_VT340));
+
+class TestVt240PrinterSize : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestVt240PrinterSize() : TestTerminalCapture(GWSTYPE_VT240) {}
+};
+
+TEST_F(TestVt240PrinterSize, selectsExpandedPrinterGraphics)
+{
+    const Ghardcopy request{{}, {}, GHC_PRINTER, 1, GHC_EXPANDED};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, request));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_EQ(0u, bytes.find("\x1b[?0i\x1b[?43h")) << testing::PrintToString(bytes);
+}
+
 class TestTek4205Copier : public terminal_test::TestTerminalCapture
 {
 protected:
