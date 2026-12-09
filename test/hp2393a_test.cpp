@@ -6,6 +6,7 @@
 
 #include <TestGKSOpen.h>
 #include <error.h>
+#include <terminal_capture.h>
 #include <hp_test_stream.h>
 
 #include <gtest/gtest.h>
@@ -1388,6 +1389,14 @@ protected:
         TestGKSOpen::TearDown();
     }
 
+    Gint setLayers(Ghp239xlayer alpha, Ghp239xlayer graphics)
+    {
+        const Ghp239xlayers request{alpha, graphics};
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_HP239X_SET_LAYERS, &input, 0, nullptr, nullptr);
+    }
+
     void seedAreaPattern()
     {
         Gint colors[64]{};
@@ -1673,6 +1682,45 @@ TEST_P(TestHp239xGks, includesNativeSlantOverhangInTextExtents)
 }
 
 INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xGks,
+    testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
+
+TEST_P(TestHp239xGks, selectsTheDisplayLayersIndependently)
+{
+    const Ghp239xlayer alpha = GHP239X_SHOW_LAYER;
+    const Ghp239xlayer graphics = GHP239X_HIDE_LAYER;
+
+    ASSERT_EQ(GERROR_NONE, setLayers(alpha, graphics));
+
+    EXPECT_EQ("\x1b*dE\x1b*dD", stream->output);
+}
+
+TEST_P(TestHp239xGks, suppressesAnUnchangedLayer)
+{
+    ASSERT_EQ(GERROR_NONE, setLayers(GHP239X_HIDE_LAYER, GHP239X_KEEP_LAYER));
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, setLayers(GHP239X_HIDE_LAYER, GHP239X_KEEP_LAYER));
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
+class TestHp239xConfiguredRaster : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestHp239xConfiguredRaster() : TestTerminalCapture(GetParam(), false, "raster=640:") {}
+};
+
+TEST_P(TestHp239xConfiguredRaster, selectsTheDeclaredHighRasterAtOpen)
+{
+    const std::string command = "\x1b*d0 0 639 399y";
+
+    const terminal_test::TerminalBytes output = readOutput();
+
+    EXPECT_EQ(0u, output.bytes.find(command));
+}
+
+INSTANTIATE_TEST_SUITE_P(HighRaster, TestHp239xConfiguredRaster,
     testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
 
 class TestHp239xNationalLabel : public TestGKSOpen, public testing::WithParamInterface<Gwstype>

@@ -19,10 +19,31 @@ typedef struct Ghp239xlinepattern
     Gint repeat;
 } Ghp239xlinepattern;
 
+// Control the display layers without changing graphics memory or input
+// coordinates. Either layer can be left alone.
+#define GESC_HP239X_SET_LAYERS (-37)
+typedef enum Ghp239xlayer
+{
+    GHP239X_KEEP_LAYER,
+    GHP239X_HIDE_LAYER,
+    GHP239X_SHOW_LAYER
+} Ghp239xlayer;
+
+typedef struct Ghp239xlayers
+{
+    Ghp239xlayer alpha;
+    Ghp239xlayer graphics;
+} Ghp239xlayers;
+
 // Use with GP_STRING for fixed 27-degree graphics text slant.
 #define GTXF_HP239X_SLANTED (-2391)
 
-/* Prefix the connection with graphics=uk: for a terminal already configured
+/* Prefix a standard open with raster=512: or raster=640: to set the native
+ * raster before GKS establishes its device extent. Set the HP 2393A monitor
+ * rear switch to match first. Without the prefix, duplex open detects the
+ * existing raster.
+ *
+ * Prefix the connection with graphics=uk: for a terminal already configured
  * for UK 7-bit operation. Graphics labels accept the UTF-8 pound sign in
  * this mode. The prefix goes before status and transport options. */
 #endif

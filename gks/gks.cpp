@@ -2761,6 +2761,10 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     {
         return setWorkstationEscape(inData, escOutSize, gks::setAedAntialiasing);
     }
+    if (function == GESC_HP239X_SET_LAYERS)
+    {
+        return setWorkstationEscape(inData, escOutSize, gks::setHp239xLayers);
+    }
     if (function == GESC_HP239X_SET_LINE_PATTERN)
     {
         const Ghp239xlinepattern *pattern = escapePayload<Ghp239xlinepattern>(inData);

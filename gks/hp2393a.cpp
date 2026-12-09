@@ -583,9 +583,36 @@ public:
         return status;
     }
 
+    GError setLayers(const Ghp239xlayers &request, std::string &output)
+    {
+        const auto valid = [](Ghp239xlayer layer) {
+            return layer == GHP239X_KEEP_LAYER || layer == GHP239X_HIDE_LAYER
+                || layer == GHP239X_SHOW_LAYER;
+        };
+        if (!valid(request.alpha) || !valid(request.graphics))
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        if (request.alpha != GHP239X_KEEP_LAYER)
+        {
+            alphaVisible = request.alpha == GHP239X_SHOW_LAYER;
+            selectAlphaLayer(*alphaVisible || alphaPrompt, output);
+        }
+        if (request.graphics != GHP239X_KEEP_LAYER)
+        {
+            graphicsVisible = request.graphics == GHP239X_SHOW_LAYER;
+            selectGraphicsLayer(graphicsVisible, output);
+        }
+        return GERROR_NONE;
+    }
+
     void open(std::string &output) override
     {
-        output.append(gks::hp::showGraphics);
+        selectGraphicsLayer(graphicsVisible, output);
+        if (alphaVisible)
+        {
+            selectAlphaLayer(*alphaVisible || alphaPrompt, output);
+        }
         if (hasPositioningDevice)
         {
             output.append("\x1b*j0E");
@@ -618,7 +645,11 @@ public:
     void close(std::string &output) override
     {
         stopRubberBand(output);
-        output.append(gks::hp::hideGraphics);
+        selectGraphicsLayer(false, output);
+        if (alphaVisible == false)
+        {
+            selectAlphaLayer(true, output);
+        }
     }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
@@ -637,6 +668,12 @@ public:
             hasUsedRubberBand = true;
         }
         CursorProtocol::beginInput(prompt, output);
+        alphaPrompt = prompt.echo == GECHO && (prompt.function == GFN_REQUEST_STRING
+            || prompt.function == GFN_REQUEST_CHOICE || prompt.function == GFN_REQUEST_VALUATOR);
+        if (alphaPrompt && alphaVisible == false)
+        {
+            selectAlphaLayer(true, output);
+        }
         alphaMessage.begin(prompt, output);
         choiceFromTouch = accessorySelected && hasPositioningDevice
             && prompt.function == GFN_REQUEST_CHOICE;
@@ -690,6 +727,11 @@ public:
         hostLocatorEcho = false;
         CursorProtocol::endInput(output);
         alphaMessage.end(output);
+        if (alphaPrompt && alphaVisible == false)
+        {
+            selectAlphaLayer(false, output);
+        }
+        alphaPrompt = false;
         choiceFromTouch = false;
         touchPrefixDeadline.reset();
     }
@@ -744,6 +786,8 @@ public:
             locatorEcho.clear();
         }
         raster.outputCompleted(written);
+        activeAlpha.outputCompleted(written);
+        activeGraphics.outputCompleted(written);
         rubberBand.outputCompleted(written);
         drawingMode.outputCompleted(written);
         linePattern.outputCompleted(written);
@@ -1321,6 +1365,27 @@ protected:
         return gks::InputEvent{selected ? InputEventKind::Key : InputEventKind::Idle, {}, key};
     }
 
+    void selectAlphaLayer(bool visible, std::string &output)
+    {
+        if (activeAlpha.select(visible))
+        {
+            output.append(visible ? "\x1b*dE" : "\x1b*dF");
+        }
+    }
+
+    void selectGraphicsLayer(bool visible, std::string &output)
+    {
+        if (activeGraphics.select(visible))
+        {
+            output.append(visible ? gks::hp::showGraphics : gks::hp::hideGraphics);
+        }
+    }
+
+    std::optional<bool> alphaVisible;
+    bool graphicsVisible = true;
+    bool alphaPrompt = false;
+    gks::TerminalAttribute<bool> activeAlpha;
+    gks::TerminalAttribute<bool> activeGraphics;
     gks::hp::AlphaMessageLine alphaMessage;
     bool choiceFromTouch = false;
     std::optional<std::chrono::steady_clock::time_point> touchPrefixDeadline;
@@ -1577,6 +1642,17 @@ private:
     std::array<Gcobundl, gks::hp2397aColors.size()> desiredPalette = gks::hp2397aColors;
     std::array<gks::TerminalAttribute<ColorLevels>, gks::hp2397aColors.size()> palette;
 };
+}
+
+GError gks::setHp239xLayers(Workstation &display, const Ghp239xlayers &request)
+{
+    Hp239xProtocol *target = dynamic_cast<Hp239xProtocol *>(characterTerminalProtocol(display));
+    if (!target)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+    return writeCharacterTerminalControl(display,
+        [&](std::string &output) { return target->setLayers(request, output); });
 }
 
 GError gks::setHp239xLinePattern(Workstation &display, const Ghp239xlinepattern &pattern,
@@ -1887,13 +1963,26 @@ template<typename Protocol>
 static std::unique_ptr<gks::Workstation> openHp239xWithMode(
     std::unique_ptr<gks::TerminalByteSink> sink, gks::hp2393a::StatusFormat format,
     gks::TerminalOpenMode mode, GraphicsCharset charset = GraphicsCharset::Ascii,
-    bool useAccessory = false)
+    bool useAccessory = false, std::optional<bool> highRaster = std::nullopt)
 {
     if (!sink)
     {
         return nullptr;
     }
-    const Gipoint raster = readRaster(*sink, format);
+    Gipoint raster{};
+    if (highRaster)
+    {
+        const std::string_view command = *highRaster ? "\x1b*d0 0 639 399y" : "\x1b*d0 0 511 389y";
+        if (!gks::writeTerminalBytes(*sink, command))
+        {
+            return nullptr;
+        }
+        raster = *highRaster ? Gipoint{640, 400} : Gipoint{512, 390};
+    }
+    else
+    {
+        raster = readRaster(*sink, format);
+    }
     const bool hasPositioningDevice = sink->supportsRead() && readStatus(*sink, 32, format) == "1";
     return gks::openCharacterTerminal(std::move(sink),
         std::make_unique<Protocol>(raster, format, hasPositioningDevice, charset, useAccessory),
@@ -1904,6 +1993,20 @@ template<typename Protocol>
 static std::unique_ptr<gks::Workstation> openHp239xConnection(const Gconn *connection,
     gks::TerminalOpenMode mode)
 {
+    std::optional<bool> highRaster;
+    if (connection)
+    {
+        const std::string_view address(connection);
+        if (address.substr(0, 11) == "raster=640:" || address.substr(0, 11) == "raster=512:")
+        {
+            if (mode == gks::TerminalOpenMode::PreservePicture)
+            {
+                return nullptr;
+            }
+            highRaster = address.substr(0, 11) == "raster=640:";
+            connection += std::string_view("raster=640:").size();
+        }
+    }
     const bool useAccessory = connection && std::string_view(connection).substr(0, 4) == "hil:";
     if (useAccessory)
     {
@@ -1912,7 +2015,7 @@ static std::unique_ptr<gks::Workstation> openHp239xConnection(const Gconn *conne
     const GraphicsCharset charset = gks::hp::parseGraphicsCharset(connection);
     const gks::hp2393a::StatusFormat format = gks::hp2393a::parseStatusFormat(connection);
     return openHp239xWithMode<Protocol>(gks::openTerminalByteStream(connection), format, mode,
-        charset, useAccessory);
+        charset, useAccessory, highRaster);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2393a(const Gconn *connection)
