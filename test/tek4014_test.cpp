@@ -6575,6 +6575,88 @@ TEST(TestTekDownloadedGraphtext, releasesItsFontOnClose)
     EXPECT_NE(std::string::npos, terminal->output.bytes.find("\x1bSZ]S0!"));
 }
 
+class TestTek4200CellRuns : public testing::TestWithParam<Gwstype>
+{
+protected:
+    class Capture : public ScriptedByteSink
+    {
+    public:
+        bool supportsRead() const override { return true; }
+    };
+
+    void open()
+    {
+        std::unique_ptr<Capture> sink = std::make_unique<Capture>();
+        terminal = sink.get();
+        workstation = gks::openTekColorWithGinDevice(std::move(sink), GetParam(),
+            gks::TekGinDevice::Keyboard);
+        ASSERT_NE(nullptr, workstation);
+        terminal->output.bytes.clear();
+    }
+
+    const Gtran transform{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    gks::CellArray array{{{14, 22}, {10, 20}}, {2, 2}, 2, {15, 2, 0, 9},
+        Glimit{11, 20, 19, 23}};
+    ScriptedByteSink *terminal = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+};
+
+TEST_P(TestTek4200CellRuns, writesAsymmetricIndexedRowsFromTopLeft)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+
+    workstation->cellArray(array, transform);
+    ASSERT_TRUE(workstation->update());
+
+    const std::string &bytes = terminal->output.bytes;
+    EXPECT_EQ(0u, bytes.find("\x1bRU1;4"));
+    const std::size_t upperRow = bytes.find("\x1bRH\x20\x67\x65\x20\x42\x1bRL2A2B?");
+    ASSERT_NE(std::string::npos, upperRow);
+    EXPECT_NE(std::string::npos, bytes.find("\x1bRH\x20\x63\x65\x20\x42\x1bRL2A9B0", upperRow));
+    EXPECT_EQ(std::string::npos, bytes.find("\x1bLP"));
+}
+
+TEST_P(TestTek4200CellRuns, matchesTheClippedPanelShadow)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    std::unique_ptr<gks::Workstation> panel =
+        gks::openTekColorPreservingWithSink(std::make_unique<ScriptedByteSink>(), GetParam());
+    ASSERT_NE(nullptr, panel);
+    panel->cellArray(array, transform);
+    ASSERT_TRUE(panel->update());
+    std::array<Gint, 6> panelPixels{};
+    ASSERT_TRUE(panel->readPixels({11, 21}, {3, 2}, panelPixels.data(), 3));
+    std::array<Gint, 6> runPixels{};
+
+    workstation->cellArray(array, transform);
+    ASSERT_TRUE(workstation->update());
+    ASSERT_TRUE(workstation->readPixels({11, 21}, {3, 2}, runPixels.data(), 3));
+
+    EXPECT_EQ((std::array<Gint, 6>{2, 15, 15, 9, 0, 0}), panelPixels);
+    EXPECT_EQ(panelPixels, runPixels);
+}
+
+TEST_P(TestTek4200CellRuns, retainsPanelsInsideAResidentSegment)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    Gsegattr attributes{};
+    attributes.seg = 11;
+    attributes.det = GDETECTABLE;
+    attributes.vis = GVISIBLE;
+    ASSERT_TRUE(workstation->beginResidentSegment(attributes));
+
+    workstation->cellArray(array, transform);
+    ASSERT_TRUE(workstation->endResidentSegment());
+    ASSERT_TRUE(workstation->update());
+
+    const std::string &bytes = terminal->output.bytes;
+    EXPECT_EQ(std::string::npos, bytes.find("\x1bRL"));
+    EXPECT_NE(std::string::npos, bytes.find("\x1bLP"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Terminals, TestTek4200CellRuns,
+    testing::Values(GWSTYPE_TEK4205, GWSTYPE_TEK4207, GWSTYPE_TEK4208, GWSTYPE_TEK4209));
+
 TEST(TestTekColorState, reselectsColorAfterAnIncompleteWrite)
 {
     std::unique_ptr<ScriptedByteSink> sink = std::make_unique<ScriptedByteSink>();

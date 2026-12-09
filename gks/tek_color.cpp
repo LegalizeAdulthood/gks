@@ -324,6 +324,7 @@ struct TekColorProfile
     bool segmentCopy = false;
     bool rasterPresets = false;
     bool extendedGraphtext = false;
+    bool nativeCellRuns = false;
 };
 
 constexpr TekColorProfile tek4105 = [] {
@@ -499,6 +500,7 @@ constexpr TekColorProfile tek4205 = [] {
     profile.segmentCopy = true;
     profile.rasterPresets = true;
     profile.extendedGraphtext = true;
+    profile.nativeCellRuns = true;
     return profile;
 }();
 
@@ -527,6 +529,7 @@ constexpr TekColorProfile tek4224 = [] {
     profile.segmentCopy = false;
     profile.rasterPresets = false;
     profile.extendedGraphtext = false;
+    profile.nativeCellRuns = false;
     profile.width = gks::tek4224Width;
     profile.height = gks::tek4224Height;
     profile.initializeSurface = "\x1bRD18";
@@ -791,6 +794,60 @@ Glimit panelBounds(const std::optional<Glimit> &clip, const Glimit &window)
         std::max(window.ymin, clip->ymin), std::min(window.ymax, clip->ymax)};
 }
 
+struct MappedCellPanel
+{
+    Gpoint lower;
+    Gpoint upper;
+};
+
+std::optional<MappedCellPanel> mapCellPanel(const Grect &cell, const Glimit &bounds,
+    const Gtran &transform, Gfloat scale)
+{
+    const auto [minX, maxX] = std::minmax(cell.ul.x, cell.lr.x);
+    const auto [minY, maxY] = std::minmax(cell.ul.y, cell.lr.y);
+    const Gpoint lower{std::max(minX, bounds.xmin), std::max(minY, bounds.ymin)};
+    const Gpoint upper{std::min(maxX, bounds.xmax), std::min(maxY, bounds.ymax)};
+    if (lower.x >= upper.x || lower.y >= upper.y)
+    {
+        return std::nullopt;
+    }
+
+    const Gpoint first = gks::mapWorkstationPoint(lower, transform, scale);
+    const Gpoint last = gks::mapWorkstationPoint(upper, transform, scale);
+    if (std::lround(first.x) == std::lround(last.x)
+        || std::lround(first.y) == std::lround(last.y))
+    {
+        return std::nullopt;
+    }
+    return MappedCellPanel{first, last};
+}
+
+constexpr Gint cellRunColorCount = 1 << 4;
+
+struct PixelCellRun
+{
+    Gint y;
+    Gint left;
+    Gint right;
+    Gint color;
+};
+
+std::optional<PixelCellRun> pixelCellRun(const MappedCellPanel &cell, Gint color,
+    const TekColorProfile &profile)
+{
+    const Gpoint &first = cell.lower;
+    const Gpoint &last = cell.upper;
+    if (first.x < 0 || first.y < 0 || last.x > profile.width || last.y > profile.height
+        || std::round(first.x) != first.x || std::round(last.x) != last.x
+        || std::round(first.y) != first.y || last.y - first.y != 1
+        || color < 0 || color >= profile.colorCount || color >= cellRunColorCount)
+    {
+        return std::nullopt;
+    }
+    return PixelCellRun{static_cast<Gint>(first.y), static_cast<Gint>(first.x),
+        static_cast<Gint>(last.x), color};
+}
+
 Gint tekLineStyle(Gint lineType, const TekColorProfile &profile)
 {
     switch (lineType)
@@ -892,12 +949,7 @@ public:
         disableReportBypass(command);
         const std::array<Gint, 4> bounds{upperLeft.x, upperLeft.y - dimensions.y + 1,
             upperLeft.x + dimensions.x - 1, upperLeft.y};
-        if (pixelViewport.select(bounds))
-        {
-            command.append("\x1bRS");
-            appendAddress({static_cast<Gfloat>(bounds[0]), static_cast<Gfloat>(bounds[1])}, command);
-            appendAddress({static_cast<Gfloat>(bounds[2]), static_cast<Gfloat>(bounds[3])}, command);
-        }
+        appendPixelViewport(bounds, command);
 
         appendPixelReadCommand(command);
         const bool written = gks::writeTerminalBytes(sink, command);
@@ -1436,6 +1488,12 @@ public:
 
         const Glimit bounds = panelBounds(array.clip, transform.w);
         if (bounds.xmin >= bounds.xmax || bounds.ymin >= bounds.ymax)
+        {
+            return;
+        }
+
+        if (profile.nativeCellRuns && !preserving && !activeResidentId
+            && appendRasterCellRuns(array, transform, bounds, scale, output))
         {
             return;
         }
@@ -2347,6 +2405,16 @@ private:
         }
     }
 
+    void appendPixelViewport(const std::array<Gint, 4> &bounds, std::string &output) const
+    {
+        if (pixelViewport.select(bounds))
+        {
+            output.append("\x1bRS");
+            appendAddress({static_cast<Gfloat>(bounds[0]), static_cast<Gfloat>(bounds[1])}, output);
+            appendAddress({static_cast<Gfloat>(bounds[2]), static_cast<Gfloat>(bounds[3])}, output);
+        }
+    }
+
     void disableReportBypass(std::string &output) const
     {
         if (ginBypassDisabled.select(true))
@@ -2414,26 +2482,93 @@ private:
             });
     }
 
+    bool appendRasterCellRuns(const gks::CellArray &array, const Gtran &transform,
+        const Glimit &bounds, Gfloat scale, std::string &output)
+    {
+        std::vector<PixelCellRun> runs;
+        for (Guint row = 0; row < array.dimensions.y_dim; ++row)
+        {
+            for (Guint column = 0; column < array.dimensions.x_dim; ++column)
+            {
+                const std::optional<MappedCellPanel> panel =
+                    mapCellPanel(array.cellRectangle(column, row), bounds, transform, scale);
+                if (!panel)
+                {
+                    continue;
+                }
+                const std::optional<PixelCellRun> run =
+                    pixelCellRun(*panel, array.colorAt(column, row), profile);
+                if (!run)
+                {
+                    return false;
+                }
+                runs.push_back(*run);
+            }
+        }
+        if (runs.size() < 2)
+        {
+            return false;
+        }
+
+        std::sort(runs.begin(), runs.end(), [](const PixelCellRun &first, const PixelCellRun &second)
+        {
+            return first.y == second.y ? first.left < second.left : first.y > second.y;
+        });
+        appendPixelOperations(output);
+        appendPixelViewport({0, 0, profile.width - 1, profile.height - 1}, output);
+        std::size_t start = 0;
+        while (start < runs.size())
+        {
+            std::size_t end = start + 1;
+            while (end < runs.size() && runs[end].y == runs[start].y
+                && runs[end].left == runs[end - 1].right)
+            {
+                ++end;
+            }
+            appendPixelRunRow(runs, start, end, output);
+            start = end;
+        }
+        return true;
+    }
+
+    void appendPixelRunRow(const std::vector<PixelCellRun> &runs, std::size_t start,
+        std::size_t end, std::string &output)
+    {
+        const PixelCellRun &row = runs[start];
+        output.append("\x1bRH");
+        appendAddress({static_cast<Gfloat>(row.left), static_cast<Gfloat>(row.y)}, output);
+        std::string codes;
+        Gint count = 0;
+        while (start < end)
+        {
+            const PixelCellRun &first = runs[start];
+            std::size_t next = start + 1;
+            while (next < end && runs[next].color == first.color)
+            {
+                ++next;
+            }
+            const Gint right = runs[next - 1].right;
+            appendTekInteger((right - first.left) * cellRunColorCount + first.color, codes);
+            raster.fill(first.left, row.y, right, row.y + 1, first.color);
+            ++count;
+            start = next;
+        }
+        output.append("\x1bRL");
+        appendTekInteger(count, output);
+        output.append(codes);
+    }
+
     void appendCellPanel(const Grect &cell, Gint colorIndex, const Glimit &bounds,
         const Gtran &transform, Gfloat scale, std::string &output)
     {
-        const auto [minX, maxX] = std::minmax(cell.ul.x, cell.lr.x);
-        const auto [minY, maxY] = std::minmax(cell.ul.y, cell.lr.y);
-        const Gpoint lower{std::max(minX, bounds.xmin), std::max(minY, bounds.ymin)};
-        const Gpoint upper{std::min(maxX, bounds.xmax), std::min(maxY, bounds.ymax)};
-        if (lower.x >= upper.x || lower.y >= upper.y)
+        const std::optional<MappedCellPanel> panel = mapCellPanel(cell, bounds, transform, scale);
+        if (!panel)
         {
             return;
         }
 
-        const Gpoint first = gks::mapWorkstationPoint(lower, transform, scale);
-        const Gpoint last = gks::mapWorkstationPoint(upper, transform, scale);
-        if (std::lround(first.x) == std::lround(last.x)
-            || std::lround(first.y) == std::lround(last.y))
-        {
-            return;
-        }
-
+        const Gpoint &first = panel->lower;
+        const Gpoint &last = panel->upper;
         appendPanel({first, {last.x, first.y}, last, {first.x, last.y}},
             -colorIndex, colorIndex, output);
         recordCell(first, last, colorIndex);
