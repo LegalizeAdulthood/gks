@@ -1,3 +1,4 @@
+#include <gks/calcomp_amsterdam.h>
 #include <gks/calcomp_drum.h>
 #include <request_byte_stream.h>
 #include <terminal_capture.h>
@@ -252,6 +253,17 @@ public:
         return !std::exchange(failNextWait, false);
     }
 };
+
+TEST(TestCalcompDrumAmsterdamIdle, leavesAllSixLinesIdleWithoutPulsing)
+{
+    RecordingDrumIo io;
+    gks::CalcompDrumAmsterdamAdapter adapter(io, gks::calcomp565AmsterdamTiming);
+
+    const bool idled = adapter.idle();
+
+    EXPECT_TRUE(idled);
+    EXPECT_EQ((std::vector<DrumIoEvent>{{DrumIoOperation::Output, 0}}), io.events);
+}
 
 struct AdapterCommand
 {

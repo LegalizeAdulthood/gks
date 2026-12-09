@@ -16,6 +16,8 @@ add_library(gks
     calcomp81.cpp
     private/gks/calcomp81.h
     calcomp_drum.cpp
+    calcomp_amsterdam.cpp
+    private/gks/calcomp_amsterdam.h
     calcomp_provider.cpp
     private/gks/calcomp_drum.h
     calcomp1043gt.cpp
