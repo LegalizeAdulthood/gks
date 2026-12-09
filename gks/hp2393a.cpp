@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <map>
 #include <set>
 #include <utility>
@@ -609,6 +610,50 @@ public:
             hasUsedRubberBand = true;
         }
         CursorProtocol::beginInput(prompt, output);
+        alphaMessage.begin(prompt, output);
+        choiceFromTouch = accessorySelected && hasPositioningDevice
+            && prompt.function == GFN_REQUEST_CHOICE;
+    }
+
+    void message(std::string_view text, std::string &output) override
+    {
+        alphaMessage.message(text, output);
+    }
+
+    void echoInput(std::string_view text, [[maybe_unused]] std::size_t cursor,
+        std::string &output) override
+    {
+        alphaMessage.echo(text, output);
+    }
+
+    std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
+    {
+        constexpr std::string_view prefix = "\x1b-z";
+        if (choiceFromTouch && !bytes.empty() && bytes.size() < prefix.size()
+            && prefix.substr(0, bytes.size()) == bytes)
+        {
+            const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+            if (!touchPrefixDeadline)
+            {
+                touchPrefixDeadline = now + std::chrono::milliseconds(50);
+            }
+            if (now < *touchPrefixDeadline)
+            {
+                return std::nullopt;
+            }
+        }
+        touchPrefixDeadline.reset();
+        if (choiceFromTouch && bytes.compare(0, prefix.size(), prefix) == 0)
+        {
+            return decodeTouchChoice(bytes);
+        }
+        return CursorProtocol::decodeInput(bytes, output);
+    }
+
+    std::optional<int> inputReadTimeoutMilliseconds() const override
+    {
+        return touchPrefixDeadline ? std::optional<int>{50}
+            : CursorProtocol::inputReadTimeoutMilliseconds();
     }
 
     void endInput(std::string &output) override
@@ -617,6 +662,9 @@ public:
         replaceLocatorEcho({}, output);
         hostLocatorEcho = false;
         CursorProtocol::endInput(output);
+        alphaMessage.end(output);
+        choiceFromTouch = false;
+        touchPrefixDeadline.reset();
     }
 
     void pollInputOnTimeout(std::string &output) override
@@ -1221,6 +1269,25 @@ protected:
             && (prompt.function == GFN_REQUEST_LOCATOR || prompt.function == GFN_REQUEST_PICK);
     }
 
+    static std::optional<gks::InputEvent> decodeTouchChoice(std::string &bytes)
+    {
+        using gks::InputEventKind;
+        const std::size_t end = bytes.find('Q', 3);
+        if (end == std::string::npos)
+        {
+            return std::nullopt;
+        }
+        // Established normal fields ga..gi select choices 1..9 on touch.
+        const bool selected = end == 6 && bytes[3] == 'g'
+            && bytes[4] >= 'a' && bytes[4] <= 'i' && bytes[5] == '5';
+        const char key = selected ? static_cast<char>('1' + bytes[4] - 'a') : 0;
+        bytes.erase(0, end + 1);
+        return gks::InputEvent{selected ? InputEventKind::Key : InputEventKind::Idle, {}, key};
+    }
+
+    gks::hp::AlphaMessageLine alphaMessage;
+    bool choiceFromTouch = false;
+    std::optional<std::chrono::steady_clock::time_point> touchPrefixDeadline;
     const bool hasPositioningDevice;
     const GraphicsCharset charset;
     bool hasUsedRubberBand = false;

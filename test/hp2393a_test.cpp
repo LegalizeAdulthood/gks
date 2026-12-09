@@ -1954,6 +1954,51 @@ TEST_P(TestHp239xAccessoryCursor, neverTurnsOnTheGraphicsCursorWithEchoOff)
     EXPECT_EQ("\x1b*dL", stream->output);
 }
 
+TEST_P(TestHp239xAccessoryCursor, displaysMessagesOnTheTerminalStatusLine)
+{
+    ASSERT_NO_FATAL_FAILURE(open(false));
+
+    ASSERT_TRUE(workstation->message("Drawing"));
+
+    EXPECT_EQ("\x1b&j7LDrawing", stream->output);
+}
+
+TEST_P(TestHp239xAccessoryCursor, restoresTheCallerMessageAfterTextInput)
+{
+    ASSERT_NO_FATAL_FAILURE(open(false));
+    ASSERT_TRUE(workstation->message("Ready"));
+    ASSERT_TRUE(input->begin({GECHO, area, "initial", GFN_REQUEST_STRING}));
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_EQ("\x1b&j5LReady", stream->output);
+}
+
+TEST_P(TestHp239xAccessoryCursor, turnsAnExistingTouchFieldIntoAChoice)
+{
+    ASSERT_NO_FATAL_FAILURE(open(true));
+    ASSERT_TRUE(input->begin({GECHO, area, {}, GFN_REQUEST_CHOICE}));
+    stream->replies = {"\x1b", "-zg", "c5Q"};
+
+    const gks::InputEvent event = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Key, event.kind);
+    EXPECT_EQ('3', event.key);
+}
+
+TEST_P(TestHp239xAccessoryCursor, ignoresTheReleaseOfAnExistingTouchField)
+{
+    ASSERT_NO_FATAL_FAILURE(open(true));
+    ASSERT_TRUE(input->begin({GECHO, area, {}, GFN_REQUEST_CHOICE}));
+    stream->replies = {"\x1b-zgc6Q", "4"};
+
+    const gks::InputEvent event = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Key, event.kind);
+    EXPECT_EQ('4', event.key);
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xAccessoryCursor,
     testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
 
