@@ -1247,7 +1247,8 @@ TEST_P(TestVT240BitmapText, loadsTheUsedGlyphBeforeSelectingTheNumericAlphabet)
 
     const std::string output = readOutput().bytes.substr(before);
     EXPECT_NE(std::string::npos, output.find(
-        "L(A3\"GKSNum\")\"1\"00,18,38,18,18,18,18,7E,00,00T(A3)"));
+        "L(A3\"GKSNum\")\"1\"00,18,38,18,18,18,18,7E,00,00;T(A3)"))
+        << testing::PrintToString(output);
     EXPECT_NE(std::string::npos, output.find("T(S1,D0,I0)\"1\""));
 }
 

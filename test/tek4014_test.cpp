@@ -2804,7 +2804,13 @@ TEST_F(TestVT330, drawsTheTwentyScanLineTextCell)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("P[25,435]T(S1,D0,I0)"));
 }
 
-TEST_F(TestVT330, writesAdjacentCellRowsOneAddressApart)
+class TestPreservingVT330 : public TestTerminalCapture
+{
+protected:
+    TestPreservingVT330() : TestTerminalCapture(GWSTYPE_VT330, true) {}
+};
+
+TEST_F(TestPreservingVT330, writesAdjacentCellRowsOneAddressApart)
 {
     const std::size_t startup = readOutput().bytes.size();
     Glimit viewport{0, 16, 0, 16};
@@ -2818,8 +2824,10 @@ TEST_F(TestVT330, writesAdjacentCellRowsOneAddressApart)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     const std::string output = readOutput().bytes.substr(startup);
-    EXPECT_NE(std::string::npos, output.find("P[0,477]V[1,477]"));
-    EXPECT_NE(std::string::npos, output.find("P[0,478]V[1,478]"));
+    EXPECT_NE(std::string::npos, output.find("P[0,477]V[1,477]"))
+        << testing::PrintToString(output);
+    EXPECT_NE(std::string::npos, output.find("P[0,478]V[1,478]"))
+        << testing::PrintToString(output);
 }
 
 class TestVT241 : public TestTerminalCapture
