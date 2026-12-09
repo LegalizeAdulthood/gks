@@ -463,7 +463,8 @@ public:
         std::string &output) override
     {
         const bool solid = area.interior == GSOLID;
-        if ((!solid && area.interior != GHOLLOW) || !gks::gdpBoundsWithin(curve, transform.w)            || (area.clip && !gks::gdpBoundsWithin(curve, *area.clip)))
+        if ((!solid && area.interior != GHOLLOW) || !gks::gdpBoundsWithin(curve, transform.w)
+            || (area.clip && !gks::gdpBoundsWithin(curve, *area.clip)))
         {
             return false;
         }
@@ -478,8 +479,10 @@ public:
         const double yRadius = std::round(ellipse->radiusY * scale);
         if (!solid && curve.identifier == GGDP_ELLIPSE && profile.model != gks::aed::Model::Aed512)
         {
-            // The AED 1024 manual's radius example uses semiaxes for ELP.
-            return drawNativeEllipse(center, xRadius, yRadius, area.colorIndex, output);
+            // The AED 767 ellipse example gives overall width and height.
+            const double axisFactor = profile.model == gks::aed::Model::Aed767 ? 2 : 1;
+            return drawNativeEllipse(center, std::round(ellipse->radiusX * scale * axisFactor),
+                std::round(ellipse->radiusY * scale * axisFactor), axisFactor, area.colorIndex, output);
         }
         if (curve.identifier != GGDP_CIRCLE || std::abs(ellipse->radiusX - ellipse->radiusY)
             > 8 * std::numeric_limits<Gfloat>::epsilon() * ellipse->radiusX
@@ -702,21 +705,21 @@ public:
         return true;
     }
 
-    bool drawNativeEllipse(const Gpoint &center, double xRadius, double yRadius,
+    bool drawNativeEllipse(const Gpoint &center, double width, double height, double axisFactor,
         Gint color, std::string &output)
     {
-        if (xRadius < 1 || xRadius > 255 || yRadius < 1 || yRadius > 255)
+        if (width < 1 || width > 255 || height < 1 || height > 255)
         {
             return false;
         }
-        const double ratio = std::min(xRadius, yRadius) / std::max(xRadius, yRadius);
+        const double ratio = std::min(width, height) / std::max(width, height);
         const Gint shape = static_cast<Gint>(std::lround(255 * ratio * ratio));
         if (shape < 1 || shape > 128)
         {
             return false;
         }
-        const Gint x = static_cast<Gint>(xRadius);
-        const Gint y = static_cast<Gint>(yRadius);
+        const Gint x = static_cast<Gint>(std::ceil(width / axisFactor));
+        const Gint y = static_cast<Gint>(std::ceil(height / axisFactor));
         const Position position = point(center);
         if (position[0] < x || position[0] >= profile.raster.x - x
             || position[1] < y || position[1] >= profile.raster.y - y)
@@ -728,8 +731,8 @@ public:
         selectColor(color, output);
         selectLineStyle({255, 255}, output);
         output.append("+\"");
-        gks::aed::appendByte(output, x);
-        gks::aed::appendByte(output, y);
+        gks::aed::appendByte(output, static_cast<Gint>(width));
+        gks::aed::appendByte(output, static_cast<Gint>(height));
         gks::aed::appendByte(output, shape);
         // Require an explicit current access position on the next draw.
         cap = {};

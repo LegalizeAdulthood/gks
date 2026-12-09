@@ -1544,9 +1544,27 @@ INSTANTIATE_TEST_SUITE_P(Aed512, TestAedGdp, testing::Values(GWSTYPE_AED512));
 INSTANTIATE_TEST_SUITE_P(Aed767, TestAedGdp, testing::Values(GWSTYPE_AED767));
 INSTANTIATE_TEST_SUITE_P(Aed1024, TestAedGdp, testing::Values(GWSTYPE_AED1024));
 
+class TestAed767Ellipse : public TestAedGdp {};
+
+TEST_P(TestAed767Ellipse, encodesTheManualsSixtyByThirtyPixelEllipse)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    const Gpoint xAxis{0.575f, 0.5f};
+    const Gpoint yAxis{0.5f, 0.5375f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gellipse(&center, &xAxis, &yAxis));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    ASSERT_GE(bytes.size(), 5u);
+    EXPECT_EQ(std::string("+\"\x3c\x1e\x40"), bytes.substr(bytes.size() - 5));
+}
+
+INSTANTIATE_TEST_SUITE_P(Manual, TestAed767Ellipse, testing::Values(GWSTYPE_AED767));
+
 class TestAedEllipse : public TestAedGdp {};
 
-TEST_P(TestAedEllipse, encodesTheSemiaxesAndTheCalculatedShapeConstant)
+TEST_P(TestAedEllipse, encodesTheAxisSizesAndTheCalculatedShapeConstant)
 {
     ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
     const Gpoint secondAxis{0.5f, 0.625f};
@@ -1556,7 +1574,8 @@ TEST_P(TestAedEllipse, encodesTheSemiaxesAndTheCalculatedShapeConstant)
 
     const std::string commands = readOutput().bytes.substr(before);
     ASSERT_GE(commands.size(), 5u);
-    EXPECT_EQ("+\"d2@", commands.substr(commands.size() - 5));
+    const std::string expected = GetParam() == GWSTYPE_AED767 ? "+\"\xc8\x64\x40" : "+\"d2@";
+    EXPECT_EQ(expected, commands.substr(commands.size() - 5));
 }
 
 TEST_P(TestAedEllipse, repositionsTheNextPrimitiveAfterAnEllipse)
@@ -1565,7 +1584,7 @@ TEST_P(TestAedEllipse, repositionsTheNextPrimitiveAfterAnEllipse)
     const Gpoint secondAxis{0.5f, 0.625f};
     ASSERT_EQ(GERROR_NONE, gellipse(&center, &radius, &secondAxis));
     const std::string initial = readOutput().bytes;
-    ASSERT_NE(std::string::npos, initial.find("+\"d2@"));
+    ASSERT_NE(std::string::npos, initial.find("+\""));
     const std::size_t before = initial.size();
 
     ASSERT_EQ(GERROR_NONE, gcircle(&center, &radius));
