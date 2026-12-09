@@ -928,6 +928,46 @@ TEST_P(TestAedHardcopy, rejectsCountsOutsideTheFirmwareRange)
 INSTANTIATE_TEST_SUITE_P(AuxCopiers, TestAedHardcopy,
     testing::Values(GWSTYPE_AED512, GWSTYPE_AED767, GWSTYPE_AED1024));
 
+class TestTekNativeFramebufferCopy : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestTekNativeFramebufferCopy() : TestTerminalCapture(GetParam()) {}
+
+    Gint copy(const Gpixelcopy &request)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_DISPLAY_COPY_PIXELS, &input, 0, nullptr, nullptr);
+    }
+};
+
+TEST_P(TestTekNativeFramebufferCopy, copiesOnTheOrdinaryGraphicsSurface)
+{
+    const Gpixelcopy request{{10, 20}, {40, 50}, {4, 5}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, copy(request));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, commands.find("\x1bRU1;4"));
+    EXPECT_NE(std::string::npos, commands.find("\x1bRX1"));
+}
+
+TEST_P(TestTekNativeFramebufferCopy, rejectsAnOutOfBoundsDestination)
+{
+    const Gpixelcopy request{{10, 20}, {999, 50}, {4, 5}};
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = copy(request);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
+INSTANTIATE_TEST_SUITE_P(Tek4200, TestTekNativeFramebufferCopy,
+    testing::Values(GWSTYPE_TEK4205, GWSTYPE_TEK4207, GWSTYPE_TEK4208, GWSTYPE_TEK4209));
+
 class TestTek4205Copier : public terminal_test::TestTerminalCapture
 {
 protected:

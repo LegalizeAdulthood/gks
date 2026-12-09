@@ -2571,6 +2571,13 @@ static Gint copyDevicePicture(const Gescin *input, Gint capacity, Gescout *outpu
     return GERROR_NONE;
 }
 
+static GError copyDevicePixels(gks::Workstation &backend, const Gpixelcopy &request, bool &changed)
+{
+    const GError status = gks::copyAedPixels(backend, request, changed);
+    return status == GERROR_ESCAPE_NOT_SUPPORTED ? gks::copyTekPixels(backend, request, changed)
+        : status;
+}
+
 template<typename Request>
 static Gint editDeviceBitmap(const Gescin *input, Gint *outputSize,
     GError (*edit)(gks::Workstation &backend, const Request &request, bool &changed))
@@ -2912,7 +2919,7 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     }
     if (function == GESC_DISPLAY_COPY_PIXELS)
     {
-        return editDeviceBitmap(inData, escOutSize, gks::copyAedPixels);
+        return editDeviceBitmap(inData, escOutSize, copyDevicePixels);
     }
     if (function == GESC_HP239X_WRITE_RASTER)
     {

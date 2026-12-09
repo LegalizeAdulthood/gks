@@ -1083,6 +1083,31 @@ public:
         ginControls.options |= controls.options;
     }
 
+    GError copyPixels(const Gpixelcopy &request, bool &changed, std::string &output)
+    {
+        // The 4200 reference specifies this encoding for 4205/07/08/09.
+        if (!profile.nativeCellRuns || preserving || activeResidentId)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if (!gks::validRasterCopy(request, {profile.width, profile.height}))
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        appendPixelOperations(output);
+        output.append("\x1bRX");
+        appendTekInteger(1, output);
+        appendAddress({static_cast<Gfloat>(request.destination.x),
+            static_cast<Gfloat>(request.destination.y - request.dimensions.y + 1)}, output);
+        appendAddress({static_cast<Gfloat>(request.source.x),
+            static_cast<Gfloat>(request.source.y - request.dimensions.y + 1)}, output);
+        appendAddress({static_cast<Gfloat>(request.source.x + request.dimensions.x - 1),
+            static_cast<Gfloat>(request.source.y)}, output);
+        raster.copyRectangle(request);
+        changed = true;
+        return GERROR_NONE;
+    }
+
     GError setNativeView(const Gteknativeview &view, std::string &output)
     {
         if (profile.nativeViewCount == 0 || preserving || extendedCoordinates || graphicsInputArmed
@@ -3493,6 +3518,17 @@ GError gks::setTekGinControls(Workstation &workstation, const Gtekgincontrols &c
         protocol->rememberGinControls(controls);
     }
     return status;
+}
+
+GError gks::copyTekPixels(Workstation &display, const Gpixelcopy &request, bool &changed)
+{
+    TekColorProtocol *target = dynamic_cast<TekColorProtocol *>(characterTerminalProtocol(display));
+    if (!target)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+    return writeCharacterTerminalControl(display,
+        [&](std::string &output) { return target->copyPixels(request, changed, output); });
 }
 
 GError gks::setTekNativeView(Workstation &workstation, const Gteknativeview &view)

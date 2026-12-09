@@ -12,6 +12,7 @@ enum class TekGinDevice { Keyboard, Thumbwheels, Tablet0, Tablet1, Mouse };
 Gintlist tekColorLineTypes(Gwstype type);
 Gintlist tekColorMarkerTypes(Gwstype type);
 Gtxfac tekColorTextFacilities(Gwstype type);
+GError copyTekPixels(Workstation &display, const Gpixelcopy &request, bool &changed);
 GError setTekNativeView(Workstation &workstation, const Gteknativeview &view);
 GError setTekGinControls(Workstation &workstation, const Gtekgincontrols &controls);
 bool tekSupportsNativeRubberBand(Gwstype type);
