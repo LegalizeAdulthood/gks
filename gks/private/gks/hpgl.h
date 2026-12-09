@@ -67,6 +67,7 @@ struct Ibm7372Options
     std::array<Gcobundl, hpglColors.size()> inks = hpglColors;
     bool locator = false;
     std::chrono::milliseconds locatorTimeout{30000};
+    bool circularGdps = false;
 };
 
 struct Ibm7372Connection

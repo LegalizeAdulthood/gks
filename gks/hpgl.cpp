@@ -1197,6 +1197,7 @@ std::optional<gks::Ibm7372Connection> gks::parseIbm7372Connection(std::string_vi
     {
         return std::nullopt;
     }
+    options.circularGdps = consumePrefix(address, "curves:");
     options.locator = consumePrefix(address, "locator:");
     if (options.locator && address.substr(0, 7) != "duplex:")
     {
@@ -1230,6 +1231,7 @@ std::unique_ptr<gks::Workstation> gks::openIbm7372WithSink(
     const Gipoint size = hpglRaster(paper);
     HpglOptions profile{options.locator, options.locatorTimeout};
     profile.inks = options.inks;
+    profile.circularGdps = options.circularGdps;
     return openCharacterTerminal(std::move(sink),
         std::make_unique<HpglProtocol>(size, false, HpglModel::Ibm7372, profile), size);
 }

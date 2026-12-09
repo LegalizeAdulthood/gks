@@ -569,6 +569,10 @@ verification slice 20.39.
 
 ## IBM 7372 six-pen plotter workstation
 
+Use `curves:` after paper and carousel options to enable compatible
+HP 7475A arc and hollow-circle instructions. Solid interiors use the
+shared renderer and the ink selected by the GKS fill color.
+
 Open `GWSTYPE_IBM7372` with a filename for an HP-GL capture. ANSI A
 is the default. Use `paper=A:`, `paper=A4:`, `paper=B:`, or
 `paper=A3:` to choose the sheet. The drawable bounds are based on
