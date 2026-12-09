@@ -432,4 +432,50 @@ TEST_F(TestVt330Sixel, restoresOrdinaryReGISOnTheDrawingPage)
     EXPECT_NE(std::string::npos, bytes.find("\x1b\\\x1bP1pP(P0)W(R)\x1b\\"));
     EXPECT_NE(std::string::npos, bytes.find("P[32,447]V[64,415]", before));
 }
+
+class TestVt340Sixel : public RegisSixelCapture
+{
+protected:
+    TestVt340Sixel() : RegisSixelCapture(GWSTYPE_VT340) {}
+};
+
+TEST_F(TestVt340Sixel, usesTheExistingHighPaletteIndices)
+{
+    colors[1] = 13;
+    colors[2] = 15;
+    Glimit clipping{0.15625f, 0.25f, 0.4375f, 0.5625f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &clipping));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &clipping));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    Gcobundl pink{1, 0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 13, &pink));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(draw());
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, bytes.find("#13!20?!4E"));
+    EXPECT_NE(std::string::npos, bytes.find("#15!24?!4E"));
+    EXPECT_EQ(std::string::npos, bytes.find("#13;"));
+    EXPECT_EQ(std::string::npos, bytes.find("S(M"));
+}
+
+TEST_F(TestVt340Sixel, leavesAnEarlierPixelOutsideTheArrayIntact)
+{
+    Grect first{{0.75f, 0.75f}, {0.8125f, 0.6875f}};
+    Gidim oneCell{1, 1};
+    Gint firstColor = 11;
+    ASSERT_EQ(GERROR_NONE, gcellarray(&first, &oneCell, &firstColor));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const Gpoint point{0.765625f, 0.71875f};
+    Gint actual{};
+
+    ASSERT_NO_FATAL_FAILURE(draw());
+    const Gint status = ginqpixel(wsId, &point, &actual);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(firstColor, actual);
+}
 }
