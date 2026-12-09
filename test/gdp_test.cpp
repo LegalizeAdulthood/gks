@@ -1741,6 +1741,32 @@ TEST_F(TestCurveGdp, preservesTheHoleInTheSharedRingContour)
     }
 }
 
+TEST(TestRingGdpMetafile, preservesRingGeometryForReplay)
+{
+    const Gpoint points[]{{0.5f, 0.5f}, {0.625f, 0.5f}, {0.75f, 0.5f}};
+    std::optional<gks::GdpPath> ring = gks::ringGdp(points);
+    ASSERT_TRUE(ring);
+    ring->axisY.y /= 2;
+    gks::FillArea area{};
+    area.interior = GHOLLOW;
+    area.styleIndex = 1;
+    area.colorIndex = 1;
+    area.points = gks::flattenGdp(*ring, 4096);
+    area.curve = std::make_shared<const gks::GdpPath>(*ring);
+
+    const gks::MetafileItemData item = gks::encodeMetafilePrimitive(area, {}, {}, 0);
+    const std::optional<gks::MetafilePrimitive> decoded =
+        gks::decodeMetafilePrimitive(item.type, item.payload);
+
+    ASSERT_TRUE(decoded);
+    const gks::FillArea &restored = std::get<gks::FillArea>(decoded->value);
+    ASSERT_TRUE(restored.curve);
+    EXPECT_EQ(GGDP_RING, restored.curve->identifier);
+    EXPECT_DOUBLE_EQ(ring->innerRadiusRatio, restored.curve->innerRadiusRatio);
+    EXPECT_FLOAT_EQ(ring->axisX.x, restored.curve->axisX.x);
+    EXPECT_FLOAT_EQ(ring->axisY.y, restored.curve->axisY.y);
+}
+
 class TestAedSeedFill : public TestAedGdp {};
 
 TEST_P(TestAedSeedFill, sendsTheBoundaryColorAfterSelectingTheFillColor)

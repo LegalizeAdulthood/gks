@@ -1,5 +1,7 @@
 #include <gks/metafile.h>
 
+#include <gks/gdp.h>
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -97,6 +99,15 @@ MetafileItem writePrimitive(std::ostringstream &payload, const gks::FillArea &ar
     else
     {
         payload << "0 0";
+    }
+    if (area.curve && area.curve->identifier == GGDP_RING)
+    {
+        payload << " R ";
+        writePoint(payload, area.curve->center);
+        writePoint(payload, area.curve->axisX);
+        writePoint(payload, area.curve->axisY);
+        payload << std::setprecision(std::numeric_limits<double>::max_digits10)
+            << area.curve->innerRadiusRatio;
     }
     return MetafileItem::Fill;
 }
@@ -413,6 +424,36 @@ bool readPrimitive(std::istream &input, std::size_t, gks::Text &text)
         && text.string.find('\0') == std::string::npos;
 }
 
+bool readRingGeometry(std::istream &input, gks::FillArea &area)
+{
+    input >> std::ws;
+    if (input.peek() != 'R')
+    {
+        return true;
+    }
+    input.get();
+    gks::GdpPath ring{GGDP_RING};
+    if (!readPoint(input, ring.center) || !readPoint(input, ring.axisX)
+        || !readPoint(input, ring.axisY) || !(input >> ring.innerRadiusRatio)
+        || !(ring.innerRadiusRatio > 0 && ring.innerRadiusRatio < 1))
+    {
+        return false;
+    }
+    ring.start = {ring.center.x + ring.axisX.x, ring.center.y + ring.axisX.y};
+    ring.through = {ring.center.x - ring.axisX.x, ring.center.y - ring.axisX.y};
+    ring.end = ring.start;
+    ring.throughAngle = std::acos(-1.0);
+    ring.sweep = 2 * ring.throughAngle;
+    const double areaScale = static_cast<double>(ring.axisX.x) * ring.axisY.y
+        - static_cast<double>(ring.axisX.y) * ring.axisY.x;
+    if (!areaScale || !gks::finiteGdp(ring))
+    {
+        return false;
+    }
+    area.curve = std::make_shared<const gks::GdpPath>(std::move(ring));
+    return true;
+}
+
 bool readPrimitive(std::istream &input, std::size_t limit, gks::FillArea &area)
 {
     Gint interior = 0;
@@ -430,17 +471,16 @@ bool readPrimitive(std::istream &input, std::size_t limit, gks::FillArea &area)
     {
         return false;
     }
-    if (dims.x_dim == 0 && dims.y_dim == 0)
+    if (dims.x_dim || dims.y_dim)
     {
-        return true;
+        gks::IndexedPattern pattern{dims, {}};
+        if (area.interior != GPATTERN || !readColors(input, limit, dims, pattern.colors))
+        {
+            return false;
+        }
+        area.indexedPattern = std::make_shared<gks::IndexedPattern>(std::move(pattern));
     }
-    gks::IndexedPattern pattern{dims, {}};
-    if (area.interior != GPATTERN || !readColors(input, limit, dims, pattern.colors))
-    {
-        return false;
-    }
-    area.indexedPattern = std::make_shared<gks::IndexedPattern>(std::move(pattern));
-    return true;
+    return readRingGeometry(input, area);
 }
 
 bool readPrimitive(std::istream &input, std::size_t limit, gks::CellArray &array)
