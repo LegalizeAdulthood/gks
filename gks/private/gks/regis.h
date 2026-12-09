@@ -9,6 +9,11 @@ namespace gks
 class TerminalByteSink;
 inline constexpr Gint vt125Width = 768;
 inline constexpr Gint vt125Height = 240;
+inline constexpr std::array<Gcobundl, 4> vt125ExternalColors{{
+    {0, 0, 0}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}
+}};
+Gcobundl realizeVT125ExternalColor(const Gcobundl &color);
+std::unique_ptr<Workstation> openVT125ExternalColor(const Gconn *connection);
 inline constexpr Gint vt240Width = 800;
 inline constexpr Gint vt240Height = 240;
 Gtxfac vt240TextFacilities();

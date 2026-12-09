@@ -316,6 +316,13 @@ constexpr RegisProfile vt125 = [] {
     profile.hardcopy = Hardcopy::Decwriter;
     return profile;
 }();
+constexpr RegisProfile vt125ExternalColor = [] {
+    RegisProfile profile = vt125;
+    profile.colorDefaults = gks::vt125ExternalColors.data();
+    profile.realizeColor = gks::realizeVT125ExternalColor;
+    return profile;
+}();
+
 constexpr RegisProfile vt240 = [] {
     RegisProfile profile{gks::vt240Width, gks::vt240Height,
         vt240Intensity, {0, 33, 67, 100}, true, InteractiveReport::KeyPrefixed};
@@ -1950,6 +1957,16 @@ std::unique_ptr<gks::Workstation> gks::openVT241WithSink(
     return openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(vt241, interactive));
 }
 
+Gcobundl gks::realizeVT125ExternalColor(const Gcobundl &color)
+{
+    // Four output-map slots hold independently quantized two-bit RGB channels.
+    const auto channel = [](Gfloat value) -> Gfloat
+    {
+        return std::round(3 * std::clamp(value, 0.0f, 1.0f)) / 3;
+    };
+    return {channel(color.red), channel(color.green), channel(color.blue)};
+}
+
 Gcobundl gks::realizeVT240Color(const Gcobundl &color)
 {
     const Gfloat level = static_cast<Gfloat>(vt240Intensity(color)) / 3.0f;
@@ -1961,12 +1978,19 @@ std::unique_ptr<gks::Workstation> gks::openVT125(const Gconn *connection)
     return openVT125WithSink(openTerminalByteStream(connection));
 }
 
+std::unique_ptr<gks::Workstation> gks::openVT125ExternalColor(const Gconn *connection)
+{
+    return openRegisWithMode(openTerminalByteStream(connection), vt125ExternalColor,
+        TerminalOpenMode::Standard);
+}
+
 std::unique_ptr<gks::Workstation> gks::openRegisPreserving(const Gconn *connection, Gwstype type)
 {
     const RegisProfile *profile = nullptr;
     switch (type)
     {
     case GWSTYPE_VT125: profile = &vt125; break;
+    case GWSTYPE_VT125_COLOR: profile = &vt125ExternalColor; break;
     case GWSTYPE_VT240: profile = &vt240; break;
     case GWSTYPE_VT241: profile = &vt241; break;
     case GWSTYPE_VT330: profile = &vt330; break;
