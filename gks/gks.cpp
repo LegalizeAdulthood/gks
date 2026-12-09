@@ -8099,7 +8099,16 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
     }
     if (initialPosition)
     {
-        prompt.initialPosition = locatorDevicePosition(*findWorkstation(wsId), *initialPosition);
+        const GWSState &state = *findWorkstation(wsId);
+        prompt.initialPosition = locatorDevicePosition(state, *initialPosition);
+        if constexpr (std::is_same_v<Setup, Gdefloc>)
+        {
+            if (state.input.locator && (setup.promptEchoType == 4
+                    || (setup.promptEchoType == 5 && setup.rectangleEcho == GLOC_ECHO_LINE)))
+            {
+                prompt.locatorEchoLine = state.input.locator->echoLine;
+            }
+        }
     }
     const gks::RequestResult result = gks::runInputRequest(*input, prompt, reset, accept);
     if (function != GFN_REQUEST_PICK && setup.promptEchoType != 1 && setup.echo == GECHO)

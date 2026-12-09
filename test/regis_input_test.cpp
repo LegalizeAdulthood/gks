@@ -1,0 +1,101 @@
+#include <TestGKSOpen.h>
+#include <error.h>
+#include <request_byte_stream.h>
+
+#include <gks/gks.h>
+#include <gks/regis.h>
+
+namespace
+{
+class TestRegisNativeRubberBand : public TestGKSOpen,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    static constexpr Gint wsId = 17;
+    RequestByteStream *terminal = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+            terminal = sink.get();
+            return GetParam() == GWSTYPE_VT330
+                ? gks::openVT330WithSink(std::move(sink))
+                : gks::openVT340WithSink(std::move(sink));
+        });
+        const Gint status = gopenws(wsId, nullptr, GetParam());
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        Glimit viewport{0, 96, 0, 96};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        TestGKSOpen::TearDown();
+    }
+
+    void initializeLocator(Gint pet, const Gloc &initial, const Glimit &echoArea)
+    {
+        Gdefloc setup{pet, echoArea, initial.position};
+        ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &initial, &setup));
+        terminal->output.clear();
+    }
+};
+
+class TestVT330NativeRubberBand : public TestRegisNativeRubberBand
+{
+protected:
+    static constexpr Glimit fullDisplay{0, 799, 0, 479};
+};
+
+TEST_P(TestVT330NativeRubberBand, usesTheInitialLocatorPositionForTheNativeLine)
+{
+    ASSERT_NO_FATAL_FAILURE(initializeLocator(4, {0, {0.25f, 0.5f}}, fullDisplay));
+    terminal->reads = {"a[48,431]\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, terminal->output.find("P[24,431]S(C(I3))R(I0)R(P(I))"));
+}
+
+TEST_P(TestVT330NativeRubberBand, restoresTheCrosshairAfterALineRequest)
+{
+    ASSERT_NO_FATAL_FAILURE(initializeLocator(4, {0, {0.25f, 0.5f}}, fullDisplay));
+    terminal->reads = {"a[48,431]\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    constexpr std::string_view restore = "\x1bP1pS(C(I0))P(E)\x1b\\";
+    const std::size_t offset = terminal->output.rfind(restore);
+    ASSERT_NE(std::string::npos, offset);
+    EXPECT_EQ(terminal->output.size(), offset + restore.size());
+}
+
+TEST_P(TestVT330NativeRubberBand, restoresTheCrosshairWhenTheLineRequestIsCancelled)
+{
+    ASSERT_NO_FATAL_FAILURE(initializeLocator(4, {0, {0.25f, 0.5f}}, fullDisplay));
+    terminal->reads = {"\x03" "[48,431]\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    constexpr std::string_view restore = "\x1bP1pS(C(I0))P(E)\x1b\\";
+    const std::size_t offset = terminal->output.rfind(restore);
+    ASSERT_NE(std::string::npos, offset);
+    EXPECT_EQ(terminal->output.size(), offset + restore.size());
+}
+
+INSTANTIATE_TEST_SUITE_P(VT330, TestVT330NativeRubberBand, testing::Values(GWSTYPE_VT330));
+}

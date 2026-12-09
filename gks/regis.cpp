@@ -111,6 +111,7 @@ struct RegisProfile
     Gint sixelColors = 0;
     bool graphicsTextCells = false;
     Hardcopy hardcopy = Hardcopy::None;
+    bool locatorRubberBandLine = false;
 };
 
 struct RegisTextCell
@@ -345,6 +346,7 @@ constexpr RegisProfile vt330 = [] {
     profile.scanLinePitch = 1;
     profile.intensity = vt330Intensity;
     profile.interactiveReport = InteractiveReport::SelectOneShot;
+    profile.locatorRubberBandLine = true;
     return profile;
 }();
 
@@ -353,6 +355,7 @@ constexpr RegisProfile vt340 = [] {
     profile.colorDefaults = gks::vt340Colors.data();
     profile.realizeColor = gks::realizeVT340Color;
     profile.mapSize = gks::vt340Colors.size();
+    profile.locatorRubberBandLine = false;
     profile.hardcopy = Hardcopy::Color;
     return profile;
 }();
@@ -478,7 +481,8 @@ public:
             cursor = {std::clamp(prompt.initialPosition->x, 0.0f, profile.width - 1.0f),
                 std::clamp(prompt.initialPosition->y, 0.0f, profile.height - 1.0f)};
         }
-        nativeReport = graphics && echo && !prompt.continuous && !rubberBand
+        nativeRubberBand = rubberBand && canUseNativeRubberBand(prompt);
+        nativeReport = graphics && echo && !prompt.continuous && (!rubberBand || nativeRubberBand)
             && profile.interactiveReport != InteractiveReport::None;
         if (nativeReport)
         {
@@ -542,7 +546,7 @@ public:
     void setInputEcho(GFunction request, const std::optional<gks::InputEcho> &frame,
         std::string &output) override
     {
-        if (request != GFN_REQUEST_LOCATOR)
+        if (request != GFN_REQUEST_LOCATOR || nativeRubberBand)
         {
             return;
         }
@@ -566,10 +570,16 @@ public:
     void endInput(std::string &output) override
     {
         setInputEcho(GFN_REQUEST_LOCATOR, std::nullopt, output);
+        if (nativeRubberBand)
+        {
+            output.append(profile.frame);
+            output.append("S(C(I0))P(E)");
+        }
         if (graphics)
         {
             output.append(leaveRegis);
         }
+        nativeRubberBand = false;
         graphics = false;
         awaitingPosition = false;
         trigger = false;
@@ -1508,12 +1518,37 @@ private:
         return InputEvent{InputEventKind::Position, cursor};
     }
 
+    bool canUseNativeRubberBand(const gks::InputPrompt &prompt) const
+    {
+        if (!profile.locatorRubberBandLine || preserving || !echo || prompt.continuous
+            || prompt.promptEchoType != 4 || !prompt.initialPosition || !prompt.locatorEchoLine)
+        {
+            return false;
+        }
+        const Gpoint &anchor = *prompt.initialPosition;
+        const Glnbundl &line = *prompt.locatorEchoLine;
+        // The terminal cursor can travel over the entire screen.
+        return prompt.area.xmin <= 0 && prompt.area.ymin <= 0
+            && prompt.area.xmax >= profile.width - 1 && prompt.area.ymax >= profile.height - 1
+            && anchor.x >= 0 && anchor.x <= profile.width - 1
+            && anchor.y >= 0 && anchor.y <= profile.height - 1
+            && line.type == GLN_SOLID && line.width == 1 && line.color == 1;
+    }
+
     void requestInteractivePosition(std::string &output)
     {
         awaitingPosition = true;
         output.append(profile.frame);
+        if (nativeRubberBand)
+        {
+            output.append("P(B)");
+        }
         output += 'P';
         appendPosition(cursor, output);
+        if (nativeRubberBand)
+        {
+            output.append("S(C(I3))");
+        }
         output.append(profile.interactiveReport == InteractiveReport::SelectOneShot
             ? "R(I0)R(P(I))" : "R(P(I))");
         output.append(leaveRegis);
@@ -1781,6 +1816,7 @@ private:
     std::string locatorEcho;
     bool graphics = false;
     bool nativeReport = false;
+    bool nativeRubberBand = false;
     bool stroke = false;
     bool echo = false;
     bool awaitingPosition = false;
