@@ -290,7 +290,7 @@ struct HpglOptions
     std::chrono::milliseconds locatorTimeout{30000};
     bool penExchange = false;
     std::array<Gcobundl, gks::hpglColors.size()> inks = gks::hpglColors;
-    bool curves7475 = false;
+    bool circularGdps = false;
 };
 
 std::optional<Gpoint> parseHpglLocatorPoint(std::string_view reply, Gipoint size)
@@ -325,7 +325,7 @@ public:
         const HpglOptions &options = {})
         : size(size), automaticFeed(automaticFeed), model(model), locatorEnabled(options.locator),
           locatorTimeout(options.locatorTimeout), penExchangeEnabled(options.penExchange),
-          installedInks(options.inks), requestedInks(options.inks), curves7475(options.curves7475)
+          installedInks(options.inks), requestedInks(options.inks), circularGdps(options.circularGdps)
     {
     }
 
@@ -364,7 +364,7 @@ public:
     bool nativeGdpStroke(const gks::GdpPath &curve, const Gtran &transform,
         const gks::GdpStroke &stroke, const Glimit *clip, std::string &output) override
     {
-        if (!curves7475 || curve.identifier != GGDP_ARC || stroke.type != GLN_SOLID
+        if (!circularGdps || curve.identifier != GGDP_ARC || stroke.type != GLN_SOLID
             || stroke.width != 1)
         {
             return false;
@@ -405,9 +405,9 @@ public:
         const gks::FillArea &area, std::string &output) override
     {
         const bool circleGdp = curve.identifier == GGDP_CIRCLE && area.interior == GHOLLOW;
-        const bool wedge = curve.identifier == GGDP_SECTOR
+        const bool wedge = model == HpglModel::Classic && curve.identifier == GGDP_SECTOR
             && (area.interior == GHOLLOW || area.interior == GSOLID);
-        if (!curves7475 || (!circleGdp && !wedge))
+        if (!circularGdps || (!circleGdp && !wedge))
         {
             return false;
         }
@@ -1000,7 +1000,7 @@ private:
     const bool penExchangeEnabled;
     std::array<Gcobundl, gks::hpglColors.size()> installedInks;
     std::array<Gcobundl, gks::hpglColors.size()> requestedInks;
-    const bool curves7475;
+    const bool circularGdps;
     LocatorPhase locatorPhase = LocatorPhase::Idle;
     HpglClock::time_point locatorDeadline;
     bool locatorReplyOutstanding = false;
@@ -1135,7 +1135,7 @@ std::unique_ptr<gks::Workstation> gks::openHpglWithSink(
     const Gipoint size = hpglRaster(paper);
     HpglOptions options;
     options.locator = locator;
-    options.curves7475 = curves7475;
+    options.circularGdps = curves7475;
     return openCharacterTerminal(std::move(sink),
         std::make_unique<HpglProtocol>(size, automaticFeed, HpglModel::Classic, options), size);
 }
@@ -1160,6 +1160,7 @@ std::unique_ptr<gks::Workstation> gks::openIbm7371(const Gconn *connection)
     }
     const std::optional<Gcobundl> ink = consumeSecondInk(address);
     Ibm7371Options options;
+    options.circularGdps = consumePrefix(address, "curves:");
     options.locator = consumePrefix(address, "locator:");
     options.penExchange = consumePrefix(address, "pen-change:");
     if (!ink || ((options.locator || options.penExchange) && address.substr(0, 7) != "duplex:"))
@@ -1181,6 +1182,7 @@ std::unique_ptr<gks::Workstation> gks::openIbm7371WithSink(
     const Gipoint size = ibm7371Raster(paper);
     HpglOptions profile{options.locator, options.locatorTimeout, options.penExchange};
     profile.inks[2] = options.secondInk;
+    profile.circularGdps = options.circularGdps;
     return openCharacterTerminal(std::move(sink),
         std::make_unique<HpglProtocol>(size, false, HpglModel::Ibm7371, profile), size);
 }

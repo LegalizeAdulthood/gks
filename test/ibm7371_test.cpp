@@ -3,6 +3,7 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 #include <hp_test_stream.h>
+#include <terminal_capture.h>
 
 #include <filesystem>
 #include <fstream>
@@ -19,6 +20,49 @@ TEST_F(TestIbm7371Type, registersThePlotterCategory)
     ASSERT_EQ(GERROR_NONE, ginqwscategory(GWSTYPE_IBM7371, &category));
 
     EXPECT_EQ(GOUTIN, category);
+}
+
+class TestIbm7371CircularGdp : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestIbm7371CircularGdp() : TestTerminalCapture(GWSTYPE_IBM7371, false, "curves:") {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+};
+
+TEST_F(TestIbm7371CircularGdp, lowersTheSecondPenOnlyForTheArc)
+{
+    Gpoint start{0.75f, 0.5f};
+    Gpoint middle{0.5f, 0.25f};
+    Gpoint end{0.25f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+
+    ASSERT_EQ(GERROR_NONE, garc(&start, &middle, &end));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = readOutput().bytes;
+    EXPECT_NE(std::string::npos, bytes.find("SP2;PA75,50;PD;AA50,50,-180,5;PU;"))
+        << testing::PrintToString(bytes);
+}
+
+TEST_F(TestIbm7371CircularGdp, usesTheNativeHollowCircle)
+{
+    Gpoint center{0.5f, 0.5f};
+    Gpoint edge{0.75f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &edge));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = readOutput().bytes;
+    EXPECT_NE(std::string::npos, bytes.find("PA50,50;CI25,5;"))
+        << testing::PrintToString(bytes);
 }
 
 class TestIbm7371 : public testing::Test

@@ -299,6 +299,10 @@ keeps the picture pending.
 
 ## IBM 7371 two-pen plotter workstation
 
+Use `curves:` after paper and ink options on a 7371 that supports the
+HP 7470A circular instructions. Eligible arcs and hollow circles use
+`AA` and `CI`. Other shapes keep the shared renderer.
+
 Open `GWSTYPE_IBM7371` with a filename for a classic HP-GL capture.
 ANSI A is the default. Prefix the connection with `paper=A4:` to
 select ISO A4. The drawable bounds come from the HP 7470A reference

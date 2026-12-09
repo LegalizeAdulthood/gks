@@ -56,6 +56,7 @@ struct Ibm7371Options
     std::chrono::milliseconds locatorTimeout{30000};
     bool penExchange = false;
     Gcobundl secondInk = ibm7371Inks[2];
+    bool circularGdps = false;
 };
 
 std::unique_ptr<Workstation> openIbm7371(const Gconn *connection);
