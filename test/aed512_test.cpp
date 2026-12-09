@@ -624,6 +624,18 @@ TEST_F(TestAed512Tablet, usesTheNativeTabletReadForSampling)
     EXPECT_NE(std::string::npos, tablet->output.find('|'));
 }
 
+TEST_F(TestAed512Tablet, switchesBackToAsynchronousReportsAfterSampling)
+{
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GSAMPLE, GNOECHO));
+    input->selectPollDevice(GFN_REQUEST_LOCATOR);
+    input->poll();
+    tablet->output.clear();
+
+    input->stopContinuousInput();
+
+    EXPECT_EQ(std::string("\x85\0" "3\0", 4), tablet->output);
+}
+
 TEST_F(TestAed512, establishesTheCompletePaletteWithTwoBoundedTransfers)
 {
     constexpr std::size_t firstTable = 31;

@@ -896,6 +896,16 @@ TEST_F(TestAed767Tablet, requestsTabletReportsOnDemandInSampleMode)
     EXPECT_NE(std::string::npos, stream->output.find('|'));
 }
 
+TEST_F(TestAed767Tablet, enablesPolledReportsForEchoOffSamples)
+{
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GSAMPLE, GNOECHO));
+    input->selectPollDevice(GFN_REQUEST_LOCATOR);
+
+    input->poll();
+
+    EXPECT_EQ(std::string("2\0\x64\0\xc8\x07\x08\x85\x1d|", 10), stream->output);
+}
+
 TEST_F(TestAed767, keepsUntransmittedCapOutOfNativePixelQueries)
 {
     ASSERT_TRUE(workstation->clear(GALWAYS));

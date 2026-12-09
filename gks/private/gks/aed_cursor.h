@@ -65,7 +65,7 @@ public:
                 appendByte(output, tablet->xScale);
                 appendByte(output, tablet->yScale);
             }
-            appendByte(output, tabletMode && sampling ? 0x85 : '3');
+            appendByte(output, sampling ? 0x85 : '3');
             output.push_back(tabletId);
             return;
         }
@@ -134,7 +134,7 @@ public:
     {
         if (tablet && graphics)
         {
-            if (tabletMode && sampling)
+            if (sampling)
             {
                 output.append("\x85\0", 2);
             }
