@@ -443,6 +443,20 @@ TEST_F(TestAed1024, batchesIdenticalMulticolorRowsIntoOneAreaTransfer)
     EXPECT_EQ(34u, stream->output.size());
 }
 
+TEST_F(TestAed1024, positionsNormalBitmapTextWithAnExplicitLeftMargin)
+{
+    const Gtran transform{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const gks::Text label{{10, 20}, {12, 0}, {0, 12}, "AB", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+    stream->output.clear();
+
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("MAR10.1023.SEN1888N"));
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("^17\x08\x0dL", 6)));
+}
+
 TEST_F(TestAed1024, emitsARawCountedRowOf1024Pixels)
 {
     const Gtran full{{0, 1024, 0, 767}, {0, 1024, 0, 767}};

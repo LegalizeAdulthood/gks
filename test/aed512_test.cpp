@@ -753,6 +753,47 @@ TEST_F(TestAed512LineTexture, usesSharedStrokesWhenTheClipCutsThePath)
     EXPECT_EQ(std::string::npos, stream->output.find(std::string("1\x0f\x55", 3)));
 }
 
+class TestAed512LabelSpacing : public TestAed512
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestAed512::SetUp());
+        stream->output.clear();
+    }
+
+    const Gtran pixels{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    gks::Text label{{10, 20}, {8, 0}, {0, 8}, "AB", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0.25f};
+};
+
+TEST_F(TestAed512LabelSpacing, setsTheMatchedHorizontalStep)
+{
+    workstation->drawText(label, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("^15\x08\x09L", 6)));
+}
+
+TEST_F(TestAed512LabelSpacing, usesTheRealizedAdvanceForExtent)
+{
+    Gextent extent{};
+
+    ASSERT_TRUE(workstation->textExtent(label, pixels, extent));
+
+    EXPECT_FLOAT_EQ(26, extent.concat.x);
+}
+
+TEST_F(TestAed512LabelSpacing, fallsBackForAFractionalHorizontalStep)
+{
+    label.spacing = 0.125f / 2;
+
+    workstation->drawText(label, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("\rAB"));
+}
+
 TEST_F(TestAed512, establishesTheCompletePaletteWithTwoBoundedTransfers)
 {
     constexpr std::size_t firstTable = 31;

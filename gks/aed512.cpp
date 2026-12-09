@@ -39,14 +39,15 @@ struct Label
     Position origin;
     const LabelFont *font;
     Gint finish;
+    Gint advance;
 };
 
 std::optional<Label> realizeLabel(const gks::Text &text, const Gtran &transform,
-    Gipoint raster, Gextent &extent)
+    Gipoint raster, bool aed1024, Gextent &extent)
 {
     if (text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
         || (text.alignment.ver != GAV_BOTTOM && text.alignment.ver != GAV_BASE)
-        || text.expansion != 1 || text.spacing != 0 || text.string.empty()
+        || text.expansion != 1 || !std::isfinite(text.spacing) || text.string.empty()
         || text.string.size() >= static_cast<std::size_t>(raster.x)
         || !std::all_of(text.string.begin(), text.string.end(),
             [](char value) { return value >= ' ' && value <= '~'; }))
@@ -54,16 +55,28 @@ std::optional<Label> realizeLabel(const gks::Text &text, const Gtran &transform,
         return std::nullopt;
     }
     const Gfloat scale = gks::workstationScale(transform);
-    const LabelFont *font = std::find_if(std::begin(labelFonts), std::end(labelFonts),
-        [&](const LabelFont &candidate) {
-            return std::abs(text.up.y * scale - candidate.glyphHeight) < 0.001f;
-        });
-    if (font == std::end(labelFonts) || text.up.x != 0 || text.base.y != 0 || text.base.x <= 0)
+    // The 1024 normal font is a 7 by 12 bitmap in an 8 by 13 cell.
+    static constexpr LabelFont largeRasterFonts[]{{'1', '5', 8, 6, 9},
+        {'1', '7', 12, 8, 13}, {'2', '5', 16, 12, 18}};
+    const LabelFont *first = aed1024 ? std::begin(largeRasterFonts) : std::begin(labelFonts);
+    const LabelFont *last = aed1024 ? std::end(largeRasterFonts) : std::end(labelFonts);
+    const LabelFont *font = std::find_if(first, last, [&](const LabelFont &candidate) {
+        return std::abs(text.up.y * scale - candidate.glyphHeight) < 0.001f;
+    });
+    if (font == last || text.up.x != 0 || text.base.y != 0 || text.base.x <= 0)
     {
         return std::nullopt;
     }
 
-    const Gint width = font->advance * static_cast<Gint>(text.string.size());
+    const Gfloat step = font->advance + text.spacing * font->glyphHeight;
+    const Gfloat rounded = std::round(step);
+    const Gint glyphWidth = (font->font == '5' ? 5 : 7) * (font->size == '2' ? 2 : 1);
+    if (rounded < glyphWidth || rounded > 127 || std::abs(rounded - step) >= 0.001f)
+    {
+        return std::nullopt;
+    }
+    const Gint advance = static_cast<Gint>(rounded);
+    const Gint width = advance * static_cast<Gint>(text.string.size());
     const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, scale);
     const Gfloat offset = text.alignment.hor == GAH_CENTER ? width / 2.0f
         : text.alignment.hor == GAH_RIGHT ? static_cast<Gfloat>(width) : 0.0f;
@@ -94,7 +107,7 @@ std::optional<Label> realizeLabel(const gks::Text &text, const Gtran &transform,
     }
     extent = {right, lower, right, upper, left};
     return Label{{static_cast<Gint>(x), static_cast<Gint>(y)}, font,
-        static_cast<Gint>(x) + width};
+        static_cast<Gint>(x) + width, advance};
 }
 
 bool appendDelta(std::string &output, Position first, Position last)
@@ -1053,16 +1066,15 @@ public:
         {
             return true;
         }
-        const std::optional<Label> label = realizeLabel(text, transform,
-            {profile.raster.x, profile.raster.y}, extent);
+        const bool usesMargins = profile.model == gks::aed::Model::Aed1024;
+        const std::optional<Label> label = realizeLabel(text, transform, profile.raster,
+            usesMargins, extent);
         if (!label)
         {
             return false;
         }
-        const bool usesMargins = profile.model == gks::aed::Model::Aed1024;
-        // CR moves to the left margin. The documented programmable range starts at 1.
-        // The two sources in the manual disagree on the height of the seven-column font.
-        if (usesMargins && (label->origin[0] == 0 || label->font->font != '5'))
+        // CR moves to the left margin. The programmable range starts at 1.
+        if (usesMargins && label->origin[0] == 0)
         {
             return false;
         }
@@ -1072,12 +1084,12 @@ public:
             const std::optional<Position> previous = cap.current();
             const LabelFont &font = *label->font;
             selectColor(text.colorIndex, *output);
-            if (alphaFont.select(label->font))
+            if (alphaFont.select({label->font, label->advance}))
             {
                 output->push_back('^');
                 output->push_back(font.size);
                 output->push_back(font.font);
-                gks::aed::appendByte(*output, font.advance);
+                gks::aed::appendByte(*output, label->advance);
                 gks::aed::appendByte(*output, font.cellHeight);
                 output->push_back('L');
             }
@@ -1872,7 +1884,7 @@ private:
     mutable gks::TerminalRasterShadow shadow;
     mutable gks::TerminalAttribute<Position> cap;
     mutable gks::TerminalAttribute<Gint> graphicsColor;
-    mutable gks::TerminalAttribute<const LabelFont *> alphaFont;
+    mutable gks::TerminalAttribute<std::pair<const LabelFont *, Gint>> alphaFont;
     gks::TerminalAttribute<std::array<unsigned int, 2>> lineStyle;
     gks::TerminalAttribute<Stipple> stipple;
     gks::TerminalAttribute<unsigned int> stippleSelection;
