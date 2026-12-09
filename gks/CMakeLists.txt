@@ -32,6 +32,7 @@ add_library(gks
     tek4663.cpp
     private/gks/tek4663.h
     private/gks/tek4663_serial.h
+    include/gks/tek4663_alpha.h
     tek4663_serial.cpp
     private/gks/postscript.h
     postscript.cpp

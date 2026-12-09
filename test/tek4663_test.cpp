@@ -1,6 +1,7 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 #include <gks/tek4663_serial.h>
+#include <gks/tek4663_alpha.h>
 
 #include <TestGKSOpen.h>
 #include <hp_test_stream.h>
@@ -279,6 +280,105 @@ TEST_F(TestTek4663Capture, writesNativeAlphaAttributes)
 
     EXPECT_NE(std::string::npos, capture().find("\x1b" "AI20,36\x01\x1b" "AJ0\x01\x1b" "AT0\x01" "AB"));
 }
+
+TEST_F(TestTek4663Capture, mapsNativeAlphaExpansionToTheCharacterSize)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gtxfp font{1, GP_STRING};
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.20f));
+    ASSERT_EQ(GERROR_NONE, gsetcharexpan(1.5f));
+    Gpoint start{0.2f, 0.2f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&start, "A"));
+    closePlotter();
+
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "ABZ18,20\r"));
+}
+
+TEST_F(TestTek4663Capture, inquiresTheAdvanceFromTheSelectedAlphaRatio)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gtxfp font{1, GP_STRING};
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.20f));
+    ASSERT_EQ(GERROR_NONE, gsetcharspace(0.3f));
+    Gpoint start{0.2f, 0.2f};
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &start, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(0.68f, extent.concat.x);
+}
+
+TEST_F(TestTek4663Capture, sendsTheRequestedNonCardinalRotation)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gtxfp font{1, GP_STRING};
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.20f));
+    Gpoint up{-1, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+    Gpoint start{0.5f, 0.2f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&start, "A"));
+    closePlotter();
+
+    EXPECT_NE(std::string::npos, capture().find("\x1b" "AJ45.0\r"));
+}
+
+TEST_F(TestTek4663Capture, preservesTheNextVectorAfterDownloadedText)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:option32:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gtxfp font{GTX_TEK4663_DOWNLOADED_A, GP_STRING};
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.20f));
+    Gpoint start{0.2f, 0.2f};
+    Gpoint line[]{{0.5f, 0.5f}, {0.6f, 0.8f}};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&start, "A"));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    closePlotter();
+
+    const std::string bytes = capture();
+    const std::size_t label = bytes.find("\x1b" "AT12\rA");
+    ASSERT_NE(std::string::npos, label);
+    EXPECT_NE(std::string::npos, bytes.find("\x1b" "AX50,50\r\x1b" "AY60,80\r", label));
+}
+
+class TestTek4663DownloadedGlyph : public TestTek4663Capture,
+    public testing::WithParamInterface<bool> {};
+
+TEST_P(TestTek4663DownloadedGlyph, requiresOption32ForTheDownloadedFont)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter(GetParam() ? "format=2:option32:" : "format=2:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gtxfp font{GTX_TEK4663_DOWNLOADED_A, GP_STRING};
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.20f));
+    Gpoint start{0.2f, 0.2f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&start, "A"));
+    closePlotter();
+
+    EXPECT_EQ(GetParam(), capture().find("\x1b" "ACN12,A\r") != std::string::npos);
+}
+
+INSTANTIATE_TEST_SUITE_P(Installed, TestTek4663DownloadedGlyph, testing::Bool());
 
 TEST_F(TestTek4663Capture, returnsTheQuantizedNativeTextAdvance)
 {

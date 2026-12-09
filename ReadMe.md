@@ -440,8 +440,11 @@ uses addressed ASCII vectors and ASCII replies. `format=3:` uses
 packed Graph vectors and the compatible reply format.
 
 Configure the two loaded inks with `pens=RRGGBB,RRGGBB:`. `option31:`
-enables the 4663's circular interpolator. An explicit `sheet-change:`
-requests manual media change at the end of a marked job. `roll=N:`
+enables the 4663's circular interpolator. With Format 2, add
+`option32:` after `option31:` when the character generator is installed.
+The optional profile reserves font slot 12. The ID in
+`<gks/tek4663_alpha.h>` selects the downloaded capital A.
+An explicit `sheet-change:` requests manual media change at the end of a marked job. `roll=N:`
 selects Option 36 roll advance at job close, with form length in
 1/64-inch increments. Live roll sessions use Format 2 and check the
 plotter's reported media readiness at open.

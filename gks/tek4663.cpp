@@ -1,4 +1,5 @@
 #include <gks/tek4663.h>
+#include <gks/tek4663_alpha.h>
 #include <gks/tek4663_serial.h>
 #include <gks/tek4662_serial.h>
 #include <gks/marker.h>
@@ -124,6 +125,7 @@ struct Connection
     bool native = false;
     std::array<Gcobundl, 3> inks = gks::tek4663Inks;
     bool circles = false;
+    bool option32 = false;
     MediaChange change;
     bool flagging = false;
     bool duplex = false;
@@ -202,6 +204,11 @@ std::optional<Connection> parseConnection(std::string_view &path)
         settings.inks[2] = *second;
     }
     settings.circles = consumePrefix(path, "option31:");
+    settings.option32 = consumePrefix(path, "option32:");
+    if (settings.option32 && !settings.native)
+    {
+        return std::nullopt;
+    }
     if (!parseMediaChange(path, settings.change))
     {
         return std::nullopt;
@@ -235,6 +242,99 @@ std::optional<Connection> parseConnection(std::string_view &path)
         return std::nullopt;
     }
     return settings;
+}
+
+struct AlphaLayout
+{
+    std::array<Gint, 2> origin;
+    std::array<Gint, 2> size;
+    Gint ratio;
+    Gint rotation;
+    Gint slant;
+    Gint font;
+    bool downloaded;
+};
+
+std::string decimal(Gint value, Gint denominator)
+{
+    const Gint magnitude = std::abs(value);
+    return (value < 0 ? "-" : "") + std::to_string(magnitude / denominator)
+        + "." + std::to_string(denominator + magnitude % denominator).substr(1);
+}
+
+std::optional<AlphaLayout> layoutAlpha(const gks::Text &text, const Gtran &transform,
+    Glimit page, bool option32, Gextent &extent)
+{
+    constexpr double radiansPerTenthDegree = 3.14159265358979323846 / 1800;
+    const bool downloaded = text.font.font == GTX_TEK4663_DOWNLOADED_A;
+    const Gint font = downloaded ? 12 : text.font.font > 0 ? text.font.font - 1 : -1;
+    if (text.font.prec != GP_STRING || text.path != GTP_RIGHT || text.alignment.ver != GAV_BOTTOM
+        || text.string.empty() || text.string.size() > 96
+        || (downloaded ? !option32 : font < 0 || font > 6)
+        || !std::all_of(text.string.begin(), text.string.end(), [&](char c) {
+            return downloaded ? c == 'A' : gks::tekPlotterAlphaGlyph(c, font);
+        }))
+    {
+        return std::nullopt;
+    }
+    const double scale = gks::workstationScale(transform);
+    const double base = std::hypot(text.base.x, text.base.y) * scale;
+    if (!(scale > 0) || !(base > 0 && base <= 1024))
+    {
+        return std::nullopt;
+    }
+    const double angle = std::atan2(text.base.y, text.base.x);
+    const Gint rotation = static_cast<Gint>(std::lround(angle / radiansPerTenthDegree));
+    const double cos = std::cos(rotation * radiansPerTenthDegree);
+    const double sin = std::sin(rotation * radiansPerTenthDegree);
+    const double height = std::round(scale * (text.up.y * cos - text.up.x * sin));
+    const double width = std::round(base * 0.6 * text.expansion);
+    if (!(width >= 1 && width <= 512 && height >= 2 && height <= 512))
+    {
+        return std::nullopt;
+    }
+    const double shear = scale * (text.up.x * cos + text.up.y * sin);
+    const double slant = std::atan2(shear, height) / radiansPerTenthDegree;
+    const double ratio = std::round(1000 * (1.5 + text.spacing * base / width));
+    if (!(ratio >= 1000 && ratio <= 6000) || !(std::abs(slant) <= 600))
+    {
+        return std::nullopt;
+    }
+    const Gint plottedSlant = static_cast<Gint>(std::lround(slant));
+    const double advance = static_cast<double>(text.string.size()) * width * ratio / 1000;
+    const double offset = text.alignment.hor == GAH_CENTER ? advance / 2
+        : text.alignment.hor == GAH_RIGHT ? advance : 0;
+    const Gpoint anchor = gks::mapWorkstationPoint(text.anchor, transform, static_cast<Gfloat>(scale));
+    const double x = std::round(anchor.x - offset * cos);
+    const double y = std::round(anchor.y - offset * sin);
+    const double dx = height * std::tan(plottedSlant * radiansPerTenthDegree);
+    const auto at = [&](double along, double up) -> Gpoint {
+        return {static_cast<Gfloat>(x + along * cos - up * sin),
+            static_cast<Gfloat>(y + along * sin + up * cos)};
+    };
+    std::array<Gpoint, 4> corners{at(0, 0), at(advance, 0),
+        at(advance + dx, height), at(dx, height)};
+    const auto contains = [](Glimit clip, Gpoint point) {
+        return point.x >= clip.xmin && point.x <= clip.xmax
+            && point.y >= clip.ymin && point.y <= clip.ymax;
+    };
+    for (Gpoint &point : corners)
+    {
+        if (!contains(page, point))
+        {
+            return std::nullopt;
+        }
+        point = {static_cast<Gfloat>(transform.w.xmin + (point.x - transform.v.xmin) / scale),
+            static_cast<Gfloat>(transform.w.ymin + (point.y - transform.v.ymin) / scale)};
+        if (!contains(transform.w, point) || (text.clip && !contains(*text.clip, point)))
+        {
+            return std::nullopt;
+        }
+    }
+    extent = {corners[1], corners[0], corners[1], corners[2], corners[3]};
+    return AlphaLayout{{static_cast<Gint>(x), static_cast<Gint>(y)},
+        {static_cast<Gint>(width), static_cast<Gint>(height)},
+        static_cast<Gint>(ratio), rotation, plottedSlant, font, downloaded};
 }
 
 class Tek4663Protocol : public gks::TerminalProtocol
@@ -443,6 +543,9 @@ public:
         alphaSize.outputCompleted(written);
         alphaRotation.outputCompleted(written);
         alphaFont.outputCompleted(written);
+        alphaSlant.outputCompleted(written);
+        alphaRatio.outputCompleted(written);
+        glyphLoaded.outputCompleted(written);
         sheet.outputCompleted(written);
     }
 
@@ -477,6 +580,8 @@ public:
         alphaSize = {};
         alphaRotation = {};
         alphaFont = {};
+        alphaSlant = {};
+        alphaRatio = {};
         open(output);
     }
 
@@ -547,6 +652,17 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
+        if (native)
+        {
+            const std::optional<AlphaLayout> alpha =
+                layoutAlpha(text, transform, bounds(), serial.option32, extent);
+            if (alpha && output && canWrite() && drawableColor(text.colorIndex))
+            {
+                writeAlpha(*alpha, text, *output);
+            }
+            return alpha.has_value();
+        }
+
         const std::optional<gks::TekPlotterAlpha> label =
             gks::realizeTekPlotterAlpha(text, transform, bounds(), extent);
         if (!label)
@@ -635,6 +751,9 @@ public:
             alphaSize.discardQueued();
             alphaRotation.discardQueued();
             alphaFont.discardQueued();
+            alphaSlant.discardQueued();
+            alphaRatio.discardQueued();
+            glyphLoaded.discardQueued();
         }
     }
 
@@ -660,6 +779,53 @@ public:
     }
 
 private:
+    void writeAlpha(const AlphaLayout &alpha, const gks::Text &text, std::string &output) const
+    {
+        // 070-2670-00, Figure 3-15. The opt-in profile reserves font 12.
+        if (alpha.downloaded && glyphLoaded.select(true))
+        {
+            control("CZ12,0,48,0,88\r", output);
+            control("CN12,A\r", output);
+            control("X0,0\r", output);
+            control("Y24,88\r", output);
+            control("Y48,0\r", output);
+            control("X8,32\r", output);
+            control("Y40,32\r", output);
+            control("CO\r", output);
+        }
+        selectPen(text.colorIndex, output);
+        emitMove(alpha.origin, output);
+        output.push_back('\x1f');
+        if (!alphaRatio.current())
+        {
+            control("AJ0\r", output);
+            control("BH1,1\r", output);
+        }
+        if (alphaRatio.select(alpha.ratio))
+        {
+            control("BI" + decimal(alpha.ratio, 1000) + ",1.63636\r", output);
+        }
+        if (alphaSize.select(alpha.size))
+        {
+            control("BZ" + std::to_string(alpha.size[0]) + "," + std::to_string(alpha.size[1]) + "\r", output);
+        }
+        if (alphaRotation.select(alpha.rotation))
+        {
+            control("J" + decimal(alpha.rotation, 10) + "\r", output);
+        }
+        if (alphaSlant.select(alpha.slant))
+        {
+            control("BG" + decimal(alpha.slant, 10) + "\r", output);
+        }
+        if (alphaFont.select(alpha.font))
+        {
+            control("T" + std::to_string(alpha.font) + "\r", output);
+        }
+        output.append(text.string);
+        sheet.mark();
+        position = {};
+    }
+
     enum class Acknowledgement { Accepted, Rejected, Invalid };
 
     Acknowledgement blockReply(gks::TerminalByteSink &sink)
@@ -1012,6 +1178,9 @@ private:
     mutable gks::TerminalAttribute<Position> alphaSize;
     mutable gks::TerminalAttribute<Gint> alphaRotation;
     mutable gks::TerminalAttribute<Gint> alphaFont;
+    mutable gks::TerminalAttribute<Gint> alphaRatio;
+    mutable gks::TerminalAttribute<Gint> alphaSlant;
+    mutable gks::TerminalAttribute<bool> glyphLoaded;
     mutable gks::TerminalAttribute<Position> position;
 };
 std::unique_ptr<gks::Workstation> openConfigured(std::unique_ptr<gks::TerminalByteSink> sink,
