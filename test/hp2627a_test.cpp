@@ -20,6 +20,82 @@
 
 namespace
 {
+class TestHp262xRasterOperation : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestHp262xRasterOperation() : TestTerminalCapture(GetParam()) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    void drawCell()
+    {
+        Grect cell{{0.2f, 0.35f}, {0.3f, 0.25f}};
+        Gidim dimensions{1, 1};
+        Gint ink = 1;
+        ASSERT_EQ(GERROR_NONE, gcellarray(&cell, &dimensions, &ink));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+    }
+
+    Gint apply(const Ghp262xrasterop &request)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_HP262X_RASTER_OPERATION, &input, 0, nullptr, nullptr);
+    }
+
+    static constexpr Gpoint sample{0.25f, 0.30f};
+    static constexpr Gipoint lower{22, 28};
+    static constexpr Gipoint upper{27, 33};
+};
+
+TEST_P(TestHp262xRasterOperation, erasesOnlyTheSelectedRectangle)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCell());
+    const Gpoint untouched{0.21f, 0.30f};
+    Gint pixel = -1;
+
+    ASSERT_EQ(GERROR_NONE, apply({lower, upper, GHP262X_ERASE}));
+
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &sample, &pixel));
+    EXPECT_EQ(0, pixel);
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &untouched, &pixel));
+    EXPECT_NE(0, pixel);
+}
+
+TEST_P(TestHp262xRasterOperation, complementsEveryNativePlaneInTheRectangle)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCell());
+    Gint before = -1;
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &sample, &before));
+    Gint after = -1;
+
+    ASSERT_EQ(GERROR_NONE, apply({lower, upper, GHP262X_COMPLEMENT}));
+
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &sample, &after));
+    EXPECT_EQ(before ^ (GetParam() == GWSTYPE_HP2623A ? 1 : 7), after);
+}
+
+TEST_P(TestHp262xRasterOperation, rejectsARegionOutsideGraphicsMemory)
+{
+    const Ghp262xrasterop request{{0, 0}, {9999, 20}, GHP262X_ERASE};
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = apply(request);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp262x, TestHp262xRasterOperation,
+    testing::Values(GWSTYPE_HP2623A, GWSTYPE_HP2627A));
+
 struct Hp2627aStatusCase
 {
     gks::hp2627a::Report report;

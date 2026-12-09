@@ -14,6 +14,23 @@
 #define GESC_HP262X_SET_LINE_PATTERN GESC_HP239X_SET_LINE_PATTERN
 typedef Ghp239xlinepattern Ghp262xlinepattern;
 
+// Apply a one-time raster operation to an inclusive rectangle in native
+// pixel coordinates with upward Y. These edits affect the current bitmap.
+// GKS regeneration restores retained geometry.
+#define GESC_HP262X_RASTER_OPERATION (-36)
+typedef enum Ghp262xrastermode
+{
+    GHP262X_ERASE,
+    GHP262X_COMPLEMENT
+} Ghp262xrastermode;
+
+typedef struct Ghp262xrasterop
+{
+    Gipoint lowerLeft;
+    Gipoint upperRight;
+    Ghp262xrastermode operation;
+} Ghp262xrasterop;
+
 // Use with GP_STRING for fixed 45-degree graphics text slant.
 #define GTXF_HP262X_SLANTED (-2621)
 

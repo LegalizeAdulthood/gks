@@ -10,6 +10,7 @@ class TerminalByteSink;
 std::shared_ptr<const IndexedPattern> hp2623aPresetPattern(Gint index);
 void hp2623aPredefinedPattern(Gint index, Gint capacity, Gptbundl &value);
 
+GError editHp262xRaster(Workstation &display, const Ghp262xrasterop &request, bool &changed);
 GError setHp262xLinePattern(Workstation &display, const Ghp262xlinepattern &pattern, bool &changed);
 
 inline constexpr Gint hp2623aWidth = 512;

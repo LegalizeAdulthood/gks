@@ -2571,9 +2571,11 @@ static Gint copyDevicePicture(const Gescin *input, Gint capacity, Gescout *outpu
     return GERROR_NONE;
 }
 
-static Gint scrollDeviceBitmap(const Gescin *input, Gint *outputSize)
+template<typename Request>
+static Gint editDeviceBitmap(const Gescin *input, Gint *outputSize,
+    GError (*edit)(gks::Workstation &backend, const Request &request, bool &changed))
 {
-    const Gdisplayscroll *request = escapePayload<Gdisplayscroll>(input);
+    const Request *request = escapePayload<Request>(input);
     if (!request)
     {
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
@@ -2584,7 +2586,7 @@ static Gint scrollDeviceBitmap(const Gescin *input, Gint *outputSize)
         return reportError(status, GFN_ESCAPE, g_errFile);
     }
     bool changed = false;
-    const GError status = gks::scrollRegisBitmap(*state->backend, *request, changed);
+    const GError status = edit(*state->backend, *request, changed);
     if (changed)
     {
         state->redrawNeeded = true;
@@ -2836,7 +2838,11 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     }
     if (function == GESC_DISPLAY_SCROLL_BITMAP)
     {
-        return scrollDeviceBitmap(inData, escOutSize);
+        return editDeviceBitmap(inData, escOutSize, gks::scrollRegisBitmap);
+    }
+    if (function == GESC_HP262X_RASTER_OPERATION)
+    {
+        return editDeviceBitmap(inData, escOutSize, gks::editHp262xRaster);
     }
     if (function == GESC_DISPLAY_SET_VIEW)
     {

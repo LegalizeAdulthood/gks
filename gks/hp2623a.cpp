@@ -272,6 +272,21 @@ public:
         replaceLocatorEcho(std::move(geometry), output);
     }
 
+    GError editRaster(const Ghp262xrasterop &request, bool &changed, std::string &output)
+    {
+        const auto &[left, bottom] = request.lowerLeft;
+        const auto &[right, top] = request.upperRight;
+        if (left < 0 || bottom < 0 || right >= dimensions.x || top >= dimensions.y
+            || right < left || top < bottom
+            || (request.operation != GHP262X_ERASE && request.operation != GHP262X_COMPLEMENT))
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        editRaster({left, bottom, right, top}, request.operation, output);
+        changed = true;
+        return GERROR_NONE;
+    }
+
     GError setLinePattern(const Ghp262xlinepattern &pattern, bool &changed)
     {
         const bool standard = pattern.lineType >= GLN_SOLID && pattern.lineType <= GLN_DASHDOT;
@@ -334,6 +349,24 @@ public:
     }
 
 protected:
+    virtual void editRaster(const PixelRectangle &pixels, Ghp262xrastermode operation,
+        std::string &output) = 0;
+
+    static void editShadow(gks::TerminalRasterShadow &raster, const PixelRectangle &pixels,
+        int backgroundCode, int mask, Ghp262xrastermode operation)
+    {
+        if (operation == GHP262X_ERASE)
+        {
+            raster.fill(pixels.left, pixels.bottom, pixels.right + 1, pixels.top + 1,
+                backgroundCode);
+        }
+        else
+        {
+            raster.transform(pixels.left, pixels.bottom, pixels.right + 1, pixels.top + 1,
+                [mask](Gint color) { return color < 0 ? color : (color ^ mask); });
+        }
+    }
+
     virtual void prepareDrawing(std::string &output) const
     {
         replaceLocatorEcho({}, output);
@@ -842,6 +875,17 @@ public:
     }
 
 private:
+    void editRaster(const PixelRectangle &pixels, Ghp262xrastermode operation,
+        std::string &output) override
+    {
+        prepareDrawing(output);
+        std::string parameters;
+        selectAttribute(mode, operation == GHP262X_ERASE ? 1 : 3, 'a', parameters);
+        selectAttribute(areaSelector, 1, 'g', parameters);
+        appendNativeRectangle(pixels, parameters, output);
+        editShadow(raster, pixels, background.current().value_or(0), 7, operation);
+    }
+
     bool fillPresetHatch(const gks::FillArea &area, const Gtran &transform,
         Gfloat scale, std::string &output)
     {
@@ -1346,6 +1390,13 @@ public:
     }
 
 private:
+    void editRaster(const PixelRectangle &pixels, Ghp262xrastermode operation,
+        std::string &output) override
+    {
+        appendFill(pixels, operation == GHP262X_ERASE ? '1' : '3', 1, output);
+        editShadow(raster, pixels, 0, 1, operation);
+    }
+
     void recordRectangle(const PixelRectangle &pixels, Gint color)
     {
         raster.fill(pixels.left, pixels.bottom, pixels.right + 1, pixels.top + 1, color != 0);
@@ -1510,6 +1561,18 @@ void gks::hp2623aPredefinedPattern(Gint index, Gint capacity, Gptbundl &value)
                 std::min<std::size_t>(capacity, pattern->colors.size()), value.colors);
         }
     }
+}
+
+GError gks::editHp262xRaster(Workstation &display, const Ghp262xrasterop &request,
+    bool &changed)
+{
+    Hp262xProtocol *target = dynamic_cast<Hp262xProtocol *>(characterTerminalProtocol(display));
+    if (!target)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+    return writeCharacterTerminalControl(display,
+        [&](std::string &output) { return target->editRaster(request, changed, output); });
 }
 
 GError gks::setHp262xLinePattern(Workstation &display, const Ghp262xlinepattern &pattern,
