@@ -57,6 +57,8 @@ add_executable(test-gks
     calcomp1043gt_test.cpp
     calcomp_drum_test.cpp
     calcomp_provider_test.cpp
+    calcomp_parallel_test.cpp
+    ../examples/calcomp_ppdev/calcomp_parallel.cpp
     aed512_test.cpp
     aed767_test.cpp
     tek4014_test.cpp
@@ -79,6 +81,9 @@ add_executable(test-gks
     TestGKSOpen.h TestGKSOpen.cpp
     TestWSOpen.h TestWSOpen.cpp
     )
+set_property(SOURCE calcomp_parallel_test.cpp ../examples/calcomp_ppdev/calcomp_parallel.cpp
+    APPEND PROPERTY INCLUDE_DIRECTORIES
+    "${CMAKE_CURRENT_SOURCE_DIR}/../examples/calcomp_ppdev")
 target_include_directories(test-gks PRIVATE . ../gks/private)
 target_link_libraries(test-gks PUBLIC gks GTest::gtest_main)
 target_folder(test-gks "Tests")

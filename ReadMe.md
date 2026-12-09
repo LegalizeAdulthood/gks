@@ -123,13 +123,16 @@ Use `GWSTYPE_CALCOMP566` for the 11-inch plotting width with fixed
 The recording starts with `CALCOMP-DRUM 1 565 100`, identifying the format,
 model, and step in micrometers. `OUT` sets the six adapter output bits using a
 decimal mask, and `WAIT` holds that state for the given microseconds. The
-file records timing for an external adapter. GKS opens no hardware connection
-for this workstation. Closing raises the pen and leaves the carriage in place.
-Use color index 1 for ink and index 0 for paper. A clear discards queued
-output. To replace a transmitted plot, start a new recording.
+file records timing for an external adapter. Use
+`provider:/path/to/library|device-address` to send logical commands to a
+hardware provider instead. Any 563 gearing prefix comes first. Closing
+normally raises the pen and leaves the carriage in place. Use color
+index 1 for ink and index 0 for paper. A clear discards queued output.
+Start a new recording or load a fresh sheet to replace a transmitted plot.
 
 [CalComp 563 instruction manual](https://www.pdp8online.com/pdp8cgi/query_docs/view.pl?id=190)
 [Amsterdam CalComp 565](https://ub.fnwi.uva.nl/computermuseum/calcomp565.html)
+[CalComp hardware providers and parallel-port sample](examples/calcomp_ppdev/ReadMe.md)
 [CalComp 566 instruction manual](https://bitsavers.org/pdf/calcomp/Model_566_Plotter_Instruction_Manual_1963.pdf#page=8)
 [CDC plotter specifications](https://bitsavers.org/pdf/cdc/3x00/periphIntf/60108800M_3000_Series_Peripheral_Equipment_Reference_Volume_2_Jan68.pdf#page=54)
 
