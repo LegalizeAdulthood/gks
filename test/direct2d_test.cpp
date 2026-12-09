@@ -372,6 +372,29 @@ TEST_F(TestDirect2dGks, readsPendingNativeRgbPixels)
     EXPECT_EQ((std::vector<Gint>{0xff0000, 0xff0000, 0x0000ff}), pixels);
 }
 
+TEST_F(TestDirect2dGks, readsPendingRgbPixelsFromTheWindowBackingTarget)
+{
+    ASSERT_EQ(GERROR_NONE, open(nullptr));
+    activate();
+    Glimit viewport{0, 64, 0, 64};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    Grect rectangle{{0, 1}, {1, 0}};
+    Gidim dimensions{1, 2};
+    Gint colors[]{2, 4};
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+    const Gpixelread request{{32, 34}, {1, 3}, GPIXEL_RGB};
+    Gescin input{};
+    input.workstation = {wsId, &request, sizeof(request)};
+    std::vector<Gint> pixels(3, -1);
+    Gescout output{};
+    output.extension = pixels.data();
+
+    const Gint status = gescape(GESC_DISPLAY_READ_PIXELS, &input, 3 * sizeof(Gint), &output, nullptr);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ((std::vector<Gint>{0xff0000, 0xff0000, 0x0000ff}), pixels);
+}
+
 TEST_F(TestDirect2dGks, flagsPixelsOutsideTheSoftwareRaster)
 {
     ASSERT_EQ(GERROR_NONE, open("wic:64x64"));

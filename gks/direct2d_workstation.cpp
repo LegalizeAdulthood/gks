@@ -102,6 +102,46 @@ private:
     ID2D1RenderTarget &target;
 };
 
+bool copyDcPixels(HDC source, Gipoint origin, Gipoint size, Gint *pixels)
+{
+    const HDC staging = CreateCompatibleDC(source);
+    if (!staging)
+    {
+        return false;
+    }
+
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = size.x;
+    info.bmiHeader.biHeight = -size.y;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void *bits = nullptr;
+    const HBITMAP bitmap = CreateDIBSection(source, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    const HGDIOBJ prior = bitmap ? SelectObject(staging, bitmap) : nullptr;
+    const bool selected = prior && prior != HGDI_ERROR;
+    const bool copied = selected
+        && BitBlt(staging, 0, 0, size.x, size.y, source, origin.x, origin.y, SRCCOPY)
+        && GdiFlush();
+    if (copied)
+    {
+        const std::uint32_t *first = static_cast<const std::uint32_t *>(bits);
+        std::transform(first, first + static_cast<std::size_t>(size.x) * size.y, pixels,
+            [](std::uint32_t pixel) { return static_cast<Gint>(pixel & 0x00ffffffu); });
+    }
+    if (selected)
+    {
+        SelectObject(staging, prior);
+    }
+    DeleteDC(staging);
+    if (bitmap)
+    {
+        DeleteObject(bitmap);
+    }
+    return copied;
+}
+
 class Direct2dWorkstation : public gks::Workstation
 {
 public:
@@ -384,12 +424,16 @@ public:
 
     bool supportsDevicePixelReadback(Gpixelformat format) const override
     {
-        return format == GPIXEL_RGB && pixels != nullptr;
+        return format == GPIXEL_RGB && (pixels != nullptr || windowReadback != nullptr);
     }
 
-    bool readDevicePixels(const Gpixelread &request, Gint *pixels) override
+    bool readDevicePixels(const Gpixelread &request, Gint *output) override
     {
-        return readBackingPixels(request.upperLeft, request.dimensions, pixels,
+        if (window)
+        {
+            return readWindowPixels(request, output);
+        }
+        return readBackingPixels(request.upperLeft, request.dimensions, output,
             request.dimensions.x, true);
     }
 
@@ -518,6 +562,7 @@ public:
         finishDrawing();
         solidBrush.reset();
         echoBrush.reset();
+        windowReadback.reset();
         backing.reset();
         display.reset();
         wicTarget.reset();
@@ -538,6 +583,37 @@ public:
     bool close() override { return finishDrawing(); }
 
 private:
+    bool readWindowPixels(const Gpixelread &request, Gint *output)
+    {
+        const auto &[x, y] = request.upperLeft;
+        const auto &[width, height] = request.dimensions;
+        if (!windowReadback || !output || x < 0 || x >= size.x || y >= size.y
+            || width <= 0 || width > size.x - x || height <= 0 || y < height - 1
+            || !update() || !beginDrawing())
+        {
+            return false;
+        }
+
+        HDC device = nullptr;
+        const HRESULT locked = windowReadback->GetDC(D2D1_DC_INITIALIZE_MODE_COPY, &device);
+        bool copied = false;
+        if (SUCCEEDED(locked))
+        {
+            copied = copyDcPixels(device, {x, size.y - 1 - y}, request.dimensions, output);
+            const RECT unchanged{};
+            const HRESULT released = windowReadback->ReleaseDC(&unchanged);
+            if (FAILED(released))
+            {
+                drawStatus = released;
+            }
+        }
+        else if (locked == D2DERR_RECREATE_TARGET)
+        {
+            drawStatus = locked;
+        }
+        return finishDrawing() && copied;
+    }
+
     static constexpr D2D1_PIXEL_FORMAT pixelFormat{
         DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE};
 
@@ -1050,9 +1126,19 @@ private:
         {
             return false;
         }
+        return createWindowTarget(type, true) || createWindowTarget(type, false);
+    }
+
+    bool createWindowTarget(D2D1_RENDER_TARGET_TYPE type, bool capture)
+    {
         const D2D1_SIZE_U extent = D2D1::SizeU(size.x, size.y);
         ID2D1HwndRenderTarget *created = nullptr;
-        const HRESULT status = factory->CreateHwndRenderTarget(targetProperties(type),
+        D2D1_RENDER_TARGET_PROPERTIES properties = targetProperties(type);
+        if (capture)
+        {
+            properties.usage = D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE;
+        }
+        const HRESULT status = factory->CreateHwndRenderTarget(properties,
             D2D1::HwndRenderTargetProperties(window, extent), &created);
         ComPtr<ID2D1HwndRenderTarget> surface(created);
         if (FAILED(status))
@@ -1062,12 +1148,19 @@ private:
         ID2D1BitmapRenderTarget *bitmap = nullptr;
         const HRESULT buffered = surface->CreateCompatibleRenderTarget(
             D2D1::SizeF(static_cast<float>(size.x), static_cast<float>(size.y)), extent,
-            pixelFormat, &bitmap);
+            pixelFormat, capture ? D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_GDI_COMPATIBLE
+                : D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE, &bitmap);
         ComPtr<ID2D1BitmapRenderTarget> compatible(bitmap);
         if (FAILED(buffered))
         {
             return false;
         }
+        ID2D1GdiInteropRenderTarget *interop = nullptr;
+        if (capture && FAILED(compatible->QueryInterface(IID_PPV_ARGS(&interop))))
+        {
+            return false;
+        }
+        windowReadback.reset(interop);
         display = std::move(surface);
         backing = std::move(compatible);
         return true;
@@ -1289,6 +1382,7 @@ private:
     ComPtr<ID2D1RenderTarget> wicTarget;
     ComPtr<ID2D1HwndRenderTarget> display;
     ComPtr<ID2D1BitmapRenderTarget> backing;
+    ComPtr<ID2D1GdiInteropRenderTarget> windowReadback;
     std::array<std::uint32_t, gks::direct2dColorCount> palette{};
     std::array<ComPtr<ID2D1StrokeStyle>, 3> strokes;
     ComPtr<ID2D1SolidColorBrush> solidBrush;
