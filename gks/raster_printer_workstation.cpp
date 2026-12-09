@@ -1,8 +1,41 @@
 #include <gks/raster_printer_workstation.h>
+#include <gks/printer_serial.h>
 
 #include <algorithm>
 #include <new>
 #include <utility>
+
+std::unique_ptr<gks::TerminalByteSink> gks::openPrinterByteStream(const Gconn *connection,
+    const PrinterSerialOpener &openSerial, bool eightBit)
+{
+    std::string_view path = connection ? connection : "";
+    constexpr std::string_view serialPrefix = "serial:";
+    if (path.substr(0, serialPrefix.size()) != serialPrefix)
+    {
+        return openTerminalByteStream(connection);
+    }
+    path.remove_prefix(serialPrefix.size());
+    const std::size_t separator = path.find(':');
+    if (separator == std::string_view::npos || separator + 1 == path.size())
+    {
+        return nullptr;
+    }
+    const std::string_view mode = path.substr(0, separator);
+    const std::string_view port = path.substr(separator + 1);
+    if (mode == "none")
+    {
+        return openSerial(port, PrinterFlow::None, eightBit);
+    }
+    if (mode == "xonxoff")
+    {
+        return openSerial(port, PrinterFlow::XonXoff, eightBit);
+    }
+    if (mode == "rtscts")
+    {
+        return openSerial(port, PrinterFlow::RtsCts, eightBit);
+    }
+    return nullptr;
+}
 
 gks::RasterPrinterWorkstation::RasterPrinterWorkstation(RasterPicture raster,
     std::unique_ptr<TerminalByteSink> sink, Gipoint dots)

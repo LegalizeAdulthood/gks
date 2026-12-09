@@ -117,10 +117,16 @@ std::unique_ptr<gks::Workstation> gks::openLa34WithSink(std::unique_ptr<Terminal
 
 std::unique_ptr<gks::Workstation> gks::openLa34(const Gconn *connection)
 {
+    return openLa34WithSerial(connection, openPrinterSerialPort);
+}
+
+std::unique_ptr<gks::Workstation> gks::openLa34WithSerial(const Gconn *connection,
+    const PrinterSerialOpener &openSerial)
+{
     try
     {
         RasterPicture raster(la34DrawingRaster);
-        std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(connection);
+        std::unique_ptr<TerminalByteSink> sink = openPrinterByteStream(connection, openSerial, false);
         return sink ? std::make_unique<La34Workstation>(std::move(raster), std::move(sink))
                     : nullptr;
     }

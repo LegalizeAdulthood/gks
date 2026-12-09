@@ -11,6 +11,7 @@ add_library(gks
     hp1350a_serial.cpp
     private/gks/hp1350a.h
     private/gks/hp1350a_serial.h
+    private/gks/printer_serial.h
     hp2393a.cpp
     hp2623a.cpp
     hp2648a.cpp

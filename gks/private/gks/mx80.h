@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gks/character_terminal.h>
+#include <gks/printer_serial.h>
 
 namespace gks
 {
@@ -35,6 +35,8 @@ std::optional<std::string> encodeMx80Band(Mx80Density density, Gint columns,
 std::optional<std::string> encodeMx80Page(Mx80Density density, Gipoint size,
     std::string_view ink, bool selectSpacing = true);
 std::unique_ptr<Workstation> openMx80(const Gconn *connection);
+std::unique_ptr<Workstation> openMx80WithSerial(const Gconn *connection,
+    const PrinterSerialOpener &openSerial);
 std::unique_ptr<Workstation> openMx80WithSink(std::unique_ptr<TerminalByteSink> sink, Mx80Density density,
     bool nativeText = false);
 }

@@ -279,6 +279,12 @@ std::unique_ptr<gks::Workstation> gks::openMx80WithSink(std::unique_ptr<Terminal
 
 std::unique_ptr<gks::Workstation> gks::openMx80(const Gconn *connection)
 {
+    return openMx80WithSerial(connection, openPrinterSerialPort);
+}
+
+std::unique_ptr<gks::Workstation> gks::openMx80WithSerial(const Gconn *connection,
+    const PrinterSerialOpener &openSerial)
+{
     const std::optional<Mx80Connection> printer = parseMx80Connection(connection ? connection : "");
     if (!printer)
     {
@@ -288,7 +294,7 @@ std::unique_ptr<gks::Workstation> gks::openMx80(const Gconn *connection)
     {
         RasterPicture raster(mx80DrawingRaster);
         const std::string transport(printer->transport);
-        std::unique_ptr<TerminalByteSink> sink = openTerminalByteStream(transport.c_str());
+        std::unique_ptr<TerminalByteSink> sink = openPrinterByteStream(transport.c_str(), openSerial, true);
         return sink ? std::make_unique<Mx80Workstation>(std::move(raster), std::move(sink),
             printer->density, printer->nativeText) : nullptr;
     }

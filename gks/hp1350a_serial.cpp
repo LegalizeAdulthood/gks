@@ -1,4 +1,5 @@
 #include <gks/hp1350a_serial.h>
+#include <gks/printer_serial.h>
 
 #include <algorithm>
 #include <array>
@@ -36,13 +37,24 @@ Milliseconds wireTime(std::size_t bytes, Gint baud)
     return Milliseconds((static_cast<long long>(bytes) * millisecondsPerCharacterAtOneBaud + baud - 1) / baud);
 }
 
+enum class SerialDevice { Hp1350a, Hp1351a, Printer };
+
 class SerialPort : public gks::Hp1351aSerialSink
 {
 public:
-    SerialPort(std::string_view path, bool useCts);
+    SerialPort(std::string_view path, SerialDevice device, gks::PrinterFlow flow,
+        bool eightBit = false);
     ~SerialPort() override;
     bool isOpen() const { return baud > 0; }
-    gks::TerminalWriteResult writeSome(std::string_view bytes) override;
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        gks::TerminalWriteResult result = writeToPort(bytes);
+        if (printer && result.count != 0 && !result.failed)
+        {
+            result.failed = !drainOutput();
+        }
+        return result;
+    }
     bool resetInterface() override;
 
     bool waitForCts() override
@@ -61,6 +73,18 @@ public:
     }
 
     bool waitForMemoryCommand() override
+    {
+        return drainOutput() && (useCts ? waitForCts() : waitForMemoryDelay());
+    }
+
+private:
+    bool waitForMemoryDelay() const
+    {
+        std::this_thread::sleep_for(memoryCommandTime);
+        return true;
+    }
+
+    bool drainOutput() const
     {
         std::optional<std::size_t> queued = bytesInOutputQueue();
         if (!queued)
@@ -82,15 +106,16 @@ public:
                 return false;
             }
         }
-        std::this_thread::sleep_for(wireTime(1, baud) + (useCts ? Milliseconds{} : memoryCommandTime));
-        return !useCts || waitForCts();
+        std::this_thread::sleep_for(wireTime(1, baud));
+        return true;
     }
 
-private:
+    gks::TerminalWriteResult writeToPort(std::string_view bytes);
     std::optional<std::size_t> bytesInOutputQueue() const;
     std::optional<bool> ctsActive() const;
 
     const bool useCts;
+    const bool printer;
 
     Gint baud = 0;
 #ifdef _WIN32
@@ -112,8 +137,9 @@ bool is52105aBaud(DWORD baud)
     return std::binary_search(std::begin(rates), std::end(rates), baud);
 }
 
-SerialPort::SerialPort(std::string_view path, bool useCts)
-    : useCts(useCts)
+SerialPort::SerialPort(std::string_view path, SerialDevice device, gks::PrinterFlow flow,
+    bool eightBit)
+    : useCts(flow == gks::PrinterFlow::RtsCts), printer(device == SerialDevice::Printer)
 {
     const std::string name = path.substr(0, 4) == R"(\\.\)"
         ? std::string(path) : std::string(R"(\\.\)") + std::string(path);
@@ -122,19 +148,30 @@ SerialPort::SerialPort(std::string_view path, bool useCts)
     savedSettings.DCBlength = sizeof(savedSettings);
     if (handle == INVALID_HANDLE_VALUE || !GetCommState(handle, &savedSettings)
         || !GetCommTimeouts(handle, &savedTimeouts)
-        || (useCts ? !is52105aBaud(savedSettings.BaudRate)
-                   : savedSettings.BaudRate < 110 || savedSettings.BaudRate > 9600))
+        || (printer && (savedSettings.BaudRate == 0 || (eightBit && savedSettings.ByteSize != 8)))
+        || (device == SerialDevice::Hp1351a && !is52105aBaud(savedSettings.BaudRate))
+        || (device == SerialDevice::Hp1350a &&
+            (savedSettings.BaudRate < 110 || savedSettings.BaudRate > 9600)))
     {
         return;
     }
     DCB settings = savedSettings;
     settings.fBinary = TRUE;
-    settings.fOutX = FALSE;
+    settings.fOutX = flow == gks::PrinterFlow::XonXoff;
     settings.fInX = FALSE;
+    if (printer)
+    {
+        settings.fOutxCtsFlow = useCts;
+        settings.fOutxDsrFlow = FALSE;
+        settings.fDsrSensitivity = FALSE;
+        settings.fNull = FALSE;
+        settings.XonChar = '\x11';
+        settings.XoffChar = '\x13';
+    }
     if (useCts)
     {
         settings.fOutxCtsFlow = TRUE;
-        settings.fRtsControl = RTS_CONTROL_ENABLE;
+        settings.fRtsControl = printer ? RTS_CONTROL_HANDSHAKE : RTS_CONTROL_ENABLE;
     }
     if (!SetCommState(handle, &settings))
     {
@@ -164,7 +201,7 @@ SerialPort::~SerialPort()
     }
 }
 
-gks::TerminalWriteResult SerialPort::writeSome(std::string_view bytes)
+gks::TerminalWriteResult SerialPort::writeToPort(std::string_view bytes)
 {
     DWORD written = 0;
     const DWORD count = static_cast<DWORD>(std::min<std::size_t>(bytes.size(), MAXDWORD));
@@ -199,11 +236,12 @@ bool SerialPort::resetInterface()
     return EscapeCommFunction(handle, SETRTS) != FALSE;
 }
 #else
-SerialPort::SerialPort(std::string_view path, bool useCts)
-    : useCts(useCts)
+SerialPort::SerialPort(std::string_view path, SerialDevice device, gks::PrinterFlow flow,
+    bool eightBit)
+    : useCts(flow == gks::PrinterFlow::RtsCts), printer(device == SerialDevice::Printer)
 {
     const std::string name(path);
-    descriptor = open(name.c_str(), O_WRONLY | O_NONBLOCK | O_NOCTTY);
+    descriptor = open(name.c_str(), (printer ? O_RDWR : O_WRONLY) | O_NONBLOCK | O_NOCTTY);
     if (descriptor < 0 || tcgetattr(descriptor, &savedSettings) != 0)
     {
         return;
@@ -226,12 +264,15 @@ SerialPort::SerialPort(std::string_view path, bool useCts)
 #ifdef B7200
         {B7200, 7200},
 #endif
-        {B9600, 9600}, {B57600, 57600}};
+        {B9600, 9600}, {B19200, 19200}, {B38400, 38400}, {B57600, 57600}, {B115200, 115200}};
     const speed_t speed = cfgetospeed(&savedSettings);
     const SerialRate *const rate = std::find_if(std::begin(rates), std::end(rates),
         [speed](const SerialRate &entry) { return entry.selector == speed; });
     if (rate == std::end(rates)
-        || (!useCts && (rate->baud < 110 || rate->baud > 9600 || rate->baud == 134
+        || (printer && eightBit && (savedSettings.c_cflag & CSIZE) != CS8)
+        || (device == SerialDevice::Hp1351a && (rate->baud == 19200 || rate->baud == 38400
+            || rate->baud > 57600))
+        || (device == SerialDevice::Hp1350a && (rate->baud < 110 || rate->baud > 9600 || rate->baud == 134
             || rate->baud == 900 || rate->baud == 3600 || rate->baud == 7200)))
     {
         return;
@@ -239,6 +280,21 @@ SerialPort::SerialPort(std::string_view path, bool useCts)
     termios settings = savedSettings;
     settings.c_iflag &= ~(IXON | IXOFF | IXANY);
     settings.c_oflag &= ~OPOST;
+    if (printer)
+    {
+        settings.c_cflag |= CREAD | CLOCAL;
+#ifdef CRTSCTS
+        settings.c_cflag &= ~CRTSCTS;
+#endif
+        if (flow == gks::PrinterFlow::XonXoff)
+        {
+            settings.c_iflag |= IXON;
+            settings.c_iflag &= ~(ISTRIP | ICRNL | INLCR | IGNCR);
+            settings.c_lflag &= ~(ICANON | ECHO | ISIG | IEXTEN);
+            settings.c_cc[VSTART] = '\x11';
+            settings.c_cc[VSTOP] = '\x13';
+        }
+    }
     if (useCts)
     {
 #ifdef CRTSCTS
@@ -265,7 +321,7 @@ SerialPort::~SerialPort()
     }
 }
 
-gks::TerminalWriteResult SerialPort::writeSome(std::string_view bytes)
+gks::TerminalWriteResult SerialPort::writeToPort(std::string_view bytes)
 {
     pollfd ready{descriptor, POLLOUT, 0};
     if (poll(&ready, 1, static_cast<int>((useCts ? ctsTimeout : writeTimeout).count())) <= 0
@@ -338,13 +394,23 @@ bool changesDisplayMemory(std::string_view command)
 
 std::unique_ptr<gks::Hp1350aSerialSink> gks::openHp1350aSerialPort(std::string_view path)
 {
-    std::unique_ptr<SerialPort> port = std::make_unique<SerialPort>(path, false);
+    std::unique_ptr<SerialPort> port = std::make_unique<SerialPort>(path,
+        SerialDevice::Hp1350a, PrinterFlow::None);
     return port->isOpen() ? std::move(port) : nullptr;
 }
 
 std::unique_ptr<gks::Hp1351aSerialSink> gks::openHp1351aSerialPort(std::string_view path)
 {
-    std::unique_ptr<SerialPort> port = std::make_unique<SerialPort>(path, true);
+    std::unique_ptr<SerialPort> port = std::make_unique<SerialPort>(path,
+        SerialDevice::Hp1351a, PrinterFlow::RtsCts);
+    return port->isOpen() ? std::move(port) : nullptr;
+}
+
+std::unique_ptr<gks::TerminalByteSink> gks::openPrinterSerialPort(std::string_view path,
+    PrinterFlow flow, bool eightBit)
+{
+    std::unique_ptr<SerialPort> port = std::make_unique<SerialPort>(path,
+        SerialDevice::Printer, flow, eightBit);
     return port->isOpen() ? std::move(port) : nullptr;
 }
 

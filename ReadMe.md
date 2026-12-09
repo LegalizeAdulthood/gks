@@ -51,6 +51,14 @@ skip-over-perforation before sending the stream to the printer. Clear
 and close send nonempty pictures with one form feed per picture.
 Update leaves the current picture pending.
 
+Both the MX-80 and LA34 accept
+`serial:<flow>:<port>` for a configured serial endpoint. Use
+`xonxoff`, `rtscts`, or `none` to match the printer or adapter.
+For example, `density=double:serial:rtscts:COM4` uses the Epson
+double-density encoder. Configure the port's speed, data bits, parity,
+and stop bits beforehand. The Epson bit-image stream requires eight
+data bits. A serial output error ends the current print job.
+
 [Epson MX-80 Type II operation manual](https://files.support.epson.com/pdf/mx802_/mx802_u1.pdf)
 
 ## Tektronix 4014 locator echo

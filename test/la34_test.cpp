@@ -1,6 +1,7 @@
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 #include <gks/la34.h>
+#include <gks/mx80.h>
 
 #include <TestGKSOpen.h>
 
@@ -446,6 +447,115 @@ TEST_F(TestLa34Drawing, printsThePendingPictureAtClose)
 
     EXPECT_TRUE(capture());
 }
+
+struct PrinterSerialCall
+{
+    std::string port;
+    std::string bytes;
+    gks::PrinterFlow flow = gks::PrinterFlow::None;
+    std::size_t writes = 0;
+    bool fail = false;
+};
+
+class ScriptedPrinterPort : public gks::TerminalByteSink
+{
+public:
+    explicit ScriptedPrinterPort(PrinterSerialCall &call) : call(call) {}
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        ++call.writes;
+        if (call.fail && call.writes > 1)
+        {
+            return {0, true};
+        }
+        const std::size_t count = std::min<std::size_t>(bytes.size(), call.fail ? 8 : 4096);
+        call.bytes.append(bytes.substr(0, count));
+        return {count, false};
+    }
+
+private:
+    PrinterSerialCall &call;
+};
+
+class TestLivePrinter : public TestLa34Drawing, public testing::WithParamInterface<Gint>
+{
+protected:
+    std::unique_ptr<gks::Workstation> openPort(std::string_view address)
+    {
+        const gks::PrinterSerialOpener opener = [this](std::string_view port,
+            gks::PrinterFlow flow, bool eightBit)
+        {
+            call.port = port;
+            call.flow = flow;
+            EXPECT_EQ(GetParam() == GWSTYPE_MX80, eightBit);
+            return std::make_unique<ScriptedPrinterPort>(call);
+        };
+        const std::string connection(address);
+        return GetParam() == GWSTYPE_MX80
+            ? gks::openMx80WithSerial(connection.c_str(), opener)
+            : gks::openLa34WithSerial(connection.c_str(), opener);
+    }
+
+    void draw(gks::Workstation &printer)
+    {
+        printer.polyline({{10, 10}, {20, 10}}, identity, GLN_SOLID, 1, 1, nullptr);
+    }
+
+    const Gtran identity{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    PrinterSerialCall call;
+};
+
+TEST_P(TestLivePrinter, passesConfiguredFlowToTheSerialPort)
+{
+    const std::unique_ptr<gks::Workstation> printer = openPort("serial:rtscts:COM16");
+
+    ASSERT_TRUE(printer);
+    EXPECT_EQ("COM16", call.port);
+    EXPECT_EQ(gks::PrinterFlow::RtsCts, call.flow);
+}
+
+TEST_P(TestLivePrinter, emitsExactlyTheCapturedPageToSerial)
+{
+    const std::unique_ptr<gks::Workstation> printer = openPort("serial:xonxoff:COM16");
+    ASSERT_TRUE(printer);
+    draw(*printer);
+    const std::unique_ptr<gks::Workstation> capture = openPort(path);
+    ASSERT_TRUE(capture);
+    draw(*capture);
+    ASSERT_TRUE(capture->close());
+
+    const bool closed = printer->close();
+
+    EXPECT_TRUE(closed);
+    EXPECT_EQ(readOutput(path), call.bytes);
+}
+
+TEST_P(TestLivePrinter, stopsSerialOutputAfterAnInterruptedPage)
+{
+    call.fail = true;
+    const std::unique_ptr<gks::Workstation> printer = openPort("serial:none:COM16");
+    ASSERT_TRUE(printer);
+    draw(*printer);
+
+    const bool cleared = printer->clear(GALWAYS);
+    const bool closed = printer->close();
+
+    EXPECT_FALSE(cleared);
+    EXPECT_FALSE(closed);
+    EXPECT_EQ(2u, call.writes);
+}
+
+TEST_P(TestLivePrinter, rejectsUnrecognizedSerialFlowWithoutOpeningTheEndpoint)
+{
+    const std::unique_ptr<gks::Workstation> printer = openPort("serial:unrecognized:COM16");
+
+    EXPECT_FALSE(printer);
+    EXPECT_TRUE(call.port.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(Printer, TestLivePrinter, testing::Values(GWSTYPE_LA34, GWSTYPE_MX80),
+    [](const testing::TestParamInfo<Gint> &info) { return info.param == GWSTYPE_LA34 ? "LA34" : "MX80"; });
 
 struct WriteState
 {
