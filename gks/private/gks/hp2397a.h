@@ -6,6 +6,8 @@
 
 namespace gks
 {
+GError selectHp2397aPalette(Workstation &display, const Ghp2397apalette &request,
+    Gcobundl *colors);
 inline constexpr std::array<Gcobundl, 8> hp2397aColors{{
     {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0},
     {0, 0, 1}, {1, 0, 1}, {0, 1, 1}, {1, 1, 1}

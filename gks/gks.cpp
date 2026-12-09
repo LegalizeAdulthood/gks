@@ -2761,6 +2761,29 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     {
         return setWorkstationEscape(inData, escOutSize, gks::setAedAntialiasing);
     }
+    if (function == GESC_HP2397A_SELECT_PALETTE)
+    {
+        const Ghp2397apalette *request = escapePayload<Ghp2397apalette>(inData);
+        if (!request)
+        {
+            return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+        }
+        GWSState *state = nullptr;
+        GError status = findEscapeWorkstation(inData->workstation.wsId, state, GWSTYPE_HP2397A);
+        if (status == GERROR_NONE)
+        {
+            status = gks::selectHp2397aPalette(*state->backend, *request, state->colorTable.data());
+        }
+        if (status != GERROR_NONE)
+        {
+            return reportError(status, GFN_ESCAPE, g_errFile);
+        }
+        if (escOutSize)
+        {
+            *escOutSize = 0;
+        }
+        return GERROR_NONE;
+    }
     if (function == GESC_HP239X_SET_LAYERS)
     {
         return setWorkstationEscape(inData, escOutSize, gks::setHp239xLayers);

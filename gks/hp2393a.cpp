@@ -1441,6 +1441,93 @@ public:
         return Hp239xProtocol::openPreserving(output);
     }
 
+    GError preparePalette(const Ghp2397apalette &request, std::array<Gcobundl, 8> &colors,
+        std::string &output)
+    {
+        if (preserving)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if (request.bank < 0 || request.bank >= static_cast<Gint>(banks.size())
+            || (request.bank == 0 && request.colors))
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        if (request.bank == 0)
+        {
+            colors = originalPalette.value_or(desiredPalette);
+            for (std::size_t index = 0; index < colors.size(); ++index)
+            {
+                appendPaletteEntry(index, hp2397aColorLevels(colors[index]), output);
+            }
+            return GERROR_NONE;
+        }
+
+        const std::optional<std::array<Gcobundl, 8>> &saved = banks[request.bank];
+        if (!request.colors && !saved)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        if (request.colors)
+        {
+            for (std::size_t index = 0; index < colors.size(); ++index)
+            {
+                const Gcobundl color = request.colors[index];
+                if (!(color.red >= 0 && color.red <= 1 && color.green >= 0 && color.green <= 1
+                    && color.blue >= 0 && color.blue <= 1))
+                {
+                    return GERROR_INVALID_ESCAPE_DATA;
+                }
+                colors[index] = color;
+            }
+        }
+        else
+        {
+            colors = *saved;
+        }
+
+        std::array<ColorLevels, 8> levels{};
+        std::transform(colors.begin(), colors.end(), levels.begin(), hp2397aColorLevels);
+        interruptCursorRead();
+        const std::string bank = std::to_string(request.bank);
+        if (residentBanks[request.bank].select(levels))
+        {
+            output.append("\x1b*v").append(bank).push_back('P');
+            for (std::size_t index = 0; index < levels.size(); ++index)
+            {
+                appendMix(index, levels[index], output);
+            }
+            output.append("\x1b*vL");
+        }
+        else
+        {
+            output.append("\x1b*v").append(bank).append("pL");
+        }
+        output.append("\x1b*v0P");
+        for (std::size_t index = 0; index < levels.size(); ++index)
+        {
+            palette[index].select(levels[index]);
+        }
+        return GERROR_NONE;
+    }
+
+    void commitPalette(Gint bank, const std::array<Gcobundl, 8> &colors)
+    {
+        if (bank == 0)
+        {
+            originalPalette.reset();
+        }
+        else
+        {
+            if (!originalPalette)
+            {
+                originalPalette = desiredPalette;
+            }
+            banks[bank] = colors;
+        }
+        desiredPalette = colors;
+    }
+
     void setColor(Gint index, const Gcobundl &color, std::string &output) override
     {
         if (index >= 0 && static_cast<std::size_t>(index) < palette.size())
@@ -1461,6 +1548,10 @@ public:
         secondaryPen.outputCompleted(written);
         ditherDefinition.outputCompleted(written);
         ditherSelector.outputCompleted(written);
+        for (gks::TerminalAttribute<std::array<ColorLevels, 8>> &bank : residentBanks)
+        {
+            bank.outputCompleted(written);
+        }
         for (gks::TerminalAttribute<ColorLevels> &entry : palette)
         {
             entry.outputCompleted(written);
@@ -1626,17 +1717,25 @@ private:
 
     void appendPaletteEntry(std::size_t index, const ColorLevels &levels, std::string &output)
     {
-        static constexpr std::string_view intensity[]{"0", ".33", ".66", "1"};
         if (palette[index].select(levels))
         {
             interruptCursorRead();
-            output.append("\x1b*v0m").append(intensity[levels[0]]).push_back('a');
-            output.append(intensity[levels[1]]).push_back('b');
-            output.append(intensity[levels[2]]).push_back('c');
-            output.append(std::to_string(index)).push_back('I');
+            appendMix(index, levels, output);
         }
     }
 
+    static void appendMix(std::size_t index, const ColorLevels &levels, std::string &output)
+    {
+        static constexpr std::string_view intensity[]{"0", ".33", ".66", "1"};
+        output.append("\x1b*v0m").append(intensity[levels[0]]).push_back('a');
+        output.append(intensity[levels[1]]).push_back('b');
+        output.append(intensity[levels[2]]).push_back('c');
+        output.append(std::to_string(index)).push_back('I');
+    }
+
+    std::optional<std::array<Gcobundl, 8>> originalPalette;
+    std::array<std::optional<std::array<Gcobundl, 8>>, 16> banks;
+    std::array<gks::TerminalAttribute<std::array<ColorLevels, 8>>, 16> residentBanks;
     bool preserving = false;
     std::array<bool, gks::hp2397aColors.size()> paletteOverrides{};
     std::array<Gcobundl, gks::hp2397aColors.size()> desiredPalette = gks::hp2397aColors;
@@ -1653,6 +1752,26 @@ GError gks::setHp239xLayers(Workstation &display, const Ghp239xlayers &request)
     }
     return writeCharacterTerminalControl(display,
         [&](std::string &output) { return target->setLayers(request, output); });
+}
+
+GError gks::selectHp2397aPalette(Workstation &display, const Ghp2397apalette &request,
+    Gcobundl *activeColors)
+{
+    Hp2397aProtocol *target = dynamic_cast<Hp2397aProtocol *>(characterTerminalProtocol(display));
+    if (!target)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+
+    std::array<Gcobundl, 8> colors{};
+    const GError status = writeCharacterTerminalControl(display,
+        [&](std::string &output) { return target->preparePalette(request, colors, output); });
+    if (status == GERROR_NONE)
+    {
+        target->commitPalette(request.bank, colors);
+        std::copy(colors.begin(), colors.end(), activeColors);
+    }
+    return status;
 }
 
 GError gks::setHp239xLinePattern(Workstation &display, const Ghp239xlinepattern &pattern,

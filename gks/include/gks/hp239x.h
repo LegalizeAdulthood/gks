@@ -35,6 +35,17 @@ typedef struct Ghp239xlayers
     Ghp239xlayer graphics;
 } Ghp239xlayers;
 
+// Select an HP 2397A user palette (1 through 15) on a standard open
+// workstation. Supply eight colors to define a bank, or null to load a
+// bank defined on this workstation. Bank zero with null restores the
+// system colors in effect before the first bank selection.
+#define GESC_HP2397A_SELECT_PALETTE (-38)
+typedef struct Ghp2397apalette
+{
+    Gint bank;
+    const Gcobundl *colors;
+} Ghp2397apalette;
+
 // Use with GP_STRING for fixed 27-degree graphics text slant.
 #define GTXF_HP239X_SLANTED (-2391)
 

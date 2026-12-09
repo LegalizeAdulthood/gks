@@ -2360,6 +2360,72 @@ protected:
     }
 };
 
+class TestHp2397aPalette : public TestHp2397aOpen
+{
+protected:
+    Gint select(Gint bank, const Gcobundl *colors = nullptr)
+    {
+        const Ghp2397apalette request{bank, colors};
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_HP2397A_SELECT_PALETTE, &input, 0, nullptr, nullptr);
+    }
+
+    std::array<Gcobundl, 8> colors{{
+        {0, 0, 0}, {0.2f, 0.9f, 0}, {1, 1, 1}, {0, 0, 1},
+        {1, 0, 0}, {1, 0, 1}, {0, 1, 1}, {1, 1, 0}
+    }};
+};
+
+TEST_F(TestHp2397aPalette, loadsTheSelectedNativeBankThenTargetsSystemMixes)
+{
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, select(3, colors.data()));
+
+    EXPECT_EQ(0u, stream->output.find("\x1b*v3P"));
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*v0m.33a1b0c1I"));
+    EXPECT_EQ(stream->output.size() - 9, stream->output.rfind("\x1b*vL\x1b*v0P"));
+}
+
+TEST_F(TestHp2397aPalette, reportsTheRealizedColorOfTheSelectedBank)
+{
+    ASSERT_EQ(GERROR_NONE, select(3, colors.data()));
+    Gcobundl result{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 1, GREALIZED, &result));
+
+    EXPECT_FLOAT_EQ(1.0f / 3, result.red);
+    EXPECT_FLOAT_EQ(1.0f, result.green);
+    EXPECT_FLOAT_EQ(0.0f, result.blue);
+}
+
+TEST_F(TestHp2397aPalette, restoresThePreviousSystemColors)
+{
+    Gcobundl previous{0.3f, 0.1f, 0.8f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &previous));
+    ASSERT_EQ(GERROR_NONE, select(3, colors.data()));
+    Gcobundl result{};
+
+    ASSERT_EQ(GERROR_NONE, select(0));
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrep(wsId, 1, &result));
+    EXPECT_FLOAT_EQ(previous.red, result.red);
+    EXPECT_FLOAT_EQ(previous.green, result.green);
+    EXPECT_FLOAT_EQ(previous.blue, result.blue);
+}
+
+TEST_F(TestHp2397aPalette, loadsAKnownBankWithoutDownloadingItAgain)
+{
+    ASSERT_EQ(GERROR_NONE, select(3, colors.data()));
+    ASSERT_EQ(GERROR_NONE, select(0));
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, select(3));
+
+    EXPECT_EQ("\x1b*v3pL\x1b*v0P", stream->output);
+}
+
 TEST_F(TestHp2397a, writesOneQuantizedSystemPaletteEntry)
 {
     stream->output.clear();
