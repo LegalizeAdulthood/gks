@@ -4,12 +4,40 @@
 
 #include <gks/tek4014.h>
 
+#include <string_view>
+#include <utility>
+#include <vector>
+
 namespace
 {
 constexpr std::string_view arm = "\x1b\x1a";
 constexpr std::string_view enquiry = "\x1b\x05";
 constexpr std::string_view writeThrough = "\x1b" "p";
 constexpr std::string_view stored = "\x1b" "\x60";
+
+using WirePoint = std::pair<int, int>;
+using WirePath = std::vector<WirePoint>;
+
+std::vector<WirePath> captureVectors(std::string_view bytes)
+{
+    std::vector<WirePath> vectors;
+    for (std::size_t start = bytes.find('\x1d'); start != std::string_view::npos;
+        start = bytes.find('\x1d', start + 1))
+    {
+        const std::size_t end = bytes.find_first_of("\x1b\x1d\x1f\r", start + 1);
+        const std::string_view coordinates = bytes.substr(start + 1,
+            end == std::string_view::npos ? end : end - start - 1);
+        EXPECT_EQ(0u, coordinates.size() % 4);
+        WirePath &path = vectors.emplace_back();
+        for (std::size_t offset = 0; offset + 4 <= coordinates.size(); offset += 4)
+        {
+            const int x = ((coordinates[offset + 2] & 31) << 5) | (coordinates[offset + 3] & 31);
+            const int y = ((coordinates[offset] & 31) << 5) | (coordinates[offset + 1] & 31);
+            path.emplace_back(x, y);
+        }
+    }
+    return vectors;
+}
 
 class EchoByteStream : public RequestByteStream
 {
@@ -174,6 +202,51 @@ TEST_F(TestTek4014Echo, restoresStoredWritingAfterAPartialPreviewWrite)
     EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, greqloc(wsId, 1, &result));
 
     EXPECT_NE(std::string::npos, terminal->output.find(stored));
+}
+
+TEST_F(TestTek4014Echo, clipsTheOutlineBetweenReversedRectangleCorners)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(initialize(5, {0.75f, 0.25f}, {32, 95, 0, 95}));
+    terminal->reads = {"", " 8\"(\r", "\x03"};
+    Gqloc result{};
+    const std::vector<WirePath> expected{{{72, 24}, {32, 24}},
+        {{32, 72}, {72, 72}, {72, 24}}};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_EQ(expected, captureVectors(terminal->output));
+}
+
+TEST_F(TestTek4014Echo, drawsOnlyOneEdgeWhenTheRectangleCollapsesToALine)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(initialize(5, {0.75f, 0.25f}, {0, 95, 0, 95}));
+    terminal->reads = {"", "\"(\"(\r", "\x03"};
+    Gqloc result{};
+    const std::vector<WirePath> expected{{{72, 24}, {72, 72}}};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_EQ(expected, captureVectors(terminal->output));
+}
+
+TEST_F(TestTek4014Echo, leavesTheStoredPictureIntactAfterRectangleEcho)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(initialize(5, {0.25f, 0.25f}, {0, 95, 0, 95}));
+    terminal->reads = {"", "\"(\"(\r", "\x03"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_EQ(std::string::npos, terminal->output.find("\x1b\x0c"));
+    const std::size_t first = terminal->output.find('\x1d');
+    ASSERT_NE(std::string::npos, first);
+    EXPECT_LT(terminal->output.find(writeThrough), first);
+    const std::size_t normal = terminal->output.find(stored);
+    ASSERT_NE(std::string::npos, normal);
+    EXPECT_EQ(std::string::npos, terminal->output.find('\x1d', normal));
 }
 
 TEST_F(TestTek4014Echo, usesTheExistingGinPathWhenEchoIsDisabled)

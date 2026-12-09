@@ -183,7 +183,8 @@ public:
         inquiriesOutstanding = false;
         echoGin = hasWriteThrough() && !isEnhanced() && !prompt.continuous
                 && prompt.function == GFN_REQUEST_LOCATOR && prompt.echo == GECHO
-                && prompt.promptEchoType == 4 && prompt.initialPosition && prompt.locatorEchoLine
+                && (prompt.promptEchoType == 4 || prompt.promptEchoType == 5)
+                && prompt.initialPosition && prompt.locatorEchoLine
             ? EchoGin::Armed : EchoGin::Inactive;
         echoBufferedSize = 0;
         echoReportGap = false;
@@ -284,14 +285,7 @@ public:
         output.push_back(alphaMode);
         for (const gks::EchoPath &path : frame->paths)
         {
-            gks::forEachClippedPolyline(path.points, frame->area,
-                [&](const std::vector<Gpoint> &run) {
-                    gks::forEachDashedPolyline(run, path.line.type,
-                        [&](const std::vector<Gpoint> &dash) {
-                            beginVectors(0, output);
-                            appendGraph(dash, output);
-                        });
-                });
+            appendClippedEcho(path, frame->area, output);
         }
         rearmEcho(output);
     }
@@ -521,6 +515,38 @@ public:
     }
 
 private:
+    static bool samePoint(const Gpoint &first, const Gpoint &second)
+    {
+        return first.x == second.x && first.y == second.y;
+    }
+
+    void appendClippedEcho(const gks::EchoPath &path, const Glimit &area, std::string &output)
+    {
+        const auto draw = [&](const std::vector<Gpoint> &run) {
+            std::vector<Gpoint> distinct = run;
+            distinct.erase(std::unique(distinct.begin(), distinct.end(), samePoint), distinct.end());
+            if (distinct.size() < 2)
+            {
+                return;
+            }
+            gks::forEachDashedPolyline(distinct, path.line.type,
+                [&](const std::vector<Gpoint> &dash) {
+                    beginVectors(0, output);
+                    appendGraph(dash, output);
+                });
+        };
+        // The shared locator echo supplies an outline starting at the anchor.
+        const std::vector<Gpoint> &points = path.points;
+        if (points.size() == 5 && (points[0].x == points[2].x || points[0].y == points[2].y))
+        {
+            gks::forEachClippedPolyline({points[0], points[2]}, area, draw);
+        }
+        else
+        {
+            gks::forEachClippedPolyline(points, area, draw);
+        }
+    }
+
     void rearmEcho(std::string &output)
     {
         output.append(ginArm);

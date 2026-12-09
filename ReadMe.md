@@ -62,9 +62,9 @@ terminal's GIN strap.
 Without a prefix, the driver accepts bare reports, CR, or CR followed
 by EOT. For example, `creot:duplex:COM3` expects CR and EOT.
 
-The 4014 uses the write-through beam for PET 4 locator lines. The
-serial link and the terminal's Write-Thru Intensity control affect
-preview visibility.
+The 4014 uses the write-through beam for PET 4 locator lines and PET 5
+locator rectangle outlines. The serial link and the terminal's
+Write-Thru Intensity control affect preview visibility.
 
 [Tektronix 4014 user's manual](https://bitsavers.org/pdf/tektronix/401x/070-1647-00_4014_UsersMan_Nov79.pdf)
 
