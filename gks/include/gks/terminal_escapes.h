@@ -17,6 +17,16 @@ typedef struct Gpreserveopen
     const Gconn *connection;
 } Gpreserveopen;
 
+// Control the non-destructive AED 767/1024 grid and cursor constraint.
+// snapStep is a power of two from 1 through 128. One permits movement
+// by a single pixel. Grid visibility does not change captured pixels.
+#define GESC_AED_SET_GRID (-43)
+typedef struct Gaedgrid
+{
+    Gint visible;
+    Gint snapStep;
+} Gaedgrid;
+
 // Alternate one palette index between its base color and a second RGB
 // color on AED terminals. Durations are fields in the range 1 through 255.
 // Use zero for both durations to restore steady presentation. Indexed

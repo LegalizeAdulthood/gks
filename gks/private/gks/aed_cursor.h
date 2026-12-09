@@ -161,6 +161,16 @@ public:
         cursorShape.outputCompleted(written);
     }
 
+    void setConstraint(Gint mask, std::string &output)
+    {
+        if (mask != cursorConstraint)
+        {
+            cursorShapeUsed = true;
+            cursorConstraint = mask;
+        }
+        selectCursorShape(echo ? activeShape : 'X', output);
+    }
+
     bool controlsGraphicsCursor() const { return graphics; }
 
     bool canReadPixels() const
@@ -201,11 +211,12 @@ private:
     void selectCursorShape(Gchar shape, std::string &output)
     {
         cursorShapeUsed = cursorShapeUsed || shape != 'X';
-        if (cursorShapeUsed && cursorShape.select(shape))
+        if (cursorShapeUsed && cursorShape.select({shape, cursorConstraint}))
         {
             output.push_back(']');
             output.push_back(shape);
-            output.append("\0\xff", 2);
+            appendByte(output, cursorConstraint);
+            output.push_back('\xff');
         }
     }
 
@@ -318,7 +329,8 @@ private:
     std::optional<TabletMode> tabletMode;
     TerminalAttribute<bool> tabletCalibration;
     TerminalAttribute<unsigned int> tabletSettings;
-    TerminalAttribute<Gchar> cursorShape;
+    TerminalAttribute<std::pair<Gchar, Gint>> cursorShape;
+    Gint cursorConstraint = 0;
     bool cursorShapeUsed = false;
     Gchar activeShape = 'X';
     Gint locatorPromptEchoType = 1;

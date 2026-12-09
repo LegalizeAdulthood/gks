@@ -249,6 +249,22 @@ public:
         appendBlink(output);
     }
 
+    GError setGrid(const Gaedgrid &request, std::string &output)
+    {
+        if (profile.model == gks::aed::Model::Aed512)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if ((request.visible != 0 && request.visible != 1) || request.snapStep < 1
+            || request.snapStep > 128 || (request.snapStep & (request.snapStep - 1)) != 0)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        grid = request;
+        appendGrid(*grid, output);
+        return GERROR_NONE;
+    }
+
     GError setPaletteBlink(const Gaedblink &request, std::string &output)
     {
         if (preserving)
@@ -289,6 +305,7 @@ public:
         cursor.outputCompleted(written);
         stipple.outputCompleted(written);
         stippleSelection.outputCompleted(written);
+        gridVisible.outputCompleted(written);
         for (gks::TerminalAttribute<Blink> &blink : sentBlink)
         {
             blink.outputCompleted(written);
@@ -390,9 +407,9 @@ public:
         output.push_back('M');
         output.append(4, mask);
         selectIndexedDrawing(output);
-        if (profile.model == gks::aed::Model::Aed1024)
+        if (grid || profile.model == gks::aed::Model::Aed1024)
         {
-            output.append("\x83\0", 2); // BLG disables the green grid overlay.
+            appendGrid(grid.value_or(Gaedgrid{0, 1}), output);
         }
         selectLineStyle({255, 255}, output);
     }
@@ -2009,7 +2026,24 @@ private:
         }
         selectIndexedDrawing(output);
         selectLineStyle({255, 255}, output);
+        if (grid)
+        {
+            appendGrid(*grid, output);
+        }
     }
+
+    void appendGrid(const Gaedgrid &request, std::string &output)
+    {
+        if (gridVisible.select(request.visible != 0))
+        {
+            gks::aed::appendByte(output, 0x83);
+            gks::aed::appendByte(output, request.visible);
+        }
+        cursor.setConstraint(request.snapStep - 1, output);
+    }
+
+    std::optional<Gaedgrid> grid;
+    gks::TerminalAttribute<bool> gridVisible;
 
     bool prepareRamp(const Gaedantialias &options)
     {
@@ -2281,6 +2315,17 @@ GError copyAedPixels(Workstation &display, const Gpixelcopy &request, bool &chan
     }
     return writeCharacterTerminalControl(display,
         [&](std::string &output) { return target->copyPixels(request, changed, output); });
+}
+
+GError setAedGrid(Workstation &display, const Gaedgrid &request)
+{
+    AedProtocol *target = dynamic_cast<AedProtocol *>(characterTerminalProtocol(display));
+    if (!target)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+    return writeCharacterTerminalControl(display,
+        [&](std::string &output) { return target->setGrid(request, output); });
 }
 
 GError setAedPaletteBlink(Workstation &display, const Gaedblink &request)

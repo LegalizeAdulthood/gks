@@ -368,6 +368,36 @@ TEST_F(TestAed1024PaletteBlink, restoresSteadyPresentationUsingTheBaseMix)
     EXPECT_EQ(std::string("4\x03\0\0\xff\x01\x01", 7), stream->output);
 }
 
+class TestAed1024Grid : public TestAed1024Gks
+{
+protected:
+    Gint setGrid(Gint visible, Gint snapStep)
+    {
+        const Gaedgrid request{visible, snapStep};
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_AED_SET_GRID, &input, 0, nullptr, nullptr);
+    }
+};
+
+TEST_F(TestAed1024Grid, enablesTheNativeGrid)
+{
+    const std::string expected("\x83\x01", 2);
+
+    ASSERT_EQ(GERROR_NONE, setGrid(1, 1));
+
+    EXPECT_EQ(expected, stream->output);
+}
+
+TEST_F(TestAed1024Grid, setsTheCursorConstraintWithoutEnablingTheGrid)
+{
+    const std::string expected("]X\x07\xff", 4);
+
+    ASSERT_EQ(GERROR_NONE, setGrid(0, 8));
+
+    EXPECT_EQ(expected, stream->output);
+}
+
 TEST_F(TestAed1024Gks, presentsAsapPaletteChangesWithoutRedrawing)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
