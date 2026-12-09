@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/character_terminal.h>
+#include <gks/hpgl_text.h>
 
 #include <array>
 #include <chrono>
@@ -11,6 +12,7 @@ inline constexpr std::array<Gcobundl, 7> hpglColors{{
     {1, 1, 1}, {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 0, 1}, {0, 1, 1}
 }};
 
+Gtxfac hpglTextFacilities();
 Gcobundl realizeHpglInk(const Gcobundl &color);
 
 inline constexpr Gint hpglNibUnits = 12;

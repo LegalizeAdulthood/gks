@@ -1,4 +1,5 @@
 #include <gks/hpgl.h>
+#include <gks/stroke_text.h>
 #include <gks/plotter_pen.h>
 #include <gks/plotter_sheet.h>
 #include <gks/plotter_raster.h>
@@ -32,23 +33,21 @@ struct HpglLabel
     Gpoint origin;
     std::array<Gint, 2> size;
     std::array<Gint, 2> direction;
+    Gint slant;
+    Gint characterSet;
 };
 
-std::optional<std::array<Gint, 2>> labelDirectionFor(const gks::Text &text, bool allowRotation)
+std::optional<std::array<Gint, 2>> labelDirectionFor(const gks::Text &text, bool classic)
 {
-    if (text.base.y == 0 && text.base.x > 0 && text.up.x == 0 && text.up.y > 0)
+    if (text.base.y == 0 && text.base.x > 0 && (classic || text.up.x == 0) && text.up.y > 0)
     {
         return std::array<Gint, 2>{1, 0};
     }
-    if (!allowRotation)
-    {
-        return std::nullopt;
-    }
-    if (text.base.y == 0 && text.base.x < 0 && text.up.x == 0 && text.up.y < 0)
+    if (text.base.y == 0 && text.base.x < 0 && (classic || text.up.x == 0) && text.up.y < 0)
     {
         return std::array<Gint, 2>{-1, 0};
     }
-    if (text.base.x == 0 && text.up.y == 0)
+    if (text.base.x == 0 && (classic || text.up.y == 0))
     {
         if (text.base.y > 0 && text.up.x < 0)
         {
@@ -63,26 +62,36 @@ std::optional<std::array<Gint, 2>> labelDirectionFor(const gks::Text &text, bool
 }
 
 std::optional<HpglLabel> realizeLabel(const gks::Text &text, const Gtran &transform,
-    Gipoint plotter, bool allowRotation, Gextent &extent)
+    Gipoint plotter, bool classic, Gextent &extent)
 {
     const Gfloat scale = gks::workstationScale(transform);
-    const Gfloat height = std::hypot(text.up.x, text.up.y) * scale;
-    if (!(scale > 0) || !(height >= 2 && height < 32000)
-        || text.font.font != 1 || text.font.prec != GP_STRING || text.path != GTP_RIGHT
-        || text.alignment.ver != GAV_BOTTOM || text.expansion != 1 || text.spacing != 0
+    const bool german = classic && text.font.font == GTX_HPGL_GERMAN;
+    if (!(scale > 0) || (text.font.font != 1 && !german)
+        || text.font.prec != GP_STRING || text.path != GTP_RIGHT
+        || text.alignment.ver != GAV_BOTTOM || !(text.expansion > 0)
+        || (!classic && text.expansion != 1) || text.spacing != 0
         || text.string.empty() || text.string.size() > 128
         || !std::all_of(text.string.begin(), text.string.end(),
             [](char value) { return value >= ' ' && value <= '~'; }))
     {
         return std::nullopt;
     }
-    const std::optional<std::array<Gint, 2>> direction = labelDirectionFor(text, allowRotation);
+    const std::optional<std::array<Gint, 2>> direction = labelDirectionFor(text, classic);
     if (!direction)
     {
         return std::nullopt;
     }
     const auto [dx, dy] = *direction;
-    const Gint characterWidth = std::lround(height * 0.6f);
+    const Gfloat height = (dx * text.up.y - dy * text.up.x) * scale;
+    const Gfloat width = height * 0.6f * text.expansion;
+    const Gfloat slant = (dx * text.up.x + dy * text.up.y) * scale / height;
+    if (!(height >= 2 && height < 32000 && width >= 1 && width < 32000 && std::abs(slant) <= 1))
+    {
+        return std::nullopt;
+    }
+    const Gint encodedSlope = std::lround(slant * 10000);
+    const Gfloat slope = encodedSlope / 10000.0f;
+    const Gint characterWidth = std::lround(width);
     const Gint characterHeight = std::lround(height);
     const Gfloat advance = text.string.size() * characterWidth * 1.5f;
     const Gfloat aligned = text.alignment.hor == GAH_CENTER ? advance / 2
@@ -91,6 +100,7 @@ std::optional<HpglLabel> realizeLabel(const gks::Text &text, const Gtran &transf
     const Gpoint origin{std::round(anchor.x - aligned * dx), std::round(anchor.y - aligned * dy)};
     const Glimit paper{0, plotter.x - 1.0f, 0, plotter.y - 1.0f};
     const auto at = [&](Gfloat along, Gfloat above) -> Gpoint {
+        along += slope * above;
         return {origin.x + along * dx - above * dy, origin.y + along * dy + above * dx};
     };
     const auto world = [&](Gpoint point) -> Gpoint {
@@ -111,7 +121,7 @@ std::optional<HpglLabel> realizeLabel(const gks::Text &text, const Gtran &transf
         }
     }
     extent = {corners[1], corners[0], corners[1], corners[2], corners[3]};
-    return HpglLabel{origin, {characterWidth, characterHeight}, *direction};
+    return HpglLabel{origin, {characterWidth, characterHeight}, *direction, encodedSlope, german ? 3 : 0};
 }
 
 Gint closestPen(const Gcobundl &color)
@@ -321,6 +331,8 @@ public:
     {
         output.append("IN;PU;PA;");
         linePattern.select(0);
+        labelSlant.select(0);
+        labelSet.select(0);
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
@@ -402,8 +414,8 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const bool allowRotation = model != HpglModel::Classic;
-        const std::optional<HpglLabel> label = realizeLabel(text, transform, size, allowRotation, extent);
+        const std::optional<HpglLabel> label = realizeLabel(text, transform, size,
+            model == HpglModel::Classic, extent);
         if (!label)
         {
             return false;
@@ -412,6 +424,16 @@ public:
         {
             selectLabelDirection(label->direction, *output);
             selectLabelSize(label->size, *output);
+            if (labelSlant.select(label->slant))
+            {
+                output->append("SL");
+                appendDecimal(label->slant / 10000.0f, *output);
+                output->push_back(';');
+            }
+            if (labelSet.select(label->characterSet))
+            {
+                output->append("CS").append(std::to_string(label->characterSet)).push_back(';');
+            }
             movePen(label->origin, *output);
             output->append("LB").append(text.string).push_back('\x03');
             output->append("PU;");
@@ -604,6 +626,8 @@ public:
         linePattern.outputCompleted(written);
         labelDirection.outputCompleted(written);
         labelSize.outputCompleted(written);
+        labelSlant.outputCompleted(written);
+        labelSet.outputCompleted(written);
         solidFill.outputCompleted(written);
         penPosition.outputCompleted(written);
         sheet.outputCompleted(written);
@@ -718,6 +742,8 @@ private:
         linePattern = {};
         labelDirection = {};
         labelSize = {};
+        labelSlant = {};
+        labelSet = {};
         solidFill = {};
         sheet.discard();
     }
@@ -812,6 +838,8 @@ private:
     gks::TerminalAttribute<bool> solidFill;
     mutable gks::TerminalAttribute<std::array<Gint, 2>> labelDirection;
     mutable gks::TerminalAttribute<std::array<Gint, 2>> labelSize;
+    mutable gks::TerminalAttribute<Gint> labelSlant;
+    mutable gks::TerminalAttribute<Gint> labelSet;
     std::array<Gint, gks::hpglColors.size()> inkSlots{0, 1, 2, 3, 4, 5, 6};
     mutable gks::TerminalAttribute<Gint> selectedPen;
 
@@ -853,6 +881,20 @@ std::optional<std::size_t> gks::parseHpglCredit(std::string_view response, std::
     const std::from_chars_result parsed = std::from_chars(response.data(), end, available);
     return parsed.ec == std::errc{} && parsed.ptr == end && available <= limit
         ? std::optional<std::size_t>{available} : std::nullopt;
+}
+
+Gtxfac gks::hpglTextFacilities()
+{
+    Gtxfac facilities = terminalTextFacilities();
+    static std::vector<Gtxfp> fonts = [&facilities]
+    {
+        std::vector<Gtxfp> available(facilities.fp_list, facilities.fp_list + facilities.fps);
+        available.push_back({GTX_HPGL_GERMAN, GP_STRING});
+        return available;
+    }();
+    facilities.fp_list = fonts.data();
+    facilities.fps = static_cast<Gint>(fonts.size());
+    return facilities;
 }
 
 Gcobundl gks::realizeHpglInk(const Gcobundl &color)

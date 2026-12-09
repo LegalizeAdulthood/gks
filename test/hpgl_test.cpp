@@ -371,6 +371,68 @@ TEST_F(TestHpgl, usesTheNativeCharacterAdvanceInTheExtent)
     EXPECT_FLOAT_EQ(56, extent.concat.x);
 }
 
+class TestHpglExtendedLabel : public TestHpgl
+{
+protected:
+    void SetUp() override
+    {
+        open();
+        ASSERT_TRUE(workstation);
+        stream->output.clear();
+    }
+
+    const Gtran coordinates{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    gks::Text label{{40, 40}, {20, 0}, {0, 20}, "AA", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+};
+
+TEST_F(TestHpglExtendedLabel, usesAbsoluteDirectionForAQuarterTurn)
+{
+    label.base = {0, 20};
+    label.up = {-20, 0};
+
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("DI0,1;"));
+}
+
+TEST_F(TestHpglExtendedLabel, usesTheExpandedNativeAdvance)
+{
+    label.expansion = 1.5f;
+    Gextent extent{};
+
+    ASSERT_TRUE(workstation->textExtent(label, coordinates, extent));
+
+    EXPECT_FLOAT_EQ(94, extent.concat.x);
+}
+
+TEST_F(TestHpglExtendedLabel, programsTheSlantFromTheTransformedUpVector)
+{
+    label.up = {10, 20};
+
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("SL0.5000;"));
+}
+
+TEST_F(TestHpglExtendedLabel, restoresTheStandardSetAfterAGermanLabel)
+{
+    label.font.font = GTX_HPGL_GERMAN;
+    label.string = "|";
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->update());
+    const std::size_t before = stream->output.size();
+    label.font.font = 1;
+
+    workstation->drawText(label, coordinates);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.substr(0, before).find("CS3;"));
+    EXPECT_NE(std::string::npos, stream->output.substr(before).find("CS0;"));
+}
+
 TEST_F(TestHpgl, usesStrokesForClippedLabels)
 {
     open();

@@ -846,7 +846,7 @@ WorkstationType hpglWorkstationType()
         {colors, GCOLOR, colors}, gks::hpglColors.data());
     type.realizeColor = gks::realizeHpglInk;
     describeFill(type, gks::tek4014FillFacilities());
-    type.description.textFacilities = gks::terminalTextFacilities();
+    type.description.textFacilities = gks::hpglTextFacilities();
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.lineFacilities.widths = gks::hpglMaxWidth;
     type.description.lineFacilities.max_width = gks::hpglMaxWidth;
@@ -871,6 +871,7 @@ WorkstationType ibmPlotterWorkstationType(Gwstype id, Gipoint size, gks::Worksta
     WorkstationType type = hpglWorkstationType();
     type.id = id;
     type.open = std::move(open);
+    type.description.textFacilities = gks::terminalTextFacilities();
     type.defaultViewport = {0, size.x - 1.0f, 0, size.y - 1.0f};
     type.description.displaySpaceSize = {GDC_METERS,
         {(size.x - 1) * gks::hpglMetersPerStep, (size.y - 1) * gks::hpglMetersPerStep}, size};
