@@ -2764,6 +2764,10 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     {
         return nameNextCgmPicture(inData, escOutSize);
     }
+    if (function == GESC_AED_SET_PLANES)
+    {
+        return setWorkstationEscape(inData, escOutSize, gks::setAedPlanes);
+    }
     if (function == GESC_AED_SET_GRID)
     {
         return setWorkstationEscape(inData, escOutSize, gks::setAedGrid);

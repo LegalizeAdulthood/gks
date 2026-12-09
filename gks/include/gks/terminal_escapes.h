@@ -17,6 +17,17 @@ typedef struct Gpreserveopen
     const Gconn *connection;
 } Gpreserveopen;
 
+// Select AED writable and visible planes. Mask out protected planes
+// from writable to draw or clear an overlay. Use 255 in both fields
+// to restore ordinary indexed presentation. Pixel inquiries return the
+// stored index before display masking.
+#define GESC_AED_SET_PLANES (-44)
+typedef struct Gaedplanes
+{
+    Gint writable;
+    Gint visible;
+} Gaedplanes;
+
 // Control the non-destructive AED 767/1024 grid and cursor constraint.
 // snapStep is a power of two from 1 through 128. One permits movement
 // by a single pixel. Grid visibility does not change captured pixels.

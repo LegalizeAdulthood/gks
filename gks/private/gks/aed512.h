@@ -4,6 +4,7 @@
 #include <gks/workstation.h>
 
 struct Gaedantialias;
+struct Gaedplanes;
 struct Gaedgrid;
 struct Gaedblink;
 
@@ -20,6 +21,7 @@ void setAedLocatorPromptEchoType(Workstation &workstation, Gint type);
 GError copyAedPixels(Workstation &display, const Gpixelcopy &request, bool &changed);
 GError setAedPaletteBlink(Workstation &display, const Gaedblink &request);
 GError setAedGrid(Workstation &display, const Gaedgrid &request);
+GError setAedPlanes(Workstation &display, const Gaedplanes &request);
 GError setAedAntialiasing(Workstation &workstation, const Gaedantialias &options);
 std::unique_ptr<Workstation> openAed512(const Gconn *connection);
 std::unique_ptr<Workstation> openAed512Superoam(const Gconn *connection);

@@ -249,6 +249,27 @@ public:
         appendBlink(output);
     }
 
+    GError setPlanes(const Gaedplanes &request, std::string &output)
+    {
+        const Gint maximum = static_cast<Gint>(profile.colors) - 1;
+        if (request.writable < 0 || request.writable > maximum
+            || request.visible < 0 || request.visible > maximum)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        if ((ramp || antialiasing) && (request.writable != maximum || request.visible != maximum))
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if (!planes || planes->writable != request.writable || planes->visible != request.visible)
+        {
+            suspendCursor(output);
+        }
+        planes = request;
+        appendPlanes(*planes, output);
+        return GERROR_NONE;
+    }
+
     GError setGrid(const Gaedgrid &request, std::string &output)
     {
         if (profile.model == gks::aed::Model::Aed512)
@@ -306,6 +327,8 @@ public:
         stipple.outputCompleted(written);
         stippleSelection.outputCompleted(written);
         gridVisible.outputCompleted(written);
+        activeWriteMask.outputCompleted(written);
+        activeReadMask.outputCompleted(written);
         for (gks::TerminalAttribute<Blink> &blink : sentBlink)
         {
             blink.outputCompleted(written);
@@ -337,7 +360,7 @@ public:
 
     GError copyPixels(const Gpixelcopy &request, bool &changed, std::string &output)
     {
-        if (profile.model != gks::aed::Model::Aed1024)
+        if (profile.model != gks::aed::Model::Aed1024 || writeMask() != defaultPlaneMask())
         {
             return GERROR_ESCAPE_NOT_SUPPORTED;
         }
@@ -402,10 +425,9 @@ public:
         }
         emitDisplayView(displayView.value_or(defaultDisplayView()), true, output);
         // Set background, write mask, and the four display read masks.
-        const char mask = profile.visible ? '\x03' : '\xff';
-        output.append("[\0L", 3).push_back(mask);
-        output.push_back('M');
-        output.append(4, mask);
+        const Gint mask = defaultPlaneMask();
+        output.append("[\0", 2);
+        appendPlanes(planes.value_or(Gaedplanes{mask, mask}), output);
         selectIndexedDrawing(output);
         if (grid || profile.model == gks::aed::Model::Aed1024)
         {
@@ -443,7 +465,7 @@ public:
     {
         suspendCursor(output);
         output.push_back('~');
-        shadow.clear();
+        writeShadow(0, 0, profile.raster.x, profile.raster.y, 0);
         releasingRamp = ramp.has_value();
     }
     void polyline(const std::vector<Gpoint> &points, Gint lineType,
@@ -796,7 +818,7 @@ public:
             {
                 if (glyph.marked(x, y))
                 {
-                    shadow.fill(origin[0] + x, origin[1] + y,
+                    writeShadow(origin[0] + x, origin[1] + y,
                         origin[0] + x + 1, origin[1] + y + 1, glyph.color);
                 }
             }
@@ -950,7 +972,7 @@ public:
         {
             output.push_back('T');
             gks::aed::appendByte(output, static_cast<unsigned int>(color));
-            shadow.fill(position[0], position[1], position[0] + 1, position[1] + 1, color);
+            writeShadow(position[0], position[1], position[0] + 1, position[1] + 1, color);
         }
         else
         {
@@ -995,7 +1017,7 @@ public:
                 for (std::size_t i = first + 1; i < next; ++i)
                 {
                     const Position pixel = point(positions[i]);
-                    shadow.fill(pixel[0], pixel[1], pixel[0] + 1, pixel[1] + 1, color);
+                    writeShadow(pixel[0], pixel[1], pixel[0] + 1, pixel[1] + 1, color);
                 }
                 first = next;
             }
@@ -1018,6 +1040,10 @@ public:
         {
             antialiasing.reset();
             return GERROR_NONE;
+        }
+        if (planes && (planes->writable != defaultPlaneMask() || planes->visible != defaultPlaneMask()))
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
         }
         if (options.baseIndex < 0 || options.baseIndex > 7 || options.backgroundIndex < 0
             || options.backgroundIndex >= options.firstRampIndex
@@ -1236,7 +1262,7 @@ public:
                 {
                     std::fill_n(pixels.data() + row * width + cell.left, cell.width(), color);
                 }
-                shadow.fill(cell.left, profile.raster.y - cell.bottom, cell.right, profile.raster.y - cell.top, color);
+                writeShadow(cell.left, profile.raster.y - cell.bottom, cell.right, profile.raster.y - cell.top, color);
             });
         for (Gint row = 0; row < profile.raster.y; ++row)
         {
@@ -1807,7 +1833,7 @@ private:
             {
                 if ((rows[y % 8] & (0x80 >> (x % 8))) != 0)
                 {
-                    shadow.fill(x, y, x + 1, y + bandHeight, foreground);
+                    writeShadow(x, y, x + 1, y + bandHeight, foreground);
                 }
             }
         }
@@ -1817,7 +1843,7 @@ private:
     void fillRectangle(Position lower, Position upper, Gint color, std::string &output)
     {
         emitRectangle(lower, upper, color, output);
-        shadow.fill(lower[0], lower[1], upper[0] + 1, upper[1] + 1, color);
+        writeShadow(lower[0], lower[1], upper[0] + 1, upper[1] + 1, color);
     }
 
     void emitRectangle(Position lower, Position upper, Gint color, std::string &output)
@@ -2019,7 +2045,17 @@ private:
     void configurePreserving(std::string &output)
     {
         // Enter the interpreter, choose the wire encoding, and enable writes.
-        output.append("\x1bG1888NL\xff");
+        const Gint mask = defaultPlaneMask();
+        output.append("\x1bG1888N");
+        if (planes)
+        {
+            appendPlanes(*planes, output);
+        }
+        else if (activeWriteMask.select(mask))
+        {
+            output.push_back('L');
+            gks::aed::appendByte(output, mask);
+        }
         if (displayView)
         {
             emitDisplayView(*displayView, true, output);
@@ -2031,6 +2067,45 @@ private:
             appendGrid(*grid, output);
         }
     }
+
+    Gint defaultPlaneMask() const { return static_cast<Gint>(profile.colors) - 1; }
+
+    Gint writeMask() const
+    {
+        return planes ? planes->writable : defaultPlaneMask();
+    }
+
+    void writeShadow(Gint left, Gint bottom, Gint right, Gint top, Gint color) const
+    {
+        const Gint mask = writeMask();
+        if (mask == defaultPlaneMask())
+        {
+            shadow.fill(left, bottom, right, top, color);
+        }
+        else if (mask != 0)
+        {
+            shadow.transform(left, bottom, right, top,
+                [mask, color](Gint old) { return old < 0 ? old : ((old & ~mask) | (color & mask)); });
+        }
+    }
+
+    void appendPlanes(const Gaedplanes &request, std::string &output)
+    {
+        if (activeWriteMask.select(request.writable))
+        {
+            output.push_back('L');
+            gks::aed::appendByte(output, request.writable);
+        }
+        if (activeReadMask.select(request.visible))
+        {
+            output.push_back('M');
+            output.append(4, static_cast<char>(request.visible));
+        }
+    }
+
+    std::optional<Gaedplanes> planes;
+    gks::TerminalAttribute<Gint> activeWriteMask;
+    gks::TerminalAttribute<Gint> activeReadMask;
 
     void appendGrid(const Gaedgrid &request, std::string &output)
     {
@@ -2315,6 +2390,17 @@ GError copyAedPixels(Workstation &display, const Gpixelcopy &request, bool &chan
     }
     return writeCharacterTerminalControl(display,
         [&](std::string &output) { return target->copyPixels(request, changed, output); });
+}
+
+GError setAedPlanes(Workstation &display, const Gaedplanes &request)
+{
+    AedProtocol *target = dynamic_cast<AedProtocol *>(characterTerminalProtocol(display));
+    if (!target)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+    return writeCharacterTerminalControl(display,
+        [&](std::string &output) { return target->setPlanes(request, output); });
 }
 
 GError setAedGrid(Workstation &display, const Gaedgrid &request)

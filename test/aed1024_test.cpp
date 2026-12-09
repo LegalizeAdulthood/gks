@@ -398,6 +398,38 @@ TEST_F(TestAed1024Grid, setsTheCursorConstraintWithoutEnablingTheGrid)
     EXPECT_EQ(expected, stream->output);
 }
 
+class TestAed1024Planes : public TestAed1024Gks
+{
+protected:
+    Gint setPlanes(Gint writable, Gint visible)
+    {
+        const Gaedplanes request{writable, visible};
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_AED_SET_PLANES, &input, 0, nullptr, nullptr);
+    }
+};
+
+TEST_F(TestAed1024Planes, appliesIndependentWriteAndDisplayMasks)
+{
+    const std::string expected("L\x80M\x7f\x7f\x7f\x7f", 7);
+
+    ASSERT_EQ(GERROR_NONE, setPlanes(128, 127));
+
+    EXPECT_EQ(expected, stream->output);
+}
+
+TEST_F(TestAed1024Planes, restoresAllPlanes)
+{
+    ASSERT_EQ(GERROR_NONE, setPlanes(128, 127));
+    stream->output.clear();
+    const std::string expected("L\xffM\xff\xff\xff\xff", 7);
+
+    ASSERT_EQ(GERROR_NONE, setPlanes(255, 255));
+
+    EXPECT_EQ(expected, stream->output);
+}
+
 TEST_F(TestAed1024Gks, presentsAsapPaletteChangesWithoutRedrawing)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
