@@ -251,6 +251,49 @@ TEST_F(TestTek4663Capture, usesNativePointPlot)
     EXPECT_NE(std::string::npos, capture().find("\x1b" "ABL3\r\x1b" "AX39,40\r\x1b" "AY40,40\r"));
 }
 
+class TestTek4663Arc : public TestTek4663Capture,
+    public testing::WithParamInterface<bool> {};
+
+TEST_P(TestTek4663Arc, sendsTheArcInTheSelectedFormat)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter(GetParam() ? "format=2:option31:" : "option31:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint start{0.75f, 0.5f};
+    Gpoint middle{0.5f, 0.75f};
+    Gpoint finish{0.25f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, garc(&start, &middle, &finish));
+    ASSERT_NO_FATAL_FAILURE(closePlotter());
+
+    const char terminator = GetParam() ? '\r' : '\x01';
+    const std::string arc = std::string("\x1b" "ABA0") + terminator
+        + "\x1b" "AAA50,75,25,50" + terminator;
+    const std::string bytes = capture();
+    EXPECT_NE(std::string::npos, bytes.find(arc)) << testing::PrintToString(bytes);
+}
+
+INSTANTIATE_TEST_SUITE_P(SerialFormats, TestTek4663Arc, testing::Bool(),
+    [](const testing::TestParamInfo<bool> &info) -> std::string
+    {
+        return info.param ? "Decimal" : "Packed";
+    });
+
+TEST_F(TestTek4663Capture, fallsBackForAnArcWithoutOption31)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    Gpoint start{0.75f, 0.5f};
+    Gpoint middle{0.5f, 0.75f};
+    Gpoint finish{0.25f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, garc(&start, &middle, &finish));
+    ASSERT_NO_FATAL_FAILURE(closePlotter());
+
+    const std::string bytes = capture();
+    EXPECT_NE(std::string::npos, bytes.find("\x1b" "AY25,50\r"))
+        << testing::PrintToString(bytes);
+}
+
 TEST_F(TestTek4663Capture, usesOption31CircleInterpolation)
 {
     ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:option31:"));

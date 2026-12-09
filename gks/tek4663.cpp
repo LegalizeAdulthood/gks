@@ -1,4 +1,5 @@
 #include <gks/tek4663.h>
+#include <gks/gdp.h>
 #include <gks/tek4663_alpha.h>
 #include <gks/tek4663_serial.h>
 #include <gks/tek4662_serial.h>
@@ -540,6 +541,7 @@ public:
         pen.outputCompleted(written);
         lineMode.outputCompleted(written);
         dashType.outputCompleted(written);
+        smoothCurve.outputCompleted(written);
         alphaSize.outputCompleted(written);
         alphaRotation.outputCompleted(written);
         alphaFont.outputCompleted(written);
@@ -577,6 +579,7 @@ public:
         pen = {};
         lineMode = {};
         dashType = {};
+        smoothCurve = {};
         alphaSize = {};
         alphaRotation = {};
         alphaFont = {};
@@ -603,6 +606,70 @@ public:
                     [&](const std::vector<Gpoint> &run) { drawPath(run, color, output); }, nib);
             }
         });
+    }
+
+    bool nativeGdpStroke(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::GdpStroke &stroke, const Glimit *clip, std::string &output) override
+    {
+        if (!circles || !canWrite() || curve.identifier != GGDP_ARC
+            || stroke.type != GLN_SOLID || stroke.width != 1
+            || !gks::gdpBoundsWithin(curve, transform.w)
+            || (clip && !gks::gdpBoundsWithin(curve, *clip)))
+        {
+            return false;
+        }
+        if (!drawableColor(stroke.color))
+        {
+            return true;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const auto device = [&](Gpoint point) { return gks::mapWorkstationPoint(point, transform, scale); };
+        const double u = std::cos(curve.sweep / 2);
+        const double v = std::sin(curve.sweep / 2);
+        const Gpoint midpoint{static_cast<Gfloat>(curve.center.x + u * curve.axisX.x + v * curve.axisY.x),
+            static_cast<Gfloat>(curve.center.y + u * curve.axisX.y + v * curve.axisY.y)};
+        const Glimit page = bounds();
+        const Gpoint devicePoints[]{device(curve.start), device(midpoint), device(curve.end)};
+        Gpoint encoded[3]{};
+        for (std::size_t index = 0; index < 3; ++index)
+        {
+            if (!contains(page, devicePoints[index]))
+            {
+                return false;
+            }
+            const Position point = quantize(devicePoints[index]);
+            encoded[index] = {static_cast<Gfloat>(point[0]), static_cast<Gfloat>(point[1])};
+        }
+
+        // Rounding a short arc can move its implied center or reverse its sweep.
+        const std::optional<gks::GdpPath> quantized = gks::circularGdp(GGDP_ARC, encoded);
+        const Gpoint center = device(curve.center);
+        if (!quantized || (quantized->sweep < 0) != (curve.sweep < 0)
+            || std::hypot(quantized->center.x - center.x, quantized->center.y - center.y) > 1
+            || !gks::gdpBoundsWithin(*quantized, page))
+        {
+            return false;
+        }
+        const Gpoint lower = device({clip ? std::max(clip->xmin, transform.w.xmin) : transform.w.xmin,
+            clip ? std::max(clip->ymin, transform.w.ymin) : transform.w.ymin});
+        const Gpoint upper = device({clip ? std::min(clip->xmax, transform.w.xmax) : transform.w.xmax,
+            clip ? std::min(clip->ymax, transform.w.ymax) : transform.w.ymax});
+        if (!gks::gdpBoundsWithin(*quantized, {lower.x, upper.x, lower.y, upper.y}))
+        {
+            return false;
+        }
+
+        selectPen(stroke.color, output);
+        selectLineMode(0, output);
+        emitMove(quantize(encoded[0]), output);
+        selectCurveSmoothness(output);
+        const Position through = quantize(encoded[1]);
+        const Position end = quantize(encoded[2]);
+        control("AA" + std::to_string(through[0]) + "," + std::to_string(through[1])
+            + "," + std::to_string(end[0]) + "," + std::to_string(end[1]) + "\r", output);
+        position.select(end);
+        sheet.mark();
+        return true;
     }
 
     bool drawMarker(const Gpoint &point, Gint type, Gint color, std::string &output) override
@@ -1029,6 +1096,14 @@ private:
         }
     }
 
+    void selectCurveSmoothness(std::string &output)
+    {
+        if (smoothCurve.select(true))
+        {
+            control("BA0\r", output);
+        }
+    }
+
     void drawPoint(Gpoint point, Gint slot, std::string &output)
     {
         selectPenSlot(slot, output);
@@ -1175,6 +1250,7 @@ private:
     mutable gks::TerminalAttribute<Gint> pen;
     mutable gks::TerminalAttribute<Gint> lineMode;
     gks::TerminalAttribute<Gint> dashType;
+    gks::TerminalAttribute<bool> smoothCurve;
     mutable gks::TerminalAttribute<Position> alphaSize;
     mutable gks::TerminalAttribute<Gint> alphaRotation;
     mutable gks::TerminalAttribute<Gint> alphaFont;
