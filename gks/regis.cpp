@@ -957,7 +957,8 @@ public:
     GError validateCopy([[maybe_unused]] const gks::TerminalByteSink &sink,
         const Ghardcopy &request) const override
     {
-        if (profile.hardcopy == Hardcopy::None || request.destination != GHC_PRINTER)
+        const bool descriptor = profile.interactiveReport == InteractiveReport::Vk100;
+        if ((!descriptor && profile.hardcopy == Hardcopy::None) || request.destination != GHC_PRINTER)
         {
             return GERROR_ESCAPE_NOT_SUPPORTED;
         }
@@ -970,6 +971,12 @@ public:
         {
             return GERROR_INVALID_ESCAPE_DATA;
         }
+        if (descriptor)
+        {
+            const bool fullWidth = !request.dimensions.x
+                || (request.upperLeft.x == 0 && request.dimensions.x == profile.width);
+            return request.options == 0 && fullWidth ? GERROR_NONE : GERROR_INVALID_ESCAPE_DATA;
+        }
         if (mode && profile.hardcopy == Hardcopy::Decwriter)
         {
             return GERROR_ESCAPE_NOT_SUPPORTED;
@@ -980,7 +987,8 @@ public:
     GError copyPicture(gks::TerminalByteSink &sink, const Ghardcopy &request,
         Ghardcopyresult &result, [[maybe_unused]] std::string &queuedInput) override
     {
-        std::string command = "\x1b[?0i";
+        const bool descriptor = profile.interactiveReport == InteractiveReport::Vk100;
+        std::string command = descriptor ? "" : "\x1b[?0i";
         if (request.options & (GHC_COMPRESSED | GHC_EXPANDED))
         {
             if (profile.scanLinePitch == 1)
@@ -1011,7 +1019,10 @@ public:
         if (!gks::writeTerminalBytes(sink, command))
         {
             std::string recovery(leaveRegis);
-            recovery.append("\x1b[?0i");
+            if (!descriptor)
+            {
+                recovery.append("\x1b[?0i");
+            }
             gks::writeTerminalBytes(sink, recovery);
             return GERROR_IO_ERROR_WHILE_WRITING_WS;
         }
@@ -1023,6 +1034,11 @@ public:
     {
         const Gint top = profile.scanLinePitch * (profile.height - 1 - origin.y);
         const Gint bottom = top + profile.scanLinePitch * size.y - 1;
+        if (profile.interactiveReport == InteractiveReport::Vk100)
+        {
+            command += "[," + std::to_string(top) + "][," + std::to_string(bottom) + ']';
+            return;
+        }
         command += '[' + std::to_string(origin.x) + ',' + std::to_string(top) + ']';
         command += '[' + std::to_string(origin.x + size.x - 1) + ',' + std::to_string(bottom) + ']';
     }

@@ -2,6 +2,7 @@
 #include <error.h>
 
 #include <gks/hardcopy.h>
+#include <gks/regis.h>
 #include <gks/workstation.h>
 #include <gks/tek4014.h>
 #include <request_byte_stream.h>
@@ -483,6 +484,47 @@ TEST_F(TestVt240PrinterSize, selectsExpandedPrinterGraphics)
 
     const std::string bytes = readOutput().bytes.substr(before);
     EXPECT_EQ(0u, bytes.find("\x1b[?0i\x1b[?43h")) << testing::PrintToString(bytes);
+}
+
+class TestGigiHardcopy : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestGigiHardcopy() : TestTerminalCapture(GWSTYPE_GIGI) {}
+};
+
+TEST_F(TestGigiHardcopy, sendsAnUnroutedDescriptorCopyToThePrinter)
+{
+    const Ghardcopy request{{}, {}, GHC_PRINTER, 1};
+    const std::size_t before = readOutput().bytes.size();
+    Ghardcopyresult result{GHC_COMPLETED};
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, request, &result));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bPp;S(H)\x1b\\"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+    EXPECT_EQ(GHC_SUBMITTED, result.completion);
+}
+
+TEST_F(TestGigiHardcopy, copiesTheInclusiveFullWidthBand)
+{
+    const Ghardcopy request{{0, gks::gigiHeight - 1}, {gks::gigiWidth, 3}, GHC_PRINTER, 1};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, request));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bPp;S(H[,0][,5])\x1b\\"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestGigiHardcopy, rejectsAHorizontalCrop)
+{
+    const Ghardcopy request{{0, gks::gigiHeight - 1}, {4, 3}, GHC_PRINTER, 1};
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = requestHardcopy(wsId, request);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+    EXPECT_EQ(before, readOutput().bytes.size());
 }
 
 class TestTek4205Copier : public terminal_test::TestTerminalCapture
