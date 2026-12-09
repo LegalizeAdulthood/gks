@@ -330,6 +330,55 @@ TEST_F(TestTek4014Echo, restoresTheEnhancedVectorStyleAfterCancellingBeforeAPrev
     EXPECT_NE(std::string::npos, terminal->output.find("\r\x1f\x1b" "a"));
 }
 
+TEST_F(TestTek4014Echo, clipsTheEnhancedRectangleAtItsFullAddressPrecision)
+{
+    ASSERT_NO_FATAL_FAILURE(open(GWSTYPE_TEK4014_ENHANCED));
+    ASSERT_NO_FATAL_FAILURE(initialize(5, {1651.0f / 2048, 1301.0f / 2048},
+        {1281, 2000, 1325, 1800}, GLN_SOLID, 2048));
+    terminal->reads = {"", ginCoordinates(304, 354) + '\r', "\x03"};
+    Gqloc result{};
+    const std::vector<WirePath> expected{{{1281, 1416}, {1651, 1416}, {1651, 1325}}};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_EQ(expected, captureVectors(terminal->output, true));
+}
+
+TEST_F(TestTek4014Echo, stopsRefreshingAnEnhancedRectangleOnCancellation)
+{
+    ASSERT_NO_FATAL_FAILURE(open(GWSTYPE_TEK4014_ENHANCED));
+    ASSERT_NO_FATAL_FAILURE(initialize(5, {0.25f, 0.25f}, {0, 2047, 0, 2047}, GLN_SOLID, 2048));
+    terminal->reads = {"", ginCoordinates(304, 354) + '\r', "", "\x03",
+        ginCoordinates(384, 300) + '\r'};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_EQ(GNONE, result.status);
+    EXPECT_EQ(1u, terminal->reads.size());
+    EXPECT_EQ(1u, captureVectors(terminal->output, true).size());
+}
+
+TEST_F(TestTek4014Echo, storesTheFirstPolylineAfterAnEnhancedRectangle)
+{
+    ASSERT_NO_FATAL_FAILURE(open(GWSTYPE_TEK4014_ENHANCED));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_NO_FATAL_FAILURE(initialize(5, {0.25f, 0.25f}, {0, 2047, 0, 2047}, GLN_SOLID, 2048));
+    terminal->reads = {"", ginCoordinates(304, 354) + '\r', "\x03"};
+    Gqloc result{};
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+    Gpoint line[]{{0.625f, 0.625f}, {0.75f, 0.625f}};
+    const std::vector<WirePath> expected{{{1280, 1280}, {1536, 1280}}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::size_t restored = terminal->output.find(stored);
+    ASSERT_NE(std::string::npos, restored);
+    EXPECT_LT(terminal->output.find(writeThrough), restored);
+    EXPECT_EQ(expected, captureVectors(terminal->output.substr(restored), true));
+}
+
 TEST_F(TestTek4014Echo, usesTheExistingGinPathWhenEchoIsDisabled)
 {
     ASSERT_NO_FATAL_FAILURE(open());

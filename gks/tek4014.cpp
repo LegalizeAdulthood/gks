@@ -181,8 +181,7 @@ public:
         sampleGin = continuousGin && prompt.mode == GSAMPLE;
         needsGin = false;
         inquiriesOutstanding = false;
-        const bool outlinedEcho = prompt.promptEchoType == 4
-            || (prompt.promptEchoType == 5 && !isEnhanced());
+        const bool outlinedEcho = prompt.promptEchoType == 4 || prompt.promptEchoType == 5;
         echoGin = hasWriteThrough() && !prompt.continuous
                 && prompt.function == GFN_REQUEST_LOCATOR && prompt.echo == GECHO
                 && outlinedEcho && prompt.initialPosition && prompt.locatorEchoLine
