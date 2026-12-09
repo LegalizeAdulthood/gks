@@ -551,9 +551,9 @@ class Hp239xProtocol : public gks::hp::CursorProtocol, public gks::TerminalNativ
 {
 public:
     Hp239xProtocol(Gipoint dimensions, gks::hp2393a::StatusFormat statusFormat,
-        bool hasPositioningDevice, GraphicsCharset charset)
+        bool hasPositioningDevice, GraphicsCharset charset, bool useAccessory)
         : CursorProtocol(dimensions, statusFormat), hasPositioningDevice(hasPositioningDevice),
-          charset(charset), raster(dimensions.x, dimensions.y) {}
+          charset(charset), raster(dimensions.x, dimensions.y), accessorySelected(useAccessory) {}
 
     void open(std::string &output) override
     {
@@ -1214,6 +1214,13 @@ protected:
         }
     }
 
+    bool waitForAccessory(const gks::InputPrompt &prompt) const override
+    {
+        return accessorySelected && hasPositioningDevice && prompt.echo == GECHO
+            && prompt.promptEchoType == 1 && prompt.mode != GSAMPLE
+            && (prompt.function == GFN_REQUEST_LOCATOR || prompt.function == GFN_REQUEST_PICK);
+    }
+
     const bool hasPositioningDevice;
     const GraphicsCharset charset;
     bool hasUsedRubberBand = false;
@@ -1222,6 +1229,7 @@ protected:
     Gint hostEchoType = 1;
     mutable std::string locatorEcho;
     mutable gks::TerminalRasterShadow raster;
+    const bool accessorySelected;
     mutable gks::TerminalAttribute<char> drawingMode;
     mutable gks::TerminalAttribute<Gint> linePattern;
     std::map<Gint, std::pair<Gint, Gint>> lineDefinitions;
@@ -1714,7 +1722,8 @@ gks::hp2393a::StatusFormat gks::hp2393a::parseStatusFormat(const Gconn *&connect
 template<typename Protocol>
 static std::unique_ptr<gks::Workstation> openHp239xWithMode(
     std::unique_ptr<gks::TerminalByteSink> sink, gks::hp2393a::StatusFormat format,
-    gks::TerminalOpenMode mode, GraphicsCharset charset = GraphicsCharset::Ascii)
+    gks::TerminalOpenMode mode, GraphicsCharset charset = GraphicsCharset::Ascii,
+    bool useAccessory = false)
 {
     if (!sink)
     {
@@ -1723,16 +1732,23 @@ static std::unique_ptr<gks::Workstation> openHp239xWithMode(
     const Gipoint raster = readRaster(*sink, format);
     const bool hasPositioningDevice = sink->supportsRead() && readStatus(*sink, 32, format) == "1";
     return gks::openCharacterTerminal(std::move(sink),
-        std::make_unique<Protocol>(raster, format, hasPositioningDevice, charset), raster, mode);
+        std::make_unique<Protocol>(raster, format, hasPositioningDevice, charset, useAccessory),
+        raster, mode);
 }
 
 template<typename Protocol>
 static std::unique_ptr<gks::Workstation> openHp239xConnection(const Gconn *connection,
     gks::TerminalOpenMode mode)
 {
+    const bool useAccessory = connection && std::string_view(connection).substr(0, 4) == "hil:";
+    if (useAccessory)
+    {
+        connection += 4;
+    }
     const GraphicsCharset charset = gks::hp::parseGraphicsCharset(connection);
     const gks::hp2393a::StatusFormat format = gks::hp2393a::parseStatusFormat(connection);
-    return openHp239xWithMode<Protocol>(gks::openTerminalByteStream(connection), format, mode, charset);
+    return openHp239xWithMode<Protocol>(gks::openTerminalByteStream(connection), format, mode,
+        charset, useAccessory);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2393a(const Gconn *connection)
@@ -1746,9 +1762,10 @@ std::unique_ptr<gks::Workstation> gks::openHp2393aPreserving(const Gconn *connec
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2393aWithSink(
-    std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format)
+    std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format, bool useAccessory)
 {
-    return openHp239xWithMode<Hp239xProtocol>(std::move(sink), format, TerminalOpenMode::Standard);
+    return openHp239xWithMode<Hp239xProtocol>(std::move(sink), format,
+        TerminalOpenMode::Standard, GraphicsCharset::Ascii, useAccessory);
 }
 
 namespace
@@ -1869,7 +1886,8 @@ std::unique_ptr<gks::Workstation> gks::openHp2397aPreserving(const Gconn *connec
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2397aWithSink(
-    std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format)
+    std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format, bool useAccessory)
 {
-    return openHp239xWithMode<Hp2397aProtocol>(std::move(sink), format, TerminalOpenMode::Standard);
+    return openHp239xWithMode<Hp2397aProtocol>(std::move(sink), format,
+        TerminalOpenMode::Standard, GraphicsCharset::Ascii, useAccessory);
 }

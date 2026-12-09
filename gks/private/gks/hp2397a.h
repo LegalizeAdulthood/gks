@@ -31,5 +31,5 @@ Gcobundl realizeHp2397aColor(const Gcobundl &color);
 std::unique_ptr<Workstation> openHp2397a(const Gconn *connection);
 std::unique_ptr<Workstation> openHp2397aPreserving(const Gconn *connection);
 std::unique_ptr<Workstation> openHp2397aWithSink(std::unique_ptr<TerminalByteSink> sink,
-    hp2393a::StatusFormat format = {});
+    hp2393a::StatusFormat format = {}, bool useAccessory = false);
 }

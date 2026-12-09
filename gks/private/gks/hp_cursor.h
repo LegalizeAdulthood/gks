@@ -28,7 +28,7 @@ public:
         }
         else if (!keyDrivenCursor)
         {
-            requestCursor(4, output);
+            requestCursor(accessoryTrigger ? 33 : 4, output);
         }
     }
 
@@ -38,6 +38,7 @@ public:
         strokeInput = prompt.function == GFN_REQUEST_STROKE;
         samplingCursor = prompt.continuous && prompt.mode == GSAMPLE;
         cursorEcho = prompt.echo == GECHO;
+        accessoryTrigger = waitForAccessory(prompt);
         hostCursorEcho = tracksCursorWithoutTrigger(prompt);
         lastHostPosition.reset();
         keyDrivenCursor = !samplingCursor && (!cursorEcho || hostCursorEcho);
@@ -64,7 +65,7 @@ public:
         }
         else
         {
-            requestCursor(4, output);
+            requestCursor(accessoryTrigger ? 33 : 4, output);
         }
     }
 
@@ -113,13 +114,13 @@ public:
         const Gint key = keyDrivenCursor ? *std::exchange(keyForPosition, std::nullopt) : cursor->key;
         if (key == 128 && !supportsExtendedSelect())
         {
-            requestCursor(4, output);
+            requestCursor(accessoryTrigger ? 33 : 4, output);
             return gks::InputEvent{InputEventKind::Idle, {}};
         }
         queuedTrigger = !strokeInput || key == '.';
         if (!queuedTrigger && !keyDrivenCursor)
         {
-            requestCursor(4, output);
+            requestCursor(accessoryTrigger ? 33 : 4, output);
         }
         return gks::InputEvent{InputEventKind::Position, cursor->position};
     }
@@ -138,6 +139,10 @@ public:
 
 protected:
     virtual bool supportsExtendedSelect() const { return true; }
+    virtual bool waitForAccessory([[maybe_unused]] const InputPrompt &prompt) const
+    {
+        return false;
+    }
     virtual bool tracksCursorWithoutTrigger([[maybe_unused]] const InputPrompt &prompt) const
     {
         return false;
@@ -152,6 +157,7 @@ protected:
     const Gipoint dimensions;
 
 private:
+    bool accessoryTrigger = false;
     void requestCursor(int parameter, std::string &output)
     {
         gks::hp2393a::appendStatusRequest(parameter, statusFormat, output);

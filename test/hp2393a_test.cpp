@@ -1888,6 +1888,75 @@ TEST_F(TestHp2393aHil, receivesTheDocumentedPeripheralPick)
     EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
 }
 
+class TestHp239xAccessoryCursor : public testing::TestWithParam<Gwstype>
+{
+protected:
+    void open(bool attached)
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        stream->duplex = true;
+        stream->replies = {"+00000,+00000,+00511,+00389,00002.,00002.\r", attached ? "1\r" : "0\r"};
+        workstation = GetParam() == GWSTYPE_HP2393A
+            ? gks::openHp2393aWithSink(std::move(sink), {}, true)
+            : gks::openHp2397aWithSink(std::move(sink), {}, true);
+        ASSERT_TRUE(workstation);
+        input = workstation->requestInput();
+        ASSERT_NE(nullptr, input);
+        stream->output.clear();
+    }
+
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+    gks::RequestInput *input = nullptr;
+    const Glimit area{0, 511, 0, 389};
+};
+
+TEST_P(TestHp239xAccessoryCursor, waitsForThePositioningDevice)
+{
+    ASSERT_NO_FATAL_FAILURE(open(true));
+
+    ASSERT_TRUE(input->begin({GECHO, area}));
+
+    EXPECT_EQ("\x1b*s33^\x11", stream->output);
+}
+
+TEST_P(TestHp239xAccessoryCursor, deliversTheDocumentedPositionBeforeTheClick)
+{
+    ASSERT_NO_FATAL_FAILURE(open(true));
+    ASSERT_TRUE(input->begin({GECHO, area}));
+    stream->replies = {"+00105,", "+00040,128\r"};
+
+    const gks::InputEvent position = input->read();
+    const gks::InputEvent trigger = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_EQ(105, position.position.x);
+    EXPECT_EQ(40, position.position.y);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+}
+
+TEST_P(TestHp239xAccessoryCursor, usesKeyboardWaitWithoutTheDevice)
+{
+    ASSERT_NO_FATAL_FAILURE(open(false));
+
+    ASSERT_TRUE(input->begin({GECHO, area}));
+
+    EXPECT_EQ("\x1b*s4^\x11", stream->output);
+}
+
+TEST_P(TestHp239xAccessoryCursor, neverTurnsOnTheGraphicsCursorWithEchoOff)
+{
+    ASSERT_NO_FATAL_FAILURE(open(true));
+
+    ASSERT_TRUE(input->begin({GNOECHO, area}));
+
+    EXPECT_EQ("\x1b*dL", stream->output);
+}
+
+INSTANTIATE_TEST_SUITE_P(Hp239x, TestHp239xAccessoryCursor,
+    testing::Values(GWSTYPE_HP2393A, GWSTYPE_HP2397A));
+
 TEST(TestHp2393aHilProbe, selectsAsciiForAnAttachedPositioningDevice)
 {
     std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
