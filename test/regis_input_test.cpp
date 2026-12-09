@@ -97,5 +97,42 @@ TEST_P(TestVT330NativeRubberBand, restoresTheCrosshairWhenTheLineRequestIsCancel
     EXPECT_EQ(terminal->output.size(), offset + restore.size());
 }
 
+TEST_P(TestVT330NativeRubberBand, selectsTheNativeRectangleCursor)
+{
+    ASSERT_NO_FATAL_FAILURE(initializeLocator(5, {0, {0.25f, 0.5f}}, fullDisplay));
+    terminal->reads = {"a[72,455]\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, terminal->output.find("P[24,431]S(C(I4))R(I0)R(P(I))"));
+}
+
+TEST_P(TestVT330NativeRubberBand, restoresTheCrosshairAfterARectangleRequest)
+{
+    ASSERT_NO_FATAL_FAILURE(initializeLocator(5, {0, {0.25f, 0.5f}}, fullDisplay));
+    terminal->reads = {"a[72,455]\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, terminal->output.find("S(C(I4))"));
+    EXPECT_NE(std::string::npos, terminal->output.find("S(C(I0))P(E)"));
+}
+
+TEST_P(TestVT330NativeRubberBand, leavesTheBitmapAloneDuringANativeRectangle)
+{
+    ASSERT_NO_FATAL_FAILURE(initializeLocator(5, {0, {0.25f, 0.5f}}, fullDisplay));
+    terminal->reads = {"a[72,455]\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(std::string::npos, terminal->output.find("V(W(C"));
+}
+
 INSTANTIATE_TEST_SUITE_P(VT330, TestVT330NativeRubberBand, testing::Values(GWSTYPE_VT330));
 }

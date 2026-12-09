@@ -112,6 +112,7 @@ struct RegisProfile
     bool graphicsTextCells = false;
     Hardcopy hardcopy = Hardcopy::None;
     bool locatorRubberBandLine = false;
+    bool locatorRubberBandRectangle = false;
 };
 
 struct RegisTextCell
@@ -347,6 +348,7 @@ constexpr RegisProfile vt330 = [] {
     profile.intensity = vt330Intensity;
     profile.interactiveReport = InteractiveReport::SelectOneShot;
     profile.locatorRubberBandLine = true;
+    profile.locatorRubberBandRectangle = true;
     return profile;
 }();
 
@@ -356,6 +358,7 @@ constexpr RegisProfile vt340 = [] {
     profile.realizeColor = gks::realizeVT340Color;
     profile.mapSize = gks::vt340Colors.size();
     profile.locatorRubberBandLine = false;
+    profile.locatorRubberBandRectangle = false;
     profile.hardcopy = Hardcopy::Color;
     return profile;
 }();
@@ -481,7 +484,7 @@ public:
             cursor = {std::clamp(prompt.initialPosition->x, 0.0f, profile.width - 1.0f),
                 std::clamp(prompt.initialPosition->y, 0.0f, profile.height - 1.0f)};
         }
-        nativeRubberBand = rubberBand && canUseNativeRubberBand(prompt);
+        nativeRubberBand = rubberBand && canUseNativeRubberBand(prompt) ? prompt.promptEchoType : 0;
         nativeReport = graphics && echo && !prompt.continuous && (!rubberBand || nativeRubberBand)
             && profile.interactiveReport != InteractiveReport::None;
         if (nativeReport)
@@ -579,7 +582,7 @@ public:
         {
             output.append(leaveRegis);
         }
-        nativeRubberBand = false;
+        nativeRubberBand = 0;
         graphics = false;
         awaitingPosition = false;
         trigger = false;
@@ -1520,8 +1523,10 @@ private:
 
     bool canUseNativeRubberBand(const gks::InputPrompt &prompt) const
     {
-        if (!profile.locatorRubberBandLine || preserving || !echo || prompt.continuous
-            || prompt.promptEchoType != 4 || !prompt.initialPosition || !prompt.locatorEchoLine)
+        const bool supported = prompt.promptEchoType == 4 ? profile.locatorRubberBandLine
+            : profile.locatorRubberBandRectangle;
+        if (!supported || preserving || !echo || prompt.continuous
+            || !prompt.initialPosition || !prompt.locatorEchoLine)
         {
             return false;
         }
@@ -1547,7 +1552,7 @@ private:
         appendPosition(cursor, output);
         if (nativeRubberBand)
         {
-            output.append("S(C(I3))");
+            output.append(nativeRubberBand == 4 ? "S(C(I3))" : "S(C(I4))");
         }
         output.append(profile.interactiveReport == InteractiveReport::SelectOneShot
             ? "R(I0)R(P(I))" : "R(P(I))");
@@ -1816,7 +1821,7 @@ private:
     std::string locatorEcho;
     bool graphics = false;
     bool nativeReport = false;
-    bool nativeRubberBand = false;
+    Gint nativeRubberBand = 0;
     bool stroke = false;
     bool echo = false;
     bool awaitingPosition = false;
