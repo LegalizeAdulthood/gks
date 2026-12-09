@@ -4,6 +4,7 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 #include <hp_test_stream.h>
+#include <terminal_capture.h>
 
 #include <gtest/gtest.h>
 
@@ -380,6 +381,60 @@ TEST_P(TestHp262xHostEcho, collapsesAZeroWidthOutlineToOneLine)
     EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfb12,34 12,35Z"));
 }
 
+TEST_P(TestHp262xHostEcho, displaysInitialStringOnTheMessageLine)
+{
+    const gks::InputPrompt prompt{GECHO, {0, 100, 0, 100}, "initial", GFN_REQUEST_STRING};
+
+    ASSERT_TRUE(input->begin(prompt));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b&j15LString: initial"}), (terminal_test::TerminalBytes{stream->output}));
+}
+
+TEST_P(TestHp262xHostEcho, replacesTheEntireMessageWhenEditingText)
+{
+    const gks::InputPrompt prompt{GECHO, {0, 100, 0, 100}, "initial", GFN_REQUEST_STRING};
+    ASSERT_TRUE(input->begin(prompt));
+    stream->output.clear();
+
+    input->echoText("edit", 4);
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b&j12LString: edit"}), (terminal_test::TerminalBytes{stream->output}));
+}
+
+TEST_P(TestHp262xHostEcho, restoresTheFunctionKeyLabelsOnCancellation)
+{
+    const gks::InputPrompt prompt{GECHO, {0, 100, 0, 100}, {}, GFN_REQUEST_VALUATOR};
+    ASSERT_TRUE(input->begin(prompt));
+    stream->replies = {"\x03"};
+    ASSERT_EQ(gks::InputEventKind::Break, input->read().kind);
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b&jC"}), (terminal_test::TerminalBytes{stream->output}));
+}
+
+TEST_P(TestHp262xHostEcho, restoresTheMessageAfterTheInputEnds)
+{
+    ASSERT_TRUE(workstation->message("Drawing"));
+    const gks::InputPrompt prompt{GECHO, {0, 100, 0, 100}, {}, GFN_REQUEST_CHOICE};
+    ASSERT_TRUE(input->begin(prompt));
+    stream->output.clear();
+
+    input->end();
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b&j7LDrawing"}), (terminal_test::TerminalBytes{stream->output}));
+}
+
+TEST_P(TestHp262xHostEcho, suppressesThePromptWithEchoOff)
+{
+    const gks::InputPrompt prompt{GNOECHO, {0, 100, 0, 100}, "private", GFN_REQUEST_STRING};
+
+    ASSERT_TRUE(input->begin(prompt));
+
+    EXPECT_TRUE(stream->output.empty());
+}
+
 INSTANTIATE_TEST_SUITE_P(Hp262x, TestHp262xHostEcho,
     testing::Values(GWSTYPE_HP2623A, GWSTYPE_HP2627A));
 
@@ -713,6 +768,16 @@ TEST_P(TestHp262xGks, reportsTheFortyFiveDegreeSlantOverhang)
 
     EXPECT_FLOAT_EQ(0.64f, extent.concat.x);
     EXPECT_FLOAT_EQ(0.71f, extent.corner_3.x);
+}
+
+TEST_P(TestHp262xGks, sendsGksMessagesToTheDedicatedStatusLine)
+{
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gmessage(wsId, "Plot ready"));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1b&j10LPlot ready"}),
+        (terminal_test::TerminalBytes{stream->output}));
 }
 
 INSTANTIATE_TEST_SUITE_P(Hp262x, TestHp262xGks, testing::Values(GWSTYPE_HP2623A, GWSTYPE_HP2627A));

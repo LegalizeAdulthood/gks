@@ -719,6 +719,19 @@ public:
         return true;
     }
 
+    bool message(const Gchar *text) override
+    {
+        std::string bytes;
+        protocol->message(text, bytes);
+        if (bytes.empty())
+        {
+            return true;
+        }
+        prepareOutput();
+        pending.append(bytes);
+        return update();
+    }
+
     bool update() override
     {
         if (!protocol->canWrite())

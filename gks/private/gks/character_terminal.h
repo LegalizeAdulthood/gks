@@ -242,6 +242,8 @@ public:
     virtual void setViewport([[maybe_unused]] const Glimit &viewport) {}
     virtual bool canWrite() const { return true; }
     virtual bool canClear() const { return true; }
+    virtual void message([[maybe_unused]] std::string_view text,
+        [[maybe_unused]] std::string &output) {}
     virtual void clear(std::string &output) = 0;
     virtual void close(std::string &output) = 0;
 };

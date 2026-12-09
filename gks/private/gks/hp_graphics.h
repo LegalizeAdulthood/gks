@@ -14,6 +14,7 @@
 namespace gks
 {
 struct InputEcho;
+struct InputPrompt;
 }
 
 namespace gks::hp
@@ -102,6 +103,20 @@ struct NativeLabel
     std::optional<std::string> encoded;
 
     std::string_view bytes(std::string_view source) const { return encoded ? *encoded : source; }
+};
+
+class AlphaMessageLine
+{
+public:
+    void message(std::string_view text, std::string &output);
+    void begin(const InputPrompt &prompt, std::string &output);
+    void echo(std::string_view text, std::string &output) const;
+    void end(std::string &output);
+    void restore(std::string &output) const;
+
+private:
+    std::optional<std::string> messageText;
+    std::string_view inputLabel;
 };
 
 enum class LabelModel { Hp262x, Hp239x, Hp2648a };

@@ -338,6 +338,79 @@ std::vector<Gipoint> gks::hp::echoRectanglePixels(const gks::InputEcho &echo, co
     return result;
 }
 
+namespace
+{
+std::string alphaMessageText(std::string_view text)
+{
+    const std::string_view line = text.substr(0, 160);
+    std::string printable(line);
+    std::replace_if(printable.begin(), printable.end(), [](unsigned char character)
+        { return character < ' ' || character > '~'; }, ' ');
+    return printable;
+}
+
+void appendAlphaMessage(std::string_view text, std::string &output)
+{
+    output.append("\x1b&j").append(std::to_string(text.size())).push_back('L');
+    output.append(text);
+}
+}
+
+void gks::hp::AlphaMessageLine::message(std::string_view text, std::string &output)
+{
+    messageText = alphaMessageText(text);
+    if (inputLabel.empty())
+    {
+        restore(output);
+    }
+}
+
+void gks::hp::AlphaMessageLine::begin(const InputPrompt &prompt, std::string &output)
+{
+    if (prompt.echo != GECHO)
+    {
+        return;
+    }
+    switch (prompt.function)
+    {
+    case GFN_REQUEST_CHOICE: inputLabel = "Choice: "; break;
+    case GFN_REQUEST_STRING: inputLabel = "String: "; break;
+    case GFN_REQUEST_VALUATOR: inputLabel = "Value: "; break;
+    default: return;
+    }
+    echo(prompt.initialText, output);
+}
+
+void gks::hp::AlphaMessageLine::echo(std::string_view text, std::string &output) const
+{
+    if (!inputLabel.empty())
+    {
+        const std::string label = std::string(inputLabel) + alphaMessageText(text);
+        appendAlphaMessage(std::string_view(label).substr(0, 160), output);
+    }
+}
+
+void gks::hp::AlphaMessageLine::end(std::string &output)
+{
+    if (!inputLabel.empty())
+    {
+        inputLabel = {};
+        restore(output);
+    }
+}
+
+void gks::hp::AlphaMessageLine::restore(std::string &output) const
+{
+    if (messageText && !messageText->empty())
+    {
+        appendAlphaMessage(*messageText, output);
+    }
+    else
+    {
+        output.append("\x1b&jC");
+    }
+}
+
 void gks::hp::appendEchoRectangle(const InputEcho &echo, const Glimit &bounds, std::string &output)
 {
     const std::vector<Gipoint> pixels = echoRectanglePixels(echo, bounds);

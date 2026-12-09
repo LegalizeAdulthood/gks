@@ -157,6 +157,18 @@ public:
         hostLocatorEcho = tracksCursorWithoutTrigger(prompt);
         hostEchoType = prompt.promptEchoType;
         CursorProtocol::beginInput(prompt, output);
+        alphaMessage.begin(prompt, output);
+    }
+
+    void message(std::string_view text, std::string &output) override
+    {
+        alphaMessage.message(text, output);
+    }
+
+    void echoInput(std::string_view text, [[maybe_unused]] std::size_t cursor,
+        std::string &output) override
+    {
+        alphaMessage.echo(text, output);
     }
 
     void endInput(std::string &output) override
@@ -164,6 +176,7 @@ public:
         replaceLocatorEcho({}, output);
         hostLocatorEcho = false;
         CursorProtocol::endInput(output);
+        alphaMessage.end(output);
     }
 
     void pollInputOnTimeout(std::string &output) override
@@ -273,6 +286,8 @@ protected:
     Gint hostEchoType = 1;
 
 private:
+    gks::hp::AlphaMessageLine alphaMessage;
+
     void replaceLocatorEcho(std::string geometry, std::string &output) const
     {
         if (locatorEcho != geometry)
