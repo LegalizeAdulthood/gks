@@ -278,7 +278,7 @@ public:
     void appendVector(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output)
     {
-        selectVectorSettings(colorIndex, gks::hp::linePattern(lineType), output);
+        selectVectorSettings(colorIndex, gks::hp::nativeLinePattern(lineType), output);
 
         gks::hp::appendVector(devicePoints, output);
     }
@@ -376,7 +376,7 @@ public:
         stopRubberBand(output);
         cursorRequestPending = false;
         // The clear-graphics command erases only the visible region under zoom.
-        appendAreaFill({0, 0, gks::hp2648aWidth, gks::hp2648aHeight}, '1', '1', output);
+        appendAreaFill({0, 0, gks::hp2648aWidth, gks::hp2648aHeight}, '1', 1, output);
         raster.clear();
     }
 
@@ -473,19 +473,19 @@ private:
 
     void selectSolidAreaPattern(std::string &parameters) const
     {
-        selectPattern('1', parameters);
+        selectPattern(1, parameters);
     }
 
-    void selectPattern(char pattern, std::string &parameters) const
+    void selectPattern(Gint pattern, std::string &parameters) const
     {
         if (vectorPattern.select(pattern))
         {
-            parameters.push_back(pattern);
+            parameters.append(std::to_string(pattern));
             parameters.push_back('b');
         }
     }
 
-    void selectVectorSettings(Gint colorIndex, char pattern, std::string &output)
+    void selectVectorSettings(Gint colorIndex, Gint pattern, std::string &output)
     {
         std::string parameters;
         selectDrawingColor(colorIndex, parameters);
@@ -533,7 +533,7 @@ private:
                 {
                     gks::hp::appendAreaPattern(rows, output);
                 }
-                appendAreaFill(cell, '4', '3', output);
+                appendAreaFill(cell, '4', 3, output);
                 forEachPatternRun(cell, pixel, [&](const gks::CellPixelRect &run, Gint color)
                 {
                     raster.fill(run.left, bottomRow - run.top, run.right, bottomRow - run.top + 1, color);
@@ -571,7 +571,7 @@ private:
         }
     }
 
-    void appendAreaFill(const gks::CellPixelRect &cell, char mode, char pattern,
+    void appendAreaFill(const gks::CellPixelRect &cell, char mode, Gint pattern,
         std::string &output)
     {
         output.append("\x1b*m");
@@ -592,7 +592,7 @@ private:
         if (cell.width() > 1 && cell.height() > 1)
         {
             // Absolute area fill accepts inclusive lower-left and upper-right dots.
-            appendAreaFill(cell, color == 0 ? '1' : '2', '1', output);
+            appendAreaFill(cell, color == 0 ? '1' : '2', 1, output);
         }
         else if (cell.width() > 1 || cell.height() > 1)
         {
@@ -608,14 +608,14 @@ private:
 
     void appendDot(const Gpoint &point, Gint colorIndex, std::string &output)
     {
-        selectVectorSettings(colorIndex, '1', output);
+        selectVectorSettings(colorIndex, 1, output);
         output.append("\x1b*pfa");
         gks::hp::appendPosition(point, output);
         output.push_back('D');
     }
 
     mutable gks::TerminalAttribute<char> drawingColor;
-    mutable gks::TerminalAttribute<char> vectorPattern;
+    mutable gks::TerminalAttribute<Gint> vectorPattern;
     gks::TerminalAttribute<std::array<unsigned, 8>> areaPattern;
     mutable gks::TerminalAttribute<Gint> textSize;
     mutable gks::TerminalAttribute<Gint> textDirection;

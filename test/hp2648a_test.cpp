@@ -991,9 +991,30 @@ INSTANTIATE_TEST_SUITE_P(Standard, TestHp2648aPattern,
         HpLinePattern{"DashDot", GLN_DASHDOT, "\x1b*m2a8B"}),
     [](const testing::TestParamInfo<HpLinePattern> &info) { return info.param.name; });
 
-TEST_F(TestHp2648a, reportsFourStandardLineTypes)
+INSTANTIATE_TEST_SUITE_P(Additional, TestHp2648aPattern,
+    testing::Values(HpLinePattern{"Preset2", GLN_HP2648A_PRESET_2, "\x1b*m2a5B"},
+        HpLinePattern{"Preset3", GLN_HP2648A_PRESET_3, "\x1b*m2a6B"},
+        HpLinePattern{"Preset6", GLN_HP2648A_PRESET_6, "\x1b*m2a9B"},
+        HpLinePattern{"Preset7", GLN_HP2648A_PRESET_7, "\x1b*m2a10B"}),
+    [](const testing::TestParamInfo<HpLinePattern> &info) { return info.param.name; });
+
+TEST_F(TestHp2648a, reusesTheExpandedPatternAcrossClippedPaths)
 {
-    Gint types[4]{};
+    ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_HP2648A_PRESET_7));
+    Gpoint points[]{{-1, 0.5f}, {2, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string vector = "\x1b*pfa0,50 100,50Z";
+    EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*m2a10B" + vector + vector}), readOutput());
+}
+
+TEST_F(TestHp2648a, reportsAllNativeLineTypes)
+{
+    Gint types[8]{};
     Gint count = 0;
     Glnfac facilities{};
     facilities.types = {numOf(types), types};
@@ -1001,9 +1022,29 @@ TEST_F(TestHp2648a, reportsFourStandardLineTypes)
     const Gint status = ginqlinefacil(GWSTYPE_HP2648A, numOf(types), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(4, count);
-    EXPECT_EQ((std::vector<Gint>{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT}),
+    ASSERT_EQ(numOf(types), count);
+    EXPECT_EQ((std::vector<Gint>{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT,
+        GLN_HP2648A_PRESET_2, GLN_HP2648A_PRESET_3, GLN_HP2648A_PRESET_6, GLN_HP2648A_PRESET_7}),
         (std::vector<Gint>{std::begin(types), std::end(types)}));
+}
+
+TEST_F(TestHp2648a, replaysTheExpandedPatternAtTheNewViewport)
+{
+    ASSERT_NO_FATAL_FAILURE(activateWithViewport());
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_HP2648A_PRESET_7));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(24));
+    Gpoint points[]{{0.2f, 0.3f}, {0.6f, 0.7f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const std::size_t start = readOutput().bytes.size();
+    Glimit viewport{0, 50, 0, 50};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos,
+        readOutput().bytes.substr(start).find("\x1b*m2a10B\x1b*pfa10,15 30,35Z"));
 }
 
 TEST_F(TestHp2648a, replaysRetainedPatternAndDrawingMode)

@@ -1108,7 +1108,7 @@ WorkstationType hp2648aWorkstationType()
     static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN};
     type.predefinedPatterns = 1;
     type.predefinedPattern = gks::hp2393aPredefinedPattern;
-    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.lineFacilities.types = {numOf(g_hpLineTypes), g_hpLineTypes};
     type.description.textFacilities = hpTextFacilities<GTXF_HP262X_SLANTED>();
     describeFill(type, {numOf(interiors), interiors, {0, nullptr}, 1});
     return type;
