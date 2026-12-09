@@ -57,7 +57,7 @@ typedef struct Ghp135xpresentation
 typedef enum Ghardcopytarget
 {
     GHC_PRINTER = 1,
-    GHC_STORAGE_COPIER,
+    GHC_STORAGE_COPIER, // Use copier: for a 4010-1 or 4014-1 with a copier.
     GHC_VIDEO_COPIER,
     GHC_COLOR_COPIER,
     GHC_CARTRIDGE

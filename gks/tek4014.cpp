@@ -1,5 +1,6 @@
 #include <gks/character_terminal.h>
 #include <gks/gdp.h>
+#include <gks/hardcopy.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
 #include <gks/tek4014.h>
@@ -15,6 +16,8 @@
 #include <gks/tek_coordinates.h>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <utility>
 
@@ -106,12 +109,139 @@ char vectorStyle(Gint lineType)
     }
 }
 
-class TekStorageProtocol : public gks::TerminalProtocol, public gks::TerminalNativePolyline
+enum class StorageCopier { Absent, Submission, Completion };
+
+// The reply to ESC ENQ outside GIN contains status and four coordinate bytes.
+std::optional<unsigned char> readTekCopyStatus(gks::TerminalByteSink &sink,
+    gks::TekGinTerminator terminator, int timeoutMilliseconds, std::string &queuedInput)
+{
+    using Clock = std::chrono::steady_clock;
+    using Milliseconds = std::chrono::milliseconds;
+    const Clock::time_point deadline = Clock::now() + Milliseconds(timeoutMilliseconds);
+    const std::string_view suffix = terminator == gks::TekGinTerminator::Cr ? "\r"
+        : terminator == gks::TekGinTerminator::CrEot ? "\r\x04"
+        : terminator == gks::TekGinTerminator::EotCr ? "\x04\r" : "";
+    constexpr std::size_t payload = 5;
+    std::array<char, payload + 2> frame{};
+    const std::size_t expected = payload + suffix.size();
+    std::size_t read = 0;
+    while (read < expected)
+    {
+        const Milliseconds remaining = std::chrono::duration_cast<Milliseconds>(deadline - Clock::now());
+        if (remaining.count() <= 0)
+        {
+            break;
+        }
+        const gks::TerminalReadResult part =
+            sink.readSomeFor(frame.data() + read, expected - read, static_cast<int>(remaining.count()));
+        if (part.status != gks::TerminalReadStatus::Data || part.count == 0)
+        {
+            break;
+        }
+        read += part.count;
+        if (terminator == gks::TekGinTerminator::Optional)
+        {
+            // The previous optional report may have left control delimiters.
+            const std::size_t first = std::string_view(frame.data(), read).find_first_not_of("\r\x04");
+            if (first == std::string_view::npos)
+            {
+                read = 0;
+            }
+            else if (first != 0)
+            {
+                std::move(frame.begin() + first, frame.begin() + read, frame.begin());
+                read -= first;
+            }
+        }
+    }
+
+    const bool framed = read == expected
+        && std::equal(suffix.begin(), suffix.end(), frame.begin() + payload);
+    const auto field = [](unsigned char byte) { return (byte & 0x60) == 0x20; };
+    if (!framed || !std::all_of(frame.begin(), frame.begin() + payload, field))
+    {
+        queuedInput.append(frame.data(), read);
+        return std::nullopt;
+    }
+    if (terminator == gks::TekGinTerminator::Optional)
+    {
+        char separator = 0;
+        for (int index = 0; index < 2; ++index)
+        {
+            const gks::TerminalReadResult tail = sink.pollSome(&separator, 1);
+            if (tail.status != gks::TerminalReadStatus::Data || tail.count == 0)
+            {
+                break;
+            }
+            if (separator != '\r' && separator != '\x04')
+            {
+                queuedInput.push_back(separator);
+                break;
+            }
+        }
+    }
+    return static_cast<unsigned char>(frame.front());
+}
+
+class TekStorageProtocol : public gks::TerminalProtocol, public gks::TerminalNativePolyline,
+    public gks::TerminalHardcopy
 {
 public:
     TekStorageProtocol(gks::tek::Profile profile, gks::TekGinTerminator terminator,
-        std::optional<gks::Wy370Options> wyse = std::nullopt)
-        : gin(terminator, wyse.has_value()), profile(profile), wyse(wyse) {}
+        std::optional<gks::Wy370Options> wyse = std::nullopt, StorageCopier copier = StorageCopier::Absent)
+        : gin(terminator, wyse.has_value()), profile(profile), wyse(wyse),
+          statusTerminator(terminator), copier(copier) {}
+
+    GError validateCopy(const gks::TerminalByteSink &sink, const Ghardcopy &request) const override
+    {
+        if (copier == StorageCopier::Absent || !sink.supportsRead() || request.destination != GHC_STORAGE_COPIER)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        return request.dimensions.x == 0 && request.copies == 1 && request.options == 0
+            && request.paperOffset.x == 0 && request.paperOffset.y == 0 && request.unit == 0
+            ? GERROR_NONE : GERROR_INVALID_ESCAPE_DATA;
+    }
+
+    GError copyPicture(gks::TerminalByteSink &sink, [[maybe_unused]] const Ghardcopy &request,
+        Ghardcopyresult &result, std::string &queuedInput) override
+    {
+        if (!gks::writeTerminalBytes(sink, "\x1f\x1b\x05"))
+        {
+            return GERROR_IO_ERROR_WHILE_WRITING_WS;
+        }
+        const std::optional<unsigned char> ready = readTekCopyStatus(sink, statusTerminator,
+            1000, queuedInput);
+        constexpr unsigned char copierNotReady = 0x10;
+        if (!ready || (*ready & copierNotReady))
+        {
+            return gks::writeTerminalBytes(sink, "\x1f")
+                ? GERROR_IO_ERROR_WHILE_READING_WS : GERROR_IO_ERROR_WHILE_WRITING_WS;
+        }
+        const bool waitForCopy = copier == StorageCopier::Completion;
+        if (!gks::writeTerminalBytes(sink, waitForCopy ? "\x1b\x17\x1b\x05" : "\x1b\x17"))
+        {
+            return GERROR_IO_ERROR_WHILE_WRITING_WS;
+        }
+        if (!waitForCopy)
+        {
+            result.completion = GHC_SUBMITTED;
+            return GERROR_NONE;
+        }
+        // The 4014 reports the immediate enquiry after the copy finishes.
+        const std::optional<unsigned char> finished = readTekCopyStatus(sink, statusTerminator,
+            45000, queuedInput);
+        if (!gks::writeTerminalBytes(sink, "\x1f"))
+        {
+            return GERROR_IO_ERROR_WHILE_WRITING_WS;
+        }
+        if (!finished || (*finished & copierNotReady))
+        {
+            return GERROR_IO_ERROR_WHILE_READING_WS;
+        }
+        result.completion = GHC_COMPLETED;
+        return GERROR_NONE;
+    }
 
     void open(std::string &output) override
     {
@@ -904,6 +1034,8 @@ private:
     std::size_t echoBufferedSize = 0;
     bool echoReportGap = false;
     bool optionalEot = false;
+    gks::TekGinTerminator statusTerminator;
+    StorageCopier copier;
     std::string previousEcho;
     std::size_t previousCursor = 0;
     bool usedWriteThrough = false;
@@ -917,19 +1049,19 @@ gks::FillFacilities gks::tek4014FillFacilities()
     return {3, interiors, {12, hatches}, 5};
 }
 
-std::unique_ptr<gks::Workstation> gks::openTek4010(const Gconn *connection)
-{
-    return openTek4014WithSink(openTerminalByteStream(connection), GWSTYPE_TEK4010);
-}
-
 static std::unique_ptr<gks::Workstation> openTekStorageWithMode(
     std::unique_ptr<gks::TerminalByteSink> sink, Gwstype type, gks::TekGinTerminator terminator,
-    gks::TerminalOpenMode mode);
+    gks::TerminalOpenMode mode, bool copier = false);
 
 static std::unique_ptr<gks::Workstation> openTek4014WithMode(
     const Gconn *connection, Gwstype type, gks::TerminalOpenMode mode)
 {
     gks::TekGinTerminator terminator = gks::TekGinTerminator::Optional;
+    const bool copier = connection && std::string_view(connection).substr(0, 7) == "copier:";
+    if (copier)
+    {
+        connection += 7;
+    }
     const std::string_view address = connection ? connection : "";
     if (address.substr(0, 3) == "cr:")
     {
@@ -946,7 +1078,12 @@ static std::unique_ptr<gks::Workstation> openTek4014WithMode(
         connection += 14;
         terminator = gks::TekGinTerminator::None;
     }
-    return openTekStorageWithMode(gks::openTerminalByteStream(connection), type, terminator, mode);
+    return openTekStorageWithMode(gks::openTerminalByteStream(connection), type, terminator, mode, copier);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4010(const Gconn *connection)
+{
+    return openTek4014WithMode(connection, GWSTYPE_TEK4010, TerminalOpenMode::Standard);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4014(const Gconn *connection)
@@ -988,10 +1125,12 @@ std::unique_ptr<gks::Workstation> gks::openWhizzardTek4014Enhanced(const Gconn *
 
 static std::unique_ptr<gks::Workstation> openTekStorageWithMode(
     std::unique_ptr<gks::TerminalByteSink> sink, Gwstype type, gks::TekGinTerminator terminator,
-    gks::TerminalOpenMode mode)
+    gks::TerminalOpenMode mode, bool copier)
 {
+    const StorageCopier route = !copier ? StorageCopier::Absent
+        : type == GWSTYPE_TEK4010 ? StorageCopier::Submission : StorageCopier::Completion;
     return gks::openCharacterTerminal(std::move(sink),
-        std::make_unique<TekStorageProtocol>(gks::tek::storageProfile(type), terminator),
+        std::make_unique<TekStorageProtocol>(gks::tek::storageProfile(type), terminator, std::nullopt, route),
         std::nullopt, mode);
 }
 
@@ -1002,18 +1141,13 @@ std::unique_ptr<gks::Workstation> gks::openWhizzardTekPreserving(const Gconn *co
 
 std::unique_ptr<gks::Workstation> gks::openTekStoragePreserving(const Gconn *connection, Gwstype type)
 {
-    if (type == GWSTYPE_TEK4010)
-    {
-        return openTekStorageWithMode(openTerminalByteStream(connection), type,
-            TekGinTerminator::Optional, TerminalOpenMode::PreservePicture);
-    }
     return openTek4014WithMode(connection, type, TerminalOpenMode::PreservePicture);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(
-    std::unique_ptr<gks::TerminalByteSink> sink, Gwstype type, TekGinTerminator terminator)
+    std::unique_ptr<gks::TerminalByteSink> sink, Gwstype type, TekGinTerminator terminator, bool copier)
 {
-    return openTekStorageWithMode(std::move(sink), type, terminator, TerminalOpenMode::Standard);
+    return openTekStorageWithMode(std::move(sink), type, terminator, TerminalOpenMode::Standard, copier);
 }
 
 namespace gks

@@ -3,6 +3,9 @@
 
 #include <gks/hardcopy.h>
 #include <gks/workstation.h>
+#include <gks/tek4014.h>
+#include <request_byte_stream.h>
+#include <terminal_capture.h>
 
 #include <algorithm>
 #include <string>
@@ -149,4 +152,109 @@ TEST_F(TestPhysicalHardcopy, doesNotRepeatTheCopyOnSegmentRedraw)
 
     EXPECT_EQ(0, std::count(backend->events.begin(), backend->events.end(), "copy"));
 }
+
+class TestTekStorageHardcopy : public TestGKSOpen, public testing::WithParamInterface<Gwstype>
+{
+protected:
+    void open(bool copier = true)
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+            terminal = sink.get();
+            return gks::openTek4014WithSink(std::move(sink), GetParam(),
+                gks::TekGinTerminator::Cr, copier);
+        });
+        const Gint status = gopenws(wsId, nullptr, GetParam());
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        terminal->output.clear();
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (terminal)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    Gint copy(Ghardcopyresult &result)
+    {
+        const Ghardcopy request{{}, {}, GHC_STORAGE_COPIER, 1};
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        Gescout output{};
+        output.extension = &result;
+        return gescape(GESC_DISPLAY_HARDCOPY, &input, sizeof(result), &output, nullptr);
+    }
+
+    static constexpr Gint wsId = 17;
+    RequestByteStream *terminal = nullptr;
+};
+
+TEST_P(TestTekStorageHardcopy, reportsTheCompletionAvailableOnTheCopierRoute)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    terminal->reads = {"$  ", "  \r", "$    \r"};
+    const bool confirmed = GetParam() != GWSTYPE_TEK4010;
+    Ghardcopyresult result{};
+
+    ASSERT_EQ(GERROR_NONE, copy(result));
+
+    const terminal_test::TerminalBytes expected{confirmed
+        ? "\x1f\x1b\x05\x1b\x17\x1b\x05\x1f" : "\x1f\x1b\x05\x1b\x17"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{terminal->output}));
+    EXPECT_EQ(confirmed ? GHC_COMPLETED : GHC_SUBMITTED, result.completion);
+}
+
+TEST_P(TestTekStorageHardcopy, leavesTheCopierIdleWhenItReportsNotReady)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    terminal->reads = {"4    \r"};
+    Ghardcopyresult result{};
+
+    const Gint status = copy(result);
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
+    EXPECT_EQ(std::string::npos, terminal->output.find("\x1b\x17"));
+}
+
+TEST_P(TestTekStorageHardcopy, requiresAnInstalledCopier)
+{
+    ASSERT_NO_FATAL_FAILURE(open(false));
+    Ghardcopyresult result{};
+
+    const Gint status = copy(result);
+
+    EXPECT_EQ(GERROR_ESCAPE_NOT_SUPPORTED, status);
+    EXPECT_TRUE(terminal->output.empty());
+}
+
+TEST_P(TestTekStorageHardcopy, locatesAfterHardcopy)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    terminal->reads = {"$    \r"};
+    if (GetParam() != GWSTYPE_TEK4010)
+    {
+        terminal->reads.push_back("$    \r");
+    }
+    Ghardcopyresult result{};
+    ASSERT_EQ(GERROR_NONE, copy(result));
+    terminal->reads.push_back("a((((\r");
+    Gqloc locator{};
+
+    const Gint status = greqloc(wsId, 1, &locator);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GOK, locator.status);
+}
+
+INSTANTIATE_TEST_SUITE_P(StorageModels, TestTekStorageHardcopy,
+    testing::Values(GWSTYPE_TEK4010, GWSTYPE_TEK4014, GWSTYPE_TEK4014_ENHANCED));
 }

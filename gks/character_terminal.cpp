@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/hardcopy.h>
 #include <gks/terminal_control.h>
 #include <gks/polyline.h>
 #include <gks/raster_pattern.h>
@@ -310,7 +311,8 @@ void drawClippedVectors(const std::vector<Gpoint> &points, const Glimit *clip,
     }
 }
 
-class CharacterTerminal : public gks::Workstation, public gks::RequestInput
+class CharacterTerminal : public gks::Workstation, public gks::RequestInput,
+    public gks::PhysicalHardcopy
 {
 public:
     CharacterTerminal(std::unique_ptr<gks::TerminalByteSink> sink,
@@ -752,6 +754,23 @@ public:
             hasDrawing = true;
         }
         return written;
+    }
+
+    GError validateHardcopy(const Ghardcopy &request) const override
+    {
+        const gks::TerminalHardcopy *copier = dynamic_cast<const gks::TerminalHardcopy *>(protocol.get());
+        return copier && !inputActive ? copier->validateCopy(*sink, request) : GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+
+    GError hardcopy(const Ghardcopy &request, Ghardcopyresult &result) override
+    {
+        gks::TerminalHardcopy *copier = dynamic_cast<gks::TerminalHardcopy *>(protocol.get());
+        const GError status = copier->copyPicture(*sink, request, result, deferredInput);
+        if (status == GERROR_IO_ERROR_WHILE_WRITING_WS)
+        {
+            needsRecovery = true;
+        }
+        return status;
     }
 
     GError exchangePlotterPen(const Gcobundl &ink,
