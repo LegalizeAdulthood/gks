@@ -40,6 +40,11 @@ public:
     {
         return {TerminalReadStatus::Failed, 0};
     }
+    virtual TerminalReadResult readSomeFor(char *bytes, std::size_t capacity,
+        [[maybe_unused]] int timeoutMilliseconds)
+    {
+        return readSome(bytes, capacity);
+    }
 };
 
 std::optional<InputEvent> decodeTerminalKey(std::string &bytes);
@@ -169,6 +174,7 @@ public:
     virtual bool supportsEventInput() const { return supportsContinuousInput(); }
     virtual void pollInput([[maybe_unused]] std::string &output) {}
     virtual void pollInputOnTimeout([[maybe_unused]] std::string &output) {}
+    virtual std::optional<int> inputReadTimeoutMilliseconds() const { return std::nullopt; }
     virtual bool pollsNativeEvents() const { return false; }
     virtual bool staysArmedAfterTrigger() const { return false; }
     virtual void changeContinuousInput([[maybe_unused]] GFunction function,

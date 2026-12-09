@@ -53,6 +53,21 @@ Update leaves the current picture pending.
 
 [Epson MX-80 Type II operation manual](https://files.support.epson.com/pdf/mx802_/mx802_u1.pdf)
 
+## Tektronix 4014 locator echo
+
+Use a `duplex:<device>` connection for locator input. Configure the
+link to pass bytes unchanged and disable host echo. Prefix the
+connection with `cr:`, `creot:`, or `no-terminator:` to match the
+terminal's GIN strap.
+Without a prefix, the driver accepts bare reports, CR, or CR followed
+by EOT. For example, `creot:duplex:COM3` expects CR and EOT.
+
+The 4014 uses the write-through beam for PET 4 locator lines. The
+serial link and the terminal's Write-Thru Intensity control affect
+preview visibility.
+
+[Tektronix 4014 user's manual](https://bitsavers.org/pdf/tektronix/401x/070-1647-00_4014_UsersMan_Nov79.pdf)
+
 ## Tektronix 4110 command family
 
 The original 4112, 4113 and 4114 accept full five-byte 12-bit XY operands.

@@ -8,7 +8,7 @@
 
 namespace gks
 {
-enum class TekGinTerminator { Optional, None, Cr, EotCr };
+enum class TekGinTerminator { Optional, None, Cr, EotCr, CrEot };
 enum class TekGinReport { Legacy, Extended, NativeLocator, NativeStroke, NativePick };
 
 class TekGin
@@ -311,12 +311,16 @@ private:
             static_cast<Gfloat>(*y) * coordinateScale.y};
     }
 
+public:
+    bool hasOptionalTerminator() const { return terminator == TekGinTerminator::Optional; }
+
     std::string_view suffix() const
     {
         switch (terminator)
         {
         case TekGinTerminator::Cr: return "\r";
         case TekGinTerminator::EotCr: return "\x04\r";
+        case TekGinTerminator::CrEot: return "\r\x04";
         default: return {};
         }
     }
@@ -326,6 +330,7 @@ private:
         return value >= 0x20 && value <= 0x3f;
     }
 
+private:
     static int address(char high, char low)
     {
         return (high - 0x20) * 32 + low - 0x20;

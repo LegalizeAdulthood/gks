@@ -583,6 +583,10 @@ WorkstationType tekStorageWorkstationType(Gwstype id, Gint width, Gint height,
         : numOf(lineTypes) - 1;
     type.description.lineFacilities.types = {lineTypeCount, lineTypes};
     type.description.textFacilities = gks::terminalTextFacilities();
+    if (id == GWSTYPE_TEK4014)
+    {
+        type.promptEchoTypes[0] |= 1u << 3;
+    }
     if (id != GWSTYPE_WHIZZARD1645_TEK4014 && id != GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED)
     {
         type.classification = GVECTOR;

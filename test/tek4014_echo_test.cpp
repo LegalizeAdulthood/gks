@@ -1,0 +1,191 @@
+#include <TestGKSOpen.h>
+#include <error.h>
+#include <request_byte_stream.h>
+
+#include <gks/tek4014.h>
+
+namespace
+{
+constexpr std::string_view arm = "\x1b\x1a";
+constexpr std::string_view enquiry = "\x1b\x05";
+constexpr std::string_view writeThrough = "\x1b" "p";
+constexpr std::string_view stored = "\x1b" "\x60";
+
+class EchoByteStream : public RequestByteStream
+{
+public:
+    bool failPreview = false;
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        const std::size_t preview = bytes.find(writeThrough);
+        if (preview != std::string_view::npos && std::exchange(failPreview, false))
+        {
+            const std::size_t prefix = preview + 1;
+            output.append(bytes.substr(0, prefix));
+            return {prefix, true};
+        }
+        return RequestByteStream::writeSome(bytes);
+    }
+};
+
+class TestTek4014Echo : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 17;
+    EchoByteStream *terminal = nullptr;
+
+    void open(Gwstype type = GWSTYPE_TEK4014,
+        gks::TekGinTerminator terminator = gks::TekGinTerminator::Optional)
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<EchoByteStream> sink = std::make_unique<EchoByteStream>();
+            terminal = sink.get();
+            return gks::openTek4014WithSink(std::move(sink), type, terminator);
+        });
+        const Gint status = gopenws(wsId, nullptr, type);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+    }
+
+    void initialize(Gint pet, const Gpoint &anchor, const Glimit &area,
+        Gint lineType = GLN_SOLID, Gfloat extent = 96)
+    {
+        Glimit viewport{0, extent, 0, extent};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        const Gloc locator{0, anchor};
+        Gdefloc setup{};
+        ASSERT_EQ(GERROR_NONE, ginqdefloc(GWSTYPE_TEK4014, 1, &setup));
+        setup.promptEchoType = pet;
+        setup.echoArea = area;
+        setup.lineEcho.line.type = lineType;
+        ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &locator, &setup));
+        terminal->output.clear();
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (terminal)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+};
+
+TEST_F(TestTek4014Echo, refreshesTheSameClippedLineWhileTheCursorIsStationary)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(initialize(4, {0.25f, 0.25f}, {32, 95, 0, 95}));
+    terminal->reads = {"", "\"(", "\"(\r", "\x04", "", "\"(\"(\r\x04", "\x03"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    constexpr std::string_view line = "\x1d!\x60!@\"h\"H";
+    const std::size_t first = terminal->output.find(line);
+    ASSERT_NE(std::string::npos, first);
+    EXPECT_NE(std::string::npos, terminal->output.find(line, first + line.size()));
+    EXPECT_EQ(0u, terminal->output.find(arm));
+    EXPECT_LT(terminal->output.find(enquiry), terminal->output.find(writeThrough));
+}
+
+TEST_F(TestTek4014Echo, completesOnTheOperatorReportAfterAnInquiry)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(initialize(4, {0.25f, 0.25f}, {0, 95, 0, 95}));
+    terminal->reads = {"", "\"(\"(\r", "", ".!0!", "0\r"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.y);
+}
+
+TEST_F(TestTek4014Echo, restoresStoredWritingAfterCancellation)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(initialize(4, {0.25f, 0.25f}, {0, 95, 0, 95}));
+    terminal->reads = {"", "\"(\"(\r", "\x03"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GNONE, result.status);
+    ASSERT_NE(std::string::npos, terminal->output.find(writeThrough));
+    EXPECT_NE(std::string::npos, terminal->output.find(stored));
+}
+
+TEST_F(TestTek4014Echo, restoresStoredWritingWhenTheInputCloses)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(initialize(4, {0.25f, 0.25f}, {0, 95, 0, 95}));
+    terminal->reads = {"", "\"(\"(\r"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GNONE, result.status);
+    ASSERT_NE(std::string::npos, terminal->output.find(writeThrough));
+    EXPECT_NE(std::string::npos, terminal->output.find(stored));
+}
+
+TEST_F(TestTek4014Echo, waitsForTheConfiguredTwoByteTerminator)
+{
+    ASSERT_NO_FATAL_FAILURE(open(GWSTYPE_TEK4014, gks::TekGinTerminator::CrEot));
+    ASSERT_NO_FATAL_FAILURE(initialize(4, {0.25f, 0.25f}, {0, 95, 0, 95}));
+    terminal->reads = {"", "\"(\"(\r", "\x04", ".!0!0\r", "\x04"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_TRUE(terminal->reads.empty());
+}
+
+TEST_F(TestTek4014Echo, distinguishesAnUnterminatedSampleFromAFragmentedPrintableKey)
+{
+    ASSERT_NO_FATAL_FAILURE(open(GWSTYPE_TEK4014, gks::TekGinTerminator::None));
+    ASSERT_NO_FATAL_FAILURE(initialize(4, {0.25f, 0.25f}, {0, 95, 0, 95}));
+    terminal->reads = {"", "\"(\"(", "", "", "", " !0!", "0"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.y);
+}
+
+TEST_F(TestTek4014Echo, restoresStoredWritingAfterAPartialPreviewWrite)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(initialize(4, {0.25f, 0.25f}, {0, 95, 0, 95}));
+    terminal->failPreview = true;
+    terminal->reads = {"", "\"(\"(\r"};
+    Gqloc result{};
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, greqloc(wsId, 1, &result));
+
+    EXPECT_NE(std::string::npos, terminal->output.find(stored));
+}
+
+TEST_F(TestTek4014Echo, usesTheExistingGinPathWhenEchoIsDisabled)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(initialize(4, {0.25f, 0.25f}, {0, 95, 0, 95}));
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GREQUEST, GNOECHO));
+    terminal->reads = {"", ".!0!0"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_EQ(std::string(arm) + '\x1f', terminal->output);
+}
+}

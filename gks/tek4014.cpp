@@ -23,6 +23,13 @@ constexpr char pointPlotMode = '\x1c';
 constexpr char alphaMode = '\x1f';
 constexpr char solidVectors = '`';
 constexpr char transientSolidVectors = 'p';
+constexpr std::string_view ginArm = "\x1b\x1a";
+constexpr std::string_view ginEnquiry = "\x1b\x05";
+// The terminal requires at least 15 ms between arming and enquiring.
+constexpr int echoReadMilliseconds = 30;
+constexpr std::size_t ginCoordinateBytes = 4;
+
+enum class EchoGin { Inactive, Armed, Enquired, Sampled, TriggerReady, Finished };
 
 struct Wy370Label
 {
@@ -174,6 +181,37 @@ public:
         sampleGin = continuousGin && prompt.mode == GSAMPLE;
         needsGin = false;
         inquiriesOutstanding = false;
+        echoGin = hasWriteThrough() && !isEnhanced() && !prompt.continuous
+                && prompt.function == GFN_REQUEST_LOCATOR && prompt.echo == GECHO
+                && prompt.promptEchoType == 4 && prompt.initialPosition && prompt.locatorEchoLine
+            ? EchoGin::Armed : EchoGin::Inactive;
+        echoBufferedSize = 0;
+        echoReportGap = false;
+        optionalEot = false;
+    }
+
+    std::optional<int> inputReadTimeoutMilliseconds() const override
+    {
+        return echoGin == EchoGin::Inactive ? std::nullopt
+            : std::optional<int>{echoReadMilliseconds};
+    }
+
+    void pollInputOnTimeout(std::string &output) override
+    {
+        if (echoGin == EchoGin::Armed && echoBufferedSize == 0)
+        {
+            output.append(ginEnquiry);
+            echoGin = EchoGin::Enquired;
+        }
+        else if (echoGin == EchoGin::Enquired)
+        {
+            echoReportGap = echoBufferedSize == ginCoordinateBytes;
+        }
+        else if (echoGin == EchoGin::Sampled)
+        {
+            output.push_back(alphaMode);
+            rearmEcho(output);
+        }
     }
 
     bool pollsNativeEvents() const override { return continuousGin; }
@@ -197,6 +235,10 @@ public:
 
     std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
     {
+        if (echoGin != EchoGin::Inactive)
+        {
+            return decodeEchoInput(bytes);
+        }
         if (inquiriesOutstanding && bytes.size() >= 4)
         {
             const std::optional<Gpoint> position =
@@ -230,9 +272,42 @@ public:
         previousCursor = cursor;
     }
 
+    void setInputEcho(GFunction request, const std::optional<gks::InputEcho> &frame,
+        std::string &output) override
+    {
+        if (request != GFN_REQUEST_LOCATOR || echoGin != EchoGin::Sampled || !frame)
+        {
+            return;
+        }
+
+        // GIN ends on transmission. US clears the remaining bypass condition.
+        output.push_back(alphaMode);
+        for (const gks::EchoPath &path : frame->paths)
+        {
+            gks::forEachClippedPolyline(path.points, frame->area,
+                [&](const std::vector<Gpoint> &run) {
+                    gks::forEachDashedPolyline(run, path.line.type,
+                        [&](const std::vector<Gpoint> &dash) {
+                            beginVectors(0, output);
+                            appendGraph(dash, output);
+                        });
+                });
+        }
+        rearmEcho(output);
+    }
+
     void endInput(std::string &output) override
     {
+        if (echoGin == EchoGin::Armed || echoGin == EchoGin::Enquired)
+        {
+            // Unlike US, CR also cancels GIN while the crosshair is displayed.
+            output.push_back('\r');
+        }
         output.push_back(alphaMode);
+        if (std::exchange(echoGin, EchoGin::Inactive) != EchoGin::Inactive && usedWriteThrough)
+        {
+            selectVectorMode(solidVectors, output);
+        }
         if (!wyse)
         {
             vectorMode = {};
@@ -247,6 +322,10 @@ public:
     {
         // Allow for an interrupted escape sequence before selecting alpha mode.
         output.append(2, alphaMode);
+        if (echoGin == EchoGin::Armed || echoGin == EchoGin::Enquired)
+        {
+            output.push_back('\r');
+        }
         if (hasNativeLineStyles() || usedWriteThrough)
         {
             appendVectorMode(solidVectors, output);
@@ -442,6 +521,78 @@ public:
     }
 
 private:
+    void rearmEcho(std::string &output)
+    {
+        output.append(ginArm);
+        echoGin = EchoGin::Armed;
+        echoBufferedSize = 0;
+        echoReportGap = false;
+    }
+
+    std::optional<gks::InputEvent> decodeEchoInput(std::string &bytes)
+    {
+        using gks::InputEvent;
+        using gks::InputEventKind;
+        if (echoGin == EchoGin::TriggerReady)
+        {
+            echoGin = EchoGin::Finished;
+            return InputEvent{InputEventKind::Trigger, {}};
+        }
+        if (!bytes.empty() && std::exchange(optionalEot, false) && bytes.front() == '\x04')
+        {
+            bytes.erase(0, 1);
+        }
+        echoBufferedSize = bytes.size();
+        if (bytes.empty())
+        {
+            return std::nullopt;
+        }
+        if (bytes.front() == '\x03' || bytes.front() == '\x1b')
+        {
+            return gks::decodeTerminalKey(bytes);
+        }
+
+        const std::string_view report{bytes};
+        const bool canBeSample = echoGin == EchoGin::Enquired
+            && report.size() >= ginCoordinateBytes
+            && gin.decodePosition(report.substr(0, ginCoordinateBytes)).has_value();
+        if (canBeSample && report.size() == ginCoordinateBytes && !echoReportGap)
+        {
+            // A four-byte fragment can also be a printable key and three address bytes.
+            return std::nullopt;
+        }
+        const bool sample = canBeSample && (report.size() == ginCoordinateBytes
+            || !gks::TekGin::isCoordinateGroup(report[ginCoordinateBytes]));
+        const std::size_t keyBytes = sample ? 0 : 1;
+        const std::size_t payload = keyBytes + ginCoordinateBytes;
+        const std::string_view suffix = gin.suffix();
+        if (report.size() < payload + suffix.size())
+        {
+            return std::nullopt;
+        }
+        const std::optional<Gpoint> point = gin.decodePosition(
+            report.substr(keyBytes, ginCoordinateBytes));
+        if (!point || report.substr(payload, suffix.size()) != suffix)
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+
+        bytes.erase(0, echoReportSize(report, payload + suffix.size()));
+        echoGin = sample ? EchoGin::Sampled : EchoGin::TriggerReady;
+        return InputEvent{InputEventKind::Position, *point};
+    }
+
+    std::size_t echoReportSize(std::string_view report, std::size_t size)
+    {
+        if (!gin.hasOptionalTerminator() || size == report.size() || report[size] != '\r')
+        {
+            return size;
+        }
+        ++size;
+        optionalEot = size == report.size();
+        return !optionalEot && report[size] == '\x04' ? size + 1 : size;
+    }
+
     Gint selector(Gint index) const
     {
         const auto selected = colorSelectors.find(index);
@@ -570,6 +721,10 @@ private:
     bool sampleGin = false;
     bool continuousGin = false;
     bool inquiriesOutstanding = false;
+    EchoGin echoGin = EchoGin::Inactive;
+    std::size_t echoBufferedSize = 0;
+    bool echoReportGap = false;
+    bool optionalEot = false;
     std::string previousEcho;
     std::size_t previousCursor = 0;
     bool usedWriteThrough = false;
@@ -588,19 +743,42 @@ std::unique_ptr<gks::Workstation> gks::openTek4010(const Gconn *connection)
     return openTek4014WithSink(openTerminalByteStream(connection), GWSTYPE_TEK4010);
 }
 
+static std::unique_ptr<gks::Workstation> openTekStorageWithMode(
+    std::unique_ptr<gks::TerminalByteSink> sink, Gwstype type, gks::TekGinTerminator terminator,
+    gks::TerminalOpenMode mode);
+
+static std::unique_ptr<gks::Workstation> openTek4014WithMode(
+    const Gconn *connection, Gwstype type, gks::TerminalOpenMode mode)
+{
+    gks::TekGinTerminator terminator = gks::TekGinTerminator::Optional;
+    const std::string_view address = connection ? connection : "";
+    if (address.substr(0, 3) == "cr:")
+    {
+        connection += 3;
+        terminator = gks::TekGinTerminator::Cr;
+    }
+    else if (address.substr(0, 6) == "creot:")
+    {
+        connection += 6;
+        terminator = gks::TekGinTerminator::CrEot;
+    }
+    else if (address.substr(0, 14) == "no-terminator:")
+    {
+        connection += 14;
+        terminator = gks::TekGinTerminator::None;
+    }
+    return openTekStorageWithMode(gks::openTerminalByteStream(connection), type, terminator, mode);
+}
+
 std::unique_ptr<gks::Workstation> gks::openTek4014(const Gconn *connection)
 {
-    return openTek4014WithSink(openTerminalByteStream(connection));
+    return openTek4014WithMode(connection, GWSTYPE_TEK4014, TerminalOpenMode::Standard);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4014Enhanced(const Gconn *connection)
 {
-    return openTek4014WithSink(openTerminalByteStream(connection), GWSTYPE_TEK4014_ENHANCED);
+    return openTek4014WithMode(connection, GWSTYPE_TEK4014_ENHANCED, TerminalOpenMode::Standard);
 }
-
-static std::unique_ptr<gks::Workstation> openTekStorageWithMode(
-    std::unique_ptr<gks::TerminalByteSink> sink, Gwstype type, gks::TekGinTerminator terminator,
-    gks::TerminalOpenMode mode);
 
 static std::unique_ptr<gks::Workstation> openWhizzardEmulation(const Gconn *connection, Gwstype type,
     gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard)
@@ -645,8 +823,12 @@ std::unique_ptr<gks::Workstation> gks::openWhizzardTekPreserving(const Gconn *co
 
 std::unique_ptr<gks::Workstation> gks::openTekStoragePreserving(const Gconn *connection, Gwstype type)
 {
-    return openTekStorageWithMode(openTerminalByteStream(connection), type,
-        TekGinTerminator::Optional, TerminalOpenMode::PreservePicture);
+    if (type == GWSTYPE_TEK4010)
+    {
+        return openTekStorageWithMode(openTerminalByteStream(connection), type,
+            TekGinTerminator::Optional, TerminalOpenMode::PreservePicture);
+    }
+    return openTek4014WithMode(connection, type, TerminalOpenMode::PreservePicture);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4014WithSink(

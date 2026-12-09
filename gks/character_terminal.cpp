@@ -5,7 +5,9 @@
 #include <gks/stroke_text.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include <utility>
 
 #ifdef _WIN32
@@ -54,6 +56,21 @@ using gks::TerminalReadResult;
 using gks::TerminalReadStatus;
 constexpr int inputPollMilliseconds = 100;
 
+template<typename Read>
+TerminalReadResult waitForTerminalInput(int timeoutMilliseconds, const Read &read)
+{
+    const std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMilliseconds);
+    const TerminalReadResult result = read(timeoutMilliseconds);
+    if (result.status == TerminalReadStatus::Timeout && std::chrono::steady_clock::now() < deadline)
+    {
+        // An interrupted poll or an immediate device read can return early.
+        std::this_thread::sleep_until(deadline);
+        return read(0);
+    }
+    return result;
+}
+
 #ifdef _WIN32
 class DuplexByteStream : public gks::TerminalByteSink
 {
@@ -100,6 +117,13 @@ public:
     TerminalReadResult pollSome(char *bytes, std::size_t capacity) override
     {
         return timedRead(bytes, capacity, 0);
+    }
+
+    TerminalReadResult readSomeFor(char *bytes, std::size_t capacity,
+        int timeoutMilliseconds) override
+    {
+        return waitForTerminalInput(timeoutMilliseconds,
+            [&](int timeout) { return timedRead(bytes, capacity, timeout); });
     }
 
 private:
@@ -190,6 +214,13 @@ public:
     TerminalReadResult pollSome(char *bytes, std::size_t capacity) override
     {
         return timedRead(bytes, capacity, 0);
+    }
+
+    TerminalReadResult readSomeFor(char *bytes, std::size_t capacity,
+        int timeoutMilliseconds) override
+    {
+        return waitForTerminalInput(timeoutMilliseconds,
+            [&](int timeout) { return timedRead(bytes, capacity, timeout); });
     }
 
 private:
@@ -924,8 +955,10 @@ public:
                 continue;
             }
             char chunk[64]{};
-            const TerminalReadResult result = blocking ? sink->readSome(chunk, sizeof(chunk))
-                : sink->pollSome(chunk, sizeof(chunk));
+            const std::optional<int> timeout = protocol->inputReadTimeoutMilliseconds();
+            const TerminalReadResult result = !blocking ? sink->pollSome(chunk, sizeof(chunk))
+                : timeout ? sink->readSomeFor(chunk, sizeof(chunk), *timeout)
+                : sink->readSome(chunk, sizeof(chunk));
             switch (result.status)
             {
             case TerminalReadStatus::Timeout:
@@ -1051,6 +1084,7 @@ private:
         {
             return true;
         }
+        prepareOutput();
         protocol->endInput(pending);
         return update();
     }
