@@ -1,8 +1,10 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 #include <request_byte_stream.h>
+#include <terminal_capture.h>
 
 #include <gks/gks.h>
+#include <gks/tek.h>
 #include <gks/tek4107.h>
 #include <gks/tek_color_open.h>
 #include <gks/tek4112.h>
@@ -103,6 +105,86 @@ TEST_P(TestTekNativeLocator, leavesRubberBandDisabledWhenEchoIsOff)
 
 INSTANTIATE_TEST_SUITE_P(Keyboard, TestTekNativeLocator,
     testing::Values(GWSTYPE_TEK4107, GWSTYPE_TEK4112, GWSTYPE_TEK4207));
+
+class TestTekNativeView : public TestTekNativeLocator
+{
+protected:
+    Gint selectView(const Gteknativeview &view)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &view, sizeof(view)};
+        return gescape(GESC_TEK_SET_NATIVE_VIEW, &input, 0, nullptr, nullptr);
+    }
+
+    Gteknativeview firstView{2, {0, 0}, {95, 95}, {0, 0}, {2047, 1535},
+        1, 0, 2, 1, 1};
+    Gteknativeview secondView{3, {0, 0}, {63, 63}, {2048, 0}, {4095, 1535},
+        1, 0, 3, 1, 1};
+};
+
+TEST_P(TestTekNativeView, writesViewGeometryAndSurfaceAttributes)
+{
+    terminal->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, selectView(firstView));
+
+    const std::string commands = "\x1bRC2\x1bRW\x20\x60\x60\x20\x40"
+        "\x20\x6f\x77\x20\x57\x1bRV\x20\x60\x60\x20\x40"
+        "\x2b\x6f\x7f\x2f\x5f\x1bRA102\x1bRI211\x1bRN211";
+    EXPECT_EQ((terminal_test::TerminalBytes{commands}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_P(TestTekNativeView, reselectsAViewWithoutReprogrammingItsSettings)
+{
+    ASSERT_EQ(GERROR_NONE, selectView(firstView));
+    ASSERT_EQ(GERROR_NONE, selectView(secondView));
+    terminal->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, selectView(firstView));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bRC2"}), (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_P(TestTekNativeView, updatesOnlySurfaceVisibilityAndPriority)
+{
+    ASSERT_EQ(GERROR_NONE, selectView(firstView));
+    firstView.visibility = 2;
+    firstView.priority = 2;
+    terminal->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, selectView(firstView));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bRI212\x1bRN212"}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_P(TestTekNativeView, writesTheSharedColorRepresentationToTheViewSurface)
+{
+    ASSERT_EQ(GERROR_NONE, selectView(secondView));
+    terminal->output.clear();
+    Gcobundl color{0.25f, 0.50f, 0.75f};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &color));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1bTG143"));
+}
+
+TEST_P(TestTekNativeView, mapsNativeLocatorInputToTheSelectedWindow)
+{
+    ASSERT_EQ(GERROR_NONE, selectView(firstView));
+    ASSERT_NO_FATAL_FAILURE(initializeRubberBand());
+    terminal->reads = {"La  , ,Z"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_EQ(GOK, result.status);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1bIV00"));
+}
+
+INSTANTIATE_TEST_SUITE_P(RasterViews, TestTekNativeView, testing::Values(GWSTYPE_TEK4207));
 
 class TestTekNativePick : public TestTekNativeLocator
 {

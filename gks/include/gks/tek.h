@@ -27,4 +27,26 @@
  * on a normal open. Eligible ASCII A glyphs use the GKS host stroke data. */
 #define GTXF_TEK_DOWNLOADED (-4208)
 
+/* Select and configure a native Tektronix view on a normally opened raster
+ * terminal. The window uses terminal drawing units. The viewport uses
+ * normalized screen coordinates. All bounds are inclusive and Y is up.
+ * Surface 1 shares the workstation color representations across views.
+ * Settings affect subsequent drawing and native GIN. They do not replay
+ * the GKS picture or change its workstation transformation. */
+#define GESC_TEK_SET_NATIVE_VIEW (-28)
+
+typedef struct Gteknativeview
+{
+    Gint view;
+    Gipoint windowLower;
+    Gipoint windowUpper;
+    Gipoint viewportLower;
+    Gipoint viewportUpper;
+    Gint surface;
+    Gint wipeIndex;
+    Gint borderIndex;
+    Gint visibility; /* 0 hidden, 1 visible, 2 blinking */
+    Gint priority;
+} Gteknativeview;
+
 #endif

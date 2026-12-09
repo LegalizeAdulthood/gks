@@ -20,6 +20,7 @@
 #include <gks/tek_color_open.h>
 #include <gks/tek_gin.h>
 #include <gks/tek_parameters.h>
+#include <gks/terminal_control.h>
 
 #include <algorithm>
 #include <chrono>
@@ -330,6 +331,7 @@ struct TekColorProfile
     bool videoHardcopy = false;
     bool colorHardcopyOption09 = false;
     bool standardColorHardcopy = false;
+    Gint nativeViewCount = 0;
 };
 
 constexpr TekColorProfile tek4105 = [] {
@@ -526,6 +528,7 @@ constexpr TekColorProfile withSegmentMemory(TekColorProfile profile, std::size_t
 constexpr TekColorProfile tek4207 = [] {
     TekColorProfile profile = withSegmentMemory(tek4205, 256 * 1024);
     profile.rasterCopierLimit = 6;
+    profile.nativeViewCount = 64;
     profile.width = gks::tek4207Width;
     profile.height = gks::tek4207Height;
     return profile;
@@ -544,6 +547,7 @@ constexpr TekColorProfile tek4224 = [] {
     profile.rasterPresets = false;
     profile.extendedGraphtext = false;
     profile.nativeCellRuns = false;
+    profile.nativeViewCount = 0;
     profile.width = gks::tek4224Width;
     profile.height = gks::tek4224Height;
     profile.initializeSurface = "\x1bRD18";
@@ -890,6 +894,17 @@ Gint ginDeviceCode(gks::TekGinDevice device)
     }
 }
 
+bool samePoint(Gipoint a, Gipoint b)
+{
+    return a.x == b.x && a.y == b.y;
+}
+
+bool validViewBounds(Gipoint lower, Gipoint upper, Gipoint limit)
+{
+    return lower.x >= 0 && lower.y >= 0 && lower.x < upper.x && lower.y < upper.y
+        && upper.x <= limit.x && upper.y <= limit.y;
+}
+
 class TekColorProtocol : public gks::TerminalProtocol, public gks::TerminalHardcopy
 {
 public:
@@ -1008,6 +1023,39 @@ public:
         return request.options & GHC_POSITIVE ? 2 : 0;
     }
 
+    GError setNativeView(const Gteknativeview &view, std::string &output)
+    {
+        if (profile.nativeViewCount == 0 || preserving || extendedCoordinates || graphicsInputArmed
+            || activeResidentId != 0)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if (view.view < 1 || view.view > profile.nativeViewCount || view.surface != 1
+            || !validViewBounds(view.windowLower, view.windowUpper, {profile.width - 1, profile.height - 1})
+            || !validViewBounds(view.viewportLower, view.viewportUpper, {4095, 3071})
+            || view.wipeIndex < 0 || view.wipeIndex >= profile.colorCount
+            || view.borderIndex < 0 || view.borderIndex >= profile.colorCount
+            || view.visibility < 0 || view.visibility > 2 || view.priority < 1 || view.priority > 4)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+
+        const std::size_t before = output.size();
+        if (view.view != currentView)
+        {
+            appendViewSelection(view.view, output);
+        }
+        const std::map<Gint, Gteknativeview>::const_iterator existing = nativeViews.find(view.view);
+        appendNativeView(view, existing == nativeViews.end() ? nullptr : &existing->second, output);
+        appendSurfacePresentation(view, activeView(), output);
+        if (output.size() != before)
+        {
+            pendingNativeView = view;
+            raster.invalidate();
+        }
+        return GERROR_NONE;
+    }
+
     bool supportsDevicePixelReadback(Gpixelformat format) const override
     {
         return profile.nativeRasterCells && format == GPIXEL_INDEX;
@@ -1018,7 +1066,7 @@ public:
     bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *colors,
         std::size_t stride) const override
     {
-        return raster.read(upperLeft, dimensions, colors, stride);
+        return !activeView() && raster.read(upperLeft, dimensions, colors, stride);
     }
 
     bool canReadPixelsFromStream(bool inputActive, bool outputPending) const override
@@ -1130,6 +1178,12 @@ public:
 
     void outputCompleted(bool written) override
     {
+        if (pendingNativeView && written)
+        {
+            currentView = pendingNativeView->view;
+            nativeViews.insert_or_assign(currentView, *pendingNativeView);
+        }
+        pendingNativeView.reset();
         residentOutputOffset.reset();
         pageBoundary.reset();
         raster.outputCompleted(written);
@@ -1356,6 +1410,7 @@ public:
         else
         {
             configure(output, false);
+            restoreNativeViews(output);
         }
     }
 
@@ -1612,7 +1667,7 @@ public:
             return;
         }
 
-        if (profile.nativeCellRuns && !preserving && !activeResidentId
+        if (profile.nativeCellRuns && !preserving && !activeResidentId && !activeView()
             && appendRasterCellRuns(array, transform, bounds, scale, output))
         {
             return;
@@ -1854,6 +1909,80 @@ public:
     }
 
 private:
+    const Gteknativeview *activeView() const
+    {
+        const std::map<Gint, Gteknativeview>::const_iterator view = nativeViews.find(currentView);
+        return view == nativeViews.end() ? nullptr : &view->second;
+    }
+
+    static void appendViewSelection(Gint view, std::string &output)
+    {
+        output.append("\x1bRC");
+        appendTekInteger(view, output);
+    }
+
+    void appendViewBounds(std::string_view command, Gipoint lower, Gipoint upper, std::string &output) const
+    {
+        output.append(command);
+        appendAddress({static_cast<Gfloat>(lower.x), static_cast<Gfloat>(lower.y)}, output);
+        appendAddress({static_cast<Gfloat>(upper.x), static_cast<Gfloat>(upper.y)}, output);
+    }
+
+    void appendNativeView(const Gteknativeview &view, const Gteknativeview *previous,
+        std::string &output) const
+    {
+        if (!previous || !samePoint(view.windowLower, previous->windowLower)
+            || !samePoint(view.windowUpper, previous->windowUpper))
+        {
+            appendViewBounds("\x1bRW", view.windowLower, view.windowUpper, output);
+        }
+        if (!previous || !samePoint(view.viewportLower, previous->viewportLower)
+            || !samePoint(view.viewportUpper, previous->viewportUpper))
+        {
+            appendViewBounds("\x1bRV", view.viewportLower, view.viewportUpper, output);
+        }
+        if (!previous || view.surface != previous->surface || view.wipeIndex != previous->wipeIndex
+            || view.borderIndex != previous->borderIndex)
+        {
+            output.append("\x1bRA");
+            appendTekInteger(view.surface, output);
+            appendTekInteger(view.wipeIndex, output);
+            appendTekInteger(view.borderIndex, output);
+        }
+    }
+
+    static void appendSurfacePresentation(const Gteknativeview &view, const Gteknativeview *previous,
+        std::string &output)
+    {
+        if (!previous || view.visibility != previous->visibility)
+        {
+            output.append("\x1bRI2");
+            appendTekInteger(view.surface, output);
+            appendTekInteger(view.visibility, output);
+        }
+        if (!previous || view.priority != previous->priority)
+        {
+            output.append("\x1bRN2");
+            appendTekInteger(view.surface, output);
+            appendTekInteger(view.priority, output);
+        }
+    }
+
+    void restoreNativeViews(std::string &output) const
+    {
+        if (nativeViews.empty())
+        {
+            return;
+        }
+        for (const std::pair<const Gint, Gteknativeview> &view : nativeViews)
+        {
+            appendViewSelection(view.first, output);
+            appendNativeView(view.second, nullptr, output);
+        }
+        appendViewSelection(currentView, output);
+        appendSurfacePresentation(*activeView(), nullptr, output);
+    }
+
     void appendGinWindow(Gpoint lower, Gpoint upper, std::string &output) const
     {
         output.append("\x1bIW");
@@ -1871,9 +2000,15 @@ private:
 
     void appendGinArea(const Gpoint &lower, const Gpoint &upper, std::string &output)
     {
-        appendGinWindow(lower, upper, output);
-        // Map the full GIN device area into the terminal space window.
-        appendGinParameter("\x1bIV", ginFunction, -1, output);
+        const Gteknativeview *view = activeView();
+        const bool currentWindow = view && lower.x == view->windowLower.x && lower.y == view->windowLower.y
+            && upper.x == view->windowUpper.x && upper.y == view->windowUpper.y;
+        if (!currentWindow)
+        {
+            appendGinWindow(lower, upper, output);
+        }
+        // Map the full GIN device area into the active view or requested echo area.
+        appendGinParameter("\x1bIV", ginFunction, currentWindow ? 0 : -1, output);
         appendAddress({0, 0}, output);
         appendAddress({4095, 4095}, output);
         ginAreaActive = true;
@@ -1881,10 +2016,13 @@ private:
 
     Glimit ginBounds(const Glimit &area) const
     {
-        return {std::max(0.0f, std::ceil(area.xmin)),
-            std::min(profile.width - 1.0f, std::floor(area.xmax)),
-            std::max(0.0f, std::ceil(area.ymin)),
-            std::min(profile.height - 1.0f, std::floor(area.ymax))};
+        const Gteknativeview *view = activeView();
+        const Gipoint lower = view ? view->windowLower : Gipoint{0, 0};
+        const Gipoint upper = view ? view->windowUpper : Gipoint{profile.width - 1, profile.height - 1};
+        return {std::max(static_cast<Gfloat>(lower.x), std::ceil(area.xmin)),
+            std::min(static_cast<Gfloat>(upper.x), std::floor(area.xmax)),
+            std::max(static_cast<Gfloat>(lower.y), std::ceil(area.ymin)),
+            std::min(static_cast<Gfloat>(upper.y), std::floor(area.ymax))};
     }
 
     gks::TekGinReport prepareGin(const gks::InputPrompt &prompt, bool graphics, std::string &output)
@@ -2960,6 +3098,9 @@ private:
     bool awaitingResidentMemory = false;
     bool awaitingPreservedSurface = false;
     bool preserving = false;
+    Gint currentView = 1;
+    std::map<Gint, Gteknativeview> nativeViews;
+    std::optional<Gteknativeview> pendingNativeView;
     bool residentMemoryOwned = false;
     std::map<Gint, Gint> residentSegments;
     std::size_t residentDefinitionBytes = 0;
@@ -3242,6 +3383,15 @@ Gtxfac gks::tekColorTextFacilities(Gwstype type)
         facilities.fps = static_cast<Gint>(fonts.size());
     }
     return facilities;
+}
+
+GError gks::setTekNativeView(Workstation &workstation, const Gteknativeview &view)
+{
+    TekColorProtocol *protocol = dynamic_cast<TekColorProtocol *>(characterTerminalProtocol(workstation));
+    return protocol ? writeCharacterTerminalControl(workstation, [&](std::string &output)
+    {
+        return protocol->setNativeView(view, output);
+    }) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 bool gks::tekSupportsNativeRubberBand(Gwstype type)

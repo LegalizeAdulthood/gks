@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/tek.h>
 #include <gks/workstation.h>
 
 namespace gks
@@ -11,6 +12,7 @@ enum class TekGinDevice { Keyboard, Thumbwheels, Tablet0, Tablet1, Mouse };
 Gintlist tekColorLineTypes(Gwstype type);
 Gintlist tekColorMarkerTypes(Gwstype type);
 Gtxfac tekColorTextFacilities(Gwstype type);
+GError setTekNativeView(Workstation &workstation, const Gteknativeview &view);
 bool tekSupportsNativeRubberBand(Gwstype type);
 bool tekSupportsSegmentHighlighting(Gwstype type);
 bool tekSupportsSegmentCopy(Gwstype type);
