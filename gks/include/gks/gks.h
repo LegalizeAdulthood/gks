@@ -1083,5 +1083,8 @@ Gint gtext(Gpoint *start, const Gchar *text);
 #if defined(GKS_WIN32) || defined(GKS_DIRECT2D)
 #include <gks/win32.h>
 #endif
+#if defined(GKS_DIRECT2D)
+#include <gks/direct2d.h>
+#endif
 
 #endif

@@ -316,6 +316,63 @@ protected:
     bool opened = false;
 };
 
+class TestDirect2dNativeDrawing : public TestDirect2dGks
+{
+protected:
+    Gint draw(Gdirect2ddrawhandler callback, void *context = nullptr)
+    {
+        const Gdirect2ddrawing request{callback, context};
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_DIRECT2D_DRAW, &input, 0, nullptr, nullptr);
+    }
+};
+
+TEST_F(TestDirect2dNativeDrawing, drawsOnTheBorrowedTarget)
+{
+    ASSERT_EQ(GERROR_NONE, open("wic:65x65"));
+    const Gpixelread request{{32, 32}, {1, 1}, GPIXEL_RGB};
+    Gescin input{};
+    input.workstation = {wsId, &request, sizeof(request)};
+    Gint pixel = -1;
+    Gescout output{};
+    output.extension = &pixel;
+
+    ASSERT_EQ(GERROR_NONE, draw([](ID2D1RenderTarget *target, void *context) {
+        EXPECT_EQ(nullptr, context);
+        target->Clear(D2D1::ColorF(1.0f, 0.0f, 0.0f));
+    }));
+
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_DISPLAY_READ_PIXELS, &input, sizeof(pixel), &output, nullptr));
+    EXPECT_EQ(0xff0000, pixel);
+}
+
+TEST_F(TestDirect2dNativeDrawing, restoresTheTargetsTransformAfterTheCallback)
+{
+    ASSERT_EQ(GERROR_NONE, open("wic:65x65"));
+    D2D1_MATRIX_3X2_F transform{};
+
+    ASSERT_EQ(GERROR_NONE, draw([](ID2D1RenderTarget *target, void *context) {
+        EXPECT_EQ(nullptr, context);
+        target->SetTransform(D2D1::Matrix3x2F::Translation(10, 20));
+    }));
+    ASSERT_EQ(GERROR_NONE, draw([](ID2D1RenderTarget *target, void *context) {
+        target->GetTransform(static_cast<D2D1_MATRIX_3X2_F *>(context));
+    }, &transform));
+
+    EXPECT_FLOAT_EQ(0, transform._31);
+    EXPECT_FLOAT_EQ(0, transform._32);
+}
+
+TEST_F(TestDirect2dNativeDrawing, rejectsAnAbsentCallback)
+{
+    ASSERT_EQ(GERROR_NONE, open("wic:65x65"));
+
+    const Gint status = draw(nullptr);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+}
+
 TEST_F(TestDirect2dDrawing, mapsAndClipsIndexedCells)
 {
     const Gtran transform{{0, 1, 0, 1}, {10, 50, 10, 50}};

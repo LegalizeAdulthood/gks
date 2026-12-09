@@ -420,6 +420,32 @@ public:
             });
     }
 
+    bool drawNative(const Gdirect2ddrawing &command)
+    {
+        ID2D1DrawingStateBlock *created = nullptr;
+        const HRESULT status = factory->CreateDrawingStateBlock(&created);
+        ComPtr<ID2D1DrawingStateBlock> saved(created);
+        if (FAILED(status) || !beginDrawing())
+        {
+            return false;
+        }
+
+        ID2D1RenderTarget *buffer = target();
+        buffer->SaveDrawingState(saved.get());
+        try
+        {
+            command.draw(buffer, command.context);
+        }
+        catch (...)
+        {
+            buffer->RestoreDrawingState(saved.get());
+            finishDrawing();
+            return false;
+        }
+        buffer->RestoreDrawingState(saved.get());
+        return true;
+    }
+
     bool supportsPixelReadback() const override { return pixels != nullptr; }
 
     bool supportsDevicePixelReadback(Gpixelformat format) const override
@@ -1422,6 +1448,12 @@ std::unique_ptr<gks::Workstation> gks::openDirect2dWithGateForTest(const Gconn *
 std::unique_ptr<gks::Workstation> gks::openDirect2d(const Gconn *connection)
 {
     return openDirect2dWithGateForTest(connection, nullptr, nullptr);
+}
+
+bool gks::drawDirect2dNative(Workstation &workstation, const Gdirect2ddrawing &drawing)
+{
+    Direct2dWorkstation *target = dynamic_cast<Direct2dWorkstation *>(&workstation);
+    return target && target->drawNative(drawing);
 }
 
 Gwin32window gks::direct2dWindow(const Workstation &workstation)

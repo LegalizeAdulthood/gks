@@ -2758,6 +2758,20 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     {
         return copyDevicePicture(inData, bufSize, outData, escOutSize);
     }
+#if defined(GKS_DIRECT2D)
+    if (function == GESC_DIRECT2D_DRAW)
+    {
+        return drawOnWindow<Gdirect2ddrawing>(inData, escOutSize, GWSTYPE_DIRECT2D,
+            [](gks::Workstation &workstation, const Gdirect2ddrawing &drawing) {
+                struct CallbackGuard
+                {
+                    CallbackGuard() { g_inErrorHandler = true; }
+                    ~CallbackGuard() { g_inErrorHandler = false; }
+                } scoped;
+                return gks::drawDirect2dNative(workstation, drawing);
+            });
+    }
+#endif
     if (function == GESC_DISPLAY_READ_PIXELS)
     {
         return readDeviceRaster(inData, bufSize, outData, escOutSize);

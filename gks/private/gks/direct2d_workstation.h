@@ -23,6 +23,7 @@ std::unique_ptr<Workstation> openDirect2d(const Gconn *connection);
 using Direct2dTargetGate = HRESULT (*)(HWND window, D2D1_RENDER_TARGET_TYPE type, void *context);
 std::unique_ptr<Workstation> openDirect2dWithGateForTest(const Gconn *connection,
     Direct2dTargetGate gate, void *context);
+bool drawDirect2dNative(Workstation &workstation, const Gdirect2ddrawing &drawing);
 Gwin32window direct2dWindow(const Workstation &workstation);
 bool setDirect2dRedraw(Workstation &workstation, Gint wsId, const Gdisplayredraw &registration);
 void setDirect2dDisplayScale(Workstation &workstation, double scale);
