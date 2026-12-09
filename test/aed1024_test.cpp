@@ -1,5 +1,6 @@
 #include <gks/aed1024.h>
 #include <gks/aed_wire.h>
+#include <gks/terminal_escapes.h>
 
 #include <TestGKSOpen.h>
 #include <error.h>
@@ -319,6 +320,52 @@ TEST_F(TestAed1024FramebufferCopy, rejectsAnAreaLargerThanTheNativeLimit)
 
     EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
     EXPECT_TRUE(stream->output.empty());
+}
+
+class TestAed1024PaletteBlink : public TestAed1024Gks
+{
+protected:
+    Gint blink(const Gaedblink &request)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_AED_SET_PALETTE_BLINK, &input, 0, nullptr, nullptr);
+    }
+};
+
+TEST_F(TestAed1024PaletteBlink, sendsTheBaseAndAlternateFieldDurations)
+{
+    const Gaedblink request{3, {1, 0.5f, 0}, 9, 90};
+
+    ASSERT_EQ(GERROR_NONE, blink(request));
+
+    EXPECT_EQ(std::string("4\x03\xff\x80\x00\x09\x5a", 7), stream->output);
+}
+
+TEST_F(TestAed1024PaletteBlink, preservesTheBasePaletteDuringColorInquiry)
+{
+    Gcobundl base{0, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &base));
+    ASSERT_EQ(GERROR_NONE, blink({3, {1, 0, 0}, 1, 6}));
+    Gcobundl actual{};
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorrepvalue(wsId, 3, GREALIZED, &actual));
+
+    EXPECT_FLOAT_EQ(0, actual.red);
+    EXPECT_FLOAT_EQ(0, actual.green);
+    EXPECT_FLOAT_EQ(1, actual.blue);
+}
+
+TEST_F(TestAed1024PaletteBlink, restoresSteadyPresentationUsingTheBaseMix)
+{
+    Gcobundl base{0, 0, 1};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &base));
+    ASSERT_EQ(GERROR_NONE, blink({3, {1, 0, 0}, 1, 6}));
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, blink({3, {}, 0, 0}));
+
+    EXPECT_EQ(std::string("4\x03\0\0\xff\x01\x01", 7), stream->output);
 }
 
 TEST_F(TestAed1024Gks, presentsAsapPaletteChangesWithoutRedrawing)

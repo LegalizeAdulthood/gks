@@ -243,7 +243,39 @@ public:
         }
     }
 
-    void prepareUpdate(std::string &output) override { appendPalette(output); }
+    void prepareUpdate(std::string &output) override
+    {
+        appendPalette(output);
+        appendBlink(output);
+    }
+
+    GError setPaletteBlink(const Gaedblink &request, std::string &output)
+    {
+        if (preserving)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        const bool steady = request.baseFields == 0 && request.alternateFields == 0;
+        const Gcobundl &color = request.alternate;
+        if (request.index < 0 || request.index >= static_cast<Gint>(profile.colors)
+            || (!steady && (request.baseFields < 1 || request.baseFields > 255
+                || request.alternateFields < 1 || request.alternateFields > 255
+                || !(color.red >= 0 && color.red <= 1 && color.green >= 0 && color.green <= 1
+                    && color.blue >= 0 && color.blue <= 1))))
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        if (steady && !blinkSettings[request.index])
+        {
+            return GERROR_NONE;
+        }
+        const Rgb alternate = steady ? Rgb{} : encodeColor(color);
+        blinkSettings[request.index] = Blink{
+            alternate[0], alternate[1], alternate[2], request.baseFields, request.alternateFields};
+        appendPalette(output);
+        appendBlink(output);
+        return GERROR_NONE;
+    }
 
     void outputCompleted(bool written) override
     {
@@ -257,6 +289,10 @@ public:
         cursor.outputCompleted(written);
         stipple.outputCompleted(written);
         stippleSelection.outputCompleted(written);
+        for (gks::TerminalAttribute<Blink> &blink : sentBlink)
+        {
+            blink.outputCompleted(written);
+        }
         if (written)
         {
             sent = effectivePalette();
@@ -1030,7 +1066,18 @@ public:
         std::string reply(count * 3, '\0');
         for (std::size_t offset = 0; offset < count;)
         {
-            const std::size_t transfer = std::min<std::size_t>(255, count - offset);
+            const std::size_t index = first + offset;
+            if (blinkSettings[index])
+            {
+                std::copy(sent[index].begin(), sent[index].end(), reply.data() + offset * 3);
+                ++offset;
+                continue;
+            }
+            const auto next = std::find_if(blinkSettings.begin() + index,
+                blinkSettings.begin() + first + count,
+                [](const std::optional<Blink> &entry) { return entry.has_value(); });
+            const std::size_t transfer = std::min<std::size_t>(255,
+                static_cast<std::size_t>(next - (blinkSettings.begin() + index)));
             std::string command;
             gks::aed::appendByte(command, 0x81); // RCT in eight-bit command mode.
             gks::aed::appendByte(command, static_cast<unsigned int>(first + offset));
@@ -1791,6 +1838,39 @@ private:
         }
     }
 
+    using Blink = std::array<Gint, 5>;
+
+    void appendBlink(std::string &output)
+    {
+        const std::array<Rgb, 256> base = effectivePalette();
+        for (std::size_t index = 0; index < profile.colors; ++index)
+        {
+            if (!blinkSettings[index])
+            {
+                continue;
+            }
+            Blink wire = *blinkSettings[index];
+            if (wire[3] == 0)
+            {
+                // Match the base in both phases. SBL documents positive
+                // field counts and does not specify a disable opcode.
+                wire = {base[index][0], base[index][1], base[index][2], 1, 1};
+            }
+            if (sentBlink[index].select(wire))
+            {
+                output.push_back('4');
+                gks::aed::appendByte(output, static_cast<unsigned>(index));
+                for (Gint operand : wire)
+                {
+                    gks::aed::appendByte(output, operand);
+                }
+            }
+        }
+    }
+
+    std::array<std::optional<Blink>, 256> blinkSettings{};
+    std::array<gks::TerminalAttribute<Blink>, 256> sentBlink;
+
     void move(Position position, std::string &output) const
     {
         if (cap.select(position))
@@ -2201,6 +2281,17 @@ GError copyAedPixels(Workstation &display, const Gpixelcopy &request, bool &chan
     }
     return writeCharacterTerminalControl(display,
         [&](std::string &output) { return target->copyPixels(request, changed, output); });
+}
+
+GError setAedPaletteBlink(Workstation &display, const Gaedblink &request)
+{
+    AedProtocol *target = dynamic_cast<AedProtocol *>(characterTerminalProtocol(display));
+    if (!target)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+    return writeCharacterTerminalControl(display,
+        [&](std::string &output) { return target->setPaletteBlink(request, output); });
 }
 
 GError setAedAntialiasing(Workstation &workstation, const Gaedantialias &options)

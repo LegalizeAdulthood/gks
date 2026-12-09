@@ -17,6 +17,19 @@ typedef struct Gpreserveopen
     const Gconn *connection;
 } Gpreserveopen;
 
+// Alternate one palette index between its base color and a second RGB
+// color on AED terminals. Durations are fields in the range 1 through 255.
+// Use zero for both durations to restore steady presentation. Indexed
+// captures and color inquiries report the base palette.
+#define GESC_AED_SET_PALETTE_BLINK (-42)
+typedef struct Gaedblink
+{
+    Gint index;
+    Gcobundl alternate;
+    Gint baseFields;
+    Gint alternateFields;
+} Gaedblink;
+
 // Reserve 16 consecutive palette entries on an AED 767 or 1024.
 // Start on a cleared framebuffer with backgroundIndex as its color.
 // The application reserves those entries while antialiased pixels use them.
