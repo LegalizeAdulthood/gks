@@ -179,7 +179,7 @@ class AedProtocol : public gks::TerminalProtocol, public gks::TerminalNativePoly
 public:
     AedProtocol(gks::aed::Profile model, std::optional<gks::aed::TabletMapping> tablet)
         : profile(model), shadow(profile.raster.x, profile.raster.y),
-          cursor(profile.raster, profile.memory, tablet, profile.model == gks::aed::Model::Aed1024,
+          cursor(profile.visibleRaster(), profile.memory, tablet, profile.model == gks::aed::Model::Aed1024,
               profile.tabletMode)
     {
         std::transform(gks::aedPalette.begin(), gks::aedPalette.end(), sent.begin(), encodeColor);
@@ -190,7 +190,7 @@ public:
     void setColor(Gint index, const Gcobundl &color,
         [[maybe_unused]] std::string &output) override
     {
-        if (index < 0 || index >= static_cast<Gint>(desired.size()))
+        if (index < 0 || index >= static_cast<Gint>(profile.colors))
         {
             return;
         }
@@ -246,8 +246,9 @@ public:
         {
             return GERROR_INVALID_ESCAPE_DATA;
         }
-        const Gipoint visible{(profile.raster.x - 1) / view.zoom.x + 1,
-            (profile.raster.y - 1) / view.zoom.y + 1};
+        const Gipoint screen = profile.visibleRaster();
+        const Gipoint visible{(screen.x - 1) / view.zoom.x + 1,
+            (screen.y - 1) / view.zoom.y + 1};
         if (view.upperLeft.x < 0 || view.upperLeft.x > profile.memory.x - visible.x
             || view.upperLeft.y < visible.y - 1 || view.upperLeft.y >= profile.memory.y)
         {
@@ -272,11 +273,15 @@ public:
         output += "\x1bG1888NHS";
         if (profile.model == gks::aed::Model::Aed512)
         {
-            output.append("-\0", 2);
+            output.push_back('-');
+            output.push_back(profile.visible ? '\x01' : '\0');
         }
         emitDisplayView(displayView.value_or(defaultDisplayView()), true, output);
         // Set background, write mask, and the four display read masks.
-        output.append("[\0L\xffM\xff\xff\xff\xff", 9);
+        const char mask = profile.visible ? '\x03' : '\xff';
+        output.append("[\0L", 3).push_back(mask);
+        output.push_back('M');
+        output.append(4, mask);
         selectIndexedDrawing(output);
         if (profile.model == gks::aed::Model::Aed1024)
         {
@@ -1665,7 +1670,7 @@ private:
 
     Gdisplayview defaultDisplayView() const
     {
-        return {{0, profile.raster.y - 1}, {1, 1}};
+        return {{0, profile.visibleRaster().y - 1}, {1, 1}};
     }
 
     static void emitDisplayView(const Gdisplayview &view, bool setZoom, std::string &output)
@@ -1751,10 +1756,10 @@ private:
     {
         const std::array<Rgb, 256> colors = effectivePalette();
         std::size_t index = 0;
-        while (index < desired.size())
+        while (index < profile.colors)
         {
             const std::size_t start = index;
-            while (index < desired.size() && (dirty[index] || colors[index] != sent[index])
+            while (index < profile.colors && (dirty[index] || colors[index] != sent[index])
                 && index - start < 255)
             {
                 dirty[index++] = true;
@@ -1921,7 +1926,8 @@ Gcobundl gks::realizeAedColor(const Gcobundl &color)
 
 namespace gks
 {
-static std::unique_ptr<Workstation> openAed512WithMode(const Gconn *connection, TerminalOpenMode mode)
+static std::unique_ptr<Workstation> openAed512WithMode(const Gconn *connection,
+    TerminalOpenMode mode, bool superoam = false)
 {
     if (!connection)
     {
@@ -1941,7 +1947,8 @@ static std::unique_ptr<Workstation> openAed512WithMode(const Gconn *connection, 
         return nullptr;
     }
     const Gint height = ccir ? aed512CcirHeight : aed512NtscHeight;
-    return openAed(openTerminalByteStream(address.data()), aed::profile512(height), tablet, mode);
+    const aed::Profile profile = superoam ? aed::profile512Superoam(height) : aed::profile512(height);
+    return openAed(openTerminalByteStream(address.data()), profile, tablet, mode);
 }
 
 void setAedLocatorPromptEchoType(Workstation &workstation, Gint type)
@@ -1972,6 +1979,16 @@ std::unique_ptr<Workstation> openAed512WithSink(
     std::unique_ptr<TerminalByteSink> sink, Gint height, std::optional<aed::TabletMapping> tablet)
 {
     return openAed(std::move(sink), aed::profile512(height), tablet);
+}
+
+std::unique_ptr<Workstation> openAed512Superoam(const Gconn *connection)
+{
+    return openAed512WithMode(connection, TerminalOpenMode::Standard, true);
+}
+
+std::unique_ptr<Workstation> openAed512SuperoamWithSink(std::unique_ptr<TerminalByteSink> sink)
+{
+    return openAed(std::move(sink), aed::profile512Superoam(aed512NtscHeight), std::nullopt);
 }
 
 static std::unique_ptr<Workstation> openAed767WithMode(const Gconn *connection, TerminalOpenMode mode)

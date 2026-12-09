@@ -1088,8 +1088,9 @@ WorkstationType wy370WorkstationType()
 
 WorkstationType aedWorkstationType(Gwstype id, Gipoint raster, gks::WorkstationFactory open)
 {
+    const Gint colors = id == GWSTYPE_AED512_SUPEROAM ? 4 : 256;
     WorkstationType type = polylineWorkstation(id, raster.x, raster.y, std::move(open),
-        {256, GCOLOR, 256}, gks::aedPalette.data());
+        {colors, GCOLOR, colors}, gks::aedPalette.data());
     type.realizeColor = gks::realizeAedColor;
     type.presentsColorChanges = id == GWSTYPE_AED767 || id == GWSTYPE_AED1024;
     type.description.textFacilities = gks::terminalTextFacilities();
@@ -1225,6 +1226,8 @@ static const WorkstationType g_workstationTypes[] =
     withPreservingOpen(hp2627aWorkstationType(), gks::openHp2627aPreserving),
     withPreservingOpen(aedWorkstationType(GWSTYPE_AED512, {gks::aed512Width, gks::aed512NtscHeight}, gks::openAed512),
         gks::openAed512Preserving),
+    aedWorkstationType(GWSTYPE_AED512_SUPEROAM, {gks::aed512Width, gks::aed512NtscHeight},
+        gks::openAed512Superoam),
     withPreservingOpen(aedWorkstationType(GWSTYPE_AED767, gks::aed767StandardRaster, gks::openAed767),
         gks::openAed767Preserving),
     withPreservingOpen(aedWorkstationType(GWSTYPE_AED1024, gks::aed1024StandardRaster, gks::openAed1024),

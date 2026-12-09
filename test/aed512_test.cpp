@@ -30,6 +30,26 @@ TEST_F(TestAed512Type, advertisesTheNtscRaster)
     EXPECT_EQ(483, size.raster.y);
 }
 
+TEST_F(TestAed512Type, keepsTheVisibleRasterInSuperoam)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_AED512_SUPEROAM, &size));
+
+    EXPECT_EQ(512, size.raster.x);
+    EXPECT_EQ(483, size.raster.y);
+}
+
+TEST_F(TestAed512Type, reportsFourSimultaneousSuperoamColors)
+{
+    Gcofac colors{};
+    Gint count = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqcolorfacil(GWSTYPE_AED512_SUPEROAM, 0, &count, &colors));
+
+    EXPECT_EQ(4, colors.colors);
+}
+
 TEST_F(TestAed512Type, registersAnOutputInputWorkstation)
 {
     Gwscat category{};
@@ -74,6 +94,40 @@ protected:
         ASSERT_TRUE(workstation);
     }
 };
+
+class TestAed512Superoam : public testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        workstation = gks::openAed512SuperoamWithSink(std::move(sink));
+        ASSERT_TRUE(workstation);
+    }
+
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+};
+
+TEST_F(TestAed512Superoam, selectsTwoPlaneMemoryAndItsMasks)
+{
+    EXPECT_EQ(std::string("\x1bG1888NHS-\x01&E\x01\x01g\x01\0\xe2[\0L\x03M\x03\x03\x03\x03",
+        28), stream->output.substr(0, 28));
+}
+
+TEST_F(TestAed512Superoam, readsAnIndexBeyondTheVisibleWindow)
+{
+    ASSERT_TRUE(workstation->clear(GALWAYS));
+    const Gtran transform{{0, 1023, 0, 1023}, {0, 1023, 0, 1023}};
+    ASSERT_TRUE(workstation->drawMarker({900, 850}, transform, nullptr, GMK_DOT, 1, 3, 0));
+    ASSERT_TRUE(workstation->update());
+    Gint value = -1;
+
+    ASSERT_TRUE(workstation->readPixels({900, 850}, {1, 1}, &value, 1));
+
+    EXPECT_EQ(3, value);
+}
 
 TEST_F(TestAed512, entersTheInterpreterOnADuplexConnection)
 {
