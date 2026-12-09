@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/calcomp_provider.h>
 #include <gks/character_terminal.h>
 
 #include <chrono>
@@ -8,18 +9,18 @@
 
 namespace gks
 {
-enum class CalcompDrumCommand : unsigned char
+enum class CalcompDrumCommand : GcalcompCommand
 {
-    NegativeXNegativeY,
-    NegativeX,
-    NegativeXPositiveY,
-    NegativeY,
-    PositiveY,
-    PositiveXNegativeY,
-    PositiveX,
-    PositiveXPositiveY,
-    PenUp,
-    PenDown
+    NegativeXNegativeY = GKS_CALCOMP_X_NEG_Y_NEG,
+    NegativeX = GKS_CALCOMP_X_NEG,
+    NegativeXPositiveY = GKS_CALCOMP_X_NEG_Y_POS,
+    NegativeY = GKS_CALCOMP_Y_NEG,
+    PositiveY = GKS_CALCOMP_Y_POS,
+    PositiveXNegativeY = GKS_CALCOMP_X_POS_Y_NEG,
+    PositiveX = GKS_CALCOMP_X_POS,
+    PositiveXPositiveY = GKS_CALCOMP_X_POS_Y_POS,
+    PenUp = GKS_CALCOMP_PEN_UP,
+    PenDown = GKS_CALCOMP_PEN_DOWN
 };
 
 class CalcompDrumCommandSink

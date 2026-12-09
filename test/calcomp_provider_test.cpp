@@ -53,8 +53,33 @@ protected:
         return status;
     }
 
+    void beginPlot(const std::string &capture, std::string_view library = GKS_TEST_CALCOMP_PROVIDER)
+    {
+        ASSERT_EQ(GERROR_NONE, open(wsId, connection(library, capture)));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        active = true;
+        Glimit viewport{0, 4, 0, 4};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    static void drawLine()
+    {
+        Gpoint points[]{{0.25f, 0.25f}, {0.5f, 0.25f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    }
+
+    void finishPlot()
+    {
+        ASSERT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        active = false;
+    }
+
     void TearDown() override
     {
+        if (active)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
         for (Gint id : opened)
         {
             gclosews(id);
@@ -69,6 +94,7 @@ protected:
     }
 
 private:
+    bool active = false;
     std::vector<Gint> opened;
     std::vector<std::string> captures;
 };
@@ -95,6 +121,31 @@ TEST_F(TestCalcompProvider, givesSeparateWorkstationsIndependentHandles)
 
     EXPECT_EQ("open 565 100 250\n8\nclose\n", read(first));
     EXPECT_EQ("open 565 100 250\n8\n", read(second));
+}
+
+TEST_F(TestCalcompProvider, submitsAnOrderedBatchWithCombinedAxisSteps)
+{
+    const std::string capture = capturePath("drawing");
+    ASSERT_NO_FATAL_FAILURE(beginPlot(capture));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ("open 565 100 250\n8\n7\n9\n6\n", read(capture));
+}
+
+TEST_F(TestCalcompProvider, raisesThePenBeforeClosingAMarkedWorkstation)
+{
+    const std::string capture = capturePath("marked");
+    ASSERT_NO_FATAL_FAILURE(beginPlot(capture));
+    ASSERT_NO_FATAL_FAILURE(drawLine());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    ASSERT_NO_FATAL_FAILURE(finishPlot());
+    const std::size_t offset = read(capture).size();
+
+    ASSERT_EQ(GERROR_NONE, close(wsId));
+
+    EXPECT_EQ("8\nclose\n", read(capture).substr(offset));
 }
 
 class TestCalcompProviderRejected : public TestCalcompProvider,

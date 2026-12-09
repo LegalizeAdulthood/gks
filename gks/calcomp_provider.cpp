@@ -1,7 +1,9 @@
 #include <gks/calcomp_drum.h>
 #include <gks/calcomp_provider.h>
 
+#include <algorithm>
 #include <filesystem>
+#include <limits>
 #include <utility>
 
 #ifdef _WIN32
@@ -84,15 +86,13 @@ public:
 
     gks::TerminalWriteResult writeSome(std::string_view bytes) override
     {
-        // Opening a drum workstation raises the pen at the established origin.
-        if (bytes.size() != 1 || bytes.front() != GKS_CALCOMP_PEN_UP)
-        {
-            return {0, true};
-        }
-        const GcalcompCommand command = GKS_CALCOMP_PEN_UP;
+        const uint32_t count = static_cast<uint32_t>(std::min<std::size_t>(
+            bytes.size(), std::numeric_limits<uint32_t>::max()));
+        const GcalcompCommand *commands = reinterpret_cast<const GcalcompCommand *>(bytes.data());
         uint32_t completed = 0;
-        const int32_t status = provider->submit(handle, &command, 1, &completed);
-        return {completed, status != GKS_CALCOMP_OK || completed != 1};
+        const int32_t status = provider->submit(handle, commands, count, &completed);
+        const bool failed = status != GKS_CALCOMP_OK || completed != count;
+        return {completed <= count ? completed : 0, failed};
     }
 
 private:

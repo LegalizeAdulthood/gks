@@ -342,8 +342,8 @@ TEST(TestCalcompDrumAmsterdamFailure, blocksFurtherMotionAfterAnUncertainStep)
 class TestCalcompDrumGks : public terminal_test::TestTerminalCapture
 {
 protected:
-    explicit TestCalcompDrumGks(Gwstype type = GWSTYPE_CALCOMP565)
-        : TestTerminalCapture(type) {}
+    explicit TestCalcompDrumGks(Gwstype type = GWSTYPE_CALCOMP565, std::string_view prefix = {})
+        : TestTerminalCapture(type, false, prefix) {}
 
     void SetUp() override
     {
@@ -429,7 +429,8 @@ class TestCalcompDrumOutput : public TestCalcompDrumGks,
     public testing::WithParamInterface<Gwstype>
 {
 protected:
-    TestCalcompDrumOutput() : TestCalcompDrumGks(GetParam()) {}
+    explicit TestCalcompDrumOutput(std::string_view prefix = {})
+        : TestCalcompDrumGks(GetParam(), prefix) {}
 
     void SetUp() override
     {
@@ -606,6 +607,10 @@ INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumOutput,
 class TestCalcompDrumReplay : public TestCalcompDrumOutput
 {
 protected:
+    explicit TestCalcompDrumReplay(std::string_view prefix = {})
+        : TestCalcompDrumOutput(prefix), connectionPrefix(prefix) {}
+
+    const std::string connectionPrefix;
     static constexpr Gint recorder = 18;
     std::string metafile;
     std::string replayPath;
@@ -655,7 +660,8 @@ protected:
 
     void replayScene()
     {
-        ASSERT_EQ(GERROR_NONE, gopenws(wsId, replayPath.c_str(), GetParam()));
+        const std::string address = connectionPrefix + replayPath;
+        ASSERT_EQ(GERROR_NONE, gopenws(wsId, address.c_str(), GetParam()));
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
         ASSERT_NO_FATAL_FAILURE(setDrawingViewport());
         ASSERT_EQ(GERROR_NONE, gopenws(recorder, metafile.c_str(), GWSTYPE_GKSM_INPUT));
@@ -705,6 +711,29 @@ TEST_P(TestCalcompDrumReplay, recordsTheSameAdapterSignalsForDirectDrawingAndGks
 }
 
 INSTANTIATE_TEST_SUITE_P(Models, TestCalcompDrumReplay,
+    testing::Values(GWSTYPE_CALCOMP565, GWSTYPE_CALCOMP563, GWSTYPE_CALCOMP564, GWSTYPE_CALCOMP566));
+
+class TestCalcompProviderReplay : public TestCalcompDrumReplay
+{
+public:
+    TestCalcompProviderReplay()
+        : TestCalcompDrumReplay("provider:" GKS_TEST_CALCOMP_PROVIDER "|record://") {}
+};
+
+TEST_P(TestCalcompProviderReplay, submitsTheSameLogicalCommandsForDrawingAndReplay)
+{
+    ASSERT_NO_FATAL_FAILURE(recordScene());
+    const std::string direct = readOutput().bytes;
+    ASSERT_NE(std::string::npos, direct.find("\n9\n"));
+
+    ASSERT_NO_FATAL_FAILURE(replayScene());
+
+    std::ifstream stream(replayPath, std::ios::binary);
+    const std::string replay{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>{}};
+    EXPECT_EQ(direct, replay);
+}
+
+INSTANTIATE_TEST_SUITE_P(Models, TestCalcompProviderReplay,
     testing::Values(GWSTYPE_CALCOMP565, GWSTYPE_CALCOMP563, GWSTYPE_CALCOMP564, GWSTYPE_CALCOMP566));
 
 struct DrumModelSpec
