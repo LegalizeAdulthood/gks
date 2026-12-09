@@ -1,13 +1,15 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 #include <request_byte_stream.h>
+#include <terminal_capture.h>
 
+#include <gks/display_escapes.h>
 #include <gks/gks.h>
 #include <gks/regis.h>
 
 namespace
 {
-class TestRegisNativeRubberBand : public TestGKSOpen,
+class TestRegisInputWithSink : public TestGKSOpen,
     public testing::WithParamInterface<Gwstype>
 {
 protected:
@@ -20,9 +22,12 @@ protected:
         gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
             std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
             terminal = sink.get();
-            return GetParam() == GWSTYPE_VT330
-                ? gks::openVT330WithSink(std::move(sink))
-                : gks::openVT340WithSink(std::move(sink));
+            switch (GetParam())
+            {
+            case GWSTYPE_VT125: return gks::openVT125WithSink(std::move(sink));
+            case GWSTYPE_VT330: return gks::openVT330WithSink(std::move(sink));
+            default: return gks::openVT340WithSink(std::move(sink));
+            }
         });
         const Gint status = gopenws(wsId, nullptr, GetParam());
         gks::setWorkstationFactoryForTest({});
@@ -49,7 +54,54 @@ protected:
     }
 };
 
-class TestVT330NativeRubberBand : public TestRegisNativeRubberBand
+class TestVt125ViewInput : public TestRegisInputWithSink
+{
+protected:
+    Gint changeView(const Gdisplayview &view)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &view, sizeof(view)};
+        return gescape(GESC_DISPLAY_SET_VIEW, &input, 0, nullptr, nullptr);
+    }
+};
+
+TEST_P(TestVt125ViewInput, interpretsTheTerminalPositionInUnscaledMemoryCoordinates)
+{
+    const Gdisplayview view{{9, 228}, {2, 2}};
+    ASSERT_EQ(GERROR_NONE, changeView(view));
+    terminal->reads = {"\r[48,382]\r"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.5f, result.loc.position.y);
+}
+
+TEST_P(TestVt125ViewInput, restoresScaleAfterReadingNativeSizePixels)
+{
+    const Gdisplayview view{{9, 228}, {2, 2}};
+    ASSERT_EQ(GERROR_NONE, changeView(view));
+    terminal->reads = {"\x1bP1q@A\x1b\\"};
+    terminal->output.clear();
+    const Gpixelread request{{0, gks::vt125Height - 1}, {2, 2}, GPIXEL_MASK};
+    Gescin input{};
+    input.workstation = {wsId, &request, sizeof(request)};
+    Gint pixels[4]{};
+    Gescout output{};
+    output.extension = pixels;
+
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_DISPLAY_READ_PIXELS, &input, sizeof(pixels), &output, nullptr));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{
+        "\x1b[?2i\x1bP1pS(S(X1Y1))S(H[0,0][1,3])\x1b\\\x1bP1pS(S(X2Y2))\x1b\\\x1b[?0i"}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Scaled, TestVt125ViewInput, testing::Values(GWSTYPE_VT125));
+
+class TestVT330NativeRubberBand : public TestRegisInputWithSink
 {
 protected:
     static constexpr Glimit fullDisplay{0, 799, 0, 479};
@@ -136,7 +188,7 @@ TEST_P(TestVT330NativeRubberBand, leavesTheBitmapAloneDuringANativeRectangle)
 
 INSTANTIATE_TEST_SUITE_P(VT330, TestVT330NativeRubberBand, testing::Values(GWSTYPE_VT330));
 
-class TestVT340NativeRubberBand : public TestRegisNativeRubberBand
+class TestVT340NativeRubberBand : public TestRegisInputWithSink
 {
 protected:
     static constexpr Glimit fullDisplay{0, 799, 0, 479};

@@ -8,6 +8,7 @@
 #include <gks/raster_cell.h>
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
+#include <gks/terminal_control.h>
 
 #include <algorithm>
 #include <array>
@@ -461,7 +462,30 @@ bool waitForAnsiCursorReport(std::string &bytes)
     return false;
 }
 
-class RegisProtocol : public gks::TerminalProtocol, public gks::TerminalHardcopy
+constexpr Gint vt125MemoryHeight = 256;
+constexpr Gdisplayview defaultVt125View{{0, vt125MemoryHeight - 1}, {1, 1}};
+
+void appendVt125Scale(Gipoint zoom, std::string &output)
+{
+    output.append("S(S(X").append(std::to_string(zoom.x));
+    output.append("Y").append(std::to_string(zoom.y)).append("))");
+}
+
+void appendVt125View(const Gdisplayview &view, const Gdisplayview *previous, std::string &output)
+{
+    if (!previous || view.zoom.x != previous->zoom.x || view.zoom.y != previous->zoom.y)
+    {
+        appendVt125Scale(view.zoom, output);
+    }
+    if (!previous || view.upperLeft.x != previous->upperLeft.x || view.upperLeft.y != previous->upperLeft.y)
+    {
+        const Gint rowAddress = 2 * (vt125MemoryHeight - 1 - view.upperLeft.y);
+        output += "S[" + std::to_string(view.upperLeft.x) + ',' + std::to_string(rowAddress) + ']';
+    }
+}
+
+class RegisProtocol : public gks::TerminalProtocol, public gks::TerminalHardcopy,
+    public gks::TerminalDisplayView
 {
 public:
     RegisProtocol(const RegisProfile &profile, bool interactive)
@@ -480,6 +504,31 @@ public:
             palette[index] = profile.colorDefaults ? encodeColorMapValue(profile.realizeColor(profile.colorDefaults[index]))
                 : "L" + std::to_string(profile.lightness[defaultLevels[index]]);
         }
+    }
+
+    GError setDisplayView(const Gdisplayview &view, std::string &output) override
+    {
+        if (profile.hardcopy != Hardcopy::Decwriter || preserving || graphics)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if (view.zoom.x < 1 || view.zoom.x > 2 || view.zoom.y < 1 || view.zoom.y > 2
+            || view.upperLeft.x < 0 || view.upperLeft.x >= profile.width
+            || view.upperLeft.y < 0 || view.upperLeft.y >= vt125MemoryHeight)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        const Gdisplayview current = vt125View.value_or(defaultVt125View);
+        std::string changes;
+        appendVt125View(view, &current, changes);
+        if (!changes.empty())
+        {
+            output.append(profile.frame);
+            output += changes;
+            output.append(leaveRegis);
+            pendingVt125View = view;
+        }
+        return GERROR_NONE;
     }
 
     bool supportsRequests() const override { return interactive; }
@@ -624,6 +673,11 @@ public:
 
     void outputCompleted(bool written) override
     {
+        if (written && pendingVt125View)
+        {
+            vt125View = pendingVt125View;
+        }
+        pendingVt125View.reset();
         raster.outputCompleted(written);
         intensity.outputCompleted(written);
         background.outputCompleted(written);
@@ -686,6 +740,11 @@ public:
 
     void close(std::string &output) override
     {
+        if (vt125View)
+        {
+            output.append(profile.frame);
+            appendVt125View(defaultVt125View, &*vt125View, output);
+        }
         if (macrographOwned)
         {
             output.append(profile.frame);
@@ -1068,6 +1127,11 @@ public:
             }
         }
         command.append(profile.frame);
+        const bool scaledVt125 = vt125View && (vt125View->zoom.x != 1 || vt125View->zoom.y != 1);
+        if (scaledVt125)
+        {
+            appendVt125Scale(defaultVt125View.zoom, command);
+        }
         command += "S(H";
         appendHardcopyRegion(request.upperLeft, request.dimensions, command);
         command += ')';
@@ -1077,6 +1141,12 @@ public:
             : vt300 ? gks::RegisHardcopyEncoding::SixelLevel2 : gks::RegisHardcopyEncoding::Sixel;
         // Return hardcopy controls to the standard settings for this profile.
         std::string restore;
+        if (scaledVt125)
+        {
+            restore.append(profile.frame);
+            appendVt125Scale(vt125View->zoom, restore);
+            restore.append(leaveRegis);
+        }
         if (color)
         {
             restore += vt300 ? "\x1b[?44l\x1b[?46l" : "\x1b[?44l\x1b[?45l\x1b[?46l";
@@ -2099,6 +2169,10 @@ private:
             }
         }
         output.append(profile.initialWriteOptions);
+        if (vt125View)
+        {
+            appendVt125View(*vt125View, nullptr, output);
+        }
         output.append(leaveRegis);
     }
 
@@ -2139,6 +2213,8 @@ private:
     std::vector<bool> paletteOverrides;
     std::vector<Gint> fixedPalette;
     bool preserving = false;
+    std::optional<Gdisplayview> vt125View;
+    std::optional<Gdisplayview> pendingVt125View;
     mutable gks::TerminalAttribute<Gint> background;
     mutable gks::TerminalAttribute<Gint> intensity;
     mutable gks::TerminalAttribute<std::string_view> pattern;

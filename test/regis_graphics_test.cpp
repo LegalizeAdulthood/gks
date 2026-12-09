@@ -2,6 +2,7 @@
 
 #include <gks/gks.h>
 #include <gks/character_terminal.h>
+#include <gks/display_escapes.h>
 #include <gks/regis.h>
 
 namespace
@@ -92,6 +93,57 @@ protected:
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
     }
 };
+
+class TestVt125NativeView : public RegisGraphicsCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestVt125NativeView() : RegisGraphicsCapture(GetParam()) {}
+
+    Gint changeView(const Gdisplayview &view)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &view, sizeof(view)};
+        return gescape(GESC_DISPLAY_SET_VIEW, &input, 0, nullptr, nullptr);
+    }
+};
+
+TEST_P(TestVt125NativeView, setsIndependentScaleAndWraparoundMemoryOrigin)
+{
+    const Gdisplayview requested{{760, 5}, {2, 1}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, changeView(requested));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bP1pS(S(X2Y1))S[760,500]\x1b\\"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestVt125NativeView, pansWithoutRewritingTheScale)
+{
+    ASSERT_EQ(GERROR_NONE, changeView({{0, 255}, {2, 1}}));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, changeView({{101, 235}, {2, 1}}));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bP1pS[101,40]\x1b\\"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_P(TestVt125NativeView, keepsTheLogicalDrawingCoordinates)
+{
+    ASSERT_EQ(GERROR_NONE, changeView({{101, 235}, {2, 1}}));
+    const std::size_t before = readOutput().bytes.size();
+    Gpoint line[]{{0.0f, 0.0f}, {1.0f, 1.0f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.substr(before).find("P[0,478]V[100,278]"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Raster, TestVt125NativeView,
+    testing::Values(GWSTYPE_VT125, GWSTYPE_VT125_COLOR));
 
 class TestVt125Glyph : public RegisGraphicsCapture
 {

@@ -42,6 +42,8 @@ typedef Gint Gdisplayretention;
 // Position a native framebuffer view using a Gdisplayview payload.
 // upperLeft is a memory pixel with upward Y. zoom is an integer
 // magnification for each axis. Drawing keeps its GKS transformation.
+// VT125 views wrap in the 768 by 256 bitmap and support 1x or 2x per axis.
+// The unscrolled top row is 255. The GKS raster still covers 240 rows.
 #define GESC_DISPLAY_SET_VIEW (-20)
 typedef struct Gdisplayview
 {
