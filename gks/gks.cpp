@@ -46,6 +46,7 @@
 #include <gks/tek4207.h>
 #include <gks/tek_color_open.h>
 #include <gks/display_escapes.h>
+#include <gks/hardcopy.h>
 #include <gks/terminal_control.h>
 #include <gks/terminal_escapes.h>
 #if defined(GKS_X11) || defined(GKS_WIN32) || defined(GKS_DIRECT2D)
@@ -2456,10 +2457,8 @@ static bool setWindowsDisplayRedraw(gks::Workstation &backend, Gint wsId,
 }
 #endif
 
-static bool fitsDeviceRaster(const GWSState &ws, const Gpixelread &request)
+static bool fitsDeviceRaster(const GWSState &ws, Gipoint origin, Gipoint size)
 {
-    const Gipoint origin = request.upperLeft;
-    const Gipoint size = request.dimensions;
     const Glimit &raster = ws.nativeDisplayViewport;
     return origin.x >= 0 && origin.y >= size.y - 1
         && static_cast<double>(origin.x) + size.x - 1 <= raster.xmax
@@ -2487,7 +2486,7 @@ static Gint readDeviceRaster(const Gescin *input, Gint capacity, Gescout *output
     {
         return reportError(GERROR_WS_NO_PIXEL_READBACK, GFN_ESCAPE, g_errFile);
     }
-    if (!fitsDeviceRaster(*ws, *request))
+    if (!fitsDeviceRaster(*ws, request->upperLeft, request->dimensions))
     {
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
     }
@@ -2510,12 +2509,61 @@ static Gint readDeviceRaster(const Gescin *input, Gint capacity, Gescout *output
     {
         return status;
     }
-    if (!fitsDeviceRaster(*ws, *request))
+    if (!fitsDeviceRaster(*ws, request->upperLeft, request->dimensions))
     {
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
     }
     return ws->backend->readDevicePixels(*request, static_cast<Gint *>(output->extension))
         ? GERROR_NONE : reportError(GERROR_IO_ERROR_WHILE_READING_WS, GFN_ESCAPE, g_errFile);
+}
+
+static Gint copyDevicePicture(const Gescin *input, Gint capacity, Gescout *output, Gint *outputSize)
+{
+    const Ghardcopy *request = escapePayload<Ghardcopy>(input);
+    const bool resultFits = output ? output->extension && capacity >= static_cast<Gint>(sizeof(Ghardcopyresult))
+        : capacity == 0;
+    if (!request || !resultFits || capacity < 0 || request->copies < 1
+        || request->destination < GHC_PRINTER || request->destination > GHC_CARTRIDGE)
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+
+    GWSState *state = nullptr;
+    if (const GError status = findEscapeWorkstation(input->workstation.wsId, state))
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+    const bool fullPicture = request->upperLeft.x == 0 && request->upperLeft.y == 0
+        && request->dimensions.x == 0 && request->dimensions.y == 0;
+    if (!fullPicture && (request->dimensions.x <= 0 || request->dimensions.y <= 0
+        || !fitsDeviceRaster(*state, request->upperLeft, request->dimensions)))
+    {
+        return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+    }
+    gks::PhysicalHardcopy *backend = dynamic_cast<gks::PhysicalHardcopy *>(state->backend.get());
+    const GError supported = backend ? backend->validateHardcopy(*request) : GERROR_ESCAPE_NOT_SUPPORTED;
+    if (supported != GERROR_NONE)
+    {
+        return reportError(supported, GFN_ESCAPE, g_errFile);
+    }
+    if (const Gint status = updateWorkstation(*state, false, GFN_ESCAPE, false))
+    {
+        return status;
+    }
+    Ghardcopyresult result{};
+    if (const GError status = backend->hardcopy(*request, result))
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+    if (output)
+    {
+        *static_cast<Ghardcopyresult *>(output->extension) = result;
+    }
+    if (outputSize)
+    {
+        *outputSize = output ? sizeof(result) : 0;
+    }
+    return GERROR_NONE;
 }
 
 Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint *escOutSize)
@@ -2580,6 +2628,10 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
         return drawOnWindow(inData, escOutSize, GWSTYPE_WIN32, gks::drawWin32Native);
     }
 #endif
+    if (function == GESC_DISPLAY_HARDCOPY)
+    {
+        return copyDevicePicture(inData, bufSize, outData, escOutSize);
+    }
     if (function == GESC_DISPLAY_READ_PIXELS)
     {
         return readDeviceRaster(inData, bufSize, outData, escOutSize);

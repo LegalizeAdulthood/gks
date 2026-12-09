@@ -47,4 +47,53 @@ typedef struct Ghp135xpresentation
     Gint blink;  // 0 for steady output, 1 for hardware blink
 } Ghp135xpresentation;
 
+// Copy the current device picture using Gescin.workstation. A zero origin
+// and zero dimensions select the full picture. An explicit region uses
+// native pixels with an upward Y origin at its upper left.
+// An optional Gescout.extension holds Ghardcopyresult. The operation takes
+// effect even when no result is supplied. It is never retained for replay.
+#define GESC_DISPLAY_HARDCOPY (-25)
+
+typedef enum Ghardcopytarget
+{
+    GHC_PRINTER = 1,
+    GHC_STORAGE_COPIER,
+    GHC_VIDEO_COPIER,
+    GHC_COLOR_COPIER,
+    GHC_CARTRIDGE
+} Ghardcopytarget;
+
+enum
+{
+    GHC_POSITIVE = 1,
+    GHC_DIALOG_ONLY = 2,
+    GHC_STORAGE_ONLY = 4,
+    GHC_EXPANDED = 8,
+    GHC_COMPRESSED = 16,
+    GHC_GRAPHICS_ONLY = 32
+};
+
+typedef struct Ghardcopy
+{
+    Gipoint upperLeft;
+    Gipoint dimensions;
+    Ghardcopytarget destination;
+    Gint copies;
+    Gint options;
+    // Printer offsets and optional unit numbers use the device's units.
+    Gipoint paperOffset;
+    Gint unit;
+} Ghardcopy;
+
+typedef enum Ghardcopycompletion
+{
+    GHC_SUBMITTED, // The route provides no completion acknowledgement.
+    GHC_COMPLETED
+} Ghardcopycompletion;
+
+typedef struct Ghardcopyresult
+{
+    Ghardcopycompletion completion;
+} Ghardcopyresult;
+
 #endif
