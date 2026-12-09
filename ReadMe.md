@@ -64,7 +64,9 @@ by EOT. For example, `creot:duplex:COM3` expects CR and EOT.
 
 The 4014 uses the write-through beam for PET 4 locator lines and PET 5
 locator rectangle outlines. The serial link and the terminal's
-Write-Thru Intensity control affect preview visibility.
+Write-Thru Intensity control affect preview visibility. The Enhanced
+Graphics Module also uses its native vector styles for PET 4 lines.
+GIN reports retain 10-bit precision in both terminal configurations.
 
 [Tektronix 4014 user's manual](https://bitsavers.org/pdf/tektronix/401x/070-1647-00_4014_UsersMan_Nov79.pdf)
 

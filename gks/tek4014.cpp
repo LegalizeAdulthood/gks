@@ -181,11 +181,13 @@ public:
         sampleGin = continuousGin && prompt.mode == GSAMPLE;
         needsGin = false;
         inquiriesOutstanding = false;
-        echoGin = hasWriteThrough() && !isEnhanced() && !prompt.continuous
+        const bool outlinedEcho = prompt.promptEchoType == 4
+            || (prompt.promptEchoType == 5 && !isEnhanced());
+        echoGin = hasWriteThrough() && !prompt.continuous
                 && prompt.function == GFN_REQUEST_LOCATOR && prompt.echo == GECHO
-                && (prompt.promptEchoType == 4 || prompt.promptEchoType == 5)
-                && prompt.initialPosition && prompt.locatorEchoLine
+                && outlinedEcho && prompt.initialPosition && prompt.locatorEchoLine
             ? EchoGin::Armed : EchoGin::Inactive;
+        storedEchoStyle = vectorMode.current().value_or(solidVectors);
         echoBufferedSize = 0;
         echoReportGap = false;
         optionalEot = false;
@@ -294,15 +296,19 @@ public:
     {
         if (echoGin == EchoGin::Armed || echoGin == EchoGin::Enquired)
         {
-            // Unlike US, CR also cancels GIN while the crosshair is displayed.
+            // CR cancels the crosshair and clears the beam and vector selector.
             output.push_back('\r');
+            vectorMode = {};
         }
         output.push_back(alphaMode);
-        if (std::exchange(echoGin, EchoGin::Inactive) != EchoGin::Inactive && usedWriteThrough)
+        if (std::exchange(echoGin, EchoGin::Inactive) != EchoGin::Inactive)
         {
-            selectVectorMode(solidVectors, output);
+            if (hasNativeLineStyles() || usedWriteThrough)
+            {
+                selectVectorMode(storedEchoStyle, output);
+            }
         }
-        if (!wyse)
+        else if (!wyse)
         {
             vectorMode = {};
         }
@@ -529,11 +535,7 @@ private:
             {
                 return;
             }
-            gks::forEachDashedPolyline(distinct, path.line.type,
-                [&](const std::vector<Gpoint> &dash) {
-                    beginVectors(0, output);
-                    appendGraph(dash, output);
-                });
+            appendEchoVectors(distinct, path.line.type, output);
         };
         // The shared locator echo supplies an outline starting at the anchor.
         const std::vector<Gpoint> &points = path.points;
@@ -545,6 +547,24 @@ private:
         {
             gks::forEachClippedPolyline(points, area, draw);
         }
+    }
+
+    void appendEchoVectors(const std::vector<Gpoint> &points, Gint lineType, std::string &output)
+    {
+        if (hasNativeLineStyles())
+        {
+            const char selector = static_cast<char>(
+                vectorStyle(lineType) + (transientSolidVectors - solidVectors));
+            selectVectorMode(selector, output);
+            usedWriteThrough = true;
+            appendGraph(points, output);
+            return;
+        }
+
+        gks::forEachDashedPolyline(points, lineType, [&](const std::vector<Gpoint> &dash) {
+            beginVectors(0, output);
+            appendGraph(dash, output);
+        });
     }
 
     void rearmEcho(std::string &output)
@@ -748,6 +768,7 @@ private:
     bool continuousGin = false;
     bool inquiriesOutstanding = false;
     EchoGin echoGin = EchoGin::Inactive;
+    char storedEchoStyle = solidVectors;
     std::size_t echoBufferedSize = 0;
     bool echoReportGap = false;
     bool optionalEot = false;

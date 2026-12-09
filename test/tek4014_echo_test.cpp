@@ -18,8 +18,9 @@ constexpr std::string_view stored = "\x1b" "\x60";
 using WirePoint = std::pair<int, int>;
 using WirePath = std::vector<WirePoint>;
 
-std::vector<WirePath> captureVectors(std::string_view bytes)
+std::vector<WirePath> captureVectors(std::string_view bytes, bool enhanced = false)
 {
+    const std::size_t addressBytes = enhanced ? 5 : 4;
     std::vector<WirePath> vectors;
     for (std::size_t start = bytes.find('\x1d'); start != std::string_view::npos;
         start = bytes.find('\x1d', start + 1))
@@ -27,16 +28,27 @@ std::vector<WirePath> captureVectors(std::string_view bytes)
         const std::size_t end = bytes.find_first_of("\x1b\x1d\x1f\r", start + 1);
         const std::string_view coordinates = bytes.substr(start + 1,
             end == std::string_view::npos ? end : end - start - 1);
-        EXPECT_EQ(0u, coordinates.size() % 4);
+        EXPECT_EQ(0u, coordinates.size() % addressBytes);
         WirePath &path = vectors.emplace_back();
-        for (std::size_t offset = 0; offset + 4 <= coordinates.size(); offset += 4)
+        for (std::size_t offset = 0; offset + addressBytes <= coordinates.size();
+            offset += addressBytes)
         {
-            const int x = ((coordinates[offset + 2] & 31) << 5) | (coordinates[offset + 3] & 31);
-            const int y = ((coordinates[offset] & 31) << 5) | (coordinates[offset + 1] & 31);
-            path.emplace_back(x, y);
+            const std::string_view address = coordinates.substr(offset, addressBytes);
+            const int x = ((address[addressBytes - 2] & 31) << 5) | (address.back() & 31);
+            const int y = ((address.front() & 31) << 5) | (address[addressBytes - 3] & 31);
+            const int extra = address[1] & 15;
+            path.emplace_back(enhanced ? 4 * x + (extra & 3) : x,
+                enhanced ? 4 * y + (extra >> 2) : y);
         }
     }
     return vectors;
+}
+
+
+std::string ginCoordinates(int x, int y)
+{
+    return {static_cast<char>(0x20 | (x >> 5)), static_cast<char>(0x20 | (x & 31)),
+        static_cast<char>(0x20 | (y >> 5)), static_cast<char>(0x20 | (y & 31))};
 }
 
 class EchoByteStream : public RequestByteStream
@@ -62,6 +74,7 @@ class TestTek4014Echo : public TestGKSOpen
 protected:
     static constexpr Gint wsId = 17;
     EchoByteStream *terminal = nullptr;
+    Gwstype profile = GWSTYPE_TEK4014;
 
     void open(Gwstype type = GWSTYPE_TEK4014,
         gks::TekGinTerminator terminator = gks::TekGinTerminator::Optional)
@@ -74,6 +87,7 @@ protected:
         const Gint status = gopenws(wsId, nullptr, type);
         gks::setWorkstationFactoryForTest({});
         ASSERT_EQ(GERROR_NONE, status);
+        profile = type;
     }
 
     void initialize(Gint pet, const Gpoint &anchor, const Glimit &area,
@@ -83,11 +97,23 @@ protected:
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
         const Gloc locator{0, anchor};
         Gdefloc setup{};
-        ASSERT_EQ(GERROR_NONE, ginqdefloc(GWSTYPE_TEK4014, 1, &setup));
+        ASSERT_EQ(GERROR_NONE, ginqdefloc(profile, 1, &setup));
         setup.promptEchoType = pet;
         setup.echoArea = area;
-        setup.lineEcho.line.type = lineType;
+        setup.lineEcho = {GECHO_SPECIFIED, {lineType, 1, 1}, 1,
+            GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL};
         ASSERT_EQ(GERROR_NONE, ginitloc(wsId, 1, &locator, &setup));
+        terminal->output.clear();
+    }
+
+    void drawStoredDottedLine()
+    {
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DOTTED));
+        Gpoint line[]{{0, 0}, {1, 1}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+        ASSERT_NE(std::string::npos, terminal->output.find("\x1b" "a"));
         terminal->output.clear();
     }
 
@@ -247,6 +273,61 @@ TEST_F(TestTek4014Echo, leavesTheStoredPictureIntactAfterRectangleEcho)
     const std::size_t normal = terminal->output.find(stored);
     ASSERT_NE(std::string::npos, normal);
     EXPECT_EQ(std::string::npos, terminal->output.find('\x1d', normal));
+}
+
+TEST_F(TestTek4014Echo, preservesEnhancedAnchorBitsAndScalesTheGinSample)
+{
+    ASSERT_NO_FATAL_FAILURE(open(GWSTYPE_TEK4014_ENHANCED));
+    ASSERT_NO_FATAL_FAILURE(initialize(4, {1027.0f / 2048, 513.0f / 2048},
+        {0, 2047, 0, 2047}, GLN_SOLID, 2048));
+    terminal->reads = {"", ginCoordinates(384, 300) + '\r', "\x03"};
+    Gqloc result{};
+    const std::vector<WirePath> expected{{{1027, 513}, {1536, 1200}}};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_EQ(expected, captureVectors(terminal->output, true));
+}
+
+TEST_F(TestTek4014Echo, selectsTheEnhancedWriteThroughDashStyle)
+{
+    ASSERT_NO_FATAL_FAILURE(open(GWSTYPE_TEK4014_ENHANCED));
+    ASSERT_NO_FATAL_FAILURE(initialize(4, {0.25f, 0.25f}, {0, 95, 0, 95}, GLN_DASHED));
+    terminal->reads = {"", ginCoordinates(18, 18) + '\r', "\x03"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1b" "s" "\x1d"));
+}
+
+TEST_F(TestTek4014Echo, restoresThePreviousEnhancedVectorStyleOnTrigger)
+{
+    ASSERT_NO_FATAL_FAILURE(open(GWSTYPE_TEK4014_ENHANCED));
+    ASSERT_NO_FATAL_FAILURE(initialize(4, {0.25f, 0.25f}, {0, 95, 0, 95}, GLN_DASHED));
+    ASSERT_NO_FATAL_FAILURE(drawStoredDottedLine());
+    terminal->reads = {"", ginCoordinates(18, 18) + '\r',
+        "a" + ginCoordinates(12, 12) + '\r'};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1f\x1b" "a"));
+}
+
+TEST_F(TestTek4014Echo, restoresTheEnhancedVectorStyleAfterCancellingBeforeAPreview)
+{
+    ASSERT_NO_FATAL_FAILURE(open(GWSTYPE_TEK4014_ENHANCED));
+    ASSERT_NO_FATAL_FAILURE(initialize(4, {0.25f, 0.25f}, {0, 95, 0, 95}, GLN_DASHED));
+    ASSERT_NO_FATAL_FAILURE(drawStoredDottedLine());
+    terminal->reads = {"\x03"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GNONE, result.status);
+    EXPECT_NE(std::string::npos, terminal->output.find("\r\x1f\x1b" "a"));
 }
 
 TEST_F(TestTek4014Echo, usesTheExistingGinPathWhenEchoIsDisabled)
