@@ -32,6 +32,7 @@ struct InputPrompt
     Gint pointLimit = 0;
     Gint promptEchoType = 1;
     std::optional<Glnbundl> locatorEchoLine;
+    Gint nativeStrokeDistance = 0;
 };
 
 struct InputEvent

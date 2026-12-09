@@ -8084,10 +8084,27 @@ static void echoLocator(GWSState &state, const gks::InputEvent &event, Gesw echo
     }
 }
 
+static Gint nativeStrokeDistance(const Gdefstroke &setup, Gint wsId, Gint transform)
+{
+    if (setup.timeInterval != 0 || setup.interval.x <= 0 || setup.interval.y <= 0)
+    {
+        return 0;
+    }
+    const Gtran &normalization = normalizationTransform(transform);
+    const Gpoint origin = normalizePoint({}, normalization);
+    const Gpoint step = normalizePoint(setup.interval, normalization);
+    const Gfloat scale = gks::workstationScale(findWorkstation(wsId)->transform.current);
+    const Gfloat x = std::abs(step.x - origin.x) * scale;
+    const Gfloat y = std::abs(step.y - origin.y) * scale;
+    // Hardware has one integral distance threshold for both axes.
+    return x >= 1 && x <= 4095 && x == y && x == std::floor(x)
+        ? static_cast<Gint>(x) : 0;
+}
+
 template<typename Setup, typename Reset, typename Accept>
 static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
     Gistat &status, const Reset &reset, const Accept &accept, std::string_view initialText = {},
-    std::optional<Gloc> initialPosition = std::nullopt)
+    std::optional<Gloc> initialPosition = std::nullopt, Gint strokeTransform = 0)
 {
     if (setup.mode != GREQUEST)
     {
@@ -8108,6 +8125,7 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
     if constexpr (std::is_same_v<Setup, Gdefstroke>)
     {
         prompt.pointLimit = setup.maxPoints;
+        prompt.nativeStrokeDistance = nativeStrokeDistance(setup, wsId, strokeTransform);
     }
     if (initialPosition)
     {
@@ -8664,7 +8682,8 @@ Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstrok
             echoStroke(state, setup, measure);
         }
         return event.kind == gks::InputEventKind::Trigger;
-    }, {}, count ? std::optional<Gloc>{{initialTransform, initial[count - 1]}} : std::nullopt);
+    }, {}, count ? std::optional<Gloc>{{initialTransform, initial[count - 1]}} : std::nullopt,
+        initialTransform);
     if (error != GERROR_NONE)
     {
         return error;

@@ -9,7 +9,7 @@
 namespace gks
 {
 enum class TekGinTerminator { Optional, None, Cr, EotCr };
-enum class TekGinReport { Legacy, Extended, NativeLocator };
+enum class TekGinReport { Legacy, Extended, NativeLocator, NativeStroke };
 
 class TekGin
 {
@@ -17,7 +17,8 @@ public:
     explicit TekGin(TekGinTerminator terminator = TekGinTerminator::Optional,
         bool wyseReports = false) : terminator(terminator), wyseReports(wyseReports) {}
     void begin(GFunction function, const Gpoint &scale, std::string &output,
-        bool cursorValuator = true, TekGinReport format = TekGinReport::Legacy)
+        bool cursorValuator = true, TekGinReport format = TekGinReport::Legacy,
+        Gint deviceFunction = 0)
     {
         active = usesGraphicsCursor(function) || (cursorValuator && function == GFN_REQUEST_VALUATOR);
         stroke = function == GFN_REQUEST_STROKE;
@@ -25,6 +26,9 @@ public:
         separatorExpected = false;
         coordinateScale = scale;
         report = format;
+        nativeFunction = deviceFunction;
+        nativeStrokeHasPoint = false;
+        nativeStrokeReleased = false;
         if (active)
         {
             arm(output);
@@ -33,9 +37,10 @@ public:
 
     bool hasPendingTrigger() const { return trigger; }
 
-    static void appendNativeLocatorSignatures(std::string &output)
+    static void appendNativeSignatures(Gint deviceFunction, std::string &output)
     {
-        output.append("\x1bIS0");
+        output.append("\x1bIS");
+        appendTekInteger(deviceFunction, output);
         appendTekInteger(locatorStart, output);
         appendTekInteger(locatorEnd, output);
     }
@@ -64,6 +69,10 @@ public:
         if (bytes.front() == '\x03' || bytes.front() == '\x1b')
         {
             return decodeTerminalKey(bytes);
+        }
+        if (report == TekGinReport::NativeStroke)
+        {
+            return decodeNativeStroke(bytes, output);
         }
         const bool native = report == TekGinReport::NativeLocator;
         if (native && bytes.front() == locatorEnd)
@@ -125,7 +134,16 @@ private:
 
     void arm(std::string &output) const
     {
-        output.append(report == TekGinReport::NativeLocator ? "\x1bIE01" : "\x1b\x1a");
+        if (report == TekGinReport::NativeLocator || report == TekGinReport::NativeStroke)
+        {
+            output.append("\x1bIE");
+            appendTekInteger(nativeFunction, output);
+            appendTekInteger(report == TekGinReport::NativeStroke ? 0 : 1, output);
+        }
+        else
+        {
+            output.append("\x1b\x1a");
+        }
     }
 
     std::optional<Gpoint> decodeReport(std::string_view frame) const
@@ -135,6 +153,7 @@ private:
         case TekGinReport::Legacy: return decodePosition(frame.substr(1));
         case TekGinReport::Extended: return decodeExtendedPosition(frame.substr(1));
         case TekGinReport::NativeLocator: return decodeNativeLocator(frame);
+        case TekGinReport::NativeStroke: break;
         }
         return std::nullopt;
     }
@@ -145,9 +164,13 @@ private:
         {
             return std::nullopt;
         }
+        return decodeNativeXY(frame.substr(2, 5));
+    }
+
+    static std::optional<Gpoint> decodeNativeXY(std::string_view xy)
+    {
         // Native XY reports use the same coordinate groups as the wire address,
         // but all five characters use the 0x20 tag and expose the low two bits.
-        const std::string_view xy = frame.substr(2, 5);
         if (!std::all_of(xy.begin(), xy.end(), isCoordinateGroup))
         {
             return std::nullopt;
@@ -156,6 +179,45 @@ private:
         const int x = 4 * address(xy[3], xy[4]) + (extra & 3);
         const int y = 4 * address(xy[0], xy[2]) + (extra >> 2);
         return Gpoint{static_cast<Gfloat>(x), static_cast<Gfloat>(y)};
+    }
+
+    std::optional<InputEvent> decodeNativeStroke(std::string &bytes, std::string &output)
+    {
+        if (bytes.front() == locatorEnd)
+        {
+            bytes.erase(0, 1);
+            active = false;
+            return InputEvent{nativeStrokeHasPoint ? InputEventKind::Trigger : InputEventKind::Break, {}};
+        }
+        if (bytes.front() != locatorStart)
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+        constexpr std::size_t reportSize = 7;
+        if (bytes.size() < reportSize)
+        {
+            return std::nullopt;
+        }
+        const char key = bytes[1];
+        const std::optional<Gpoint> point = decodeNativeXY(std::string_view{bytes}.substr(2, 5));
+        bytes.erase(0, reportSize);
+        if (key == 'O')
+        {
+            // Pen release does not guarantee a valid position.
+            if (!nativeStrokeReleased)
+            {
+                output.append("\x1bID");
+                appendTekInteger(nativeFunction, output);
+                nativeStrokeReleased = true;
+            }
+            return InputEvent{InputEventKind::Idle, {}};
+        }
+        if (!point)
+        {
+            return InputEvent{InputEventKind::Failed, {}};
+        }
+        nativeStrokeHasPoint = true;
+        return InputEvent{InputEventKind::Position, *point};
     }
 
     static std::optional<std::int32_t> extendedReportInteger(std::string_view bytes)
@@ -228,5 +290,8 @@ private:
     bool trigger = false;
     bool separatorExpected = false;
     TekGinReport report = TekGinReport::Legacy;
+    Gint nativeFunction = 0;
+    bool nativeStrokeHasPoint = false;
+    bool nativeStrokeReleased = false;
 };
 }

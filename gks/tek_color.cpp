@@ -718,11 +718,24 @@ Gint tekLineStyle(Gint lineType, Gint dashedLineStyle)
     }
 }
 
+Gint ginDeviceCode(gks::TekGinDevice device)
+{
+    switch (device)
+    {
+    case gks::TekGinDevice::Tablet0: return 8;
+    case gks::TekGinDevice::Tablet1: return 16;
+    case gks::TekGinDevice::Mouse: return 64;
+    default: return 0;
+    }
+}
+
 class TekColorProtocol : public gks::TerminalProtocol
 {
 public:
-    TekColorProtocol(const TekColorProfile &profile, bool interactive, bool extendedCoordinates)
+    TekColorProtocol(const TekColorProfile &profile, bool interactive, bool extendedCoordinates,
+        std::optional<gks::TekGinDevice> ginDevice)
         : profile(profile), interactive(interactive), extendedCoordinates(extendedCoordinates),
+          ginDevice(ginDevice),
           palette(profile.initialPalette, profile.initialPalette + profile.colorCount),
           residentBudget(profile.segmentMemoryBytes),
           raster(profile.storageDisplay ? 0 : profile.width, profile.storageDisplay ? 0 : profile.height)
@@ -1372,33 +1385,10 @@ public:
         dialogEcho = dialogActive && prompt.echo == GECHO;
         dialogLabel = {};
         echoedLength = 0;
-        rubberBandActive = beginRubberBand(prompt, output);
-        if (graphics && (profile.ginBypassConfigurable || rubberBandActive))
-        {
-            // Disable the report bypass in a host connection that does not echo.
-            disableReportBypass(output);
-        }
-        graphicsInputArmed = graphics;
-        const gks::TekGinReport report = rubberBandActive ? gks::TekGinReport::NativeLocator
-            : extendedCoordinates ? gks::TekGinReport::Extended : profile.ginReport;
-        if (graphics && report == gks::TekGinReport::NativeLocator)
-        {
-            if (ginSignatures.select(true))
-            {
-                gks::TekGin::appendNativeLocatorSignatures(output);
-            }
-            if (pixelTransferFraming.select(true))
-            {
-                output.append("\x1bNT0");
-            }
-        }
+        const gks::TekGinReport report = prepareGin(prompt, graphics, output);
         // The 4010 report drops the two low bits. Newer reports use window units.
         const Gfloat scale = report == gks::TekGinReport::Legacy ? 4.0f : 1.0f;
-        if (rubberBandActive)
-        {
-            output.append("\x1bIR02");
-        }
-        gin.begin(prompt.function, {scale, scale}, output, false, report);
+        gin.begin(prompt.function, {scale, scale}, output, false, report, ginFunction);
         if (!dialogActive)
         {
             return;
@@ -1422,10 +1412,17 @@ public:
     std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
     {
         std::optional<gks::InputEvent> event = gin.decode(bytes, output);
-        if (graphicsInputArmed && event && event->kind == gks::InputEventKind::Position)
+        if (graphicsInputArmed && event)
         {
-            // A stroke point may already have armed the next 4010 GIN report.
-            graphicsInputArmed = !gin.hasPendingTrigger();
+            if (event->kind == gks::InputEventKind::Position)
+            {
+                // A stroke point may already have armed the next 4010 GIN report.
+                graphicsInputArmed = !gin.hasPendingTrigger();
+            }
+            else if (event->kind == gks::InputEventKind::Trigger)
+            {
+                graphicsInputArmed = false;
+            }
         }
         return event;
     }
@@ -1451,15 +1448,20 @@ public:
         {
             output.append("\x1bLV0\x1bKA0\x1f");
         }
-        else if (rubberBandActive)
+        else if (ginAreaActive || nativeGinActive)
         {
             if (graphicsInputArmed)
             {
                 output.append("\x1bKC");
             }
-            output.append("\x1bIR00");
-            appendGinWindow({0, 0}, {4095, 4095}, output);
-            rubberBandActive = false;
+            if (rubberBandActive)
+            {
+                appendGinParameter("\x1bIR", ginFunction, 0, output);
+            }
+            if (ginAreaActive)
+            {
+                appendGinWindow({0, 0}, {4095, 4095}, output);
+            }
         }
         else if (profile.ginBypassConfigurable && graphicsInputArmed)
         {
@@ -1470,6 +1472,9 @@ public:
             output.push_back('\x1f');
         }
         graphicsInputArmed = false;
+        rubberBandActive = false;
+        ginAreaActive = false;
+        nativeGinActive = false;
         dialogActive = false;
         dialogEcho = false;
     }
@@ -1497,6 +1502,87 @@ private:
         appendAddress(upper, output);
     }
 
+    static void appendGinParameter(std::string_view command, Gint function, Gint value,
+        std::string &output)
+    {
+        output.append(command);
+        appendTekInteger(function, output);
+        appendTekInteger(value, output);
+    }
+
+    void appendGinArea(const Gpoint &lower, const Gpoint &upper, std::string &output)
+    {
+        appendGinWindow(lower, upper, output);
+        // Map the full GIN device area into the terminal space window.
+        appendGinParameter("\x1bIV", ginFunction, -1, output);
+        appendAddress({0, 0}, output);
+        appendAddress({4095, 4095}, output);
+        ginAreaActive = true;
+    }
+
+    Glimit ginBounds(const Glimit &area) const
+    {
+        return {std::max(0.0f, std::ceil(area.xmin)),
+            std::min(profile.width - 1.0f, std::floor(area.xmax)),
+            std::max(0.0f, std::ceil(area.ymin)),
+            std::min(profile.height - 1.0f, std::floor(area.ymax))};
+    }
+
+    gks::TekGinReport prepareGin(const gks::InputPrompt &prompt, bool graphics, std::string &output)
+    {
+        using gks::TekGinReport;
+        graphicsInputArmed = graphics;
+        if (!graphics)
+        {
+            return TekGinReport::Legacy;
+        }
+        const Gint device = ginDevice ? ginDeviceCode(*ginDevice) : 0;
+        const bool configured = ginDevice && !prompt.continuous && !extendedCoordinates;
+        const bool nativeStroke = configured && prompt.function == GFN_REQUEST_STROKE && device != 0;
+        const bool nativeLocator = configured && prompt.function == GFN_REQUEST_LOCATOR;
+        ginFunction = nativeStroke ? device + 2 : nativeLocator ? device : 0;
+        rubberBandActive = beginRubberBand(prompt, output);
+        nativeGinActive = nativeLocator || nativeStroke || rubberBandActive;
+        if (profile.ginBypassConfigurable || nativeGinActive)
+        {
+            // Disable the report bypass in a host connection that does not echo.
+            disableReportBypass(output);
+        }
+
+        if ((nativeStroke || nativeLocator) && !ginAreaActive)
+        {
+            const Glimit bounds = ginBounds(prompt.area);
+            if (bounds.xmin < bounds.xmax && bounds.ymin < bounds.ymax)
+            {
+                appendGinArea({bounds.xmin, bounds.ymin}, {bounds.xmax, bounds.ymax}, output);
+            }
+        }
+        if (nativeStroke)
+        {
+            appendGinParameter("\x1bIF", ginFunction, prompt.nativeStrokeDistance, output);
+            appendTekInteger(0, output);
+        }
+        const TekGinReport report = nativeStroke ? TekGinReport::NativeStroke
+            : nativeLocator || rubberBandActive ? TekGinReport::NativeLocator
+            : extendedCoordinates ? TekGinReport::Extended : profile.ginReport;
+        if (report == TekGinReport::NativeLocator || report == TekGinReport::NativeStroke)
+        {
+            if (ginSignatures.select(ginFunction))
+            {
+                gks::TekGin::appendNativeSignatures(ginFunction, output);
+            }
+            if (pixelTransferFraming.select(true))
+            {
+                output.append("\x1bNT0");
+            }
+        }
+        if (rubberBandActive)
+        {
+            appendGinParameter("\x1bIR", ginFunction, 2, output);
+        }
+        return report;
+    }
+
     bool beginRubberBand(const gks::InputPrompt &prompt, std::string &output)
     {
         if (!profile.nativeRubberBand || preserving || extendedCoordinates
@@ -1507,10 +1593,9 @@ private:
             return false;
         }
 
-        const Gpoint lower{std::max(0.0f, std::ceil(prompt.area.xmin)),
-            std::max(0.0f, std::ceil(prompt.area.ymin))};
-        const Gpoint upper{std::min(profile.width - 1.0f, std::floor(prompt.area.xmax)),
-            std::min(profile.height - 1.0f, std::floor(prompt.area.ymax))};
+        const Glimit bounds = ginBounds(prompt.area);
+        const Gpoint lower{bounds.xmin, bounds.ymin};
+        const Gpoint upper{bounds.xmax, bounds.ymax};
         const Gpoint &anchor = *prompt.initialPosition;
         if (lower.x >= upper.x || lower.y >= upper.y
             || !(anchor.x >= lower.x && anchor.x <= upper.x
@@ -1523,14 +1608,11 @@ private:
         appendLineColor(line.color, output);
         appendLineStyle(tekLineStyle(line.type, profile.dashedLineStyle), output);
         appendLineWidth(line.width, output);
-        appendGinWindow(lower, upper, output);
-        // Map the whole keyboard GIN device to the bounded terminal window.
-        output.append("\x1bIV0!");
-        appendAddress({0, 0}, output);
-        appendAddress({4095, 4095}, output);
-        output.append("\x1bIX0");
+        appendGinArea(lower, upper, output);
+        output.append("\x1bIX");
+        appendTekInteger(ginFunction, output);
         appendAddress(anchor, output);
-        output.append("\x1bII00");
+        appendGinParameter("\x1bII", ginFunction, 0, output);
         return true;
     }
 
@@ -2321,6 +2403,7 @@ private:
     const TekColorProfile &profile;
     bool interactive;
     bool extendedCoordinates;
+    const std::optional<gks::TekGinDevice> ginDevice;
     std::vector<Gcobundl> palette;
     std::vector<bool> paletteOverrides;
     std::size_t residentBudget;
@@ -2350,7 +2433,7 @@ private:
     mutable gks::TerminalAttribute<bool> pixelTransferFraming;
     mutable gks::TerminalAttribute<std::array<Gint, 4>> pixelViewport;
     mutable gks::TerminalAttribute<bool> ginBypassDisabled;
-    gks::TerminalAttribute<bool> ginSignatures;
+    gks::TerminalAttribute<Gint> ginSignatures;
     struct GraphicTextState
     {
         gks::TerminalAttribute<bool> initialized;
@@ -2362,6 +2445,9 @@ private:
     gks::TekGin gin;
     bool graphicsInputArmed = false;
     bool rubberBandActive = false;
+    bool ginAreaActive = false;
+    bool nativeGinActive = false;
+    Gint ginFunction = 0;
     bool dialogActive = false;
     bool dialogEcho = false;
     std::string_view dialogLabel;
@@ -2369,11 +2455,12 @@ private:
 };
 std::unique_ptr<gks::Workstation> openTekColor(
     std::unique_ptr<gks::TerminalByteSink> sink, const TekColorProfile &profile,
-    gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard, bool extendedCoordinates = false)
+    gks::TerminalOpenMode mode = gks::TerminalOpenMode::Standard, bool extendedCoordinates = false,
+    std::optional<gks::TekGinDevice> ginDevice = std::nullopt)
 {
     const bool interactive = sink && sink->supportsRead();
     return gks::openCharacterTerminal(std::move(sink),
-        std::make_unique<TekColorProtocol>(profile, interactive, extendedCoordinates),
+        std::make_unique<TekColorProtocol>(profile, interactive, extendedCoordinates, ginDevice),
         std::nullopt, mode);
 }
 } // namespace
@@ -2454,6 +2541,40 @@ const TekColorProfile *colorProfileForModel(Gwstype type)
     }
 }
 
+bool supportsGinDevice(const TekColorProfile &profile, Gwstype type, gks::TekGinDevice device)
+{
+    using gks::TekGinDevice;
+    if (!profile.nativeRubberBand)
+    {
+        return false;
+    }
+    switch (device)
+    {
+    case TekGinDevice::Keyboard: return true;
+    case TekGinDevice::Thumbwheels: return profile.escapeCoordinateDel;
+    case TekGinDevice::Tablet0:
+    case TekGinDevice::Tablet1: return type != GWSTYPE_TEK4205;
+    case TekGinDevice::Mouse:
+        return type == GWSTYPE_TEK4205 || type == GWSTYPE_TEK4207
+            || type == GWSTYPE_TEK4208 || type == GWSTYPE_TEK4209;
+    }
+    return false;
+}
+
+std::optional<gks::TekGinDevice> parseGinDevice(std::string_view name)
+{
+    using gks::TekGinDevice;
+    constexpr std::array<std::pair<std::string_view, TekGinDevice>, 5> choices{{
+        {"keyboard", TekGinDevice::Keyboard}, {"thumbwheels", TekGinDevice::Thumbwheels},
+        {"tablet0", TekGinDevice::Tablet0}, {"tablet1", TekGinDevice::Tablet1},
+        {"mouse", TekGinDevice::Mouse}
+    }};
+    const auto selected = std::find_if(choices.begin(), choices.end(),
+        [name](const auto &choice) { return choice.first == name; });
+    return selected == choices.end() ? std::nullopt
+        : std::optional<TekGinDevice>{selected->second};
+}
+
 std::unique_ptr<gks::Workstation> openColorModel(const Gconn *connection, Gwstype type,
     gks::TerminalOpenMode mode)
 {
@@ -2462,11 +2583,32 @@ std::unique_ptr<gks::Workstation> openColorModel(const Gconn *connection, Gwstyp
     {
         return nullptr;
     }
-    constexpr std::string_view prefix = "tek32:";
+    constexpr std::string_view inputPrefix = "tek-gin:";
+    std::string_view address{connection};
+    if (address.substr(0, inputPrefix.size()) == inputPrefix)
+    {
+        address.remove_prefix(inputPrefix.size());
+        const std::size_t separator = address.find('|');
+        const std::optional<gks::TekGinDevice> device = parseGinDevice(address.substr(0, separator));
+        if (separator == std::string_view::npos || separator + 1 == address.size()
+            || !device || !supportsGinDevice(*profile, type, *device)
+            || mode != gks::TerminalOpenMode::Standard)
+        {
+            return nullptr;
+        }
+        address.remove_prefix(separator + 1);
+        std::unique_ptr<gks::TerminalByteSink> sink = gks::openTerminalByteStream(address.data());
+        return sink && sink->supportsRead()
+            ? openTekColor(std::move(sink), *profile, mode, false, device) : nullptr;
+    }
+    constexpr std::string_view extendedPrefix = "tek32:";
     const bool extended = profile->selectableCoordinateMode
-        && std::string_view{connection}.substr(0, prefix.size()) == prefix;
-    const Gconn *address = extended ? connection + prefix.size() : connection;
-    return openTekColor(gks::openTerminalByteStream(address), *profile, mode, extended);
+        && address.substr(0, extendedPrefix.size()) == extendedPrefix;
+    if (extended)
+    {
+        address.remove_prefix(extendedPrefix.size());
+    }
+    return openTekColor(gks::openTerminalByteStream(address.data()), *profile, mode, extended);
 }
 }
 
@@ -2474,6 +2616,14 @@ bool gks::tekSupportsNativeRubberBand(Gwstype type)
 {
     const TekColorProfile *profile = colorProfileForModel(type);
     return profile && profile->nativeRubberBand;
+}
+
+std::unique_ptr<gks::Workstation> gks::openTekColorWithGinDevice(
+    std::unique_ptr<TerminalByteSink> sink, Gwstype type, TekGinDevice device)
+{
+    const TekColorProfile *profile = colorProfileForModel(type);
+    return profile && supportsGinDevice(*profile, type, device) && sink && sink->supportsRead()
+        ? openTekColor(std::move(sink), *profile, TerminalOpenMode::Standard, false, device) : nullptr;
 }
 
 std::unique_ptr<gks::Workstation> gks::openTekColorForModel(const Gconn *connection, Gwstype type)
@@ -2532,7 +2682,7 @@ std::unique_ptr<gks::Workstation> gks::openTek4105WithSink(
 
 std::unique_ptr<gks::Workstation> gks::openTek4107(const Gconn *connection)
 {
-    return openTek4107WithSink(openTerminalByteStream(connection));
+    return openTekColorForModel(connection, GWSTYPE_TEK4107);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4107WithSink(
@@ -2555,7 +2705,7 @@ std::unique_ptr<gks::Workstation> gks::openTek4112WithSink(
 
 std::unique_ptr<gks::Workstation> gks::openTek4205(const Gconn *connection)
 {
-    return openTek4205WithSink(openTerminalByteStream(connection));
+    return openTekColorForModel(connection, GWSTYPE_TEK4205);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4205WithSink(
@@ -2615,7 +2765,7 @@ std::unique_ptr<gks::Workstation> gks::openTek4224WithSink(
 
 std::unique_ptr<gks::Workstation> gks::openTek4207(const Gconn *connection)
 {
-    return openTek4207WithSink(openTerminalByteStream(connection));
+    return openTekColorForModel(connection, GWSTYPE_TEK4207);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4207WithSink(

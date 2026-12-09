@@ -69,6 +69,16 @@ framing, acknowledgments and retransmission and is not enabled.
 [Original 4110 Series Command Reference](https://bitsavers.org/pdf/tektronix/411x/061-2566-03_4110_Series_Command_Reference_Nov1982.pdf)
 [4110 Series Host Programmers Manual](https://bitsavers.org/pdf/tektronix/411x/070-4664-00_4110_Series_Host_Programmers_Manual_Jan1984.pdf)
 
+## Tektronix graphics input devices
+
+For native Locate or Stroke on a duplex connection, use
+`tek-gin:<device>|duplex:<address>` as the connection string. Select
+`keyboard` for keyboard Locate, `thumbwheels` for 4110-family thumbwheel
+Locate, or `tablet0` and `tablet1` for an absolute tablet on the matching
+peripheral port. Select `mouse` for a 4200-family mouse. The 4205 accepts
+keyboard and mouse only. Stroke uses a tablet or mouse. The connection
+prefix selects 12-bit coordinate mode and applies to regular opens.
+
 ## Tektronix 4115 workstation
 
 Select `GWSTYPE_TEK4115`, `GWSTYPE_TEK4115_OPTION22`, or

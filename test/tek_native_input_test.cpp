@@ -4,6 +4,7 @@
 
 #include <gks/gks.h>
 #include <gks/tek4107.h>
+#include <gks/tek_color_open.h>
 #include <gks/tek4112.h>
 #include <gks/tek4207.h>
 
@@ -98,4 +99,106 @@ TEST_P(TestTekNativeLocator, leavesRubberBandDisabledWhenEchoIsOff)
 
 INSTANTIATE_TEST_SUITE_P(Keyboard, TestTekNativeLocator,
     testing::Values(GWSTYPE_TEK4107, GWSTYPE_TEK4112, GWSTYPE_TEK4207));
+
+struct TekGinSelection
+{
+    Gwstype type;
+    gks::TekGinDevice device;
+    const char *enable;
+};
+
+class TestTekGinDevice : public TestGKSOpen,
+    public testing::WithParamInterface<TekGinSelection>
+{
+protected:
+    static constexpr Gint wsId = 17;
+    static constexpr Glimit echoArea{0, 95, 0, 95};
+    RequestByteStream *terminal = nullptr;
+
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+            terminal = sink.get();
+            return gks::openTekColorWithGinDevice(std::move(sink), GetParam().type, GetParam().device);
+        });
+        const Gint status = gopenws(wsId, nullptr, GetParam().type);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        Glimit viewport{0, 96, 0, 96};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    void TearDown() override
+    {
+        EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        TestGKSOpen::TearDown();
+    }
+};
+
+TEST_P(TestTekGinDevice, routesLocatorToTheSelectedNativeDevice)
+{
+    terminal->reads = {"La  , ,Z"};
+    terminal->output.clear();
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_NE(std::string::npos, terminal->output.find(GetParam().enable));
+}
+
+INSTANTIATE_TEST_SUITE_P(Native, TestTekGinDevice, testing::Values(
+    TekGinSelection{GWSTYPE_TEK4107, gks::TekGinDevice::Keyboard, "\x1bIE01"},
+    TekGinSelection{GWSTYPE_TEK4107, gks::TekGinDevice::Tablet0, "\x1bIE81"},
+    TekGinSelection{GWSTYPE_TEK4112, gks::TekGinDevice::Thumbwheels, "\x1bIE01"},
+    TekGinSelection{GWSTYPE_TEK4205, gks::TekGinDevice::Mouse, "\x1bIE" "D01"}));
+
+TEST(TestTekGinSelection, rejectsATabletOnThe4205)
+{
+    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+
+    const std::unique_ptr<gks::Workstation> workstation =
+        gks::openTekColorWithGinDevice(std::move(sink), GWSTYPE_TEK4205, gks::TekGinDevice::Tablet0);
+
+    EXPECT_EQ(nullptr, workstation);
+}
+
+class TestTekNativeStroke : public TestTekGinDevice {};
+
+TEST_P(TestTekNativeStroke, finishesAStrokeOnRelease)
+{
+    Gdefstroke setup{1, echoArea, 16};
+    ASSERT_EQ(GERROR_NONE, ginitstroke(wsId, 1, 0, nullptr, 0, &setup));
+    terminal->reads = {"L1  , ,LJ  8 8LO  0 0", "Z"};
+    Gpoint points[16]{};
+    Gqstroke result{};
+
+    const Gint status = greqstroke(wsId, 1, points, 16, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_EQ(2, result.count);
+}
+
+TEST_P(TestTekNativeStroke, programsTheSymmetricIntegralDistanceFilter)
+{
+    Gdefstroke setup{1, echoArea, 16};
+    setup.interval = {0.125f, 0.125f};
+    ASSERT_EQ(GERROR_NONE, ginitstroke(wsId, 1, 0, nullptr, 0, &setup));
+    terminal->reads = {"L1  , ,Z"};
+    terminal->output.clear();
+    Gpoint points[16]{};
+    Gqstroke result{};
+
+    const Gint status = greqstroke(wsId, 1, points, 16, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1bIF:<0"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Tablet, TestTekNativeStroke,
+    testing::Values(TekGinSelection{GWSTYPE_TEK4107, gks::TekGinDevice::Tablet0, "\x1bIE81"}));
 }

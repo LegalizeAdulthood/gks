@@ -6,7 +6,11 @@ namespace gks
 {
 class TerminalByteSink;
 
+enum class TekGinDevice { Keyboard, Thumbwheels, Tablet0, Tablet1, Mouse };
+
 bool tekSupportsNativeRubberBand(Gwstype type);
+std::unique_ptr<Workstation> openTekColorWithGinDevice(
+    std::unique_ptr<TerminalByteSink> sink, Gwstype type, TekGinDevice device);
 
 std::unique_ptr<Workstation> openTekColorForModel(const Gconn *connection, Gwstype type);
 std::unique_ptr<Workstation> openTekColorPreservingWithSink(
