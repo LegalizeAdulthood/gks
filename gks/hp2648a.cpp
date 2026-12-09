@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/hardcopy.h>
 #include <gks/hp2648a.h>
 #include <gks/hp_graphics.h>
 #include <gks/polyline.h>
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <map>
 
 namespace
@@ -69,7 +71,55 @@ void forEachFillCell(const gks::FillArea &area, const Gtran &transform, Gfloat s
     });
 }
 
-class Hp2648aProtocol : public gks::TerminalProtocol
+// The point-to-point INPUT handshake is DC1. Device control replies are
+// S (success), F (failure), or U (operator interruption), followed by CR.
+GError completeHpDeviceOperation(gks::TerminalByteSink &sink, std::string commands,
+    std::string &queuedInput)
+{
+    commands.push_back('\x11');
+    if (!gks::writeTerminalBytes(sink, commands))
+    {
+        return GERROR_IO_ERROR_WHILE_WRITING_WS;
+    }
+
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point deadline = Clock::now() + std::chrono::seconds(95);
+    std::string line;
+    for (int index = 0; index < 4096; ++index)
+    {
+        const std::chrono::milliseconds remaining =
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+        if (remaining.count() <= 0)
+        {
+            break;
+        }
+        char byte = 0;
+        const gks::TerminalReadResult response =
+            sink.readSomeFor(&byte, 1, static_cast<int>(remaining.count()));
+        if (response.status != gks::TerminalReadStatus::Data || response.count != 1)
+        {
+            break;
+        }
+        if (byte == '\r' || byte == '\x04')
+        {
+            if (line == "S" || line == "F" || line == "U")
+            {
+                return line == "S" ? GERROR_NONE : GERROR_IO_ERROR_WHILE_WRITING_WS;
+            }
+            queuedInput += line;
+            queuedInput += byte;
+            line.clear();
+        }
+        else if (byte != '\n' || !line.empty())
+        {
+            line += byte;
+        }
+    }
+    queuedInput += line;
+    return GERROR_IO_ERROR_WHILE_READING_WS;
+}
+
+class Hp2648aProtocol : public gks::TerminalProtocol, public gks::TerminalHardcopy
 {
 public:
     void open(std::string &output) override
@@ -81,6 +131,36 @@ public:
     {
         open(output);
         return true;
+    }
+
+    GError validateCopy(const gks::TerminalByteSink &sink, const Ghardcopy &request) const override
+    {
+        if (!sink.supportsRead()
+            || (request.destination != GHC_CARTRIDGE && request.destination != GHC_PRINTER
+                && request.destination != GHC_VIDEO_COPIER))
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        const bool validUnit = request.destination == GHC_CARTRIDGE
+            ? request.unit == 1 || request.unit == 2
+            : request.destination == GHC_VIDEO_COPIER ? request.unit == 4 : request.unit == 0;
+        return validUnit && request.dimensions.x == 0 && request.copies == 1 && request.options == 0
+            && request.paperOffset.x == 0 && request.paperOffset.y == 0
+            ? GERROR_NONE : GERROR_INVALID_ESCAPE_DATA;
+    }
+
+    GError copyPicture(gks::TerminalByteSink &sink, const Ghardcopy &request,
+        Ghardcopyresult &result, std::string &queuedInput) override
+    {
+        const std::string commands = request.destination == GHC_VIDEO_COPIER ? "\x1b&p4u5C"
+            : "\x1b&p" + std::to_string(request.destination == GHC_PRINTER ? 5 : request.unit)
+                + "D\x1b&p5u0C";
+        const GError status = completeHpDeviceOperation(sink, commands, queuedInput);
+        if (status == GERROR_NONE)
+        {
+            result.completion = request.destination == GHC_PRINTER ? GHC_COMPLETED : GHC_SUBMITTED;
+        }
+        return status;
     }
 
     bool supportsRequests() const override { return true; }

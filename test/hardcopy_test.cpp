@@ -2,6 +2,7 @@
 #include <error.h>
 
 #include <gks/hardcopy.h>
+#include <gks/hp2648a.h>
 #include <gks/regis.h>
 #include <gks/workstation.h>
 #include <gks/tek4014.h>
@@ -9,6 +10,7 @@
 #include <terminal_capture.h>
 
 #include <algorithm>
+#include <ostream>
 #include <string>
 #include <vector>
 
@@ -526,6 +528,97 @@ TEST_F(TestGigiHardcopy, rejectsAHorizontalCrop)
     EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
     EXPECT_EQ(before, readOutput().bytes.size());
 }
+
+struct Hp2648CopyRoute
+{
+    Ghardcopytarget target;
+    Gint unit;
+    const char *commands;
+    Ghardcopycompletion completion;
+};
+
+void PrintTo(const Hp2648CopyRoute &route, std::ostream *output)
+{
+    switch (route.target)
+    {
+    case GHC_PRINTER: *output << "HP-IB printer"; break;
+    case GHC_VIDEO_COPIER: *output << "video copier"; break;
+    default: *output << "cartridge drive " << route.unit; break;
+    }
+}
+
+class TestHp2648HardwareCopy : public TestGKSOpen,
+    public testing::WithParamInterface<Hp2648CopyRoute>
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGKSOpen::SetUp());
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+            terminal = sink.get();
+            return gks::openHp2648aWithSink(std::move(sink));
+        });
+        const Gint status = gopenws(wsId, nullptr, GWSTYPE_HP2648A);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        terminal->output.clear();
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    Gint copy(Ghardcopyresult *result = nullptr)
+    {
+        const Hp2648CopyRoute &route = GetParam();
+        const Ghardcopy request{{}, {}, route.target, 1, 0, {}, route.unit};
+        return requestHardcopy(wsId, request, result);
+    }
+
+    static constexpr Gint wsId = 17;
+    RequestByteStream *terminal = nullptr;
+};
+
+TEST_P(TestHp2648HardwareCopy, selectsOnlyTheRequestedAccessory)
+{
+    terminal->reads = {"S", "\r"};
+
+    ASSERT_EQ(GERROR_NONE, copy());
+
+    EXPECT_EQ((terminal_test::TerminalBytes{GetParam().commands}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_P(TestHp2648HardwareCopy, reportsTheCompletionAvailableForTheAccessory)
+{
+    terminal->reads = {"S\r"};
+    Ghardcopyresult result{};
+
+    ASSERT_EQ(GERROR_NONE, copy(&result));
+
+    EXPECT_EQ(GetParam().completion, result.completion);
+}
+
+TEST_P(TestHp2648HardwareCopy, reportsADeviceFailure)
+{
+    terminal->reads = {"F\r"};
+
+    const Gint status = copy();
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_WRITING_WS, status);
+}
+
+INSTANTIATE_TEST_SUITE_P(Accessories, TestHp2648HardwareCopy, testing::Values(
+    Hp2648CopyRoute{GHC_CARTRIDGE, 1, "\x1b&p1D\x1b&p5u0C\x11", GHC_SUBMITTED},
+    Hp2648CopyRoute{GHC_CARTRIDGE, 2, "\x1b&p2D\x1b&p5u0C\x11", GHC_SUBMITTED},
+    Hp2648CopyRoute{GHC_PRINTER, 0, "\x1b&p5D\x1b&p5u0C\x11", GHC_COMPLETED},
+    Hp2648CopyRoute{GHC_VIDEO_COPIER, 4, "\x1b&p4u5C\x11", GHC_SUBMITTED}));
 
 class TestAedHardcopy : public terminal_test::TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
