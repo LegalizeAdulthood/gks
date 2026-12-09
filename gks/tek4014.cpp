@@ -183,6 +183,19 @@ std::optional<unsigned char> readTekCopyStatus(gks::TerminalByteSink &sink,
     return static_cast<unsigned char>(frame.front());
 }
 
+char wyseSpecialPointCode(Gint percent)
+{
+    // Appendix H, Table H-7. Choose one character for each intensity.
+    constexpr std::array<Gint, 38> levels{0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
+        10, 11, 12, 13, 14, 16, 17, 19, 20, 22, 23, 25, 28, 31, 34, 38,
+        41, 44, 47, 50, 56, 62, 69, 75, 81, 88, 94, 100};
+    constexpr std::string_view codes = "@AGLPSVXYZ[\\]_ !\"#$%&'()*+,-./01234567";
+    static_assert(codes.size() == levels.size());
+    const std::array<Gint, 38>::const_iterator next =
+        std::upper_bound(levels.begin(), levels.end(), percent);
+    return codes[next - levels.begin() - 1];
+}
+
 class TekStorageProtocol : public gks::TerminalProtocol, public gks::TerminalNativePolyline,
     public gks::TerminalHardcopy
 {
@@ -191,6 +204,20 @@ public:
         std::optional<gks::Wy370Options> wyse = std::nullopt, StorageCopier copier = StorageCopier::Absent)
         : gin(terminator, wyse.has_value()), profile(profile), wyse(wyse),
           statusTerminator(terminator), copier(copier) {}
+
+    GError setPointIntensity(const Gwy370pointintensity &request)
+    {
+        if (!wyse)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if (request.percent < -1 || request.percent > 100)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        wysePointIntensity = request.percent < 0 ? '\0' : wyseSpecialPointCode(request.percent);
+        return GERROR_NONE;
+    }
 
     GError validateCopy(const gks::TerminalByteSink &sink, const Ghardcopy &request) const override
     {
@@ -600,7 +627,7 @@ public:
             {
                 selectVectorMode(solidVectors, output);
             }
-            appendPointPlot(deviceCenter, output);
+            appendPointPlot(deviceCenter, output, wysePointIntensity);
         }
         else
         {
@@ -948,9 +975,17 @@ private:
         }
     }
 
-    void appendPointPlot(const Gpoint &point, std::string &output) const
+    void appendPointPlot(const Gpoint &point, std::string &output, char intensity = '\0') const
     {
+        if (intensity)
+        {
+            output.push_back('\x1b');
+        }
         output.push_back(pointPlotMode);
+        if (intensity)
+        {
+            output.push_back(intensity);
+        }
         appendAddress(point, output);
         output.push_back(alphaMode);
     }
@@ -1021,6 +1056,7 @@ private:
     gks::TekGin gin;
     const gks::tek::Profile profile;
     std::optional<gks::Wy370Options> wyse;
+    char wysePointIntensity = '\0';
     gks::TerminalAttribute<char> vectorMode;
     std::map<Gint, Gint> colorSelectors;
     mutable gks::TerminalAttribute<std::array<Gint, 2>> selectedColors;
@@ -1208,6 +1244,12 @@ static std::unique_ptr<Workstation> openWy370WithMode(
         return nullptr;
     }
     return openWy370WithMode(openTerminalByteStream(connection), options, mode);
+}
+
+GError setWy370PointIntensity(Workstation &workstation, const Gwy370pointintensity &request)
+{
+    TekStorageProtocol *protocol = dynamic_cast<TekStorageProtocol *>(characterTerminalProtocol(workstation));
+    return protocol ? protocol->setPointIntensity(request) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 std::unique_ptr<Workstation> openWy370(const Gconn *connection)

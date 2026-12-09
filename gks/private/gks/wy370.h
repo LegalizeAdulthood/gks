@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/tek_profile.h>
+#include <gks/terminal_escapes.h>
 #include <gks/tek_gin.h>
 
 namespace gks
@@ -23,6 +24,7 @@ constexpr tek::Profile wy370Profile(bool twelveBit)
         twelveBit, true, false};
 }
 
+GError setWy370PointIntensity(Workstation &workstation, const Gwy370pointintensity &request);
 std::unique_ptr<Workstation> openWy370(const Gconn *connection);
 std::unique_ptr<Workstation> openWy370Preserving(const Gconn *connection);
 std::unique_ptr<Workstation> openWy370WithSink(

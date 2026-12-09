@@ -2807,6 +2807,10 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     {
         return setWorkstationEscape(inData, escOutSize, gks::setWhizzardViewport);
     }
+    if (function == GESC_WY370_SET_POINT_INTENSITY)
+    {
+        return setWorkstationEscape(inData, escOutSize, gks::setWy370PointIntensity);
+    }
     if (function == GESC_GIGI_SET_WRITE_BLINK)
     {
         return setWorkstationEscape(inData, escOutSize, gks::setGigiWriteBlink);

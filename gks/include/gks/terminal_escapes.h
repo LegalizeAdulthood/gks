@@ -91,6 +91,15 @@ typedef struct Gwhizzardviewport
     Gint repaint;
 } Gwhizzardviewport;
 
+// Use Wyse Special Point Plot for subsequent native dot markers. The
+// firmware draws dots at 50 percent or above. Set percent to -1 to
+// restore ordinary Point Plot. Palette colors are selected separately.
+#define GESC_WY370_SET_POINT_INTENSITY (-35)
+typedef struct Gwy370pointintensity
+{
+    Gint percent;
+} Gwy370pointintensity;
+
 // Copy the current device picture using Gescin.workstation. A zero origin
 // and zero dimensions select the full picture. An explicit region uses
 // native pixels with an upward Y origin at its upper left.

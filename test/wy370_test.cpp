@@ -3,6 +3,7 @@
 
 #include <TestGKSOpen.h>
 #include <error.h>
+#include <terminal_capture.h>
 #include <hp_test_stream.h>
 
 #include <gtest/gtest.h>
@@ -33,6 +34,67 @@ TEST_F(TestWy370Type, supportsOutputAndInput)
     ASSERT_EQ(GERROR_NONE, ginqwscategory(GWSTYPE_WY370, &category));
 
     EXPECT_EQ(GOUTIN, category);
+}
+
+class TestWy370SpecialPoints : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestWy370SpecialPoints() : TestTerminalCapture(GWSTYPE_WY370) {}
+
+    Gint setIntensity(Gint percent)
+    {
+        const Gwy370pointintensity request{percent};
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_WY370_SET_POINT_INTENSITY, &input, 0, nullptr, nullptr);
+    }
+
+    void drawDot()
+    {
+        Gpoint origin{0, 0};
+        ASSERT_EQ(GERROR_NONE, gpolymarker(1, &origin));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+    }
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    }
+};
+
+TEST_F(TestWy370SpecialPoints, roundsIntermediateIntensityDownBelowTheVisibilityThreshold)
+{
+    ASSERT_EQ(GERROR_NONE, setIntensity(49));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawDot());
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.substr(before).find("\x1b\x1c. ` @\x1f"));
+}
+
+TEST_F(TestWy370SpecialPoints, transmitsTheFirstVisibleIntensity)
+{
+    ASSERT_EQ(GERROR_NONE, setIntensity(50));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawDot());
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.substr(before).find("\x1b\x1c/ ` @\x1f"));
+}
+
+TEST_F(TestWy370SpecialPoints, restoresOrdinaryPointPlot)
+{
+    ASSERT_EQ(GERROR_NONE, setIntensity(49));
+    ASSERT_NO_FATAL_FAILURE(drawDot());
+    ASSERT_EQ(GERROR_NONE, setIntensity(-1));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawDot());
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1c ` @\x1f"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
 class TestWy370 : public testing::Test
