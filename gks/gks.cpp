@@ -1415,6 +1415,7 @@ struct LogicalInput
     std::optional<ChoiceMeasure> currentChoice;
     std::optional<InputDevice<Gdefpick, Gpick>> pick;
     std::optional<Gpoint> currentPickPosition;
+    std::optional<gks::ResidentPick> currentResidentPick;
     std::optional<InputDevice<Gdefstroke, InitialStroke>> stroke;
     std::optional<InitialStroke> currentStroke;
     std::optional<InputDevice<Gdefstring, std::string>> string;
@@ -5452,6 +5453,7 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
         if (count == &Gnumdev::pick)
         {
             state->input.currentPickPosition.reset();
+            state->input.currentResidentPick.reset();
         }
         if (count == &Gnumdev::string)
         {
@@ -8231,6 +8233,14 @@ static Gint pollContinuousInput(GWSState &state, GFunction function)
     {
         return interaction.status();
     }
+    const InputControl &pickMode = state.input.controls[inputClassIndex(&Gnumdev::pick)];
+    if (pickMode.mode != GREQUEST)
+    {
+        const Glimit &area = state.input.pick ? state.input.pick->setup.echoArea : state.deviceViewport;
+        gks::InputPrompt prompt{pickMode.echo, area, {}, GFN_REQUEST_PICK, true, pickMode.mode};
+        prompt.residentPick = canPickResidentPicture(state);
+        input->setContinuousPrompt(prompt);
+    }
     input->selectPollDevice(function >= GFN_SAMPLE_LOCATOR && function <= GFN_SAMPLE_STRING
         ? std::optional<GFunction>{gks::inputRequests[function - GFN_SAMPLE_LOCATOR]} : std::nullopt);
     constexpr int pollBudget = 64;
@@ -9683,11 +9693,19 @@ static void echoPickedGeometry(GWSState &state, const Gdefpick &setup, const Pic
     }
 }
 
+static const PictureEntry *resolvePick(const GWSState &state, const Gpoint &position,
+    const std::optional<gks::ResidentPick> &native);
+
 static std::optional<Gpick> currentPickMeasure(const GWSState &state)
 {
     if (state.input.currentPickPosition)
     {
-        return gks::pickInputGeometry(state.id, *state.input.currentPickPosition);
+        if (const PictureEntry *entry = resolvePick(state, *state.input.currentPickPosition,
+                state.input.currentResidentPick))
+        {
+            return Gpick{entry->segment->attributes.seg, entry->pickIdentifier};
+        }
+        return std::nullopt;
     }
     if (state.input.pick && initialPickEntry(state, state.input.pick->initial))
     {
@@ -9961,6 +9979,7 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
         {
             input.currentPickPosition = event.position;
+            input.currentResidentPick = event.residentPick;
         }
         else if (event.kind == gks::InputEventKind::Trigger)
         {
@@ -9968,7 +9987,8 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
             Gpick initial{};
             ginqpickst(state.id, 1, &initial, &setup);
             const PictureEntry *picked = input.currentPickPosition
-                ? pickPictureEntry(state, *input.currentPickPosition) : initialPickEntry(state, initial);
+                ? resolvePick(state, *input.currentPickPosition, input.currentResidentPick)
+                : initialPickEntry(state, initial);
             echoPickedGeometry(state, setup, picked);
         }
     }

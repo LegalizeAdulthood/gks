@@ -8,6 +8,8 @@
 #include <gks/tek4112.h>
 #include <gks/tek4207.h>
 
+#include <filesystem>
+#include <fstream>
 #include <ostream>
 
 namespace
@@ -169,6 +171,108 @@ TEST_P(TestTekNativePick, usesHostGeometryForAMixedPicture)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_NE(std::string::npos, terminal->output.find("\x1b\x1a"));
+}
+
+TEST_P(TestTekNativePick, samplesTheMostRecentNativePick)
+{
+    ASSERT_NO_FATAL_FAILURE(drawResidentPicture());
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(wsId, 1, GSAMPLE, GECHO));
+    terminal->reads = {"La  , ,  <  2Z"};
+    Gqpick report{};
+
+    const Gint status = gsamplepick(wsId, 1, &report);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GP_OK, report.status);
+    EXPECT_EQ(60001, report.pick.identifier);
+}
+
+TEST_P(TestTekNativePick, preservesThePreviousSampleWhileAReportIsPending)
+{
+    ASSERT_NO_FATAL_FAILURE(drawResidentPicture());
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(wsId, 1, GSAMPLE, GECHO));
+    terminal->reads = {"La  , ,  <  2Z"};
+    Gqpick initial{};
+    ASSERT_EQ(GERROR_NONE, gsamplepick(wsId, 1, &initial));
+    ASSERT_EQ(GP_OK, initial.status);
+    Gqpick pending{};
+
+    const Gint status = gsamplepick(wsId, 1, &pending);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GP_OK, pending.status);
+    EXPECT_EQ(initial.pick.identifier, pending.pick.identifier);
+}
+
+TEST_P(TestTekNativePick, queuesTriggeredPickReportsInTerminalOrder)
+{
+    ASSERT_NO_FATAL_FAILURE(drawResidentPicture());
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(wsId, 1, GEVENT, GECHO));
+    terminal->reads = {"La  , ,  <  2Lb  , ,  ;  1"};
+    Gevent firstEvent{};
+    Gevent secondEvent{};
+    Gqpick first{};
+    Gqpick second{};
+
+    const Gint firstStatus = gawaitevent(0, &firstEvent);
+    const Gint firstPickStatus = ggetpick(&first);
+    const Gint secondStatus = gawaitevent(0, &secondEvent);
+    const Gint secondPickStatus = ggetpick(&second);
+
+    ASSERT_EQ(GERROR_NONE, firstStatus);
+    ASSERT_EQ(GERROR_NONE, secondStatus);
+    ASSERT_EQ(GERROR_NONE, firstPickStatus);
+    ASSERT_EQ(GERROR_NONE, secondPickStatus);
+    ASSERT_EQ(GP_OK, first.status);
+    ASSERT_EQ(GP_OK, second.status);
+    EXPECT_EQ(60001, first.pick.identifier);
+    EXPECT_EQ(0, second.pick.identifier);
+}
+
+TEST_P(TestTekNativePick, reportsAnAuthoritativeNativeMiss)
+{
+    ASSERT_NO_FATAL_FAILURE(drawResidentPicture());
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(wsId, 1, GSAMPLE, GECHO));
+    terminal->reads = {"La  & )  0  0Z"};
+    Gqpick report{};
+
+    const Gint status = gsamplepick(wsId, 1, &report);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GP_NOPICK, report.status);
+}
+
+TEST_P(TestTekNativePick, rejectsAStaleNativeSegmentId)
+{
+    ASSERT_NO_FATAL_FAILURE(drawResidentPicture());
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(wsId, 1, GSAMPLE, GECHO));
+    terminal->reads = {"La  , ,  >  1Z"};
+    Gqpick report{};
+
+    const Gint status = gsamplepick(wsId, 1, &report);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GP_NOPICK, report.status);
+}
+
+TEST(TestTekGinSelection, preservesAFilePassedAsANonDuplexConnection)
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path()
+        / "gks-test-native-gin-nonduplex.txt";
+    const std::string contents{"preserve"};
+    {
+        std::ofstream output(path, std::ios::binary);
+        output << contents;
+        ASSERT_TRUE(output);
+    }
+    const std::string connection = "tek-gin:keyboard|" + path.string();
+
+    const std::unique_ptr<gks::Workstation> workstation = gks::openTek4107(connection.c_str());
+
+    EXPECT_EQ(nullptr, workstation);
+    EXPECT_EQ(contents.size(), std::filesystem::file_size(path));
+
+    std::filesystem::remove(path);
 }
 
 INSTANTIATE_TEST_SUITE_P(Hardware, TestTekNativePick,

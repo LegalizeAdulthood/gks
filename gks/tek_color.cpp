@@ -1388,6 +1388,15 @@ public:
 
     bool supportsRequests() const override { return interactive; }
     bool supportsContinuousInput() const override { return interactive; }
+    bool staysArmedAfterTrigger() const override { return nativePickEventActive; }
+
+    void pollInput(std::string &output) override
+    {
+        if (gin.pollNativePick(output))
+        {
+            graphicsInputArmed = true;
+        }
+    }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
@@ -1407,7 +1416,11 @@ public:
         const gks::TekGinReport report = prepareGin(prompt, graphics, output);
         // The 4010 report drops the two low bits. Newer reports use window units.
         const Gfloat scale = report == gks::TekGinReport::Legacy ? 4.0f : 1.0f;
-        gin.begin(prompt.function, {scale, scale}, output, false, report, ginFunction);
+        gin.begin(prompt.function, {scale, scale}, output, false, report, ginFunction, prompt.mode);
+        if (report == gks::TekGinReport::NativePick && prompt.mode == GSAMPLE)
+        {
+            graphicsInputArmed = false;
+        }
         if (!dialogActive)
         {
             return;
@@ -1431,7 +1444,7 @@ public:
     std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
     {
         std::optional<gks::InputEvent> event = gin.decode(bytes, output);
-        if (graphicsInputArmed && event)
+        if (graphicsInputArmed && event && !nativePickEventActive)
         {
             if (event->kind == gks::InputEventKind::Position)
             {
@@ -1494,6 +1507,7 @@ public:
         rubberBandActive = false;
         ginAreaActive = false;
         nativeGinActive = false;
+        nativePickEventActive = false;
         dialogActive = false;
         dialogEcho = false;
     }
@@ -1559,8 +1573,9 @@ private:
         const bool configured = ginDevice && !prompt.continuous && !extendedCoordinates;
         const bool nativeStroke = configured && prompt.function == GFN_REQUEST_STROKE && device != 0;
         const bool nativeLocator = configured && prompt.function == GFN_REQUEST_LOCATOR;
-        const bool nativePick = !prompt.continuous && prompt.function == GFN_REQUEST_PICK
+        const bool nativePick = prompt.function == GFN_REQUEST_PICK
             && prompt.residentPick && residentPickIdLimit() > 0;
+        nativePickEventActive = nativePick && prompt.mode == GEVENT;
         ginFunction = nativePick ? device + 1 : nativeStroke ? device + 2 : nativeLocator ? device : 0;
         rubberBandActive = beginRubberBand(prompt, output);
         nativeGinActive = nativeLocator || nativeStroke || nativePick || rubberBandActive;
@@ -2476,6 +2491,7 @@ private:
     bool rubberBandActive = false;
     bool ginAreaActive = false;
     bool nativeGinActive = false;
+    bool nativePickEventActive = false;
     Gint ginFunction = 0;
     bool dialogActive = false;
     bool dialogEcho = false;
@@ -2626,6 +2642,11 @@ std::unique_ptr<gks::Workstation> openColorModel(const Gconn *connection, Gwstyp
             return nullptr;
         }
         address.remove_prefix(separator + 1);
+        constexpr std::string_view duplexPrefix = "duplex:";
+        if (address.substr(0, duplexPrefix.size()) != duplexPrefix)
+        {
+            return nullptr;
+        }
         std::unique_ptr<gks::TerminalByteSink> sink = gks::openTerminalByteStream(address.data());
         return sink && sink->supportsRead()
             ? openTekColor(std::move(sink), *profile, mode, false, device) : nullptr;

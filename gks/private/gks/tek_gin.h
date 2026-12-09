@@ -18,7 +18,7 @@ public:
         bool wyseReports = false) : terminator(terminator), wyseReports(wyseReports) {}
     void begin(GFunction function, const Gpoint &scale, std::string &output,
         bool cursorValuator = true, TekGinReport format = TekGinReport::Legacy,
-        Gint deviceFunction = 0)
+        Gint deviceFunction = 0, Gimode mode = GREQUEST)
     {
         active = usesGraphicsCursor(function) || (cursorValuator && function == GFN_REQUEST_VALUATOR);
         stroke = function == GFN_REQUEST_STROKE;
@@ -27,15 +27,30 @@ public:
         coordinateScale = scale;
         report = format;
         nativeFunction = deviceFunction;
+        nativePickMode = mode;
+        samplePending = false;
         nativeStrokeHasPoint = false;
         nativeStrokeReleased = false;
-        if (active)
+        if (active && !(report == TekGinReport::NativePick && nativePickMode == GSAMPLE))
         {
             arm(output);
         }
     }
 
     bool hasPendingTrigger() const { return trigger; }
+
+    bool pollNativePick(std::string &output)
+    {
+        if (report != TekGinReport::NativePick || nativePickMode != GSAMPLE || samplePending)
+        {
+            return false;
+        }
+        arm(output);
+        output.append("\x1bIP");
+        appendTekInteger(nativeFunction, output);
+        samplePending = true;
+        return true;
+    }
 
     static void appendNativeSignatures(Gint deviceFunction, std::string &output)
     {
@@ -81,7 +96,8 @@ public:
             return InputEvent{InputEventKind::Break, {}};
         }
         const std::string_view trailing = suffix();
-        const std::size_t payloadSize = report == TekGinReport::NativePick ? 14
+        const std::size_t payloadSize = report == TekGinReport::NativePick
+            ? (nativePickMode == GEVENT ? 13 : 14)
             : native ? 8 : report == TekGinReport::Extended ? 13 : 5;
         const std::size_t size = payloadSize + trailing.size();
         if (bytes.size() < size)
@@ -153,7 +169,9 @@ private:
         {
             output.append("\x1bIE");
             appendTekInteger(nativeFunction, output);
-            appendTekInteger(report == TekGinReport::NativeStroke ? 0 : 1, output);
+            const bool stream = report == TekGinReport::NativeStroke
+                || (report == TekGinReport::NativePick && nativePickMode == GEVENT);
+            appendTekInteger(stream ? 0 : 1, output);
         }
         else
         {
@@ -167,8 +185,10 @@ private:
         {
         case TekGinReport::Legacy: return decodePosition(frame.substr(1));
         case TekGinReport::Extended: return decodeExtendedPosition(frame.substr(1));
-        case TekGinReport::NativeLocator:
-        case TekGinReport::NativePick: return decodeNativeLocator(frame);
+        case TekGinReport::NativeLocator: return decodeNativeLocator(frame);
+        case TekGinReport::NativePick:
+            return nativePickMode == GEVENT && frame.front() == locatorStart
+                ? decodeNativeXY(frame.substr(2, 5)) : decodeNativeLocator(frame);
         case TekGinReport::NativeStroke: break;
         }
         return std::nullopt;
@@ -320,6 +340,8 @@ private:
     bool separatorExpected = false;
     TekGinReport report = TekGinReport::Legacy;
     Gint nativeFunction = 0;
+    Gimode nativePickMode = GREQUEST;
+    bool samplePending = false;
     bool nativeStrokeHasPoint = false;
     bool nativeStrokeReleased = false;
 };

@@ -855,6 +855,7 @@ public:
         received = std::exchange(deferredInput, {});
         inputFailed = false;
         inputActive = true;
+        inputUsesResidentPick = prompt.residentPick;
         prepareOutput();
         protocol->beginInput(prompt, pending);
         return update();
@@ -996,6 +997,10 @@ private:
 
     bool shouldSwitchDevice() const
     {
+        if (inputUsesResidentPick != subscriptions[*activeDevice]->prompt.residentPick)
+        {
+            return true;
+        }
         if (preferredDevice)
         {
             return activeDevice != preferredDevice;
@@ -1024,8 +1029,8 @@ private:
     bool keepEventSession() const
     {
         return protocol->staysArmedAfterTrigger() && subscriptions[*activeDevice]->mode == GEVENT
-            && std::count_if(subscriptions.begin(), subscriptions.end(),
-                   [](const std::optional<Subscription> &entry) { return entry.has_value(); }) == 1;
+            && (!received.empty() || std::count_if(subscriptions.begin(), subscriptions.end(),
+                   [](const std::optional<Subscription> &entry) { return entry.has_value(); }) == 1);
     }
 
     bool finishContinuousSession()
@@ -1074,6 +1079,7 @@ private:
     std::size_t nextDevice = 0;
     bool pollRequested = false;
     bool inputActive = false;
+    bool inputUsesResidentPick = false;
     bool inputFailed = false;
 };
 } // namespace
