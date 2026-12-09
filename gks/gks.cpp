@@ -16,6 +16,7 @@
 #include <gks/pdf.h>
 #include <gks/svg.h>
 #include <gks/mx80.h>
+#include <gks/raster_printer_workstation.h>
 #include <gks/la34.h>
 #include <gks/png_workstation.h>
 #include <gks/wy370_palette.h>
@@ -2131,6 +2132,33 @@ using FileGeometrySetter = std::optional<Glimit> (*)(gks::Workstation &workstati
     const Payload &value, const Glimit *viewport);
 
 template<typename Payload>
+static Gint setPrinterGeometry(const Payload &request, GWSState &state, Gint *outputSize)
+{
+    gks::RasterPrinterWorkstation &printer = static_cast<gks::RasterPrinterWorkstation &>(*state.backend);
+    GError status = GERROR_INVALID_ESCAPE_DATA;
+    if (pictureIsEmpty(state))
+    {
+        if constexpr (std::is_same_v<Payload, Gpagesize>)
+        {
+            status = printer.setPageSize(request);
+        }
+        else
+        {
+            status = printer.setPagePlacement(request);
+        }
+    }
+    if (status != GERROR_NONE)
+    {
+        return reportError(status, GFN_ESCAPE, g_errFile);
+    }
+    if (outputSize)
+    {
+        *outputSize = 0;
+    }
+    return GERROR_NONE;
+}
+
+template<typename Payload>
 static Gint setFileGeometry(const Gescin *input, Gint *outputSize,
     FileGeometrySetter<Payload> postScript, FileGeometrySetter<Payload> pdf)
 {
@@ -2139,7 +2167,14 @@ static Gint setFileGeometry(const Gescin *input, Gint *outputSize,
     {
         return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
     }
-    GWSState *workstation = nullptr;
+    GWSState *workstation = findWorkstation(input->workstation.wsId);
+    if constexpr (std::is_same_v<Payload, Gpagesize> || std::is_same_v<Payload, Gpageplacement>)
+    {
+        if (workstation && (workstation->type == GWSTYPE_MX80 || workstation->type == GWSTYPE_LA34))
+        {
+            return setPrinterGeometry(*value, *workstation, outputSize);
+        }
+    }
     const GError status = findEmptyFilePicture(input->workstation.wsId, workstation);
     if (status != GERROR_NONE)
     {

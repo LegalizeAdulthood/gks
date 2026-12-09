@@ -13,6 +13,8 @@ typedef Gint Gpageorientation;
 
 // Place the drawable area in points from the oriented page's lower left.
 // Coordinates within GKS continue to be relative to the drawable area.
+// For MX-80 and LA34, these dimensions place the existing GKS raster on
+// the next form. Set placement and form size before drawing that page.
 #define GESC_SET_PAGE_PLACEMENT (-8)
 typedef struct Gpageplacement
 {

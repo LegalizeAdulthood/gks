@@ -3,6 +3,8 @@
 #include <gks/mx80.h>
 
 #include <TestGKSOpen.h>
+#include <terminal_capture.h>
+#include <gks/file_escapes.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -15,6 +17,62 @@
 
 namespace
 {
+class TestImpactPrinterForms : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestImpactPrinterForms() : TestTerminalCapture(GetParam()) {}
+
+    template<typename Record>
+    Gint setPage(Gint escape, const Record &request)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(escape, &input, 0, nullptr, nullptr);
+    }
+
+    void printLine()
+    {
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        Gpoint stroke[]{{0.1f, 0.25f}, {0.8f, 0.25f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, stroke));
+        ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    }
+};
+
+TEST_P(TestImpactPrinterForms, acceptsPlacementWithinTheDeclaredForm)
+{
+    ASSERT_EQ(GERROR_NONE, setPage(GESC_SET_PAGE_SIZE, Gpagesize{540, 720}));
+
+    const Gint status = setPage(GESC_SET_PAGE_PLACEMENT, Gpageplacement{72, 72, 288, 432});
+
+    EXPECT_EQ(GERROR_NONE, status);
+}
+
+TEST_P(TestImpactPrinterForms, rejectsPlacementPastThePaperEdge)
+{
+    ASSERT_EQ(GERROR_NONE, setPage(GESC_SET_PAGE_SIZE, Gpagesize{540, 720}));
+
+    const Gint status = setPage(GESC_SET_PAGE_PLACEMENT, Gpageplacement{72, 72, 500, 640});
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+}
+
+TEST_P(TestImpactPrinterForms, usesTheModelsDocumentedFormOwnership)
+{
+    ASSERT_EQ(GERROR_NONE, setPage(GESC_SET_PAGE_SIZE, Gpagesize{540, 720}));
+
+    ASSERT_NO_FATAL_FAILURE(printLine());
+
+    const terminal_test::TerminalBytes result = readOutput();
+    const std::string selected("\x1b" "C\0\x0a", 4);
+    EXPECT_EQ(GetParam() == GWSTYPE_MX80, result.bytes.find(selected) == 0);
+    EXPECT_EQ('\f', result.bytes.back());
+}
+
+INSTANTIATE_TEST_SUITE_P(Printers, TestImpactPrinterForms,
+    testing::Values(GWSTYPE_MX80, GWSTYPE_LA34));
+
 class TestMx80 : public TestGKSOpen
 {
 protected:

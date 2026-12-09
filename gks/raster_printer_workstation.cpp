@@ -2,6 +2,7 @@
 #include <gks/printer_serial.h>
 
 #include <algorithm>
+#include <cmath>
 #include <new>
 #include <utility>
 
@@ -78,6 +79,51 @@ bool gks::RasterPrinterWorkstation::close()
     return written;
 }
 
+Gipoint gks::RasterPrinterWorkstation::toDeviceDots(Gpoint points) const
+{
+    // Both drivers retain the standard 8-by-11-inch GKS drawing extent.
+    return {static_cast<Gint>(std::lround(points.x * dots.x / 576)),
+        static_cast<Gint>(std::lround(points.y * dots.y / 792))};
+}
+
+GError gks::RasterPrinterWorkstation::setPageSize(const Gpagesize &size)
+{
+    if (!picture.empty() || !(size.width > 0 && size.width <= 576)
+        || !(size.height > 0 && size.height <= 792) || !acceptsFormHeight(size.height))
+    {
+        return GERROR_INVALID_ESCAPE_DATA;
+    }
+    const Gipoint extent = toDeviceDots({size.width, size.height});
+    if (extent.x <= 0 || extent.y <= 0)
+    {
+        return GERROR_INVALID_ESCAPE_DATA;
+    }
+    layout = PageLayout{extent, {}, extent};
+    formHeight = size.height;
+    return GERROR_NONE;
+}
+
+GError gks::RasterPrinterWorkstation::setPagePlacement(const Gpageplacement &request)
+{
+    if (!picture.empty() || !(request.left >= 0 && request.left <= 576)
+        || !(request.bottom >= 0 && request.bottom <= 792)
+        || !(request.width > 0 && request.width <= 576)
+        || !(request.height > 0 && request.height <= 792))
+    {
+        return GERROR_INVALID_ESCAPE_DATA;
+    }
+    const Gipoint page = layout ? layout->page : dots;
+    const Gipoint origin = toDeviceDots({request.left, request.bottom});
+    const Gipoint extent = toDeviceDots({request.width, request.height});
+    if (extent.x <= 0 || extent.y <= 0 || origin.x > page.x - extent.x
+        || origin.y > page.y - extent.y)
+    {
+        return GERROR_INVALID_ESCAPE_DATA;
+    }
+    layout = PageLayout{page, {origin.x, page.y - origin.y - extent.y}, extent};
+    return GERROR_NONE;
+}
+
 bool gks::RasterPrinterWorkstation::printPending()
 {
     if (failed || picture.empty())
@@ -98,9 +144,36 @@ bool gks::RasterPrinterWorkstation::writePage()
 {
     try
     {
-        const std::string ink = picture.monochromeSamples(dots, palette);
-        const std::optional<std::string> page = encodePage(dots, ink, !started);
-        return page && gks::writeTerminalBytes(*sink, *page);
+        const PageLayout current = layout.value_or(PageLayout{dots, {}, dots});
+        std::string ink = picture.monochromeSamples(current.drawing, palette);
+        if (current.offset.x || current.offset.y || current.drawing.x != current.page.x
+            || current.drawing.y != current.page.y)
+        {
+            std::string positioned(static_cast<std::size_t>(current.page.x) * current.page.y, '\0');
+            for (Gint row = 0; row < current.drawing.y; ++row)
+            {
+                const std::size_t destination =
+                    static_cast<std::size_t>(row + current.offset.y) * current.page.x + current.offset.x;
+                std::copy_n(ink.data() + static_cast<std::size_t>(row) * current.drawing.x,
+                    current.drawing.x, positioned.data() + destination);
+            }
+            ink.swap(positioned);
+        }
+        std::optional<std::string> page = encodePage(current.page, ink, !started);
+        if (!page)
+        {
+            return false;
+        }
+        if (formHeight && formHeight != sentHeight)
+        {
+            page->insert(0, formCommand(*formHeight));
+        }
+        if (!gks::writeTerminalBytes(*sink, *page))
+        {
+            return false;
+        }
+        sentHeight = formHeight;
+        return true;
     }
     catch (const std::bad_alloc &)
     {

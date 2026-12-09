@@ -92,7 +92,7 @@ public:
 private:
     std::optional<DraftLabel> realizeDraft(const gks::Text &text, const Gtran &transform) const
     {
-        if (!nativeText || text.font.font != 1 || text.font.prec != GP_STRING
+        if (customLayout() || !nativeText || text.font.font != 1 || text.font.prec != GP_STRING
             || text.alignment.hor != GAH_LEFT || text.alignment.ver != GAV_BOTTOM
             || text.path != GTP_RIGHT || text.up.x != 0 || text.base.y != 0
             || !(text.base.x > 0) || !(text.up.y > 0) || text.spacing != 0 || text.expansion != 1
@@ -136,6 +136,19 @@ private:
         bool firstPage) const override
     {
         return encodePageWithDraft(density, size, ink, firstPage, label ? &*label : nullptr);
+    }
+
+    bool acceptsFormHeight(Gfloat points) const override
+    {
+        return points >= 72 && std::fmod(points, 72.0f) == 0;
+    }
+
+    std::string formCommand(Gfloat points) const override
+    {
+        // ESC C 0 n sets the physical length and marks the current top of form.
+        std::string command("\x1b" "C\0", 3);
+        command.push_back(static_cast<char>(points / 72));
+        return command;
     }
 
     gks::Mx80Density density;
