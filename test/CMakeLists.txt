@@ -2,6 +2,18 @@ find_package(GTest CONFIG REQUIRED)
 
 include(GoogleTest)
 
+enable_language(C)
+add_library(test-calcomp-provider SHARED calcomp_provider_fixture.c)
+target_include_directories(test-calcomp-provider PRIVATE ../gks/include)
+target_compile_definitions(test-calcomp-provider PRIVATE GKS_CALCOMP_BUILD_PROVIDER)
+target_compile_features(test-calcomp-provider PRIVATE c_std_99)
+
+add_executable(test-calcomp-provider-abi calcomp_provider_abi.c)
+target_include_directories(test-calcomp-provider-abi PRIVATE ../gks/include)
+target_link_libraries(test-calcomp-provider-abi PRIVATE test-calcomp-provider)
+target_compile_features(test-calcomp-provider-abi PRIVATE c_std_99)
+add_test(NAME calcomp-provider-abi COMMAND test-calcomp-provider-abi)
+
 add_executable(test-gks
     test.cpp
     gdp_test.cpp

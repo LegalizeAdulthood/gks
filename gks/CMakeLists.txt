@@ -1,6 +1,7 @@
 add_library(gks
     include/gks/gks.h
     include/gks/gkserror.h
+    include/gks/calcomp_provider.h
     aed512.cpp
     private/gks/aed512.h
     character_terminal.cpp
@@ -162,6 +163,9 @@ endif()
 target_sources(gks PRIVATE cgm.cpp cgm_input.cpp private/gks/cgm.h
         private/gks/cgm_coordinates.h private/gks/cgm_input.h)
 target_link_libraries(gks PRIVATE cgm::cgm)
+
+install(FILES include/gks/calcomp_provider.h DESTINATION include/gks
+    COMPONENT CalcompProviderSDK)
 
 add_library(gks-error gkserror.cpp)
 target_link_libraries(gks-error PUBLIC gks)
