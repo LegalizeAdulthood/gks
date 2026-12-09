@@ -1075,12 +1075,56 @@ protected:
         ASSERT_EQ(GERROR_NONE, gcloseseg());
     }
 
+    Gint present(Gint blanked, Gint hide, Gint show)
+    {
+        const Ghp135xpicture request{blanked, hide, show};
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_HP135X_SET_PICTURE, &input, 0, nullptr, nullptr);
+    }
+
     void makeResident()
     {
         ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
         ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASAP, GALLOWED));
     }
 };
+
+TEST_P(TestHp135xResidentEdits, blanksThePictureWithoutErasingMemory)
+{
+    ASSERT_NO_FATAL_FAILURE(lineInSegment(101, {0.1f, 0.2f}, {0.3f, 0.4f}));
+    ASSERT_NO_FATAL_FAILURE(makeResident());
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, present(1, -1, -1));
+
+    EXPECT_EQ("BM:", capture().substr(before));
+}
+
+TEST_P(TestHp135xResidentEdits, unblanksWithTheOriginalFileVisibility)
+{
+    ASSERT_NO_FATAL_FAILURE(lineInSegment(101, {0.1f, 0.2f}, {0.3f, 0.4f}));
+    ASSERT_NO_FATAL_FAILURE(makeResident());
+    ASSERT_EQ(GERROR_NONE, present(1, -1, -1));
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, present(0, -1, -1));
+
+    EXPECT_EQ("UM:", capture().substr(before));
+}
+
+TEST_P(TestHp135xResidentEdits, switchesBetweenResidentFrames)
+{
+    ASSERT_NO_FATAL_FAILURE(lineInSegment(101, {0.1f, 0.2f}, {0.3f, 0.4f}));
+    ASSERT_NO_FATAL_FAILURE(lineInSegment(202, {0.5f, 0.6f}, {0.7f, 0.8f}));
+    ASSERT_NO_FATAL_FAILURE(makeResident());
+    ASSERT_EQ(GERROR_NONE, present(-1, 202, -1));
+    const std::size_t before = capture().size();
+
+    ASSERT_EQ(GERROR_NONE, present(-1, 101, 202));
+
+    EXPECT_EQ("BF1,:UF2,:", capture().substr(before));
+}
 
 TEST_P(TestHp135xResidentEdits, patchesOnlyTheTransformedResidentFile)
 {

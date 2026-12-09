@@ -19,6 +19,7 @@ Gtxfac hp1351aTextFacilities();
 Gcobundl realizeHp1350aColor(const Gcobundl &color);
 Gcobundl realizeHp135xOpenColor(const Workstation &display, Gint index, const Gcobundl &color);
 std::optional<Ghp135xpresentation> hp135xPresentation(const Workstation &display);
+GError setHp135xPicture(Workstation &display, const Ghp135xpicture &request);
 GError setHp135xPresentation(Workstation &display, const Ghp135xpresentation &presentation);
 
 std::unique_ptr<Workstation> openHp1350a(const Gconn *connection);

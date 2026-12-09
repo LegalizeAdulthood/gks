@@ -2839,6 +2839,49 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     {
         return setWorkstationEscape(inData, escOutSize, gks::setHp2648aZoom);
     }
+    if (function == GESC_HP135X_SET_PICTURE)
+    {
+        const Ghp135xpicture *request = escapePayload<Ghp135xpicture>(inData);
+        if (!request)
+        {
+            return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+        }
+        GWSState *state = nullptr;
+        const GError lookup = findEscapeWorkstation(inData->workstation.wsId, state);
+        if (lookup != GERROR_NONE)
+        {
+            return reportError(lookup, GFN_ESCAPE, g_errFile);
+        }
+        if (state->type != GWSTYPE_HP1350A && state->type != GWSTYPE_HP1351A)
+        {
+            return reportError(GERROR_ESCAPE_NOT_SUPPORTED, GFN_ESCAPE, g_errFile);
+        }
+
+        const auto resident = [&](Gint name) -> std::optional<Gint> {
+            if (name == -1)
+            {
+                return -1;
+            }
+            return state->residentPictureCurrent ? state->residentSegmentIds.find(name) : std::nullopt;
+        };
+        const std::optional<Gint> hide = resident(request->hideFrame);
+        const std::optional<Gint> show = resident(request->showFrame);
+        if (!hide || !show)
+        {
+            return reportError(GERROR_INVALID_ESCAPE_DATA, GFN_ESCAPE, g_errFile);
+        }
+        const GError status =
+            gks::setHp135xPicture(*state->backend, {request->blanked, *hide, *show});
+        if (status != GERROR_NONE)
+        {
+            return reportError(status, GFN_ESCAPE, g_errFile);
+        }
+        if (escOutSize)
+        {
+            *escOutSize = 0;
+        }
+        return GERROR_NONE;
+    }
     if (function == GESC_HP135X_SET_PRESENTATION)
     {
         return setWorkstationEscape(inData, escOutSize, gks::setHp135xPresentation);

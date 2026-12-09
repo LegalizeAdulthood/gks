@@ -356,6 +356,36 @@ public:
         return true;
     }
 
+    GError setPicture(const Ghp135xpicture &request)
+    {
+        const auto resident = [&](Gint id) {
+            return id == -1 || (id >= 1
+                && static_cast<std::size_t>(id) < queued.residentFiles.size()
+                && queued.residentFiles.test(id));
+        };
+        if (request.blanked < -1 || request.blanked > 1
+            || (request.hideFrame != -1 && request.hideFrame == request.showFrame)
+            || !resident(request.hideFrame) || !resident(request.showFrame))
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        if (request.hideFrame != -1)
+        {
+            editResidentSegment({gks::ResidentSegmentEditKind::Visibility,
+                request.hideFrame, GINVISIBLE});
+        }
+        if (request.showFrame != -1)
+        {
+            editResidentSegment({gks::ResidentSegmentEditKind::Visibility,
+                request.showFrame, GVISIBLE});
+        }
+        if (request.blanked != -1)
+        {
+            pictureBlanked = request.blanked != 0;
+        }
+        return update() ? GERROR_NONE : GERROR_IO_ERROR_WHILE_WRITING_WS;
+    }
+
     Ghp135xpresentation currentPresentation() const { return presentation; }
 
     GError setPresentation(const Ghp135xpresentation &value)
@@ -600,6 +630,7 @@ public:
         }
         displayedCommands += pending;
         committed = queued;
+        committedPictureBlanked = pictureBlanked;
         pending.clear();
         replacing = false;
         deviceStateLost = false;
@@ -687,11 +718,25 @@ private:
             {
                 commands += displayedCommands;
             }
-            return commands + pending + changedFileVisibility({}) + "UM:";
+            return commands + pending + changedFileVisibility({})
+                + (pictureBlanked ? "" : "UM:");
         }
         if (!replacing)
         {
-            return pending + changedFileVisibility(committed.blankedFiles);
+            std::string commands = pending + changedFileVisibility(committed.blankedFiles);
+            if (pictureBlanked != committedPictureBlanked)
+            {
+                const std::string_view blanking = pictureBlanked ? "BM:" : "UM:";
+                if (pictureBlanked)
+                {
+                    commands.insert(0, blanking);
+                }
+                else
+                {
+                    commands += blanking;
+                }
+            }
+            return commands;
         }
         std::string reset = "BM:EM:";
         if (options.intensity == gks::Hp1351aIntensity::FileSpeed
@@ -705,7 +750,7 @@ private:
         {
             reset += "EX:SX:";
         }
-        return reset + pending + changedFileVisibility({}) + "UM:";
+        return reset + pending + changedFileVisibility({}) + (pictureBlanked ? "" : "UM:");
     }
 
     void fillPattern(const gks::FillArea &area, const Gtran &transform)
@@ -1132,6 +1177,8 @@ private:
     bool overflow = false;
     bool replacing = false;
     bool deviceStateLost = false;
+    bool pictureBlanked = false;
+    bool committedPictureBlanked = false;
 };
 
 bool parseRefreshLimit(std::string_view option, gks::Hp1351aOptions &options)
@@ -1196,6 +1243,12 @@ std::optional<Ghp135xpresentation> gks::hp135xPresentation(const Workstation &di
 {
     const HpVectorDisplay *hp = dynamic_cast<const HpVectorDisplay *>(&display);
     return hp ? std::optional<Ghp135xpresentation>{hp->currentPresentation()} : std::nullopt;
+}
+
+GError gks::setHp135xPicture(Workstation &display, const Ghp135xpicture &request)
+{
+    HpVectorDisplay *hp = dynamic_cast<HpVectorDisplay *>(&display);
+    return hp ? hp->setPicture(request) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 GError gks::setHp135xPresentation(Workstation &display, const Ghp135xpresentation &presentation)

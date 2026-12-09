@@ -40,6 +40,18 @@ typedef struct Gaedantialias
 // The connection prefix blink=1: through blink=7: declares those outputs.
 // Output 4 cannot blink. Use blink=1: and mask 1 with Binary Z.
 // Auxiliary color and auxiliary speed share the control bits with blink.
+// Control HP 1350A/1351A beam blanking and switch resident frames. Use
+// -1 to leave blanking or a frame slot alone. Frame names are GKS segment
+// names. The switch affects this device until visibility is edited or the
+// picture is regenerated.
+#define GESC_HP135X_SET_PICTURE (-40)
+typedef struct Ghp135xpicture
+{
+    Gint blanked;
+    Gint hideFrame;
+    Gint showFrame;
+} Ghp135xpicture;
+
 #define GESC_HP135X_SET_PRESENTATION (-22)
 typedef struct Ghp135xpresentation
 {
