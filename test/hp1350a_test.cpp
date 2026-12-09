@@ -2308,11 +2308,59 @@ protected:
     }
 };
 
-TEST_F(TestHp1351aFileSpeed, leavesFileNamesDedicatedToIntensity)
+TEST_F(TestHp1351aFileSpeed, reservesStandaloneNamesWhenAllocatingResidentFiles)
 {
-    const bool usesResidentFiles = display->supportsResidentSegments();
+    const gks::ResidentSegmentIdRange range = display->residentSegmentIdRange();
 
-    EXPECT_FALSE(usesResidentFiles);
+    EXPECT_EQ(1, range.first);
+    EXPECT_EQ(15, range.last);
+}
+
+class TestHp1351aResidentSpeed : public TestHp1351aFileSpeed
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp1351aFileSpeed::SetUp());
+        Gsegattr attributes{};
+        attributes.seg = 2;
+        attributes.vis = GVISIBLE;
+        ASSERT_TRUE(display->beginResidentSegment(attributes));
+        path({{1, 2}, {3, 4}});
+        display->polyline({{3, 4}, {5, 6}}, coordinates, GLN_SOLID, 2, 1, nullptr);
+        display->polyline({{5, 6}, {7, 8}}, coordinates, GLN_SOLID, 3, 1, nullptr);
+        ASSERT_TRUE(display->endResidentSegment());
+        ASSERT_TRUE(display->update());
+    }
+};
+
+TEST_F(TestHp1351aResidentSpeed, assignsEachRunToACompatibleSpeedGroup)
+{
+    EXPECT_NE(std::string::npos, bytes.find("NF2,:PE0,:PA1,2;:PE1,:PA3,4;:"));
+    EXPECT_NE(std::string::npos, bytes.find("SN:NF18,:PE0,:PA3,4;:PE1,:PA5,6;:"));
+    EXPECT_NE(std::string::npos, bytes.find("SN:NF34,:PE0,:PA5,6;:PE1,:PA7,8;:SN:"));
+}
+
+TEST_F(TestHp1351aResidentSpeed, blanksAllRunsOfTheResidentSegmentTogether)
+{
+    bytes.clear();
+
+    ASSERT_TRUE(display->editResidentSegment(
+        {gks::ResidentSegmentEditKind::Visibility, 2, GINVISIBLE, GUNDETECTABLE, {}}));
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("BF2,:BF18,:BF34,:", bytes);
+}
+
+TEST_F(TestHp1351aResidentSpeed, erasesAllRunsAndReclaimsTheTrailingAllocation)
+{
+    bytes.clear();
+
+    ASSERT_TRUE(display->editResidentSegment(
+        {gks::ResidentSegmentEditKind::Delete, 2, GVISIBLE, GUNDETECTABLE, {}}));
+    ASSERT_TRUE(display->update());
+
+    EXPECT_EQ("EF2,:EF18,:EF34,:FL0,:", bytes);
 }
 
 TEST_F(TestHp1351aFileSpeed, assignsTheDocumentedFileSpeedGroups)

@@ -59,7 +59,7 @@ struct DisplayState
     std::bitset<64> residentFiles;
     std::array<WordSpan, 64> allocations{};
     std::bitset<64> blankedFiles;
-    std::array<std::bitset<3>, 16> residentColors;
+    std::array<std::bitset<3>, 16> residentGroups;
 };
 
 Gipoint nearestEndpoint(const Gpoint &point)
@@ -390,14 +390,11 @@ public:
         }
     }
 
-    bool supportsResidentSegments() const override
-    {
-        return options.intensity != gks::Hp1351aIntensity::FileSpeed;
-    }
+    bool supportsResidentSegments() const override { return true; }
 
     gks::ResidentSegmentIdRange residentSegmentIdRange() const override
     {
-        if (residentFileColors())
+        if (usesGroupedFiles())
         {
             return {1, model == GWSTYPE_HP1351A ? 15 : 7};
         }
@@ -415,10 +412,10 @@ public:
         }
         residentId = attributes.seg;
         residentBlanked = attributes.vis == GINVISIBLE;
-        if (residentFileColors())
+        if (usesGroupedFiles())
         {
             stopNaming();
-            queued.residentColors[*residentId].reset();
+            queued.residentGroups[*residentId].reset();
         }
         else
         {
@@ -496,7 +493,7 @@ public:
 
     bool patchResidentImage(Gint id, const std::function<void(gks::Workstation &)> &draw)
     {
-        if (deviceStateLost || overflow || replacing || queued.file || residentFileColors()
+        if (deviceStateLost || overflow || replacing || queued.file || usesGroupedFiles()
             || id < residentSegmentIdRange().first || id > residentSegmentIdRange().last
             || !queued.residentFiles.test(id))
         {
@@ -805,13 +802,22 @@ private:
         return levels[index >= 0 && index <= maxLevel() ? index : 1];
     }
 
-    bool residentFileColors() const
+    bool usesGroupedFiles() const
     {
-        return options.color == gks::Hp135xColorMode::File;
+        return options.color == gks::Hp135xColorMode::File
+            || options.intensity == gks::Hp1351aIntensity::FileSpeed;
     }
 
-    Gint colorFile(Gint id, Gint level) const
+    Gint groupedFile(Gint id, Gint level) const
     {
+        if (options.intensity == gks::Hp1351aIntensity::FileSpeed)
+        {
+            // Service manual table 3-7 identifies both 16-31 and 48-63 as
+            // half-speed. Keep the existing standalone names outside segments.
+            constexpr std::array<Gint, 3> standalone{0, 63, 32};
+            constexpr std::array<Gint, 3> groups{0, 16, 32};
+            return id == 0 ? standalone[level - 1] : groups[level - 1] + id;
+        }
         // The 1350A aliases red names 40-47 to physical files 8-15.
         constexpr std::array<Gint, 3> hp1350aGroups{0, 16, 40};
         // 1351A Appendix C and the service manual's 1338A interface test.
@@ -828,16 +834,16 @@ private:
     template<class Visitor>
     void forResidentFiles(Gint id, Visitor visit) const
     {
-        if (!residentFileColors())
+        if (!usesGroupedFiles())
         {
             visit(id);
             return;
         }
         for (Gint level = 1; level <= 3; ++level)
         {
-            if (queued.residentColors[id].test(level - 1))
+            if (queued.residentGroups[id].test(level - 1))
             {
-                visit(physicalFile(colorFile(id, level)));
+                visit(physicalFile(groupedFile(id, level)));
             }
         }
     }
@@ -862,12 +868,12 @@ private:
         }
     }
 
-    void selectColorFile(Gint level)
+    void selectGroupedFile(Gint level)
     {
-        const Gint file = colorFile(residentId.value_or(0), level);
-        if (residentId && !queued.residentColors[*residentId].test(level - 1))
+        const Gint file = groupedFile(residentId.value_or(0), level);
+        if (residentId && !queued.residentGroups[*residentId].test(level - 1))
         {
-            queued.residentColors[*residentId].set(level - 1);
+            queued.residentGroups[*residentId].set(level - 1);
             queued.blankedFiles.set(physicalFile(file), residentBlanked);
         }
         if (queued.file != file)
@@ -881,7 +887,7 @@ private:
     {
         if (options.color == gks::Hp135xColorMode::File)
         {
-            selectColorFile(level);
+            selectGroupedFile(level);
             selectRouting();
             return;
         }
@@ -892,8 +898,14 @@ private:
         }
         if (options.intensity == gks::Hp1351aIntensity::FileSpeed)
         {
-            constexpr std::array<Gint, 3> files{0, 63, 32};
-            selectFile(files[level - 1]);
+            if (residentId)
+            {
+                selectGroupedFile(level);
+            }
+            else
+            {
+                selectFile(groupedFile(0, level));
+            }
             selectRouting();
             return;
         }
