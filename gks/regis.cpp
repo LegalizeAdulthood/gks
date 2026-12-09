@@ -494,6 +494,53 @@ void appendDisplayPage(Gint index, std::string &output)
     output.append("S(P").append(std::to_string(index)).push_back(')');
 }
 
+constexpr Gregiswrite defaultRegisWrite{GREGIS_REPLACE, 3, {}, {}};
+
+bool sameWriteTable(const Gregiswrite &a, const Gregiswrite &b)
+{
+    return std::equal(std::begin(a.patternOne), std::end(a.patternOne), std::begin(b.patternOne))
+        && std::equal(std::begin(a.patternZero), std::end(a.patternZero), std::begin(b.patternZero));
+}
+
+Gint regisWritePlanes(Gint previous, Gint next, Gint mask)
+{
+    return (previous & ~mask) | (next & mask);
+}
+
+void appendRegisWriteTable(const Gregiswrite &settings, std::string &output)
+{
+    output += "W(W";
+    for (Gint index = 0; index < 4; ++index)
+    {
+        const Gint on = regisWritePlanes(index, settings.patternOne[index], settings.planeMask);
+        const Gint off = regisWritePlanes(index, settings.patternZero[index], settings.planeMask);
+        output += std::to_string(index) + "(P" + std::to_string(on) + ",N" + std::to_string(off) + ')';
+    }
+    output += ')';
+}
+
+void appendRegisWrite(const Gregiswrite &desired, const Gregiswrite &current, std::string &output)
+{
+    if (desired.mode == GREGIS_CUSTOM)
+    {
+        if (current.mode != desired.mode || current.planeMask != desired.planeMask
+            || !sameWriteTable(desired, current))
+        {
+            appendRegisWriteTable(desired, output);
+        }
+        return;
+    }
+    if (current.planeMask != desired.planeMask || current.mode == GREGIS_CUSTOM)
+    {
+        output += "W(F" + std::to_string(desired.planeMask) + ')';
+    }
+    if (current.mode != desired.mode)
+    {
+        constexpr std::array<std::string_view, 3> modes{"W(R)", "W(E)", "W(C)"};
+        output.append(modes[desired.mode]);
+    }
+}
+
 class RegisProtocol : public gks::TerminalProtocol, public gks::TerminalHardcopy,
     public gks::TerminalDisplayView
 {
@@ -518,6 +565,43 @@ public:
             palette[index] = profile.colorDefaults ? encodeColorMapValue(profile.realizeColor(profile.colorDefaults[index]))
                 : "L" + std::to_string(profile.lightness[defaultLevels[index]]);
         }
+    }
+
+    GError setWriteControls(const Gregiswrite &desired, std::string &output)
+    {
+        const bool vt125Model = profile.hardcopy == Hardcopy::Decwriter;
+        if ((!vt125Model && &profile != &vt240 && &profile != &vt241) || preserving || graphics)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if (desired.mode < GREGIS_REPLACE || desired.mode > GREGIS_CUSTOM
+            || desired.planeMask < 0 || desired.planeMask > 3)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        if (desired.mode == GREGIS_CUSTOM)
+        {
+            if (!vt125Model)
+            {
+                return GERROR_ESCAPE_NOT_SUPPORTED;
+            }
+            const auto validIndex = [](Gint index) { return index >= 0 && index <= 3; };
+            if (!std::all_of(std::begin(desired.patternOne), std::end(desired.patternOne), validIndex)
+                || !std::all_of(std::begin(desired.patternZero), std::end(desired.patternZero), validIndex))
+            {
+                return GERROR_INVALID_ESCAPE_DATA;
+            }
+        }
+        std::string commands;
+        appendRegisWrite(desired, writeControls, commands);
+        if (!commands.empty())
+        {
+            output.append(profile.frame);
+            output += commands;
+            output.append(leaveRegis);
+            pendingWrite = desired;
+        }
+        return GERROR_NONE;
     }
 
     GError setPages(const Gdisplaypages &desired, std::string &output)
@@ -765,6 +849,11 @@ public:
             pages = *pendingPages;
         }
         pendingPages.reset();
+        if (pendingWrite && written)
+        {
+            writeControls = *pendingWrite;
+        }
+        pendingWrite.reset();
         intensity.outputCompleted(written);
         background.outputCompleted(written);
         pattern.outputCompleted(written);
@@ -835,9 +924,14 @@ public:
     void close(std::string &output) override
     {
         const bool resetPages = pages.drawing != 0 || pages.displayed != 0;
-        if (resetPages || vt125View || macrographOwned)
+        const bool resetWrite = writeControls.mode != GREGIS_REPLACE || writeControls.planeMask != 3;
+        if (resetPages || vt125View || macrographOwned || resetWrite)
         {
             output.append(profile.frame);
+        }
+        if (resetWrite)
+        {
+            appendRegisWrite(defaultRegisWrite, writeControls, output);
         }
         if (resetPages)
         {
@@ -1300,7 +1394,8 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
-        if (profile.sixelColors && (!profile.sixelDrawingPage || (!preserving && !drawingHidden()))
+        if (profile.sixelColors && writeControls.mode == GREGIS_REPLACE && writeControls.planeMask == 3
+            && (!profile.sixelDrawingPage || (!preserving && !drawingHidden()))
             && appendSixelImage(array, transform, output))
         {
             return;
@@ -1481,9 +1576,40 @@ private:
         }
     }
 
+    void applyCellWrite(Gint left, Gint bottom, Gint right, Gint top, Gint color, Gint colorGroupWidth = 1)
+    {
+        if (writeControls.planeMask == 0)
+        {
+            return;
+        }
+        if (writeControls.planeMask == 3 && (writeControls.mode == GREGIS_REPLACE
+            || writeControls.mode == GREGIS_ERASE))
+        {
+            raster.fill(left, bottom, right, top, writeControls.mode == GREGIS_ERASE ? 0 : color,
+                colorGroupWidth);
+            return;
+        }
+        raster.transform(left, bottom, right, top, [&](Gint oldIndex)
+        {
+            if (oldIndex < 0)
+            {
+                return oldIndex;
+            }
+            Gint newIndex = color;
+            switch (writeControls.mode)
+            {
+            case GREGIS_ERASE: newIndex = 0; break;
+            case GREGIS_COMPLEMENT: newIndex = oldIndex ^ 3; break;
+            case GREGIS_CUSTOM: newIndex = writeControls.patternOne[oldIndex]; break;
+            default: break;
+            }
+            return regisWritePlanes(oldIndex, newIndex, writeControls.planeMask);
+        });
+    }
+
     void rememberCell(const gks::CellPixelRect &cell, Gint index)
     {
-        raster.fill(cell.left, profile.height - cell.bottom, cell.right,
+        applyCellWrite(cell.left, profile.height - cell.bottom, cell.right,
             profile.height - cell.top, index, profile.colorGroupWidth);
     }
 
@@ -1720,7 +1846,7 @@ private:
         beginShadedFill(color, output);
         appendShadedSpan(rect.left, rect.right, rect.top, rect.bottom, output);
         output.append(leaveRegis);
-        raster.fill(rect.left, rect.bottom, rect.right + 1, rect.top + 1, color, profile.colorGroupWidth);
+        applyCellWrite(rect.left, rect.bottom, rect.right + 1, rect.top + 1, color, profile.colorGroupWidth);
         return true;
     }
 
@@ -1793,7 +1919,7 @@ private:
         for (Gint x = rect.left; x <= rect.right; ++x)
         {
             const Gint color = mask & (0x80u >> (x % tileWidth)) ? foreground : 0;
-            raster.fill(x, rect.bottom, x + 1, top + 1, color);
+            applyCellWrite(x, rect.bottom, x + 1, top + 1, color);
         }
         return true;
     }
@@ -1886,7 +2012,7 @@ private:
             {
                 appendShadedSpan(run.left, run.right, run.bottom, commonBottom, output);
             }
-            raster.fill(run.left, run.bottom, run.right + 1, run.top + 1,
+            applyCellWrite(run.left, run.bottom, run.right + 1, run.top + 1,
                 area.colorIndex, profile.colorGroupWidth);
         }
         output.append(leaveRegis);
@@ -2372,6 +2498,7 @@ private:
             }
         }
         output.append(profile.initialWriteOptions);
+        appendRegisWrite(writeControls, defaultRegisWrite, output);
         if (vt125View)
         {
             appendVt125View(*vt125View, nullptr, output);
@@ -2388,6 +2515,11 @@ private:
         if (intensity.select(colorIndex))
         {
             output.append("W(I" + std::to_string(colorIndex) + ")");
+            if (writeControls.mode == GREGIS_CUSTOM)
+            {
+                // The VT125 recomputes its hardware table on foreground selection.
+                appendRegisWriteTable(writeControls, output);
+            }
         }
     }
 
@@ -2415,6 +2547,8 @@ private:
     std::optional<gks::TerminalRasterShadow> inactivePage;
     Gdisplaypages pages{};
     std::optional<Gdisplaypages> pendingPages;
+    Gregiswrite writeControls = defaultRegisWrite;
+    std::optional<Gregiswrite> pendingWrite;
     std::vector<std::string> palette;
     std::vector<bool> paletteOverrides;
     std::vector<Gint> fixedPalette;
@@ -2493,6 +2627,15 @@ Gint gks::vt125Intensity(const Gcobundl &color)
 {
     const Gfloat lightness = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue;
     return std::clamp(static_cast<Gint>(lightness * 4.0f), 0, 3);
+}
+
+GError gks::setRegisWriteControls(Workstation &workstation, const Gregiswrite &settings)
+{
+    RegisProtocol *protocol = dynamic_cast<RegisProtocol *>(characterTerminalProtocol(workstation));
+    return protocol ? writeCharacterTerminalControl(workstation, [&](std::string &output)
+    {
+        return protocol->setWriteControls(settings, output);
+    }) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 GError gks::setRegisPages(Workstation &workstation, const Gdisplaypages &pages)

@@ -2803,6 +2803,10 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     {
         return setWorkstationEscape(inData, escOutSize, gks::setHp135xPresentation);
     }
+    if (function == GESC_REGIS_SET_WRITE_CONTROLS)
+    {
+        return setWorkstationEscape(inData, escOutSize, gks::setRegisWriteControls);
+    }
     if (function == GESC_DISPLAY_SET_PAGES)
     {
         return setWorkstationEscape(inData, escOutSize, gks::setRegisPages);

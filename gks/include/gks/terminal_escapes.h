@@ -47,6 +47,28 @@ typedef struct Ghp135xpresentation
     Gint blink;  // 0 for steady output, 1 for hardware blink
 } Ghp135xpresentation;
 
+// Set persistent ReGIS writing controls on VT125, VT240 and VT241.
+// Bits 0 and 1 select the writable planes. The custom table is available
+// on the VT125. Its entries are indexed by the old pixel value and apply
+// to set and clear bits of the writing pattern. Regeneration uses the
+// current controls. An ordinary screen clear still clears both planes.
+#define GESC_REGIS_SET_WRITE_CONTROLS (-32)
+typedef enum Gregiswritemode
+{
+    GREGIS_REPLACE,
+    GREGIS_ERASE,
+    GREGIS_COMPLEMENT,
+    GREGIS_CUSTOM
+} Gregiswritemode;
+
+typedef struct Gregiswrite
+{
+    Gregiswritemode mode;
+    Gint planeMask;
+    Gint patternOne[4];
+    Gint patternZero[4];
+} Gregiswrite;
+
 // Copy the current device picture using Gescin.workstation. A zero origin
 // and zero dimensions select the full picture. An explicit region uses
 // native pixels with an upward Y origin at its upper left.

@@ -79,6 +79,26 @@ public:
         changed = true;
     }
 
+    template<typename WritePixel>
+    void transform(Gint left, Gint bottom, Gint right, Gint top, const WritePixel &writePixel)
+    {
+        left = std::max(0, left);
+        bottom = std::max(0, bottom);
+        right = std::min(width, right);
+        top = std::min(height, top);
+        if (left >= right || bottom >= top)
+        {
+            return;
+        }
+        for (Gint y = bottom; y < top; ++y)
+        {
+            Gint *first = queued.data() + offset(left, y);
+            std::transform(first, first + right - left, first, writePixel);
+        }
+        changed = true;
+        allUnknown = false;
+    }
+
     void scroll(Gipoint delta)
     {
         if (allUnknown || (delta.x == 0 && delta.y == 0))

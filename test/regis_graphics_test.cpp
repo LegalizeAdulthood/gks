@@ -291,6 +291,97 @@ TEST_P(TestVt3xxPages, clearsTheHiddenPageWithoutChangingTheDisplayedPage)
 INSTANTIATE_TEST_SUITE_P(SecondPage, TestVt3xxPages,
     testing::Values(GWSTYPE_VT330, GWSTYPE_VT340));
 
+class TestRegisWriteControls : public RegisGraphicsCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestRegisWriteControls() : RegisGraphicsCapture(GetParam()) {}
+
+    Gint setWrite(const Gregiswrite &settings)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &settings, sizeof(settings)};
+        return gescape(GESC_REGIS_SET_WRITE_CONTROLS, &input, 0, nullptr, nullptr);
+    }
+
+    void drawCell(Gint index)
+    {
+        Grect cell{{0.2f, 0.35f}, {0.3f, 0.25f}};
+        Gidim dimensions{1, 1};
+        ASSERT_EQ(GERROR_NONE, gcellarray(&cell, &dimensions, &index));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+    }
+
+    static constexpr Gpoint sample{0.25f, 0.30f};
+};
+
+TEST_P(TestRegisWriteControls, erasesOnlyTheWritablePlane)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCell(3));
+    ASSERT_EQ(GERROR_NONE, setWrite({GREGIS_ERASE, 1, {}, {}}));
+    ASSERT_NO_FATAL_FAILURE(drawCell(1));
+    Gint index = -1;
+
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &sample, &index));
+
+    EXPECT_EQ(2, index);
+}
+
+TEST_P(TestRegisWriteControls, complementsOnlyTheWritablePlane)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCell(3));
+    ASSERT_EQ(GERROR_NONE, setWrite({GREGIS_COMPLEMENT, 2, {}, {}}));
+    ASSERT_NO_FATAL_FAILURE(drawCell(1));
+    Gint index = -1;
+
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &sample, &index));
+
+    EXPECT_EQ(1, index);
+}
+
+TEST_P(TestRegisWriteControls, skipsAnUnchangedModeAndPlaneMask)
+{
+    const Gregiswrite settings{GREGIS_COMPLEMENT, 2, {}, {}};
+    ASSERT_EQ(GERROR_NONE, setWrite(settings));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, setWrite(settings));
+
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
+INSTANTIATE_TEST_SUITE_P(TwoPlanes, TestRegisWriteControls,
+    testing::Values(GWSTYPE_VT125, GWSTYPE_VT240, GWSTYPE_VT241));
+
+class TestVt125CustomWrite : public TestRegisWriteControls {};
+
+TEST_P(TestVt125CustomWrite, appliesTheCustomTableAfterSelectingTheForeground)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCell(3));
+    const Gregiswrite settings{GREGIS_CUSTOM, 3, {0, 0, 0, 2}, {0, 1, 2, 3}};
+    ASSERT_EQ(GERROR_NONE, setWrite(settings));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(drawCell(1));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, commands.find("W(I1)W(W0(P0,N0)1(P0,N1)2(P0,N2)3(P2,N3))"));
+}
+
+TEST_P(TestVt125CustomWrite, looksUpTheNewIndexUsingTheOldPixel)
+{
+    ASSERT_NO_FATAL_FAILURE(drawCell(3));
+    ASSERT_EQ(GERROR_NONE, setWrite({GREGIS_CUSTOM, 3, {0, 0, 0, 2}, {0, 1, 2, 3}}));
+    ASSERT_NO_FATAL_FAILURE(drawCell(1));
+    Gint index = -1;
+
+    ASSERT_EQ(GERROR_NONE, ginqpixel(wsId, &sample, &index));
+
+    EXPECT_EQ(2, index);
+}
+
+INSTANTIATE_TEST_SUITE_P(Vt125, TestVt125CustomWrite, testing::Values(GWSTYPE_VT125));
+
 class TestVt125Glyph : public RegisGraphicsCapture
 {
 protected:
