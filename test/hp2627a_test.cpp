@@ -1145,6 +1145,37 @@ TEST_F(TestHp2627aFill, fallsBackWhenAPolygonCrossesTheClip)
     EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
 }
 
+class TestHp2627aContourFill : public TestHp2627aFill
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestHp2627aFill::SetUp());
+        area.points = {{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f}, {0.25f, 0.75f},
+            {0.25f, 0.25f}, {0.4f, 0.4f}, {0.6f, 0.4f}, {0.6f, 0.6f}, {0.4f, 0.6f},
+            {0.4f, 0.4f}, {0.25f, 0.25f}};
+        stream->output.clear();
+    }
+};
+
+TEST_F(TestHp2627aContourFill, encodesTheHoleWithALiftBetweenContours)
+{
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ("\x1b*m2a4x1gH\x1b*pfas25,25 75,25 75,75 25,75a40,40 60,40 60,60 40,60T",
+        stream->output);
+}
+
+TEST_F(TestHp2627aContourFill, usesSpansWhenTheClipCrossesTheContours)
+{
+    area.clip = Glimit{0.5f, 1, 0, 1};
+
+    ASSERT_NO_FATAL_FAILURE(drawArea());
+
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfa50,50 "));
+}
+
 class TestHp2627aPolygonCapacity : public TestHp2627aFill,
     public testing::WithParamInterface<std::size_t> {};
 

@@ -338,6 +338,61 @@ std::vector<Gipoint> gks::hp::echoRectanglePixels(const gks::InputEcho &echo, co
     return result;
 }
 
+std::optional<std::size_t> gks::hp::rectangularHole(const std::vector<Gpoint> &points,
+    const Gtran &transform, Gfloat scale)
+{
+    constexpr std::size_t inner = 5;
+    const auto same = [](const Gpoint &left, const Gpoint &right) {
+        return left.x == right.x && left.y == right.y;
+    };
+    if ((points.size() != 10 && points.size() != 11)
+        || !same(points[0], points[4]) || !same(points[inner], points[9])
+        || (points.size() == 11 && !same(points[0], points[10])))
+    {
+        return std::nullopt;
+    }
+
+    std::vector<Gpoint> outer;
+    std::vector<Gpoint> hole;
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        for (std::size_t index : {i, inner + i})
+        {
+            Gpoint point = gks::mapWorkstationPoint(points[index], transform, scale);
+            point = {std::round(point.x), std::round(point.y)};
+            (index < inner ? outer : hole).push_back(point);
+        }
+    }
+    if (!gks::isAxisAlignedRectangle(outer) || !gks::isAxisAlignedRectangle(hole))
+    {
+        return std::nullopt;
+    }
+    const Gpoint &first = outer[0];
+    const Gpoint &other = outer[2];
+    for (const Gpoint &point : hole)
+    {
+        if (!(point.x > std::min(first.x, other.x) && point.x < std::max(first.x, other.x)
+                && point.y > std::min(first.y, other.y) && point.y < std::max(first.y, other.y)))
+        {
+            return std::nullopt;
+        }
+    }
+    return inner;
+}
+
+void gks::hp::appendPolygonContour(const std::vector<Gpoint> &points, std::size_t first,
+    std::size_t count, std::string &output)
+{
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (i != 0)
+        {
+            output.push_back(' ');
+        }
+        appendPosition(points[first + i], output);
+    }
+}
+
 namespace
 {
 std::string alphaMessageText(std::string_view text)

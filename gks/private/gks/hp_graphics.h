@@ -119,6 +119,12 @@ private:
     std::string_view inputLabel;
 };
 
+// A single GKS contour can connect two closed loops with a retraced bridge.
+std::optional<std::size_t> rectangularHole(const std::vector<Gpoint> &points,
+    const Gtran &transform, Gfloat scale);
+void appendPolygonContour(const std::vector<Gpoint> &points, std::size_t first,
+    std::size_t count, std::string &output);
+
 enum class LabelModel { Hp262x, Hp239x, Hp2648a };
 enum class GraphicsCharset { Ascii, British };
 

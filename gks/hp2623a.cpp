@@ -927,12 +927,17 @@ private:
         vertices.reserve(edges);
         for (std::size_t i = 0; i < edges; ++i)
         {
-            if (i != 0)
-            {
-                output.push_back(' ');
-            }
             vertices.push_back(gks::mapWorkstationPoint(area.points[i], transform, scale));
-            gks::hp::appendPosition(vertices.back(), output);
+        }
+        if (const std::optional<std::size_t> inner = gks::hp::rectangularHole(area.points, transform, scale))
+        {
+            gks::hp::appendPolygonContour(vertices, 0, *inner - 1, output);
+            output.push_back('a');
+            gks::hp::appendPolygonContour(vertices, *inner, 4, output);
+        }
+        else
+        {
+            gks::hp::appendPolygonContour(vertices, 0, edges, output);
         }
         output.push_back('T');
         forgetPath(raster, vertices);
