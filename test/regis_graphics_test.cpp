@@ -365,4 +365,71 @@ TEST_P(TestVt24xStipple, usesTheSpanRendererForATaperedContour)
 }
 
 INSTANTIATE_TEST_SUITE_P(Regis, TestVt24xStipple, testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
+
+class RegisSixelCapture : public RegisGraphicsCapture
+{
+protected:
+    explicit RegisSixelCapture(Gwstype type) : RegisGraphicsCapture(type) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(RegisGraphicsCapture::SetUp());
+        Glimit viewport{0, 128, 0, 128};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    void draw()
+    {
+        ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    Grect rectangle{{0.125f, 0.5f}, {0.21875f, 0.46875f}};
+    Gidim dimensions{3, 2};
+    Gint colors[6]{1, 2, 3, 0, 2, 1};
+};
+
+class TestVt330Sixel : public RegisSixelCapture
+{
+protected:
+    TestVt330Sixel() : RegisSixelCapture(GWSTYPE_VT330) {}
+};
+
+TEST_F(TestVt330Sixel, transfersFourLevelsWithTransparentSquarePixels)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_NO_FATAL_FAILURE(draw());
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_EQ(0u, bytes.find("\x1b[?80h\x1bP7;1q\"1;1"));
+    EXPECT_NE(std::string::npos, bytes.find("#0!16?!4W"));
+    EXPECT_NE(std::string::npos, bytes.find("#3!24?!4E"));
+}
+
+TEST_F(TestVt330Sixel, keepsTheAsymmetricPixelIndices)
+{
+    ASSERT_NO_FATAL_FAILURE(draw());
+    const Gpoint point{25.0f / 128, 63.0f / 128};
+    Gint actual{};
+
+    const Gint status = ginqpixel(wsId, &point, &actual);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(3, actual);
+}
+
+TEST_F(TestVt330Sixel, restoresOrdinaryReGISOnTheDrawingPage)
+{
+    ASSERT_NO_FATAL_FAILURE(draw());
+    const std::size_t before = readOutput().bytes.size();
+    Gpoint points[]{{0.25f, 0.25f}, {0.5f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = readOutput().bytes;
+    EXPECT_NE(std::string::npos, bytes.find("\x1b\\\x1bP1pP(P0)W(R)\x1b\\"));
+    EXPECT_NE(std::string::npos, bytes.find("P[32,447]V[64,415]", before));
+}
 }

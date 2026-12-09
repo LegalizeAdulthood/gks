@@ -110,6 +110,7 @@ struct RegisProfile
     bool arcFills = false;
     std::size_t polygonVertexLimit = 0;
     Gint sixelColors = 0;
+    bool sixelDrawingPage = false;
     bool graphicsTextCells = false;
     bool vt125Glyphs = false;
     bool verticalStipple = false;
@@ -356,7 +357,8 @@ constexpr RegisProfile vt330 = [] {
     profile.arcFills = true;
     profile.verticalStipple = false;
     profile.polygonVertexLimit = 0;
-    profile.sixelColors = 0;
+    profile.sixelColors = 4;
+    profile.sixelDrawingPage = true;
     profile.graphicsTextCells = false;
     profile.width = gks::vt330Width;
     profile.height = gks::vt330Height;
@@ -370,6 +372,8 @@ constexpr RegisProfile vt330 = [] {
 
 constexpr RegisProfile vt340 = [] {
     RegisProfile profile = vt330;
+    profile.sixelColors = 0;
+    profile.sixelDrawingPage = false;
     profile.colorDefaults = gks::vt340Colors.data();
     profile.realizeColor = gks::realizeVT340Color;
     profile.mapSize = gks::vt340Colors.size();
@@ -626,6 +630,7 @@ public:
         textAlphabet.outputCompleted(written);
         stippleMask.outputCompleted(written);
         cachedMacrograph.outputCompleted(written);
+        sixelFixedOrigin.outputCompleted(written);
         if (!written)
         {
             previousVector.clear();
@@ -686,6 +691,10 @@ public:
             output.append("@:Z@;");
         }
         output.append(leaveRegis);
+        if (usedFixedSixelOrigin)
+        {
+            output.append("\x1b[?80l");
+        }
     }
 
     void polyline(const std::vector<Gpoint> &points, Gint lineType,
@@ -1025,7 +1034,8 @@ public:
     void drawCellArray(const gks::CellArray &array, const Gtran &transform,
         std::string &output) override
     {
-        if (profile.sixelColors && appendSixelImage(array, transform, output))
+        if (profile.sixelColors && (!profile.sixelDrawingPage || !preserving)
+            && appendSixelImage(array, transform, output))
         {
             return;
         }
@@ -1208,7 +1218,20 @@ private:
 
         // A 1:1 physical pixel aspect and transparent background leave
         // earlier graphics intact while addressing from the display origin.
-        output.append("\x1bP1;1q");
+        if (profile.sixelDrawingPage)
+        {
+            // A VT300 in fixed-position mode starts at the visible page origin.
+            if (sixelFixedOrigin.select(true))
+            {
+                output.append("\x1b[?80h");
+                usedFixedSixelOrigin = true;
+            }
+            output.append("\x1bP7;1q\"1;1");
+        }
+        else
+        {
+            output.append("\x1bP1;1q");
+        }
         output.append(static_cast<std::size_t>(image.top / 6), '-');
         for (Gint band = image.top - image.top % 6; band < image.bottom; band += 6)
         {
@@ -1234,6 +1257,13 @@ private:
             }
         }
         output.append(leaveRegis);
+        if (profile.sixelDrawingPage)
+        {
+            output.append(profile.frame);
+            output.append("P(P0)");
+            output.append(profile.initialWriteOptions);
+            output.append(leaveRegis);
+        }
         intensity = {};
         pattern = {};
         return true;
@@ -1951,6 +1981,10 @@ private:
     void configure(std::string &output) const
     {
         output.append(profile.frame);
+        if (profile.sixelDrawingPage && !preserving)
+        {
+            output.append("S(P0)P(P0)");
+        }
         for (Gint index = 0; index < static_cast<Gint>(palette.size()); ++index)
         {
             if (!preserving || paletteOverrides[index])
@@ -2021,6 +2055,8 @@ private:
     mutable gks::TerminalAttribute<std::string> cachedMacrograph;
     mutable std::string previousVector;
     mutable bool macrographOwned = false;
+    gks::TerminalAttribute<bool> sixelFixedOrigin;
+    bool usedFixedSixelOrigin = false;
     mutable std::array<gks::TerminalAttribute<bool>, numericGlyphs.size()> loadedNumericGlyphs;
 };
 
