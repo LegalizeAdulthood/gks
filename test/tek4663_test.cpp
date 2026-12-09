@@ -307,6 +307,64 @@ TEST_F(TestTek4663Capture, usesOption31CircleInterpolation)
     EXPECT_NE(std::string::npos, capture().find("\x1b" "AAC3\r"));
 }
 
+TEST_F(TestTek4663Capture, usesOption31ForAHollowCircleGdp)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:option31:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    Gpoint center{0.5f, 0.5f};
+    Gpoint edge{0.75f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &edge));
+    ASSERT_NO_FATAL_FAILURE(closePlotter());
+
+    const std::string bytes = capture();
+    EXPECT_NE(std::string::npos, bytes.find("\x1b" "AX50,50\r\x1b" "AAC25\r"))
+        << testing::PrintToString(bytes);
+}
+
+TEST_F(TestTek4663Capture, retainsTheSharedSolidCircleFill)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:option31:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Gpoint center{0.5f, 0.5f};
+    Gpoint edge{0.75f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &edge));
+    ASSERT_NO_FATAL_FAILURE(closePlotter());
+
+    const std::string bytes = capture();
+    EXPECT_EQ(std::string::npos, bytes.find("\x1b" "AAC25")) << testing::PrintToString(bytes);
+}
+
+TEST_F(TestTek4663Capture, sendsTheCircleAfterCopyingTheRetainedGeometry)
+{
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=2:option31:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    static constexpr Gint wiss = 43;
+    ASSERT_EQ(GERROR_NONE, gopenws(wiss, nullptr, GWSTYPE_WISS));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wiss));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    Gpoint center{0.5f, 0.5f};
+    Gpoint edge{0.75f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gcreateseg(3));
+    ASSERT_EQ(GERROR_NONE, gcircle(&center, &edge));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(wiss));
+    const Gfloat shift[2][3]{{1, 0, 0.1f}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(3, shift));
+
+    ASSERT_EQ(GERROR_NONE, gcopysegws(wsId, 3));
+    ASSERT_NO_FATAL_FAILURE(closePlotter());
+
+    const std::string bytes = capture();
+    EXPECT_NE(std::string::npos, bytes.find("\x1b" "AX60,50\r\x1b" "AAC25\r"))
+        << testing::PrintToString(bytes);
+
+    EXPECT_EQ(GERROR_NONE, gclosews(wiss));
+}
+
 TEST_F(TestTek4663Capture, writesNativeAlphaAttributes)
 {
     ASSERT_NO_FATAL_FAILURE(openPlotter());

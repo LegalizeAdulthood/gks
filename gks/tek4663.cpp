@@ -12,9 +12,11 @@
 #include <gks/tek_plotter_alpha.h>
 #include <gks/polyline.h>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -650,11 +652,7 @@ public:
         {
             return false;
         }
-        const Gpoint lower = device({clip ? std::max(clip->xmin, transform.w.xmin) : transform.w.xmin,
-            clip ? std::max(clip->ymin, transform.w.ymin) : transform.w.ymin});
-        const Gpoint upper = device({clip ? std::min(clip->xmax, transform.w.xmax) : transform.w.xmax,
-            clip ? std::min(clip->ymax, transform.w.ymax) : transform.w.ymax});
-        if (!gks::gdpBoundsWithin(*quantized, {lower.x, upper.x, lower.y, upper.y}))
+        if (!gks::gdpBoundsWithin(*quantized, deviceBounds(transform, clip)))
         {
             return false;
         }
@@ -669,6 +667,46 @@ public:
             + "," + std::to_string(end[0]) + "," + std::to_string(end[1]) + "\r", output);
         position.select(end);
         sheet.mark();
+        return true;
+    }
+
+    bool nativeGdpFill(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::FillArea &area, std::string &output) override
+    {
+        if (!circles || !canWrite() || curve.identifier != GGDP_CIRCLE || area.interior != GHOLLOW)
+        {
+            return false;
+        }
+        const std::optional<gks::AxisAlignedGdp> shape = gks::axisAlignedGdp(curve);
+        if (!shape || std::abs(shape->radiusX - shape->radiusY)
+            > 8 * std::numeric_limits<Gfloat>::epsilon() * shape->radiusX)
+        {
+            return false;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint center = gks::mapWorkstationPoint(curve.center, transform, scale);
+        const double radius = std::round(shape->radiusX * scale);
+        if (!(radius >= 1 && radius < std::min(raster.x, raster.y)) || !contains(bounds(), center)
+            || !gks::gdpBoundsWithin(curve, transform.w)
+            || (area.clip && !gks::gdpBoundsWithin(curve, *area.clip)))
+        {
+            return false;
+        }
+
+        const Position point = quantize(center);
+        const Gpoint lower{static_cast<Gfloat>(point[0] - radius), static_cast<Gfloat>(point[1] - radius)};
+        const Gpoint upper{static_cast<Gfloat>(point[0] + radius), static_cast<Gfloat>(point[1] + radius)};
+        const Glimit clip = deviceBounds(transform, area.clip ? &*area.clip : nullptr);
+        if (!contains(clip, lower) || !contains(clip, upper)
+            || !contains(bounds(), lower) || !contains(bounds(), upper))
+        {
+            return false;
+        }
+        if (drawableColor(area.colorIndex))
+        {
+            selectCurveSmoothness(output);
+            emitCircle(point, static_cast<Gint>(radius), area.colorIndex, output);
+        }
         return true;
     }
 
@@ -700,12 +738,7 @@ public:
 
         if (circle)
         {
-            selectPen(color, output);
-            selectLineMode(0, output);
-            emitMove(quantize(point), output);
-            sheet.mark();
-            control("AC" + std::to_string(static_cast<Gint>(std::lround(radius))) + "\r", output);
-            position = {};
+            emitCircle(quantize(point), static_cast<Gint>(std::lround(radius)), color, output);
         }
         else
         {
@@ -1094,6 +1127,31 @@ private:
             control("BP" + std::to_string(slot) + "\r", output);
             position = {};
         }
+    }
+
+    void emitCircle(const Position &center, Gint radius, Gint color, std::string &output)
+    {
+        selectPen(color, output);
+        selectLineMode(0, output);
+        emitMove(center, output);
+        sheet.mark();
+        control("AC" + std::to_string(radius) + "\r", output);
+        // The interpolator returns to its center; reestablish pen-up before drawing.
+        position = {};
+    }
+
+    static Glimit deviceBounds(const Gtran &transform, const Glimit *clip)
+    {
+        Glimit area = transform.w;
+        if (clip)
+        {
+            area = {std::max(area.xmin, clip->xmin), std::min(area.xmax, clip->xmax),
+                std::max(area.ymin, clip->ymin), std::min(area.ymax, clip->ymax)};
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint lower = gks::mapWorkstationPoint({area.xmin, area.ymin}, transform, scale);
+        const Gpoint upper = gks::mapWorkstationPoint({area.xmax, area.ymax}, transform, scale);
+        return {lower.x, upper.x, lower.y, upper.y};
     }
 
     void selectCurveSmoothness(std::string &output)
