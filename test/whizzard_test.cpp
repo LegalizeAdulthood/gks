@@ -920,6 +920,50 @@ TEST_F(TestWhizzardHardwarePick, insertsPickLabelsIntoTheResidentDisplayList)
     EXPECT_NE(std::string::npos, output.find("\x1d" "LP@B\x1f"));
 }
 
+TEST_F(TestWhizzardHardwarePick, selectsSubsegmentEchoBeforeAnEchoedPick)
+{
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(workstationId, 1, GREQUEST, GECHO));
+    stream->output.clear();
+    stream->replies = {fullPickReply(1, 2)};
+    Gqpick result{};
+
+    const Gint status = greqpick(workstationId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::size_t echo = stream->output.find("\x1dI@APPA\x1f");
+    const std::size_t read = stream->output.find("\x1dsDA@\x1f");
+    ASSERT_NE(std::string::npos, read);
+    EXPECT_LT(echo, read);
+}
+
+TEST_F(TestWhizzardHardwarePick, restoresWholeSegmentEchoAfterCancellation)
+{
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(workstationId, 1, GREQUEST, GECHO));
+    stream->output.clear();
+    stream->replies = {"\x03"};
+    Gqpick result{};
+
+    const Gint status = greqpick(workstationId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::size_t disable = stream->output.find("\x1dqD\x1f");
+    ASSERT_NE(std::string::npos, disable);
+    EXPECT_NE(std::string::npos, stream->output.find("\x1dI@APP@\x1f", disable));
+}
+
+TEST_F(TestWhizzardHardwarePick, leavesSegmentEchoLevelsAloneWhenEchoIsOff)
+{
+    ASSERT_EQ(GERROR_NONE, gsetpickmode(workstationId, 1, GREQUEST, GNOECHO));
+    stream->output.clear();
+    stream->replies = {fullPickReply(1, 2)};
+    Gqpick result{};
+
+    const Gint status = greqpick(workstationId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1dI@APP"));
+}
+
 TEST_F(TestWhizzardHardwarePick, requestsTheFullResidentPickIdentity)
 {
     stream->replies = {fullPickReply(1, 2)};

@@ -586,6 +586,17 @@ public:
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
+        if (prompt.function == GFN_REQUEST_PICK && prompt.echo == GECHO && prompt.residentPick)
+        {
+            for (const std::pair<const Gint, bool> &resident : residentIds)
+            {
+                if (resident.second)
+                {
+                    pickEchoSegments.push_back(resident.first);
+                    setPickEchoLevel(resident.first, 1, output);
+                }
+            }
+        }
         input.begin(prompt, output);
     }
 
@@ -597,6 +608,11 @@ public:
     void endInput(std::string &output) override
     {
         input.end(output);
+        for (Gint id : pickEchoSegments)
+        {
+            setPickEchoLevel(id, 0, output);
+        }
+        pickEchoSegments.clear();
     }
 
     std::optional<gks::ResidentSegmentIdRange> residentSegmentIds() const override
@@ -1316,6 +1332,16 @@ private:
         }
     }
 
+    static void setPickEchoLevel(Gint id, unsigned level, std::string &output)
+    {
+        // Change the screen echo level while retaining the detectability bit.
+        std::string payload;
+        appendGroup(payload, 9);
+        appendCoordinate(payload, static_cast<unsigned>(id));
+        appendGroups(payload, {0x10, 0x10, level});
+        appendCommand(output, payload);
+    }
+
     const gks::WhizzardGeometry geometry;
     const ReplyTerminator terminator;
     const bool interactive;
@@ -1329,6 +1355,7 @@ private:
     gks::TerminalAttribute<char> markerGlyph;
     gks::TerminalAttribute<bool> replacePixels;
     std::map<Gint, bool> residentIds;
+    std::vector<Gint> pickEchoSegments;
     gks::TerminalAttribute<Gsegdet> residentDetectability;
     Gint residentPickId = 0;
     std::optional<std::size_t> residentOutputOffset;
