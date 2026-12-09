@@ -5,6 +5,7 @@
 #include <gks/regis_capture.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
+#include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 
 #include <algorithm>
@@ -110,6 +111,7 @@ struct RegisProfile
     std::size_t polygonVertexLimit = 0;
     Gint sixelColors = 0;
     bool graphicsTextCells = false;
+    bool vt125Glyphs = false;
     Hardcopy hardcopy = Hardcopy::None;
     bool locatorRubberBandLine = false;
     bool locatorRubberBandRectangle = false;
@@ -314,6 +316,7 @@ constexpr RegisProfile vt125 = [] {
         gks::vt125Intensity, {0, 25, 50, 75}, false, InteractiveReport::None};
     profile.nativeCurves = true;
     profile.hardcopy = Hardcopy::Decwriter;
+    profile.vt125Glyphs = true;
     return profile;
 }();
 constexpr RegisProfile vt125ExternalColor = [] {
@@ -376,6 +379,7 @@ constexpr RegisProfile gigi = [] {
     profile.colorDefaults = gks::gigiColors.data();
     profile.mapSize = gks::gigiColors.size();
     profile.fixedColors = true;
+    profile.vt125Glyphs = false;
     profile.colorGroupWidth = 12;
     profile.hardcopy = Hardcopy::None;
     profile.nativePointAndCircleMarkers = true;
@@ -613,6 +617,7 @@ public:
         background.outputCompleted(written);
         pattern.outputCompleted(written);
         textAlphabet.outputCompleted(written);
+        stippleMask.outputCompleted(written);
         for (gks::TerminalAttribute<bool> &glyph : loadedNumericGlyphs)
         {
             glyph.outputCompleted(written);
@@ -749,7 +754,8 @@ public:
         const std::optional<RegisTextCell> cell = regisTextCell(profile, height);
         const std::optional<RegisTextAxes> axes = regisTextAxes(profile, text, height, scale);
         const bool italic = profile.graphicsTextCells && text.font.font == vt240ItalicFont;
-        const bool bitmap = profile.graphicsTextCells && text.font.font == vt240NumericFont;
+        const bool bitmap = (profile.graphicsTextCells || profile.vt125Glyphs)
+            && text.font.font == vt240NumericFont;
         if ((text.font.font != 1 && !italic && !bitmap) || text.font.prec != GP_STRING || text.alignment.ver != GAV_BOTTOM
             || (!profile.graphicsTextCells && text.path != GTP_RIGHT) || !cell || !axes
             || (italic && (text.path != GTP_RIGHT || axes->clockwiseDegrees != 0))
@@ -785,7 +791,7 @@ public:
             output->append(profile.frame);
             selectIntensity(text.colorIndex, *output);
             selectPattern(GLN_SOLID, *output);
-            if (profile.graphicsTextCells)
+            if (profile.graphicsTextCells || (profile.vt125Glyphs && (bitmap || usedVt125Alphabet)))
             {
                 selectTextAlphabet(bitmap, text.string, *output);
             }
@@ -813,7 +819,9 @@ public:
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
         std::string &output) override
     {
-        if (area.indexedPattern || area.interior != GSOLID
+        const bool stipple = area.indexedPattern && profile.vt125Glyphs && !preserving
+            && area.interior == GPATTERN && !area.curve;
+        if ((!stipple && (area.indexedPattern || area.interior != GSOLID))
             || area.points.size() < 3)
         {
             return false;
@@ -835,7 +843,7 @@ public:
         for (const Gpoint &point : area.points)
         {
             const Gpoint device = gks::mapWorkstationPoint(point, transform, scale);
-            if (profile.polygonVertexLimit)
+            if (profile.polygonVertexLimit && !stipple)
             {
                 const Gpoint pixel{std::round(device.x), std::round(device.y)};
                 if (vertices.empty() || !samePixel(vertices.back(), pixel))
@@ -847,6 +855,10 @@ public:
             {
                 vertices.push_back(device);
             }
+        }
+        if (stipple)
+        {
+            return shadeGlyphStipple(area, transform, scale, vertices, output);
         }
         const bool denseContour = profile.polygonVertexLimit
             && vertices.size() >= profile.polygonVertexLimit;
@@ -1027,14 +1039,25 @@ private:
                 const std::size_t index = numericGlyphIndex(character);
                 if (loadedNumericGlyphs[index].select(true))
                 {
-                    output.append("L(A" + std::to_string(numericAlphabet) + "\"GKSNum\")\"");
-                    output += character;
-                    output += '"';
-                    output.append(numericGlyphs[index].rows);
+                    appendGlyph(character, numericGlyphs[index].rows, output);
                 }
             }
         }
-        const Gint alphabet = bitmap ? numericAlphabet : 0;
+        selectAlphabet(bitmap ? numericAlphabet : 0, output);
+    }
+
+    void appendGlyph(char character, std::string_view rows, std::string &output) const
+    {
+        output.append("L(A" + std::to_string(numericAlphabet) + "\"GKSNum\")\"");
+        output += character;
+        output += '"';
+        output.append(rows);
+        output += ';';
+    }
+
+    void selectAlphabet(Gint alphabet, std::string &output) const
+    {
+        usedVt125Alphabet = usedVt125Alphabet || (profile.vt125Glyphs && alphabet != 0);
         if (textAlphabet.select(alphabet))
         {
             output.append("T(A" + std::to_string(alphabet) + ")");
@@ -1206,11 +1229,19 @@ private:
         selectPattern(GLN_SOLID, output);
     }
 
-    bool shadeRectangle(const std::vector<Gpoint> &vertices, Gint color, std::string &output)
+    struct RectanglePixels
+    {
+        Gint left;
+        Gint right;
+        Gint bottom;
+        Gint top;
+    };
+
+    std::optional<RectanglePixels> rectanglePixels(const std::vector<Gpoint> &vertices) const
     {
         if (vertices.size() != 4)
         {
-            return false;
+            return std::nullopt;
         }
         const auto [left, right] = std::minmax_element(vertices.begin(), vertices.end(),
             [](Gpoint a, Gpoint b) { return a.x < b.x; });
@@ -1225,7 +1256,7 @@ private:
                 || (vertex.y != bottom->y && vertex.y != top->y)
                 || ((vertex.x == next.x) == (vertex.y == next.y)))
             {
-                return false;
+                return std::nullopt;
             }
             corners |= 1 << ((vertex.x == right->x ? 1 : 0) + (vertex.y == top->y ? 2 : 0));
         }
@@ -1236,12 +1267,89 @@ private:
         if (corners != 15 || x0 < 0 || x1 >= profile.width || y0 < 0 || y1 >= profile.height
             || x0 == x1 || y0 == y1)
         {
+            return std::nullopt;
+        }
+        return RectanglePixels{x0, x1, y0, y1};
+    }
+
+    bool shadeRectangle(const std::vector<Gpoint> &vertices, Gint color, std::string &output)
+    {
+        const std::optional<RectanglePixels> rectangle = rectanglePixels(vertices);
+        if (!rectangle)
+        {
             return false;
         }
+        const RectanglePixels &rect = *rectangle;
         beginShadedFill(color, output);
-        appendShadedSpan(x0, x1, y1, y0, output);
+        appendShadedSpan(rect.left, rect.right, rect.top, rect.bottom, output);
         output.append(leaveRegis);
-        raster.fill(x0, y0, x1 + 1, y1 + 1, color, profile.colorGroupWidth);
+        raster.fill(rect.left, rect.bottom, rect.right + 1, rect.top + 1, color, profile.colorGroupWidth);
+        return true;
+    }
+
+    bool shadeGlyphStipple(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
+        const std::vector<Gpoint> &vertices, std::string &output)
+    {
+        constexpr Gint tileWidth = 8;
+        const gks::RasterPattern grid = gks::realizeIndexedPattern(area, transform, scale, 0);
+        const gks::IndexedPattern &tile = *area.indexedPattern;
+        const std::optional<RectanglePixels> bounds = rectanglePixels(vertices);
+        if (!bounds || tile.dimensions.y_dim != 1 || grid.width != tileWidth
+            || area.patternWidth.y != 0 || area.patternHeight.x != 0
+            || !std::all_of(vertices.begin(), vertices.end(), [](const Gpoint &point)
+                { return point.x == std::round(point.x) && point.y == std::round(point.y); }))
+        {
+            return false;
+        }
+
+        const Gint foreground = *std::max_element(tile.colors.begin(), tile.colors.end());
+        if (foreground <= 0 || foreground >= static_cast<Gint>(profile.mapSize)
+            || !std::all_of(tile.colors.begin(), tile.colors.end(), [foreground](Gint color)
+                { return color == 0 || color == foreground; }))
+        {
+            return false;
+        }
+
+        // The terminal anchors shading to the display, while GKS permits
+        // a shifted origin. The single-row tile is independent of odd-y mode.
+        unsigned int mask = 0;
+        for (Gint x = 0; x < tileWidth; ++x)
+        {
+            const Gint column = (x - grid.xOrigin + tileWidth) % tileWidth;
+            if (gks::indexedPatternColor(tile, grid, column, 0) == foreground)
+            {
+                mask |= 0x80u >> x;
+            }
+        }
+
+        beginShadedFill(foreground, output);
+        if (stippleMask.select(mask))
+        {
+            constexpr char hex[] = "0123456789ABCDEF";
+            const std::string row{hex[mask >> 4], hex[mask & 15]};
+            std::string encoded;
+            for (Gint y = 0; y < tileWidth; ++y)
+            {
+                encoded.append(row).push_back(',');
+            }
+            encoded.append("00,00");
+            appendGlyph('~', encoded, output);
+        }
+        output.append("T(S1)");
+        selectAlphabet(numericAlphabet, output);
+        const RectanglePixels &rect = *bounds;
+        const Gint top = rect.top - 1; // The host span renderer excludes the upper edge.
+        const Gint reference = profile.scanLinePitch * (profile.height - 1 - rect.bottom);
+        output += 'P';
+        appendPosition({static_cast<Gfloat>(rect.left), static_cast<Gfloat>(top)}, output);
+        output.append("V(W(R,S\"~\"[," + std::to_string(reference) + "]))");
+        appendPosition({static_cast<Gfloat>(rect.right), static_cast<Gfloat>(top)}, output);
+        output.append(leaveRegis);
+        for (Gint x = rect.left; x <= rect.right; ++x)
+        {
+            const Gint color = mask & (0x80u >> (x % tileWidth)) ? foreground : 0;
+            raster.fill(x, rect.bottom, x + 1, top + 1, color);
+        }
         return true;
     }
 
@@ -1842,6 +1950,8 @@ private:
     mutable gks::TerminalAttribute<Gint> intensity;
     mutable gks::TerminalAttribute<std::string_view> pattern;
     mutable gks::TerminalAttribute<Gint> textAlphabet;
+    mutable gks::TerminalAttribute<unsigned int> stippleMask;
+    mutable bool usedVt125Alphabet = false;
     mutable std::array<gks::TerminalAttribute<bool>, numericGlyphs.size()> loadedNumericGlyphs;
 };
 
@@ -1852,6 +1962,21 @@ std::unique_ptr<gks::Workstation> openRegisWithMode(
     return gks::openCharacterTerminal(std::move(sink), std::make_unique<RegisProtocol>(profile, interactive),
         std::nullopt, mode);
 }
+}
+
+Gtxfac gks::vt125TextFacilities()
+{
+    Gtxfac facilities = terminalTextFacilities();
+    static std::vector<Gtxfp> fonts = []
+    {
+        const Gtxfac regular = terminalTextFacilities();
+        std::vector<Gtxfp> list(regular.fp_list, regular.fp_list + regular.fps);
+        list.push_back({vt240NumericFont, GP_STRING});
+        return list;
+    }();
+    facilities.fps = static_cast<Gint>(fonts.size());
+    facilities.fp_list = fonts.data();
+    return facilities;
 }
 
 Gtxfac gks::vt240TextFacilities()

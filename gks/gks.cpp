@@ -1179,8 +1179,15 @@ WorkstationType regisWorkstationType(Gwstype id, Gint width, Gint height,
     type.realizeColor = realizeColor;
     type.redrawOnColorChange = redrawOnColorChange;
     type.promptEchoTypes[0] |= (1u << (4 - 1)) | (1u << (5 - 1));
-    type.description.textFacilities = id == GWSTYPE_VT240 || id == GWSTYPE_VT241
-        ? gks::vt240TextFacilities() : gks::terminalTextFacilities();
+    if (id == GWSTYPE_VT125 || id == GWSTYPE_VT125_COLOR)
+    {
+        type.description.textFacilities = gks::vt125TextFacilities();
+    }
+    else
+    {
+        type.description.textFacilities = id == GWSTYPE_VT240 || id == GWSTYPE_VT241
+            ? gks::vt240TextFacilities() : gks::terminalTextFacilities();
+    }
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     return type;
 }
