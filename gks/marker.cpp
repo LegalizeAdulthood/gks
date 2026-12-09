@@ -1,8 +1,10 @@
 #include <gks/marker.h>
 
 #include <gks/hp135x_markers.h>
+#include <gks/tek.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <initializer_list>
 
@@ -26,6 +28,39 @@ void orientedStroke(const Gpoint &center, Gfloat radius, const Gpoint &direction
             center.y + radius * (-point.x * up.x + point.y * up.y)});
     }
     visit(path);
+}
+// Vector approximations of the firmware dot patterns for scaled and clipped marks.
+void rasterPreset(const Gpoint &center, Gfloat radius, const Gpoint &direction,
+    const std::array<unsigned char, 7> &rows, const gks::PolylineVisitor &visit)
+{
+    const Gfloat length = std::hypot(direction.x, direction.y);
+    const Gpoint up = length > 0 && std::isfinite(length)
+        ? Gpoint{direction.x / length, direction.y / length} : Gpoint{0, 1};
+    const auto point = [&](Gfloat x, Gfloat y) -> Gpoint
+    {
+        return {center.x + radius * (x * up.y + y * up.x) / 3,
+            center.y + radius * (-x * up.x + y * up.y) / 3};
+    };
+    for (int row = 0; row < 7; ++row)
+    {
+        int column = 0;
+        while (column < 7)
+        {
+            const int start = column++;
+            if ((rows[row] & (1 << start)) == 0)
+            {
+                continue;
+            }
+            while (column < 7 && (rows[row] & (1 << column)) != 0)
+            {
+                ++column;
+            }
+            const Gfloat left = std::max(-3.0f, start - 3.25f);
+            const Gfloat right = std::min(3.0f, column - 3.75f);
+            const Gfloat y = static_cast<Gfloat>(3 - row);
+            visit({point(left, y), point(right, y)});
+        }
+    }
 }
 } // namespace
 
@@ -77,6 +112,27 @@ void gks::forEachMarkerStroke(const Gpoint &center, Gint type, Gfloat radius,
     case GMK_HP135X_LEFT_POINTER:
         orientedStroke(center, radius, up, {{-0.2f, 0.7f}, {-1, 0}, {-0.2f, -0.7f}}, visit);
         orientedStroke(center, radius, up, {{-1, 0}, {1, 0}}, visit);
+        break;
+    case GMK_TEK_SMALL_PLUS:
+        orientedStroke(center, radius, up, {{-0.67f, 0}, {0.67f, 0}}, visit);
+        orientedStroke(center, radius, up, {{0, -0.67f}, {0, 0.67f}}, visit);
+        break;
+    case GMK_TEK_SQUARE:
+    case GMK_TEK_SQUARE_DOT:
+        orientedStroke(center, radius, up, {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}}, visit);
+        if (type == GMK_TEK_SQUARE_DOT)
+        {
+            orientedStroke(center, radius, up, {{-0.09f, 0}, {0.09f, 0}}, visit);
+        }
+        break;
+    case GMK_TEK_DOTTED_DIAMOND:
+        rasterPreset(center, radius, up, {8, 20, 34, 65, 34, 20, 8}, visit);
+        break;
+    case GMK_TEK_HATCHED_DIAMOND:
+        rasterPreset(center, radius, up, {8, 20, 42, 85, 42, 20, 8}, visit);
+        break;
+    case GMK_TEK_INVERSE_PLUS:
+        rasterPreset(center, radius, up, {127, 119, 119, 65, 119, 119, 127}, visit);
         break;
     case GMK_DOT:
         stroke(center, radius, 0.0f, visit);

@@ -321,7 +321,7 @@ struct TekColorProfile
     bool ginPickFormatConfigurable = false;
     bool segmentHighlighting = false;
     bool segmentCopy = false;
-    bool rasterLinePresets = false;
+    bool rasterPresets = false;
 };
 
 constexpr TekColorProfile tek4105 = [] {
@@ -329,7 +329,7 @@ constexpr TekColorProfile tek4105 = [] {
         gks::tek4105Width, gks::tek4105Height, gks::tek4105Colors.data(), gks::tek4105ColorCount,
         "", "", "", toTektronixHls, 5, 7, {}
     };
-    profile.rasterLinePresets = true;
+    profile.rasterPresets = true;
     return profile;
 }();
 
@@ -339,7 +339,7 @@ constexpr TekColorProfile tek4107 = [] {
         "\x1bRD14", "\x1bTM111", "", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", -1, 7, 1, 256 * 1024, true
     };
     profile.nativeRubberBand = true;
-    profile.rasterLinePresets = true;
+    profile.rasterPresets = true;
     return profile;
 }();
 
@@ -378,7 +378,7 @@ constexpr TekColorProfile tek4112 = [] {
     profile.dialogPlanes = gks::tek4112DialogPlanes;
     profile.ginBypassConfigurable = true;
     profile.dashedLineStyle = 4;
-    profile.rasterLinePresets = true;
+    profile.rasterPresets = true;
     profile.markerNeedsOverstrike = true;
     profile.nativeRasterCells = true;
     profile.savePixelRuns = true;
@@ -495,7 +495,7 @@ constexpr TekColorProfile tek4205 = [] {
     profile.ginPickFormatConfigurable = true;
     profile.segmentHighlighting = true;
     profile.segmentCopy = true;
-    profile.rasterLinePresets = true;
+    profile.rasterPresets = true;
     return profile;
 }();
 
@@ -522,7 +522,7 @@ constexpr TekColorProfile tek4224 = [] {
     profile.nativeRubberBand = false;
     profile.segmentHighlighting = false;
     profile.segmentCopy = false;
-    profile.rasterLinePresets = false;
+    profile.rasterPresets = false;
     profile.width = gks::tek4224Width;
     profile.height = gks::tek4224Height;
     profile.initializeSurface = "\x1bRD18";
@@ -739,7 +739,7 @@ Gint tekLineStyle(Gint lineType, const TekColorProfile &profile)
     case GLN_TEK_PRESET_5:
     case GLN_TEK_PRESET_6:
     case GLN_TEK_PRESET_7:
-        return profile.rasterLinePresets ? GLN_TEK_PRESET_3 + 3 - lineType : 0;
+        return profile.rasterPresets ? GLN_TEK_PRESET_3 + 3 - lineType : 0;
     default: return 0;
     }
 }
@@ -1182,7 +1182,18 @@ public:
         case GMK_STAR: markerNumber = 3; break;
         case GMK_CIRCLE: markerNumber = 4; break;
         case GMK_DIAGONAL_CROSS: markerNumber = 5; break;
+        case GMK_TEK_SMALL_PLUS: markerNumber = 1; break;
+        case GMK_TEK_SQUARE: markerNumber = 6; break;
+        case GMK_TEK_DOTTED_DIAMOND: markerNumber = 7; break;
+        case GMK_TEK_SQUARE_DOT: markerNumber = 8; break;
+        case GMK_TEK_HATCHED_DIAMOND: markerNumber = 9; break;
+        case GMK_TEK_INVERSE_PLUS: markerNumber = 10; break;
         default: return false;
+        }
+        const bool standard = type >= GMK_DOT && type <= GMK_DIAGONAL_CROSS;
+        if (!standard && !profile.rasterPresets)
+        {
+            return false;
         }
         if (!prepareDisplayPrimitive(colorIndex, output))
         {
@@ -2768,7 +2779,7 @@ Gintlist gks::tekColorLineTypes(Gwstype type)
     static Gint dashed7[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT,
         GLN_TEK_PRESET_3, GLN_TEK_PRESET_4, GLN_TEK_PRESET_5, GLN_TEK_PRESET_6};
     const TekColorProfile *profile = colorProfileForModel(type);
-    if (!profile || !profile->rasterLinePresets)
+    if (!profile || !profile->rasterPresets)
     {
         return {static_cast<Gint>(std::size(standard)), standard};
     }
@@ -2778,6 +2789,16 @@ Gintlist gks::tekColorLineTypes(Gwstype type)
     case 7: return {static_cast<Gint>(std::size(dashed7)), dashed7};
     default: return {static_cast<Gint>(std::size(dashed3)), dashed3};
     }
+}
+
+Gintlist gks::tekColorMarkerTypes(Gwstype type)
+{
+    static Gint markers[]{GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS,
+        GMK_TEK_SMALL_PLUS, GMK_TEK_SQUARE, GMK_TEK_DOTTED_DIAMOND,
+        GMK_TEK_SQUARE_DOT, GMK_TEK_HATCHED_DIAMOND, GMK_TEK_INVERSE_PLUS};
+    const TekColorProfile *profile = colorProfileForModel(type);
+    return {profile && profile->rasterPresets ? static_cast<Gint>(std::size(markers)) : 5,
+        markers};
 }
 
 bool gks::tekSupportsNativeRubberBand(Gwstype type)

@@ -3557,7 +3557,7 @@ TEST_P(TestLevelMaOutputFacilities, reportsAllFiveStandardMarkers)
     const Gint status = ginqmarkerfacil(GetParam(), numOf(types), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    EXPECT_EQ(5, count);
+    EXPECT_GE(count, 5);
     EXPECT_EQ((std::vector<Gint>{GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS}),
         (std::vector<Gint>{std::begin(types), std::end(types)}));
 }
@@ -4337,6 +4337,93 @@ INSTANTIATE_TEST_SUITE_P(Terminals, TestTekRasterLinePreset,
         GWSTYPE_TEK4112, GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21, GWSTYPE_TEK4115,
         GWSTYPE_TEK4115_OPTION22, GWSTYPE_TEK4115_OPTION23, GWSTYPE_TEK4205,
         GWSTYPE_TEK4207, GWSTYPE_TEK4208, GWSTYPE_TEK4209));
+
+using TekMarkerPresetCase = std::tuple<Gwstype, Gint>;
+
+class TestTekRasterMarkerPreset : public TekColorLineCapture,
+    public testing::WithParamInterface<TekMarkerPresetCase>
+{
+public:
+    TestTekRasterMarkerPreset() : TekColorLineCapture(std::get<0>(GetParam())) {}
+};
+
+TEST_P(TestTekRasterMarkerPreset, selectsTheDocumentedSymbol)
+{
+    const Gint preset = std::get<1>(GetParam());
+    constexpr Gint markers[]{GMK_TEK_SMALL_PLUS, GMK_TEK_SQUARE, GMK_TEK_DOTTED_DIAMOND,
+        GMK_TEK_SQUARE_DOT, GMK_TEK_HATCHED_DIAMOND, GMK_TEK_INVERSE_PLUS};
+    const Gint index = preset == 1 ? 0 : preset - 5;
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(markers[index]));
+    Gpoint marker{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &marker));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string select = std::string{"\x1bMM"} + static_cast<char>('0' + preset);
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(select + "\x1bLH"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Terminals, TestTekRasterMarkerPreset, testing::Combine(
+    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4107, GWSTYPE_TEK4111,
+        GWSTYPE_TEK4112, GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21, GWSTYPE_TEK4115,
+        GWSTYPE_TEK4115_OPTION22, GWSTYPE_TEK4115_OPTION23, GWSTYPE_TEK4205,
+        GWSTYPE_TEK4207, GWSTYPE_TEK4208, GWSTYPE_TEK4209), testing::Values(1, 6, 7, 8, 9, 10)));
+
+TEST_F(TestTek4205, reportsTheExtraMarkerTypes)
+{
+    Gint types[11]{};
+    Gmkfac facilities{};
+    facilities.types = {numOf(types), types};
+    Gint count = 0;
+
+    const Gint status = ginqmarkerfacil(GWSTYPE_TEK4205, numOf(types), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(numOf(types), count);
+    EXPECT_EQ(GMK_TEK_SQUARE, types[6]);
+}
+
+TEST_P(TestTekColorLine, clipsAnExtraMarkerThroughTheVectorFallback)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_TEK_SQUARE));
+    Gpoint marker{0.125f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &marker));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = readOutput().bytes;
+    EXPECT_EQ(std::string::npos, bytes.find("\x1bLH"));
+    EXPECT_NE(std::string::npos, bytes.find("\x1bLG"));
+}
+
+TEST_P(TestTekColorLine, scalesAnExtraMarkerThroughTheVectorFallback)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_TEK_SQUARE));
+    ASSERT_EQ(GERROR_NONE, gsetmarkersize(2));
+    Gpoint marker{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &marker));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = readOutput().bytes;
+    EXPECT_EQ(std::string::npos, bytes.find("\x1bLH"));
+    EXPECT_NE(std::string::npos, bytes.find("\x1bLG"));
+}
+
+TEST_P(TestTekColorLine, retainsTheExtraShapeAfterViewportReplay)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_TEK_SQUARE));
+    Gpoint marker{0.5f, 0.5f};
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &marker));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t before = readOutput().bytes.size();
+    Glimit viewport{0, 20, 0, 20};
+
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1bMM6\x1bLH", before));
+}
 
 TEST_F(TestTek4105, programsPaletteUsingTektronixHls)
 {

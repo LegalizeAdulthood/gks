@@ -11,4 +11,12 @@
 #define GLN_TEK_PRESET_6 (-4206)
 #define GLN_TEK_PRESET_7 (-4207)
 
+/* Fixed-size Tektronix raster marker shapes. */
+#define GMK_TEK_SMALL_PLUS (-4261)
+#define GMK_TEK_SQUARE (-4266)
+#define GMK_TEK_DOTTED_DIAMOND (-4267)
+#define GMK_TEK_SQUARE_DOT (-4268)
+#define GMK_TEK_HATCHED_DIAMOND (-4269)
+#define GMK_TEK_INVERSE_PLUS (-4270)
+
 #endif
