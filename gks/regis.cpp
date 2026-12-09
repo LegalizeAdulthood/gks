@@ -359,7 +359,7 @@ constexpr RegisProfile vt330 = [] {
     profile.polygonVertexLimit = 0;
     profile.sixelColors = 4;
     profile.sixelDrawingPage = true;
-    profile.graphicsTextCells = false;
+    profile.graphicsTextCells = true;
     profile.width = gks::vt330Width;
     profile.height = gks::vt330Height;
     profile.scanLinePitch = 1;
@@ -373,6 +373,7 @@ constexpr RegisProfile vt330 = [] {
 constexpr RegisProfile vt340 = [] {
     RegisProfile profile = vt330;
     profile.sixelColors = static_cast<Gint>(gks::vt340Colors.size());
+    profile.graphicsTextCells = false;
     profile.colorDefaults = gks::vt340Colors.data();
     profile.realizeColor = gks::realizeVT340Color;
     profile.mapSize = gks::vt340Colors.size();
@@ -2083,7 +2084,7 @@ Gtxfac gks::vt125TextFacilities()
     return facilities;
 }
 
-Gtxfac gks::vt240TextFacilities()
+Gtxfac gks::extendedRegisTextFacilities()
 {
     Gtxfac facilities = terminalTextFacilities();
     static std::vector<Gtxfp> fonts = []

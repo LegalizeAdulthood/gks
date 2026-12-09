@@ -1186,7 +1186,7 @@ WorkstationType regisWorkstationType(Gwstype id, Gint width, Gint height,
     else
     {
         type.description.textFacilities = id == GWSTYPE_VT240 || id == GWSTYPE_VT241
-            ? gks::vt240TextFacilities() : gks::terminalTextFacilities();
+            || id == GWSTYPE_VT330 ? gks::extendedRegisTextFacilities() : gks::terminalTextFacilities();
     }
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     return type;

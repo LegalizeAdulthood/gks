@@ -478,4 +478,65 @@ TEST_F(TestVt340Sixel, leavesAnEarlierPixelOutsideTheArrayIntact)
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ(firstColor, actual);
 }
+
+class RegisLargeTextCapture : public RegisGraphicsCapture
+{
+protected:
+    explicit RegisLargeTextCapture(Gwstype type) : RegisGraphicsCapture(type) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(RegisGraphicsCapture::SetUp());
+        Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+        ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.3f));
+    }
+
+    void label(const char *value)
+    {
+        ASSERT_EQ(GERROR_NONE, gtext(&anchor, value));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+
+    Gpoint anchor{0.25f, 0.25f};
+};
+
+class TestVt330LargeText : public RegisLargeTextCapture
+{
+protected:
+    TestVt330LargeText() : RegisLargeTextCapture(GWSTYPE_VT330) {}
+};
+
+TEST_F(TestVt330LargeText, usesFullHeightCellsAndExplicitSpacing)
+{
+    ASSERT_EQ(GERROR_NONE, gsetcharspace(0.1f));
+
+    ASSERT_NO_FATAL_FAILURE(label("AB"));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(
+        "T(S[18,30],U[16,30],D0,I0)[21,]\"AB\""));
+}
+
+TEST_F(TestVt330LargeText, reportsNativeVerticalAdvance)
+{
+    ASSERT_EQ(GERROR_NONE, gsettextpath(GTP_UP));
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &anchor, "AB", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.85f, extent.concat.y);
+}
+
+TEST_F(TestVt330LargeText, loadsTheNumericGlyphAtTheSelectedCellSize)
+{
+    Gtxfp font{10, GP_STRING};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+
+    ASSERT_NO_FATAL_FAILURE(label("2"));
+
+    const std::string bytes = readOutput().bytes;
+    EXPECT_NE(std::string::npos, bytes.find("L(A3\"GKSNum\")\"2\""));
+    EXPECT_NE(std::string::npos, bytes.find("T(S2,D0,I0)\"2\""));
+}
 }
