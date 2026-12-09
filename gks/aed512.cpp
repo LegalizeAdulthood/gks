@@ -355,6 +355,10 @@ public:
     bool tryNativePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint color, const Glimit *clip, std::string &output) override
     {
+        if (lineType == GLN_DOTTED || lineType == GLN_DASHED)
+        {
+            return drawTexturePath(points, transform, lineType, color, clip, output);
+        }
         if (!antialiasing || lineType != GLN_SOLID || color != antialiasing->baseIndex
             || points.size() < 2)
         {
@@ -1612,6 +1616,53 @@ private:
             output.push_back('Q');
             gks::aed::appendPoint(output, {position[0], position[1]});
         }
+    }
+
+    bool drawTexturePath(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, const Glimit *clip, std::string &output)
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (points.size() < 3 || !(scale > 0) || !std::isfinite(scale))
+        {
+            return false;
+        }
+        const auto contains = [](const Glimit &bounds, const Gpoint &vertex) {
+            return vertex.x >= bounds.xmin && vertex.x <= bounds.xmax
+                && vertex.y >= bounds.ymin && vertex.y <= bounds.ymax;
+        };
+        const Glimit device{0, profile.raster.x - 1.0f, 0, profile.raster.y - 1.0f};
+        const Gint period = lineType == GLN_DOTTED ? 2 : 16;
+        std::vector<Gpoint> path;
+        path.reserve(points.size());
+        for (const Gpoint &vertex : points)
+        {
+            const Gpoint mapped = gks::mapWorkstationPoint(vertex, transform, scale);
+            if (!contains(transform.w, vertex) || (clip && !contains(*clip, vertex))
+                || !contains(device, mapped) || mapped.x != std::round(mapped.x)
+                || mapped.y != std::round(mapped.y))
+            {
+                return false;
+            }
+            if (!path.empty())
+            {
+                const Gint dx = std::abs(static_cast<Gint>(mapped.x - path.back().x));
+                const Gint dy = std::abs(static_cast<Gint>(mapped.y - path.back().y));
+                if ((dx != 0 && dy != 0) || dx + dy == 0
+                    || (path.size() + 1 != points.size() && (dx + dy) % period != 0))
+                {
+                    return false;
+                }
+            }
+            path.push_back(mapped);
+        }
+
+        suspendCursor(output);
+        selectColor(color, output);
+        selectLineStyle(lineType == GLN_DOTTED ? std::array<unsigned int, 2>{0xaa, 255}
+            : std::array<unsigned int, 2>{0x0f, 85}, output);
+        // Each corner lands on the start of the same pattern.
+        drawPath(path, output);
+        return true;
     }
 
     void drawPath(const std::vector<Gpoint> &path, std::string &output, bool smooth = false)

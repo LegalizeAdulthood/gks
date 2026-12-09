@@ -690,6 +690,57 @@ TEST_F(TestAed512Tablet, switchesBackToAsynchronousReportsAfterSampling)
     EXPECT_EQ(std::string("\x85\0" "3\0", 4), tablet->output);
 }
 
+class TestAed512LineTexture : public TestAed512
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestAed512::SetUp());
+        stream->output.clear();
+    }
+
+    const Gtran pixels{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    const std::vector<Gpoint> corner{{10, 10}, {26, 10}, {26, 26}};
+};
+
+TEST_F(TestAed512LineTexture, usesOneDashedStyleAcrossWholePeriods)
+{
+    workstation->polyline(corner, pixels, GLN_DASHED, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("1\x0f\x55", 3)));
+    EXPECT_EQ(stream->output.find(std::string("1\x0f\x55", 3)),
+        stream->output.rfind(std::string("1\x0f\x55", 3)));
+}
+
+TEST_F(TestAed512LineTexture, preservesTheDottedPhaseAtAnEvenCorner)
+{
+    workstation->polyline(corner, pixels, GLN_DOTTED, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("1\xaa\xff", 3)));
+}
+
+TEST_F(TestAed512LineTexture, usesSharedStrokesWhenTheCornerIsBetweenPeriods)
+{
+    const std::vector<Gpoint> betweenPeriods{{10, 10}, {25, 10}, {25, 26}};
+
+    workstation->polyline(betweenPeriods, pixels, GLN_DASHED, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find(std::string("1\x0f\x55", 3)));
+}
+
+TEST_F(TestAed512LineTexture, usesSharedStrokesWhenTheClipCutsThePath)
+{
+    const Glimit clip{11, 90, 0, 100};
+
+    workstation->polyline(corner, pixels, GLN_DASHED, 1, 1, &clip);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, stream->output.find(std::string("1\x0f\x55", 3)));
+}
+
 TEST_F(TestAed512, establishesTheCompletePaletteWithTwoBoundedTransfers)
 {
     constexpr std::size_t firstTable = 31;
