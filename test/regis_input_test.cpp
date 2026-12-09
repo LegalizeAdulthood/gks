@@ -167,5 +167,20 @@ TEST_P(TestVT340NativeRubberBand, usesTheNativeLineOverIndexedGraphics)
         "\x1bP1pS(C(I0))P(E)\x1b\\", terminal->output);
 }
 
+TEST_P(TestVT340NativeRubberBand, usesTheNativeRectangleOverAnAsymmetricPicture)
+{
+    ASSERT_NO_FATAL_FAILURE(drawIndexedPicture());
+    ASSERT_NO_FATAL_FAILURE(initializeLocator(5, {0, {0.25f, 0.5f}}, fullDisplay));
+    terminal->reads = {"a[72,455]\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_EQ("\x1bP1pP(B)P[24,431]S(C(I4))R(I0)R(P(I))\x1b\\"
+        "\x1bP1pS(C(I0))P(E)\x1b\\", terminal->output);
+}
+
 INSTANTIATE_TEST_SUITE_P(VT340, TestVT340NativeRubberBand, testing::Values(GWSTYPE_VT340));
 }
