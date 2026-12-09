@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/gdp.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
 #include <gks/tek4014.h>
@@ -412,6 +413,43 @@ public:
                 selectVectorMode(solidVectors, output);
                 appendCellSpans(span, profile.raster.y - 1, output);
             });
+    }
+
+    bool nativeGdpStroke(const gks::GdpPath &curve, const Gtran &transform,
+        [[maybe_unused]] const gks::GdpStroke &stroke, const Glimit *clip, std::string &output) override
+    {
+        if (curve.identifier != GGDP_TEK4014_INTENSITY_POINT || wyse
+            || !isEnhanced() || !hasNativeLineStyles())
+        {
+            return false;
+        }
+        if (!gks::gdpBoundsWithin(curve, transform.w)
+            || (clip && !gks::gdpBoundsWithin(curve, *clip)))
+        {
+            return true;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint point = gks::mapWorkstationPoint(curve.center, transform, scale);
+        const Gipoint raster = rasterSize();
+        if (point.x < 0 || point.y < 0 || point.x > raster.x - 1 || point.y > raster.y - 1)
+        {
+            return true;
+        }
+
+        selectVectorMode(solidVectors, output);
+        output.push_back('\x1b');
+        output.push_back(pointPlotMode);
+        output.push_back(static_cast<char>(curve.intensityCode));
+        appendAddress(point, output);
+        // The intensity latch survives mode changes. Restore the HOME intensity
+        // from the 4014/4015 service manual (13% beam time).
+        constexpr char defaultIntensity = '_';
+        if (curve.intensityCode != defaultIntensity)
+        {
+            output.push_back(defaultIntensity);
+        }
+        output.push_back(alphaMode);
+        return true;
     }
 
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,

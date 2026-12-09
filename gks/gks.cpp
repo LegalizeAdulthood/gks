@@ -2774,9 +2774,15 @@ bool aedBoundaryFillWorkstation(Gwstype type)
         || type == GWSTYPE_AED767 || type == GWSTYPE_AED1024;
 }
 
-GError checkAedBoundaryFill(Gint boundary)
+bool extensionGdpWorkstation(Gint id, Gwstype type)
 {
-    if (g_gksState.clipping == GCLIP)
+    return (id == GGDP_AED_BOUNDARY_FILL && aedBoundaryFillWorkstation(type))
+        || (id == GGDP_TEK4014_INTENSITY_POINT && type == GWSTYPE_TEK4014_ENHANCED);
+}
+
+GError checkExtensionGdp(Gint id, Gint operand)
+{
+    if (id == GGDP_AED_BOUNDARY_FILL && g_gksState.clipping == GCLIP)
     {
         return GERROR_ACTIVE_WS_CANT_GENERATE_GDP_TRANS_CLIP;
     }
@@ -2787,11 +2793,11 @@ GError checkAedBoundaryFill(Gint boundary)
         {
             continue;
         }
-        if (!aedBoundaryFillWorkstation(state.type))
+        if (!extensionGdpWorkstation(id, state.type))
         {
             return GERROR_ACTIVE_WS_CANT_GENERATE_GDP;
         }
-        if (boundary >= state.colorCount)
+        if (id == GGDP_AED_BOUNDARY_FILL && operand >= state.colorCount)
         {
             return GERROR_INVALID_GDP_DATA;
         }
@@ -2801,7 +2807,7 @@ GError checkAedBoundaryFill(Gint boundary)
 
 bool isOpenGdp(Gint id)
 {
-    return id == GGDP_ARC || id == GGDP_OPEN_CURVE;
+    return id == GGDP_ARC || id == GGDP_OPEN_CURVE || id == GGDP_TEK4014_INTENSITY_POINT;
 }
 
 GError inquireGdpWorkstation(Gwstype wsType)
@@ -2833,9 +2839,12 @@ Gint ginqavailgdp(Gwstype wsType, Gintlist *identifiers)
     static thread_local std::array<Gint, supportedGdps.size() + 1> ids;
     std::copy(supportedGdps.begin(), supportedGdps.end(), ids.begin());
     Gint count = static_cast<Gint>(supportedGdps.size());
-    if (aedBoundaryFillWorkstation(wsType))
+    for (Gint id : {GGDP_AED_BOUNDARY_FILL, GGDP_TEK4014_INTENSITY_POINT})
     {
-        ids[count++] = GGDP_AED_BOUNDARY_FILL;
+        if (extensionGdpWorkstation(id, wsType))
+        {
+            ids[count++] = id;
+        }
     }
     *identifiers = {count, ids.data()};
     return GERROR_NONE;
@@ -2848,13 +2857,18 @@ Gint ginqgdp(Gwstype wsType, Gint function, Ggdpfac *value)
         return status;
     }
     if (std::find(supportedGdps.begin(), supportedGdps.end(), function) == supportedGdps.end()
-        && !(function == GGDP_AED_BOUNDARY_FILL && aedBoundaryFillWorkstation(wsType)))
+        && !extensionGdpWorkstation(function, wsType))
     {
         return GERROR_WSTYPE_INVALID_GDP;
     }
     if (!value)
     {
         return GERROR_C_NULLPTR;
+    }
+    if (function == GGDP_TEK4014_INTENSITY_POINT)
+    {
+        value->attributes = {0, nullptr};
+        return GERROR_NONE;
     }
     static thread_local Gint attribute;
     attribute = isOpenGdp(function) ? GGDP_POLYLINE_ATTRIBUTES : GGDP_FILL_AREA_ATTRIBUTES;
@@ -4233,7 +4247,8 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolyline &line,
             return;
         }
         if (backend.drawGdp(*line.curve, transform, {line.lineType, line.colorIndex, width},
-                line.clip ? &*line.clip : nullptr))
+                line.clip ? &*line.clip : nullptr)
+            || line.curve->identifier == GGDP_TEK4014_INTENSITY_POINT)
         {
             return;
         }
@@ -7706,9 +7721,11 @@ static Gint submitGdp(Gint numPoints, const Gpoint *points, Gint gdpId, const Gg
         return reportError(GERROR_NOT_STATE_WSAC_SGOP, function, g_errFile);
     }
     const bool seedFill = gdpId == GGDP_AED_BOUNDARY_FILL;
-    const bool supported = seedFill
+    const bool intensityPoint = gdpId == GGDP_TEK4014_INTENSITY_POINT;
+    const bool onePoint = seedFill || intensityPoint;
+    const bool supported = onePoint
         || std::find(supportedGdps.begin(), supportedGdps.end(), gdpId) != supportedGdps.end();
-    const Gint expected = seedFill ? 1 : (gdpId == GGDP_CIRCLE || gdpId == GGDP_OPEN_CURVE ? 2 : 3);
+    const Gint expected = onePoint ? 1 : (gdpId == GGDP_CIRCLE || gdpId == GGDP_OPEN_CURVE ? 2 : 3);
     const bool interpolation = gdpId == GGDP_OPEN_CURVE || gdpId == GGDP_CLOSED_CURVE;
     const bool countValid = interpolation ? numPoints >= expected : numPoints == expected;
     if (numPoints < 0 || (supported && !countValid))
@@ -7723,20 +7740,20 @@ static Gint submitGdp(Gint numPoints, const Gpoint *points, Gint gdpId, const Gg
     {
         return reportError(GERROR_C_NULLPTR, function, g_errFile);
     }
-    Gint boundary = 0;
-    if (seedFill)
+    Gint operand = 0;
+    if (onePoint)
     {
         if (!data || data->gugdp_datarec.number_integer != 1 || !data->gugdp_datarec.list_integers
             || data->gugdp_datarec.number_float || data->gugdp_datarec.number_strings)
         {
             return reportError(GERROR_INVALID_GDP_DATA, function, g_errFile);
         }
-        boundary = *data->gugdp_datarec.list_integers;
-        if (boundary < 0 || boundary > 255)
+        operand = *data->gugdp_datarec.list_integers;
+        if (!(seedFill ? operand >= 0 && operand <= 255 : operand >= ' ' && operand <= '}'))
         {
             return reportError(GERROR_INVALID_GDP_DATA, function, g_errFile);
         }
-        if (const GError status = checkAedBoundaryFill(boundary))
+        if (const GError status = checkExtensionGdp(gdpId, operand))
         {
             return reportError(status, function, g_errFile);
         }
@@ -7751,8 +7768,16 @@ static Gint submitGdp(Gint numPoints, const Gpoint *points, Gint gdpId, const Gg
     switch (gdpId)
     {
     case GGDP_AED_BOUNDARY_FILL:
+    case GGDP_TEK4014_INTENSITY_POINT:
         curve = gks::GdpPath{gdpId, points[0], {}, {}, points[0], points[0], points[0], 0, 0};
-        curve->boundaryColor = boundary;
+        if (seedFill)
+        {
+            curve->boundaryColor = operand;
+        }
+        else
+        {
+            curve->intensityCode = operand;
+        }
         break;
     case GGDP_CIRCLE: curve = gks::circleGdp(points); break;
     case GGDP_RING: curve = gks::ringGdp(points); break;
@@ -7770,7 +7795,7 @@ static Gint submitGdp(Gint numPoints, const Gpoint *points, Gint gdpId, const Gg
         if (gks::finiteGdp(*curve))
         {
             const std::shared_ptr<const gks::GdpPath> geometry = std::make_shared<const gks::GdpPath>(*curve);
-            std::vector<Gpoint> samples = seedFill ? std::vector<Gpoint>{curve->center}
+            std::vector<Gpoint> samples = onePoint ? std::vector<Gpoint>{curve->center}
                 : gks::flattenGdp(*curve, 4096);
             if (isOpenGdp(gdpId))
             {
@@ -7830,12 +7855,22 @@ Gint gring(const Gpoint *center, const Gpoint *inner, const Gpoint *outer)
     return submitThreePointGdp(GGDP_RING, center, inner, outer);
 }
 
-Gint gaedboundaryfill(const Gpoint *seed, Gint boundaryColor)
+static Gint submitOnePointGdp(Gint id, const Gpoint *point, Gint operand)
 {
     Ggdprec record{};
     record.gugdp_datarec.number_integer = 1;
-    record.gugdp_datarec.list_integers = &boundaryColor;
-    return submitGdp(1, seed, GGDP_AED_BOUNDARY_FILL, &record);
+    record.gugdp_datarec.list_integers = &operand;
+    return submitGdp(1, point, id, &record);
+}
+
+Gint gaedboundaryfill(const Gpoint *seed, Gint boundaryColor)
+{
+    return submitOnePointGdp(GGDP_AED_BOUNDARY_FILL, seed, boundaryColor);
+}
+
+Gint gtek4014intensitypoint(const Gpoint *position, Gint intensityCode)
+{
+    return submitOnePointGdp(GGDP_TEK4014_INTENSITY_POINT, position, intensityCode);
 }
 
 Gint gchord(const Gpoint *start, const Gpoint *through, const Gpoint *end)

@@ -29,6 +29,7 @@ struct GdpPath
     std::vector<std::array<Gpoint, 4>> cubics;
     double innerRadiusRatio = 0;
     Gint boundaryColor = 0;
+    Gint intensityCode = 0;
 };
 
 

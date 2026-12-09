@@ -1793,6 +1793,87 @@ TEST_P(TestAedSeedFill, replaysTheSeedAfterTheEarlierSegmentMarks)
 INSTANTIATE_TEST_SUITE_P(Aed, TestAedSeedFill,
     testing::Values(GWSTYPE_AED512, GWSTYPE_AED767, GWSTYPE_AED1024));
 
+
+class TestTek4014IntensityGdp : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4014IntensityGdp() : TestTerminalCapture(GWSTYPE_TEK4014_ENHANCED) {}
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestTerminalCapture::SetUp());
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    Gpoint position{0.5f, 0.5f};
+};
+
+TEST_F(TestTek4014IntensityGdp, sendsTheRequestedFocusedIntensityBeforeTheAddress)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtek4014intensitypoint(&position, 'r'));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, bytes.find("\x1b\x1c" "r jl L"))
+        << testing::PrintToString(bytes);
+}
+
+TEST_F(TestTek4014IntensityGdp, restoresDefaultIntensityForOrdinaryMarkers)
+{
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtek4014intensitypoint(&position, '2'));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &position));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, bytes.find("\x1b\x1c" "2 jl L_\x1f\x1c jl L\x1f"))
+        << testing::PrintToString(bytes);
+}
+
+TEST_F(TestTek4014IntensityGdp, rejectsTheReservedTildeCode)
+{
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint result = gtek4014intensitypoint(&position, '~');
+
+    EXPECT_EQ(GERROR_INVALID_GDP_DATA, result);
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
+TEST_F(TestTek4014IntensityGdp, dropsThePointOutsideTheGksClip)
+{
+    Glimit window{0, 1, 0, 1};
+    Glimit viewport{0.25f, 0.75f, 0.25f, 0.75f};
+    ASSERT_EQ(GERROR_NONE, gsetwindow(1, &window));
+    ASSERT_EQ(GERROR_NONE, gsetviewport(1, &viewport));
+    ASSERT_EQ(GERROR_NONE, gselntran(1));
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    const Gpoint outside{-0.25f, 0.5f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtek4014intensitypoint(&outside, 'w'));
+
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
+TEST_F(TestTek4014IntensityGdp, replaysTheRequestedIntensityFromASegment)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    ASSERT_EQ(GERROR_NONE, gtek4014intensitypoint(&position, 'r'));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, bytes.find("\x1b\x1c" "r jl L"))
+        << testing::PrintToString(bytes);
+}
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)
