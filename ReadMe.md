@@ -648,7 +648,9 @@ before replay. In viewport-length mode the advance uses the
 completed frame's X span.
 
 Native text supports printable ASCII in the default plotter font
-with nominal glyph metrics. Other text uses shared strokes. An
+with nominal glyph metrics. Add `fonts:` after the optional paper
+prefix when the alternate resident fonts are installed. Their IDs are
+in `<gks/calcomp81_text.h>`. Other text uses shared strokes. An
 ambiguous partial write stops the job. Establish a known parser
 and media state on the hardware before starting another job.
 

@@ -1,4 +1,5 @@
 #include <gks/calcomp81.h>
+#include <gks/calcomp81_text.h>
 
 #include <TestGKSOpen.h>
 #include <error.h>
@@ -24,12 +25,12 @@ protected:
     static constexpr Gint wsId = 26;
     Hp2393aStream *stream = nullptr;
 
-    void openPlotter(gks::Calcomp81Media media)
+    void openPlotter(gks::Calcomp81Media media, bool fonts = false)
     {
         gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection) {
             std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
             stream = sink.get();
-            return gks::openCalcomp81WithSink(std::move(sink), media);
+            return gks::openCalcomp81WithSink(std::move(sink), media, false, fonts);
         });
         const Gint opened = gopenws(wsId, nullptr, GWSTYPE_CALCOMP81);
         gks::setWorkstationFactoryForTest({});
@@ -249,6 +250,95 @@ TEST_F(TestCalcomp81, emitsTheNativeLinePatternOnce)
     EXPECT_EQ("F1 L2,5 10/20K I 30/K H 30/20K I 50/K H "
         "L0,5 50/20K I 70/K H ", stream->output);
 }
+
+struct CalcompLinePattern
+{
+    Gint type;
+    std::string_view command;
+};
+
+void PrintTo(const CalcompLinePattern &pattern, std::ostream *output)
+{
+    *output << pattern.command;
+}
+
+class TestCalcomp81LinePattern : public TestCalcomp81,
+    public testing::WithParamInterface<CalcompLinePattern> {};
+
+TEST_P(TestCalcomp81LinePattern, usesTheReferenceLinePattern)
+{
+    open();
+    const CalcompLinePattern pattern = GetParam();
+    stream->output.clear();
+
+    line({10, 20}, {30, 20}, pattern.type);
+
+    EXPECT_NE(std::string::npos, stream->output.find(pattern.command));
+}
+
+// Starlink GK0CSL maps these GKS line patterns to firmware patterns.
+INSTANTIATE_TEST_SUITE_P(Starlink, TestCalcomp81LinePattern, testing::Values(
+    CalcompLinePattern{GLN_DOTTED, "L1,5 "},
+    CalcompLinePattern{GLN_DASHED, "L2,5 "},
+    CalcompLinePattern{GLN_DASHDOT, "L4,5 "}));
+
+struct CalcompFont
+{
+    Gint font;
+    std::string_view command;
+};
+
+void PrintTo(const CalcompFont &font, std::ostream *output)
+{
+    *output << font.command;
+}
+
+class TestCalcomp81Font : public TestCalcomp81Gks, public testing::WithParamInterface<CalcompFont>
+{
+protected:
+    void prepareLabel(bool fonts)
+    {
+        ASSERT_NO_FATAL_FAILURE(openPlotter(gks::Calcomp81Media::SheetA4, fonts));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        Gtxfp font{GetParam().font, GP_STRING};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        Gtxalign alignment{GAH_LEFT, GAV_BASE};
+        ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.24f));
+        stream->output.clear();
+    }
+
+    Gpoint anchor{0.3f, 0.4f};
+};
+
+TEST_P(TestCalcomp81Font, selectsTheInstalledResidentFont)
+{
+    ASSERT_NO_FATAL_FAILURE(prepareLabel(true));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, stream->output.find(GetParam().command));
+}
+
+TEST_P(TestCalcomp81Font, usesSharedTextWithoutTheInstalledFontProfile)
+{
+    ASSERT_NO_FATAL_FAILURE(prepareLabel(false));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(std::string::npos, stream->output.find(GetParam().command));
+}
+
+// GK0CXP documents font identifiers 1..5 encoded as firmware values 0..4.
+INSTANTIATE_TEST_SUITE_P(Starlink, TestCalcomp81Font, testing::Values(
+    CalcompFont{GTXF_CALCOMP81_FONT1, "#1 "},
+    CalcompFont{GTXF_CALCOMP81_FONT2, "#2 "},
+    CalcompFont{GTXF_CALCOMP81_FONT3, "#3 "},
+    CalcompFont{GTXF_CALCOMP81_FONT4, "#4 "}));
 
 TEST_F(TestCalcomp81, sharesPenSpacedWideStrokes)
 {

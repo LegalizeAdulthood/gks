@@ -26,5 +26,5 @@ constexpr Gipoint calcomp81Grid(Calcomp81Media media)
 
 std::unique_ptr<Workstation> openCalcomp81(const Gconn *connection);
 std::unique_ptr<Workstation> openCalcomp81WithSink(std::unique_ptr<TerminalByteSink> sink,
-    Calcomp81Media media = Calcomp81Media::SheetA4, bool framed = false);
+    Calcomp81Media media = Calcomp81Media::SheetA4, bool framed = false, bool fonts = false);
 }

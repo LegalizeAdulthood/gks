@@ -1,4 +1,5 @@
 #include <gks/calcomp81.h>
+#include <gks/calcomp81_text.h>
 #include <gks/plotter_pen.h>
 #include <gks/plotter_raster.h>
 #include <gks/plotter_sheet.h>
@@ -17,6 +18,7 @@ struct CalcompLabel
     Gpoint origin;
     Gpoint advance;
     std::array<Gint, 3> attributes;
+    Gint font;
 };
 
 bool inside(Gpoint point, const Glimit &bounds)
@@ -26,15 +28,22 @@ bool inside(Gpoint point, const Glimit &bounds)
 }
 
 std::optional<CalcompLabel> realizeLabel(const gks::Text &text, const Gtran &transform,
-    Gipoint grid, Gextent &extent)
+    Gipoint grid, bool fonts, Gextent &extent)
 {
-    if (text.font.font != 1 || (text.font.prec != GP_STRING && text.font.prec != GP_CHAR)
+    const Gint requested = text.font.font;
+    const bool alternate = fonts && requested <= GTXF_CALCOMP81_FONT1
+        && requested >= GTXF_CALCOMP81_FONT4;
+    if ((requested != 1 && !alternate) || (text.font.prec != GP_STRING && text.font.prec != GP_CHAR)
         || text.path != GTP_RIGHT || text.spacing != 0
         || (text.alignment.ver != GAV_BASE && text.alignment.ver != GAV_BOTTOM
             && text.alignment.ver != GAV_NORMAL)
         || text.string.empty() || text.string.size() > 128
         || !std::all_of(text.string.begin(), text.string.end(),
-            [](char value) { return value >= ' ' && value <= '~'; }))
+            [&](char value) {
+                return alternate ? (value == ' ' || (value >= 'A' && value <= 'Z')
+                    || (value >= 'a' && value <= 'z') || (value >= '0' && value <= '9'))
+                    : value >= ' ' && value <= '~';
+            }))
     {
         return std::nullopt;
     }
@@ -89,7 +98,8 @@ std::optional<CalcompLabel> realizeLabel(const gks::Text &text, const Gtran &tra
     }
     extent = {world(at(span, 0)), world(corners[0]), world(corners[1]),
         world(corners[2]), world(corners[3])};
-    return CalcompLabel{origin, {columns * cosine, columns * sine}, {rows, degrees, columns}};
+    const Gint font = alternate ? 1 + GTXF_CALCOMP81_FONT1 - requested : 0;
+    return CalcompLabel{origin, {columns * cosine, columns * sine}, {rows, degrees, columns}, font};
 }
 
 class Calcomp81FrameSink : public gks::TerminalByteSink
@@ -190,8 +200,8 @@ private:
 class Calcomp81Protocol : public gks::TerminalProtocol
 {
 public:
-    Calcomp81Protocol(Gipoint grid, gks::Calcomp81Media media, bool framed)
-        : grid(grid), media(media), framed(framed), viewportWidth(grid.x - 1.0f) {}
+    Calcomp81Protocol(Gipoint grid, gks::Calcomp81Media media, bool framed, bool fonts)
+        : grid(grid), media(media), framed(framed), fonts(fonts), viewportWidth(grid.x - 1.0f) {}
 
     void open(std::string &output) override
     {
@@ -244,16 +254,16 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const std::optional<CalcompLabel> label = realizeLabel(text, transform, grid, extent);
+        const std::optional<CalcompLabel> label = realizeLabel(text, transform, grid, fonts, extent);
         if (!label)
         {
             return false;
         }
         if (output && selectPen(text.colorIndex, *output))
         {
-            if (labelFont.select(0))
+            if (labelFont.select(label->font))
             {
-                output->append("#0 ");
+                output->append("#").append(std::to_string(label->font)).push_back(' ');
             }
             if (labelAttributes.select(label->attributes))
             {
@@ -414,6 +424,7 @@ private:
     const Gipoint grid;
     const gks::Calcomp81Media media;
     const bool framed;
+    const bool fonts;
     Gfloat viewportWidth;
     mutable gks::PlotterSheet sheet;
     gks::TerminalAttribute<Gint> pattern;
@@ -490,6 +501,12 @@ std::unique_ptr<gks::Workstation> gks::openCalcomp81(const Gconn *connection)
         else if (paper != "A4") { return nullptr; }
         connection += separator + 1;
     }
+    constexpr std::string_view fontPrefix = "fonts:";
+    const bool fonts = std::string_view(connection).substr(0, fontPrefix.size()) == fontPrefix;
+    if (fonts)
+    {
+        connection += fontPrefix.size();
+    }
     constexpr std::string_view starlink = "starlink:";
     constexpr std::string_view duplex = "duplex:";
     const bool framed = std::string_view(connection).substr(0, starlink.size()) == starlink;
@@ -501,11 +518,11 @@ std::unique_ptr<gks::Workstation> gks::openCalcomp81(const Gconn *connection)
     {
         return nullptr;
     }
-    return openCalcomp81WithSink(openTerminalByteStream(connection), media, framed);
+    return openCalcomp81WithSink(openTerminalByteStream(connection), media, framed, fonts);
 }
 
 std::unique_ptr<gks::Workstation> gks::openCalcomp81WithSink(
-    std::unique_ptr<TerminalByteSink> sink, Calcomp81Media media, bool framed)
+    std::unique_ptr<TerminalByteSink> sink, Calcomp81Media media, bool framed, bool fonts)
 {
     if (framed)
     {
@@ -517,5 +534,5 @@ std::unique_ptr<gks::Workstation> gks::openCalcomp81WithSink(
     }
     const Gipoint grid = calcomp81Grid(media);
     return openCharacterTerminal(std::move(sink),
-        std::make_unique<Calcomp81Protocol>(grid, media, framed), grid);
+        std::make_unique<Calcomp81Protocol>(grid, media, framed, fonts), grid);
 }
