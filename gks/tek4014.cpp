@@ -336,7 +336,7 @@ public:
     bool tryNativePolyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, const Glimit *clip, std::string &output) override
     {
-        if (!isEnhanced() || wyse || lineType != GLN_SOLID || colorIndex == 0
+        if ((!isEnhanced() && !wyse) || lineType != GLN_SOLID || (!wyse && colorIndex == 0)
             || vectorMode.current() == transientSolidVectors)
         {
             return false;
@@ -364,7 +364,14 @@ public:
             return false;
         }
 
-        selectVectorMode(solidVectors, output);
+        if (wyse)
+        {
+            selectColors(colorIndex, output);
+        }
+        if (hasNativeLineStyles())
+        {
+            selectVectorMode(solidVectors, output);
+        }
         output.append(packed);
         return true;
     }
@@ -811,7 +818,7 @@ private:
             const Gipoint next = wirePoint(points[i]);
             const Gint dx = next.x - previous.x;
             const Gint dy = next.y - previous.y;
-            if (dx && dy && std::abs(dx) != std::abs(dy))
+            if (dx && dy && (wyse || std::abs(dx) != std::abs(dy)))
             {
                 return false;
             }

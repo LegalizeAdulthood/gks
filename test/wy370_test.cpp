@@ -59,6 +59,51 @@ protected:
     }
 };
 
+class TestWy370IncrementalPlot : public TestWy370
+{
+protected:
+    void drawEdge()
+    {
+        workstation->polyline({{636, 40}, {637, 40}, {638, 40}, {639, 40}},
+            pixels, GLN_SOLID, 49, 1, nullptr);
+        ASSERT_TRUE(workstation->update());
+    }
+};
+
+TEST_F(TestWy370IncrementalPlot, usesTekPointStepsAtTheVisibleRightEdge)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    stream->output.clear();
+
+    ASSERT_NO_FATAL_FAILURE(drawEdge());
+
+    EXPECT_EQ("\x1b[49;1x\x1d\"a?Z\"a?\\\x1ePAAA\x1f", stream->output);
+}
+
+TEST_F(TestWy370IncrementalPlot, retainsTheForegroundAcrossTheModeChange)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(drawEdge());
+    stream->output.clear();
+
+    line({630, 40}, {639, 40}, GLN_SOLID, 49);
+
+    EXPECT_EQ(0u, stream->output.find('\x1d'));
+}
+
+TEST_F(TestWy370IncrementalPlot, leavesIncrementalModeBeforeTheNextGinRequest)
+{
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_NO_FATAL_FAILURE(drawEdge());
+    gks::RequestInput *input = workstation->requestInput();
+
+    ASSERT_TRUE(input->begin({GECHO, {}, {}, GFN_REQUEST_LOCATOR}));
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1ePAAA\x1f\x1b\x1a"));
+
+    input->end();
+}
+
 TEST_F(TestWy370, entersAndRestoresTheAnsiPersonality)
 {
     gks::Wy370Options options;
