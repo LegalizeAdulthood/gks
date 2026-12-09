@@ -1210,12 +1210,20 @@ public:
         {
             return false;
         }
+        if (&profile == &vt125 && format == GPIXEL_INDEX)
+        {
+            return true;
+        }
         return format == (profile.hardcopy == Hardcopy::Color ? GPIXEL_RGB : GPIXEL_MASK);
     }
 
     bool readDevicePixelsFromStream(gks::TerminalByteSink &sink, const Gpixelread &request,
         Gint *pixels, std::string &queuedInput) const override
     {
+        if (&profile == &vt125 && request.format == GPIXEL_INDEX)
+        {
+            return readVt125Indices(sink, request, pixels, queuedInput);
+        }
         const bool decwriter = profile.hardcopy == Hardcopy::Decwriter;
         const bool color = profile.hardcopy == Hardcopy::Color;
         const bool vt300 = profile.scanLinePitch == 1;
@@ -1345,6 +1353,71 @@ private:
         {
             appendDrawingPage(pages.drawing, output);
         }
+    }
+
+    bool readVt125Indices(gks::TerminalByteSink &sink, Gpixelread request,
+        Gint *pixels, std::string &queuedInput) const
+    {
+        // VT125 printer output marks each pixel whose mapped monochrome
+        // intensity is nonzero. Map one index bit to lightness per pass.
+        constexpr std::array<std::string_view, 2> maps{
+            "S(M0(L0)1(L100)2(L0)3(L100))", "S(M0(L0)1(L0)2(L100)3(L100))"};
+        request.format = GPIXEL_MASK;
+        std::string region = "S(H";
+        appendHardcopyRegion(request.upperLeft, request.dimensions, region);
+        region += ')';
+        region.append(leaveRegis);
+        std::array<std::optional<std::vector<Gint>>, maps.size()> planes;
+        const bool scaled = vt125View && (vt125View->zoom.x != 1 || vt125View->zoom.y != 1);
+
+        std::string restore(profile.frame);
+        for (Gint index = 0; index < profile.mapSize; ++index)
+        {
+            appendMapEntry(index, restore);
+        }
+        if (scaled)
+        {
+            appendVt125Scale(vt125View->zoom, restore);
+        }
+        restore.append(leaveRegis);
+        restore.append("\x1b[?0i");
+        try
+        {
+            for (std::size_t bit = 0; bit < maps.size(); ++bit)
+            {
+                std::string command = bit == 0 ? "\x1b[?2i" : "";
+                command.append(profile.frame);
+                if (scaled && bit == 0)
+                {
+                    appendVt125Scale(defaultVt125View.zoom, command);
+                }
+                command.append(maps[bit]);
+                command += region;
+                if (!gks::writeTerminalBytes(sink, command))
+                {
+                    gks::writeTerminalBytes(sink, leaveRegis);
+                    break;
+                }
+                planes[bit] = gks::readRegisHardcopy(sink, request,
+                    gks::RegisHardcopyEncoding::Decwriter, queuedInput);
+                if (!planes[bit])
+                {
+                    break;
+                }
+            }
+        }
+        catch (const std::bad_alloc &)
+        {
+            // Restore the prior map and printer route before returning the error.
+        }
+        const bool restored = gks::writeTerminalBytes(sink, restore);
+        if (!restored || !planes[0] || !planes[1])
+        {
+            return false;
+        }
+        std::transform(planes[0]->begin(), planes[0]->end(), planes[1]->begin(), pixels,
+            [](Gint low, Gint high) { return low | (high << 1); });
+        return true;
     }
 
     void appendTextOptions(const RegisTextCell &cell, const RegisTextWidths &widths,

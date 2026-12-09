@@ -362,6 +362,58 @@ INSTANTIATE_TEST_SUITE_P(DecRegis, TestRegisCapture, testing::Values(
         }
     });
 
+class TestVt125IndexedCapture : public TestRegisCapture {};
+
+TEST_P(TestVt125IndexedCapture, combinesTwoThresholdCapturesInRasterOrder)
+{
+    terminal->reads = {"\x1bP1q@A\x1b\\", "\x1bP1qB?\x1b\\"};
+    std::vector<Gint> pixels(4, -1);
+
+    ASSERT_EQ(GERROR_NONE, read(region(), pixels.data()));
+
+    EXPECT_EQ((std::vector<Gint>{3, 0, 2, 1}), pixels);
+}
+
+TEST_P(TestVt125IndexedCapture, programsEachThresholdWithoutChangingStoredIndices)
+{
+    terminal->reads = {"\x1bP1q@A\x1b\\", "\x1bP1qB?\x1b\\"};
+    std::vector<Gint> pixels(4, -1);
+
+    ASSERT_EQ(GERROR_NONE, read(region(), pixels.data()));
+
+    const std::size_t low = terminal->output.find("S(M0(L0)1(L100)2(L0)3(L100))S(H");
+    const std::size_t high = terminal->output.find("S(M0(L0)1(L0)2(L100)3(L100))S(H");
+    ASSERT_NE(std::string::npos, high);
+    EXPECT_LT(low, high);
+}
+
+TEST_P(TestVt125IndexedCapture, restoresThePaletteAfterASecondCaptureFails)
+{
+    terminal->reads = {"\x1bP1q@A\x1b\\", "\x1bP1q"};
+    std::vector<Gint> pixels(4, -1);
+
+    const Gint status = read(region(), pixels.data());
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
+    EXPECT_NE(std::string::npos, terminal->output.find(
+        "\x1bP1pS(M0(L0))S(M1(L75))S(M2(L25))S(M3(L50))\x1b\\\x1b[?0i"));
+}
+
+TEST_P(TestVt125IndexedCapture, leavesTheCallerBufferAloneOnAnIncompleteCapture)
+{
+    terminal->reads = {"\x1bP1q@A\x1b\\", "\x1bP1q"};
+    std::vector<Gint> pixels(4, -1);
+
+    const Gint status = read(region(), pixels.data());
+
+    EXPECT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, status);
+    EXPECT_EQ(std::vector<Gint>(4, -1), pixels);
+}
+
+INSTANTIATE_TEST_SUITE_P(Vt125, TestVt125IndexedCapture, testing::Values(
+    RegisCaptureCase{GWSTYPE_VT125, gks::openVT125WithSink, gks::vt125Height,
+        GPIXEL_INDEX, "", {}}));
+
 TEST(Tek4110Encoding, writesTheSameFullAddressAsTheOriginalTekProtocol)
 {
     std::string output;
