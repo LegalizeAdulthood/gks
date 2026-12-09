@@ -785,6 +785,52 @@ INSTANTIATE_TEST_SUITE_P(Vt240, TestRegisGdp, testing::Values(GWSTYPE_VT240));
 
 INSTANTIATE_TEST_SUITE_P(Vt241, TestRegisGdp, testing::Values(GWSTYPE_VT241));
 
+class TestVT240ChordFill : public TestRegisGdp {};
+
+TEST_P(TestVT240ChordFill, usesTheArcAndClosingVectorForAnEligibleChord)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gchord(&start, &top, &left));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, bytes.find("F(C(A180C)[50,378]V[75,378])"))
+        << testing::PrintToString(bytes);
+}
+
+TEST_P(TestVT240ChordFill, keepsOversizedChordBoundariesOnTheSharedPath)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gchord(&start, &top, &left));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, bytes.find("F(C(A")) << testing::PrintToString(bytes);
+    EXPECT_NE(std::string::npos, bytes.find("F(V(B)")) << testing::PrintToString(bytes);
+}
+
+TEST_P(TestVT240ChordFill, usesTheSharedBoundaryForAnUnsupportedSweep)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    const Gpoint mid{0.7309699f, 0.5956709f};
+    const Gpoint end{0.6767767f, 0.6767767f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gchord(&start, &mid, &end));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, bytes.find("F(C(A")) << testing::PrintToString(bytes);
+    EXPECT_NE(std::string::npos, bytes.find("F(V(B)")) << testing::PrintToString(bytes);
+}
+
+INSTANTIATE_TEST_SUITE_P(Monochrome, TestVT240ChordFill, testing::Values(GWSTYPE_VT240));
+
 class TestVT240CurvedFill : public TestRegisGdp {};
 
 TEST_P(TestVT240CurvedFill, keepsACircleWithinTheVertexBudget)

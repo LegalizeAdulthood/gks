@@ -335,6 +335,7 @@ constexpr RegisProfile vt240 = [] {
         vt240Intensity, {0, 33, 67, 100}, true, InteractiveReport::KeyPrefixed};
     profile.nativeCurves = true;
     profile.curvedFills = true;
+    profile.arcFills = true;
     profile.polygonVertexLimit = 256;
     profile.sixelColors = 4;
     profile.graphicsTextCells = true;
@@ -346,6 +347,7 @@ constexpr RegisProfile vt240 = [] {
 
 constexpr RegisProfile vt241 = [] {
     RegisProfile profile = vt240;
+    profile.arcFills = false;
     profile.colorDefaults = gks::vt241Colors.data();
     profile.realizeColor = gks::realizeVT241Color;
     profile.hardcopy = Hardcopy::Color;
@@ -1877,7 +1879,7 @@ private:
         return degrees;
     }
 
-    bool circleFitsVertexLimit(const Gpoint &center, const Gpoint &edge) const
+    bool circleFitsVertexLimit(const Gpoint &center, const Gpoint &edge, int closureVertices = 0) const
     {
         const Gint dx = std::lround(edge.x) - std::lround(center.x);
         const Gint dy = std::lround(edge.y) - std::lround(center.y);
@@ -1885,7 +1887,7 @@ private:
         // A quadrant is monotone in physical columns and rows. Count
         // both changes even if they land on the same sampled point.
         const double vertexBound = 4 * (std::ceil(radius)
-            + std::ceil(radius / profile.scanLinePitch)) + 1;
+            + std::ceil(radius / profile.scanLinePitch)) + 1 + closureVertices;
         return radius > 0 && vertexBound <= profile.polygonVertexLimit;
     }
 
@@ -1913,10 +1915,17 @@ private:
         const auto pixel = [&](Gpoint point) { return gks::mapWorkstationPoint(point, transform, scale); };
         const bool circle = curve.identifier == GGDP_CIRCLE;
         const Gpoint start = cubic ? curve.cubics.front()[0] : circle ? curve.center : curve.start;
-        if (filled && profile.polygonVertexLimit
-            && (!circle || !circleFitsVertexLimit(pixel(curve.center), pixel(curve.start))))
+        if (filled && profile.polygonVertexLimit)
         {
-            return false;
+            const bool chord = curve.identifier == GGDP_CHORD;
+            const bool sector = curve.identifier == GGDP_SECTOR;
+            // Bound the arc by a full circle and account for its closing vectors.
+            const int closureVertices = sector ? 2 : chord ? 1 : 0;
+            if ((!circle && !chord && !sector)
+                || !circleFitsVertexLimit(pixel(curve.center), pixel(curve.start), closureVertices))
+            {
+                return false;
+            }
         }
         raster.invalidate();
         beginVector(pixel(start), stroke.type, stroke.color, output);
