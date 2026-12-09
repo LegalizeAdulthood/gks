@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/display_escapes.h>
 #include <gks/marker.h>
 #include <gks/workstation.h>
 
@@ -37,6 +38,18 @@ struct CellPixelRect
     int width() const { return right - left; }
     int height() const { return bottom - top; }
 };
+
+inline bool validRasterCopy(const Gpixelcopy &copy, Gipoint raster)
+{
+    const auto &[width, height] = copy.dimensions;
+    const auto fits = [&](Gipoint upperLeft) {
+        return upperLeft.x >= 0 && upperLeft.x < raster.x && upperLeft.y < raster.y
+            && width <= raster.x - upperLeft.x && upperLeft.y >= height - 1;
+    };
+    return width > 0 && height > 0 && fits(copy.source) && fits(copy.destination)
+        && (std::abs(copy.source.x - copy.destination.x) >= width
+            || std::abs(copy.source.y - copy.destination.y) >= height);
+}
 
 // Keeps terminal output queued separately from the last successful write.
 class TerminalRasterShadow
@@ -97,6 +110,22 @@ public:
         }
         changed = true;
         allUnknown = false;
+    }
+
+    // The caller validates bounds and non-overlap.
+    void copyRectangle(const Gpixelcopy &copy)
+    {
+        if (allUnknown)
+        {
+            return;
+        }
+        for (Gint row = 0; row < copy.dimensions.y; ++row)
+        {
+            std::copy_n(queued.data() + offset(copy.source.x, copy.source.y - row),
+                copy.dimensions.x,
+                queued.data() + offset(copy.destination.x, copy.destination.y - row));
+        }
+        changed = true;
     }
 
     void scroll(Gipoint delta)

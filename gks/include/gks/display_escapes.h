@@ -73,6 +73,17 @@ typedef struct Gdisplaypages
     Gint displayed;
 } Gdisplaypages;
 
+// Copy a device raster rectangle on the current surface. Coordinates
+// identify the upper-left pixels with upward Y. Both rectangles must
+// fit and must not overlap. GKS regeneration restores retained geometry.
+#define GESC_DISPLAY_COPY_PIXELS (-41)
+typedef struct Gpixelcopy
+{
+    Gipoint source;
+    Gipoint destination;
+    Gipoint dimensions;
+} Gpixelcopy;
+
 // Read a rectangular region of the workstation raster. Supply a Gpixelread
 // in Gescin.workstation and a Gint array in Gescout.extension. The origin
 // is a native pixel with upward Y. Samples are tightly packed in rows

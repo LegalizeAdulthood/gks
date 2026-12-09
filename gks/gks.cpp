@@ -2910,6 +2910,10 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     {
         return editDeviceBitmap(inData, escOutSize, gks::scrollRegisBitmap);
     }
+    if (function == GESC_DISPLAY_COPY_PIXELS)
+    {
+        return editDeviceBitmap(inData, escOutSize, gks::copyAedPixels);
+    }
     if (function == GESC_HP239X_WRITE_RASTER)
     {
         return editDeviceBitmap(inData, escOutSize, gks::writeHp239xRaster);

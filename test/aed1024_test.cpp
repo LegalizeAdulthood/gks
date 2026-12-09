@@ -280,6 +280,47 @@ protected:
     }
 };
 
+class TestAed1024FramebufferCopy : public TestAed1024Gks
+{
+protected:
+    Gint copy(const Gpixelcopy &request)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &request, sizeof(request)};
+        return gescape(GESC_DISPLAY_COPY_PIXELS, &input, 0, nullptr, nullptr);
+    }
+};
+
+TEST_F(TestAed1024FramebufferCopy, sendsTheDocumentedCopyAndAreaCommands)
+{
+    const Gpixelcopy request{{10, 20}, {40, 50}, {4, 5}};
+    std::string expected("Q\0\x0a\x10r\0\x0d\x14+\0\x28\x2e", 12);
+
+    ASSERT_EQ(GERROR_NONE, copy(request));
+
+    EXPECT_NE(std::string::npos, stream->output.find(expected));
+}
+
+TEST_F(TestAed1024FramebufferCopy, rejectsAnOverlappingCopy)
+{
+    const Gpixelcopy request{{10, 20}, {11, 20}, {4, 5}};
+
+    const Gint status = copy(request);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+    EXPECT_TRUE(stream->output.empty());
+}
+
+TEST_F(TestAed1024FramebufferCopy, rejectsAnAreaLargerThanTheNativeLimit)
+{
+    const Gpixelcopy request{{0, 300}, {300, 300}, {257, 100}};
+
+    const Gint status = copy(request);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+    EXPECT_TRUE(stream->output.empty());
+}
+
 TEST_F(TestAed1024Gks, presentsAsapPaletteChangesWithoutRedrawing)
 {
     ASSERT_EQ(GERROR_NONE, gactivatews(wsId));

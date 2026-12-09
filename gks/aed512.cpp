@@ -282,6 +282,35 @@ public:
         releasingRamp = false;
     }
 
+    GError copyPixels(const Gpixelcopy &request, bool &changed, std::string &output)
+    {
+        if (profile.model != gks::aed::Model::Aed1024)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if (!gks::validRasterCopy(request, profile.raster)
+            || request.dimensions.x > 256 || request.dimensions.y > 256)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        suspendCursor(output);
+        const std::optional<Position> previous = cap.current();
+        move({request.source.x, request.source.y - request.dimensions.y + 1}, output);
+        output.push_back('r');
+        gks::aed::appendPoint(output, {request.source.x + request.dimensions.x - 1, request.source.y});
+        output.push_back('+');
+        gks::aed::appendPoint(output,
+            {request.destination.x, request.destination.y - request.dimensions.y + 1});
+        cap.outputCompleted(false);
+        if (previous)
+        {
+            move(*previous, output);
+        }
+        shadow.copyRectangle(request);
+        changed = true;
+        return GERROR_NONE;
+    }
+
     GError setDisplayView(const Gdisplayview &view, std::string &output) override
     {
         if (view.zoom.x < 1 || view.zoom.x > 16 || view.zoom.y < 1 || view.zoom.y > 16)
@@ -2161,6 +2190,17 @@ void setAedLocatorPromptEchoType(Workstation &workstation, Gint type)
     {
         protocol->setLocatorPromptEchoType(type);
     }
+}
+
+GError copyAedPixels(Workstation &display, const Gpixelcopy &request, bool &changed)
+{
+    AedProtocol *target = dynamic_cast<AedProtocol *>(characterTerminalProtocol(display));
+    if (!target)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+    return writeCharacterTerminalControl(display,
+        [&](std::string &output) { return target->copyPixels(request, changed, output); });
 }
 
 GError setAedAntialiasing(Workstation &workstation, const Gaedantialias &options)
