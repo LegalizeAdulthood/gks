@@ -49,4 +49,27 @@ typedef struct Gteknativeview
     Gint priority;
 } Gteknativeview;
 
+/* Apply selected native GIN controls. Speed levels are 1 through 12.
+ * Use highPressureSpeed 0 for a single shifted/high-pressure speed.
+ * The stroke interval is combined with the GKS stroke distance filter. */
+#define GESC_TEK_SET_GIN_CONTROLS (-29)
+enum
+{
+    GTEK_GIN_PICK_APERTURE = 1,
+    GTEK_GIN_CURSOR_SPEED = 2,
+    GTEK_GIN_CURSOR_COLOR = 4,
+    GTEK_GIN_STROKE_INTERVAL = 8
+};
+
+typedef struct Gtekgincontrols
+{
+    Gint options;
+    Gint apertureWidth;    /* Terminal units, 0 through 4095 */
+    Gint normalSpeed;
+    Gint shiftedSpeed;
+    Gint highPressureSpeed;
+    Gcobundl cursorColor;
+    Gint strokeInterval;   /* Milliseconds, 0 through 32767 */
+} Gtekgincontrols;
+
 #endif

@@ -13,6 +13,7 @@ Gintlist tekColorLineTypes(Gwstype type);
 Gintlist tekColorMarkerTypes(Gwstype type);
 Gtxfac tekColorTextFacilities(Gwstype type);
 GError setTekNativeView(Workstation &workstation, const Gteknativeview &view);
+GError setTekGinControls(Workstation &workstation, const Gtekgincontrols &controls);
 bool tekSupportsNativeRubberBand(Gwstype type);
 bool tekSupportsSegmentHighlighting(Gwstype type);
 bool tekSupportsSegmentCopy(Gwstype type);

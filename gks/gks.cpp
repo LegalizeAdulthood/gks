@@ -2757,6 +2757,10 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
         }
         return GERROR_NONE;
     }
+    if (function == GESC_TEK_SET_GIN_CONTROLS)
+    {
+        return setWorkstationEscape(inData, escOutSize, gks::setTekGinControls);
+    }
     if (function == GESC_TEK_SET_NATIVE_VIEW)
     {
         return setWorkstationEscape(inData, escOutSize, gks::setTekNativeView);

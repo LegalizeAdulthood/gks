@@ -186,6 +186,59 @@ TEST_P(TestTekNativeView, mapsNativeLocatorInputToTheSelectedWindow)
 
 INSTANTIATE_TEST_SUITE_P(RasterViews, TestTekNativeView, testing::Values(GWSTYPE_TEK4207));
 
+Gint setGinControls(Gint wsId, const Gtekgincontrols &request)
+{
+    Gescin input{};
+    input.workstation = {wsId, &request, sizeof(request)};
+    return gescape(GESC_TEK_SET_GIN_CONTROLS, &input, 0, nullptr, nullptr);
+}
+
+class TestTekGinControls : public TestTekNativeLocator {};
+
+TEST_P(TestTekGinControls, emitsTheSpecifiedPickAperture)
+{
+    terminal->output.clear();
+    const Gtekgincontrols request{GTEK_GIN_PICK_APERTURE, 24};
+
+    ASSERT_EQ(GERROR_NONE, setGinControls(wsId, request));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bIA" "A8"}), (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_P(TestTekGinControls, skipsAnUnchangedPickAperture)
+{
+    const Gtekgincontrols request{GTEK_GIN_PICK_APERTURE, 24};
+    ASSERT_EQ(GERROR_NONE, setGinControls(wsId, request));
+    terminal->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, setGinControls(wsId, request));
+
+    EXPECT_TRUE(terminal->output.empty());
+}
+
+TEST_P(TestTekGinControls, encodesTheTenPercentRgbCursor)
+{
+    terminal->output.clear();
+    Gtekgincontrols request{GTEK_GIN_CURSOR_COLOR};
+    request.cursorColor = {0.1f, 0.1f, 0.1f};
+
+    ASSERT_EQ(GERROR_NONE, setGinControls(wsId, request));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bTC:::"}), (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_P(TestTekGinControls, encodesIndependentShiftedAndHighPressureSpeeds)
+{
+    terminal->output.clear();
+    const Gtekgincontrols request{GTEK_GIN_CURSOR_SPEED, 0, 4, 8, 12};
+
+    ASSERT_EQ(GERROR_NONE, setGinControls(wsId, request));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bIJ" "4I8"}), (terminal_test::TerminalBytes{terminal->output}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Series4200, TestTekGinControls, testing::Values(GWSTYPE_TEK4207));
+
 class TestTekNativePick : public TestTekNativeLocator
 {
 protected:
@@ -463,6 +516,24 @@ TEST_P(TestTekNativeStroke, programsTheSymmetricIntegralDistanceFilter)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_NE(std::string::npos, terminal->output.find("\x1bIF:<0"));
+}
+
+TEST_P(TestTekNativeStroke, combinesNativeReportTimingWithGksDistance)
+{
+    Gdefstroke setup{1, echoArea, 16};
+    setup.interval = {0.125f, 0.125f};
+    ASSERT_EQ(GERROR_NONE, ginitstroke(wsId, 1, 0, nullptr, 0, &setup));
+    Gtekgincontrols request{GTEK_GIN_STROKE_INTERVAL};
+    request.strokeInterval = 2;
+    ASSERT_EQ(GERROR_NONE, setGinControls(wsId, request));
+    terminal->reads = {"L1  , ,Z"};
+    terminal->output.clear();
+    Gpoint points[16]{};
+    Gqstroke result{};
+
+    ASSERT_EQ(GERROR_NONE, greqstroke(wsId, 1, points, 16, &result));
+
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1bIF:<2"));
 }
 
 INSTANTIATE_TEST_SUITE_P(Tablet, TestTekNativeStroke,

@@ -332,6 +332,8 @@ struct TekColorProfile
     bool colorHardcopyOption09 = false;
     bool standardColorHardcopy = false;
     Gint nativeViewCount = 0;
+    bool advancedGin = false;
+    bool compositeGinSpeed = false;
 };
 
 constexpr TekColorProfile tek4105 = [] {
@@ -352,11 +354,13 @@ constexpr TekColorProfile tek4107 = [] {
     profile.nativeRubberBand = true;
     profile.rasterPresets = true;
     profile.rasterCopierLimit = 2;
+    profile.advancedGin = true;
     return profile;
 }();
 
 constexpr TekColorProfile tek4111 = [] {
     TekColorProfile profile = tek4107;
+    profile.advancedGin = false;
     profile.rasterCopierLimit = -1;
     profile.videoHardcopy = true;
     profile.standardColorHardcopy = true;
@@ -516,6 +520,8 @@ constexpr TekColorProfile tek4205 = [] {
     profile.rasterCopierLimit = 4;
     profile.extendedGraphtext = true;
     profile.nativeCellRuns = true;
+    profile.advancedGin = true;
+    profile.compositeGinSpeed = true;
     return profile;
 }();
 
@@ -548,6 +554,7 @@ constexpr TekColorProfile tek4224 = [] {
     profile.extendedGraphtext = false;
     profile.nativeCellRuns = false;
     profile.nativeViewCount = 0;
+    profile.advancedGin = false;
     profile.width = gks::tek4224Width;
     profile.height = gks::tek4224Height;
     profile.initializeSurface = "\x1bRD18";
@@ -1023,6 +1030,59 @@ public:
         return request.options & GHC_POSITIVE ? 2 : 0;
     }
 
+    GError writeGinControls(const Gtekgincontrols &controls, std::string &output) const
+    {
+        if (!profile.advancedGin || extendedCoordinates || preserving || graphicsInputArmed || activeResidentId)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+
+        constexpr Gint allOptions = GTEK_GIN_PICK_APERTURE | GTEK_GIN_CURSOR_SPEED
+            | GTEK_GIN_CURSOR_COLOR | GTEK_GIN_STROKE_INTERVAL;
+        const auto validSpeed = [](Gint speed) { return speed >= 1 && speed <= 12; };
+        const auto validComponent = [](Gfloat value) { return value >= 0.0f && value <= 1.0f; };
+        if (controls.options <= 0 || (controls.options & ~allOptions)
+            || ((controls.options & GTEK_GIN_PICK_APERTURE)
+                && (controls.apertureWidth < 0 || controls.apertureWidth > 4095))
+            || ((controls.options & GTEK_GIN_CURSOR_SPEED)
+                && (!validSpeed(controls.normalSpeed) || !validSpeed(controls.shiftedSpeed)
+                    || (controls.highPressureSpeed != 0 && (!profile.compositeGinSpeed
+                        || !validSpeed(controls.highPressureSpeed)))))
+            || ((controls.options & GTEK_GIN_CURSOR_COLOR)
+                && (!validComponent(controls.cursorColor.red) || !validComponent(controls.cursorColor.green)
+                    || !validComponent(controls.cursorColor.blue)))
+            || ((controls.options & GTEK_GIN_STROKE_INTERVAL)
+                && (controls.strokeInterval < 0 || controls.strokeInterval > 32767)))
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        appendGinControls(controls, ginControls, output);
+        return GERROR_NONE;
+    }
+
+    void rememberGinControls(const Gtekgincontrols &controls)
+    {
+        if (controls.options & GTEK_GIN_PICK_APERTURE)
+        {
+            ginControls.apertureWidth = controls.apertureWidth;
+        }
+        if (controls.options & GTEK_GIN_CURSOR_SPEED)
+        {
+            ginControls.normalSpeed = controls.normalSpeed;
+            ginControls.shiftedSpeed = controls.shiftedSpeed;
+            ginControls.highPressureSpeed = controls.highPressureSpeed;
+        }
+        if (controls.options & GTEK_GIN_CURSOR_COLOR)
+        {
+            ginControls.cursorColor = controls.cursorColor;
+        }
+        if (controls.options & GTEK_GIN_STROKE_INTERVAL)
+        {
+            ginControls.strokeInterval = controls.strokeInterval;
+        }
+        ginControls.options |= controls.options;
+    }
+
     GError setNativeView(const Gteknativeview &view, std::string &output)
     {
         if (profile.nativeViewCount == 0 || preserving || extendedCoordinates || graphicsInputArmed
@@ -1411,6 +1471,7 @@ public:
         {
             configure(output, false);
             restoreNativeViews(output);
+            appendGinControls(ginControls, {}, output);
         }
     }
 
@@ -1909,6 +1970,36 @@ public:
     }
 
 private:
+    void appendGinControls(const Gtekgincontrols &desired, const Gtekgincontrols &current,
+        std::string &output) const
+    {
+        if ((desired.options & GTEK_GIN_PICK_APERTURE)
+            && (!(current.options & GTEK_GIN_PICK_APERTURE) || current.apertureWidth != desired.apertureWidth))
+        {
+            output.append("\x1bIA");
+            appendTekInteger(desired.apertureWidth, output);
+        }
+        if ((desired.options & GTEK_GIN_CURSOR_SPEED)
+            && (!(current.options & GTEK_GIN_CURSOR_SPEED) || current.normalSpeed != desired.normalSpeed
+                || current.shiftedSpeed != desired.shiftedSpeed || current.highPressureSpeed != desired.highPressureSpeed))
+        {
+            output.append("\x1bIJ");
+            appendTekInteger(desired.normalSpeed, output);
+            appendTekInteger(desired.shiftedSpeed + 12 * desired.highPressureSpeed, output);
+        }
+        if (desired.options & GTEK_GIN_CURSOR_COLOR)
+        {
+            const ColorCoordinates oldColor = profile.encodeColor(current.cursorColor);
+            const ColorCoordinates newColor = profile.encodeColor(desired.cursorColor);
+            if (!(current.options & GTEK_GIN_CURSOR_COLOR) || oldColor.first != newColor.first
+                || oldColor.second != newColor.second || oldColor.third != newColor.third)
+            {
+                output.append("\x1bTC");
+                appendColorMix(newColor, output);
+            }
+        }
+    }
+
     const Gteknativeview *activeView() const
     {
         const std::map<Gint, Gteknativeview>::const_iterator view = nativeViews.find(currentView);
@@ -2064,7 +2155,7 @@ private:
         if (nativeStroke)
         {
             appendGinParameter("\x1bIF", ginFunction, prompt.nativeStrokeDistance, output);
-            appendTekInteger(0, output);
+            appendTekInteger(ginControls.strokeInterval, output);
         }
         const TekGinReport report = nativePick ? TekGinReport::NativePick
             : nativeStroke ? TekGinReport::NativeStroke
@@ -3146,6 +3237,7 @@ private:
     bool downloadedGlyphInterrupted = false;
     gks::TekGin gin;
     bool graphicsInputArmed = false;
+    Gtekgincontrols ginControls{};
     Gint residentPickId = 1;
     bool rubberBandActive = false;
     bool ginAreaActive = false;
@@ -3383,6 +3475,24 @@ Gtxfac gks::tekColorTextFacilities(Gwstype type)
         facilities.fps = static_cast<Gint>(fonts.size());
     }
     return facilities;
+}
+
+GError gks::setTekGinControls(Workstation &workstation, const Gtekgincontrols &controls)
+{
+    TekColorProtocol *protocol = dynamic_cast<TekColorProtocol *>(characterTerminalProtocol(workstation));
+    if (!protocol)
+    {
+        return GERROR_ESCAPE_NOT_SUPPORTED;
+    }
+    const GError status = writeCharacterTerminalControl(workstation, [&](std::string &output)
+    {
+        return protocol->writeGinControls(controls, output);
+    });
+    if (status == GERROR_NONE)
+    {
+        protocol->rememberGinControls(controls);
+    }
+    return status;
 }
 
 GError gks::setTekNativeView(Workstation &workstation, const Gteknativeview &view)
