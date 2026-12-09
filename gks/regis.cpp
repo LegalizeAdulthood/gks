@@ -357,7 +357,6 @@ constexpr RegisProfile vt340 = [] {
     profile.colorDefaults = gks::vt340Colors.data();
     profile.realizeColor = gks::realizeVT340Color;
     profile.mapSize = gks::vt340Colors.size();
-    profile.locatorRubberBandLine = false;
     profile.locatorRubberBandRectangle = false;
     profile.hardcopy = Hardcopy::Color;
     return profile;

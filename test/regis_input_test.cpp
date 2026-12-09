@@ -135,4 +135,37 @@ TEST_P(TestVT330NativeRubberBand, leavesTheBitmapAloneDuringANativeRectangle)
 }
 
 INSTANTIATE_TEST_SUITE_P(VT330, TestVT330NativeRubberBand, testing::Values(GWSTYPE_VT330));
+
+class TestVT340NativeRubberBand : public TestRegisNativeRubberBand
+{
+protected:
+    static constexpr Glimit fullDisplay{0, 799, 0, 479};
+
+    void drawIndexedPicture()
+    {
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        Grect rectangle{{0.1f, 0.8f}, {0.6f, 0.3f}};
+        Gidim dimensions{2, 2};
+        Gint pixels[]{2, 14, 15, 7};
+        ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, pixels));
+        ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    }
+};
+
+TEST_P(TestVT340NativeRubberBand, usesTheNativeLineOverIndexedGraphics)
+{
+    ASSERT_NO_FATAL_FAILURE(drawIndexedPicture());
+    ASSERT_NO_FATAL_FAILURE(initializeLocator(4, {0, {0.25f, 0.5f}}, fullDisplay));
+    terminal->reads = {"a[48,431]\r"};
+    Gqloc result{};
+
+    const Gint status = greqloc(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_EQ("\x1bP1pP(B)P[24,431]S(C(I3))R(I0)R(P(I))\x1b\\"
+        "\x1bP1pS(C(I0))P(E)\x1b\\", terminal->output);
+}
+
+INSTANTIATE_TEST_SUITE_P(VT340, TestVT340NativeRubberBand, testing::Values(GWSTYPE_VT340));
 }
