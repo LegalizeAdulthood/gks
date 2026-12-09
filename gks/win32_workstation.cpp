@@ -1139,7 +1139,7 @@ private:
             reinterpret_cast<Win32Workstation *>(GetWindowLongPtrW(handle, GWLP_USERDATA));
         if (owner)
         {
-            if (const std::optional<LRESULT> result = owner->input.windowMessage(handle, message, lParam))
+            if (const std::optional<LRESULT> result = owner->input.windowMessage(handle, message, wParam, lParam))
             {
                 return *result;
             }

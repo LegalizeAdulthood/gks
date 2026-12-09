@@ -6,24 +6,73 @@
 #include <windowsx.h>
 
 #include <chrono>
+#include <deque>
 #include <thread>
 
 namespace gks
 {
+using Win32PenHistory = std::vector<POINTER_PEN_INFO> (*)(UINT32 pointerId);
+
+inline std::vector<POINTER_PEN_INFO> readWin32PenHistory(UINT32 pointerId)
+{
+    POINTER_PEN_INFO latest{};
+    if (!GetPointerPenInfo(pointerId, &latest))
+    {
+        return {};
+    }
+    const UINT32 count = latest.pointerInfo.historyCount;
+    if (count > 1 && count <= 512)
+    {
+        std::vector<POINTER_PEN_INFO> frames(count);
+        UINT32 size = count;
+        if (GetPointerPenInfoHistory(pointerId, &size, frames.data()) && size > 0 && size <= count)
+        {
+            frames.resize(size);
+            return frames;
+        }
+    }
+    return {latest};
+}
+
+inline bool isPromotedWin32PenMouse(LPARAM extraInfo)
+{
+    return (static_cast<ULONG_PTR>(extraInfo) & 0xffffff80) == 0xff515700;
+}
+
 class Win32Input : public RequestInput
 {
 public:
-    explicit Win32Input(const HWND &window) : window(window) {}
+    explicit Win32Input(const HWND &window, Win32PenHistory penHistory = readWin32PenHistory)
+        : window(window), penHistory(penHistory) {}
 
     void setScale(double scale) { deviceScale = scale; }
     double scale() const { return deviceScale; }
     const InputEchoes &echoes() const { return inputEchoes; }
 
-    std::optional<LRESULT> windowMessage(HWND handle, UINT message, LPARAM lParam)
+    std::optional<LRESULT> windowMessage(HWND handle, UINT message, WPARAM wParam, LPARAM lParam)
     {
+        if ((requestingInput || continuousModes.active())
+            && (message == WM_POINTERDOWN || message == WM_POINTERUPDATE || message == WM_POINTERUP)
+            && queuePenMessage(wParam))
+        {
+            PostMessageW(handle, WM_NULL, 0, 0);
+            return 0;
+        }
+        if (message == WM_POINTERCAPTURECHANGED && activePen
+            && *activePen == GET_POINTERID_WPARAM(wParam))
+        {
+            activePen.reset();
+            penEvents.clear();
+            penEvents.push_back({InputEventKind::Break, {}});
+            PostMessageW(handle, WM_NULL, 0, 0);
+            return 0;
+        }
         if (requestingInput && (message == WM_KILLFOCUS || message == WM_CAPTURECHANGED))
         {
             interrupted = true;
+            activePen.reset();
+            penEvents.clear();
+            pendingTrigger = false;
             PostMessageW(handle, WM_NULL, 0, 0);
         }
         if (message == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT
@@ -90,6 +139,8 @@ public:
         {
             restoreInputTitle();
             pendingTrigger = false;
+            activePen.reset();
+            penEvents.clear();
         }
     }
 
@@ -100,6 +151,7 @@ public:
             return false;
         }
         requestingInput = true;
+        requestFunction = prompt.function;
         SetCapture(window);
         if (prompt.echo == GECHO)
         {
@@ -119,6 +171,10 @@ public:
     gks::InputEvent nextInput(bool blocking)
     {
         using gks::InputEventKind;
+        if (const std::optional<InputEvent> pen = takePenEvent())
+        {
+            return *pen;
+        }
         if (pendingTrigger)
         {
             pendingTrigger = false;
@@ -157,9 +213,25 @@ public:
             {
                 switch (message.message)
                 {
+                case WM_POINTERDOWN:
+                case WM_POINTERUPDATE:
+                case WM_POINTERUP:
+                    if (queuePenMessage(message.wParam))
+                    {
+                        if (const std::optional<InputEvent> pen = takePenEvent())
+                        {
+                            return *pen;
+                        }
+                        continue;
+                    }
+                    break;
                 case WM_LBUTTONDOWN:
                 case WM_MOUSEMOVE:
                 {
+                    if (handledPen && isPromotedWin32PenMouse(GetMessageExtraInfo()))
+                    {
+                        continue;
+                    }
                     pendingTrigger = message.message == WM_LBUTTONDOWN;
                     RECT client{};
                     GetClientRect(window, &client);
@@ -167,7 +239,12 @@ public:
                         static_cast<Gfloat>(client.bottom - 1 - GET_Y_LPARAM(message.lParam))};
                     return {InputEventKind::Position, gks::scaleDisplayPoint(position, 1 / deviceScale)};
                 }
-                case WM_RBUTTONDOWN: return {InputEventKind::Break, {}};
+                case WM_RBUTTONDOWN:
+                    if (handledPen && isPromotedWin32PenMouse(GetMessageExtraInfo()))
+                    {
+                        continue;
+                    }
+                    return {InputEventKind::Break, {}};
                 case WM_KEYDOWN:
                     switch (message.wParam)
                     {
@@ -191,6 +268,10 @@ public:
             }
             TranslateMessage(&message);
             DispatchMessageW(&message);
+            if (const std::optional<InputEvent> pen = takePenEvent())
+            {
+                return *pen;
+            }
         }
         return {window ? InputEventKind::Break : InputEventKind::Closed, {}};
     }
@@ -217,6 +298,9 @@ public:
     void end() override
     {
         requestingInput = false;
+        requestFunction.reset();
+        activePen.reset();
+        penEvents.clear();
         if (window && GetCapture() == window)
         {
             ReleaseCapture();
@@ -234,6 +318,110 @@ public:
     }
 
 private:
+    std::optional<InputEvent> takePenEvent()
+    {
+        if (penEvents.empty())
+        {
+            return std::nullopt;
+        }
+        const InputEvent result = penEvents.front();
+        penEvents.pop_front();
+        return result;
+    }
+
+    bool queuePenMessage(WPARAM wParam)
+    {
+        const UINT32 pointer = GET_POINTERID_WPARAM(wParam);
+        if (activePen && activePen != pointer)
+        {
+            return false;
+        }
+        const std::vector<POINTER_PEN_INFO> frames = penHistory(pointer);
+        if (frames.empty())
+        {
+            return false;
+        }
+        handledPen = true;
+        RECT client{};
+        if (!GetClientRect(window, &client))
+        {
+            return false;
+        }
+        for (auto frame = frames.crbegin(); frame != frames.crend(); ++frame)
+        {
+            if (queuePenFrame(*frame, pointer, client.bottom))
+            {
+                break;
+            }
+        }
+        return true;
+    }
+
+    bool queuePenFrame(const POINTER_PEN_INFO &frame, UINT32 pointer, LONG clientBottom)
+    {
+        const POINTER_INFO &info = frame.pointerInfo;
+        if ((info.pointerFlags & POINTER_FLAG_CANCELED)
+            || info.ButtonChangeType == POINTER_CHANGE_SECONDBUTTON_DOWN
+            || ((info.pointerFlags & POINTER_FLAG_DOWN) && (frame.penFlags & PEN_FLAG_BARREL)))
+        {
+            penEvents.clear();
+            penEvents.push_back({InputEventKind::Break, {}});
+            activePen.reset();
+            return true;
+        }
+        POINT point = info.ptPixelLocation;
+        if (!ScreenToClient(window, &point))
+        {
+            return false;
+        }
+        const bool down = (info.pointerFlags & POINTER_FLAG_DOWN) != 0;
+        const bool up = (info.pointerFlags & POINTER_FLAG_UP) != 0;
+        if (down)
+        {
+            activePen = pointer;
+        }
+        const Gpoint position{static_cast<Gfloat>(point.x), static_cast<Gfloat>(clientBottom - 1 - point.y)};
+        InputEvent moved{InputEventKind::Position, gks::scaleDisplayPoint(position, 1 / deviceScale)};
+        if (frame.penMask & PEN_MASK_PRESSURE)
+        {
+            moved.pressure = static_cast<Gfloat>(std::min<UINT32>(frame.pressure, 1024)) / 1024.0f;
+        }
+        constexpr unsigned strokeTarget = 1u << 1; // Stroke is second in inputRequests.
+        const bool stroke = requestFunction == GFN_REQUEST_STROKE;
+        if (!requestingInput && !activePen)
+        {
+            moved.targets = ((1u << inputRequests.size()) - 1u) & ~strokeTarget;
+        }
+        if (!stroke || activePen)
+        {
+            penEvents.push_back(moved);
+        }
+        if ((down && !stroke) || (up && activePen))
+        {
+            InputEvent trigger{InputEventKind::Trigger, {}};
+            if (!requestingInput)
+            {
+                if (up)
+                {
+                    trigger.target = GFN_REQUEST_STROKE;
+                }
+                else
+                {
+                    trigger.targets = ((1u << inputRequests.size()) - 1u) & ~strokeTarget;
+                }
+            }
+            if (!up || stroke || !requestingInput)
+            {
+                penEvents.push_back(trigger);
+            }
+        }
+        if (up)
+        {
+            activePen.reset();
+        }
+        return false;
+    }
+
     std::optional<std::wstring> savedTitle;
     HCURSOR requestCursor = nullptr;
     HCURSOR previousCursor = nullptr;
@@ -252,6 +440,11 @@ private:
     bool interrupted = false;
     bool pendingTrigger = false;
     const HWND &window;
+    Win32PenHistory penHistory;
+    std::optional<GFunction> requestFunction;
+    std::optional<UINT32> activePen;
+    std::deque<InputEvent> penEvents;
+    bool handledPen = false;
     double deviceScale = 1;
 
 };

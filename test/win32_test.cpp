@@ -3,13 +3,13 @@
 #include <gks/gdp.h>
 #include <gks/win32_workstation.h>
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include <gks/win32_input.h>
 
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <iterator>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -70,6 +70,140 @@ protected:
         return pixel;
     }
 };
+
+class TestWin32Pen : public TestWin32
+{
+protected:
+    void start(GFunction function)
+    {
+        input = std::make_unique<gks::Win32Input>(window, [](UINT32 pointer)
+        {
+            return pointer == penId ? std::exchange(history, {}) : std::vector<POINTER_PEN_INFO>{};
+        });
+        ASSERT_TRUE(input->begin({GNOECHO, {0, 200, 0, 200}, {}, function}));
+    }
+
+    void TearDown() override
+    {
+        if (input)
+        {
+            input->end();
+        }
+        history.clear();
+        TestWin32::TearDown();
+    }
+
+    POINTER_PEN_INFO frame(LONG x, UINT32 flags, UINT32 pressure = 512)
+    {
+        POINTER_PEN_INFO value{};
+        value.pointerInfo.pointerType = PT_PEN;
+        value.pointerInfo.pointerId = penId;
+        value.pointerInfo.pointerFlags = flags;
+        POINT point{x, 40};
+        EXPECT_TRUE(ClientToScreen(window, &point));
+        value.pointerInfo.ptPixelLocation = point;
+        value.penMask = PEN_MASK_PRESSURE;
+        value.pressure = pressure;
+        return value;
+    }
+
+    static constexpr UINT32 penId = 3;
+    static thread_local std::vector<POINTER_PEN_INFO> history;
+    std::unique_ptr<gks::Win32Input> input;
+};
+
+thread_local std::vector<POINTER_PEN_INFO> TestWin32Pen::history;
+
+TEST_F(TestWin32Pen, deliversTheLocatorPositionBeforeTheTipTrigger)
+{
+    ASSERT_NO_FATAL_FAILURE(start(GFN_REQUEST_LOCATOR));
+    history = {frame(20, POINTER_FLAG_DOWN)};
+    ASSERT_TRUE(input->windowMessage(window, WM_POINTERDOWN, penId, 0));
+
+    const gks::InputEvent position = input->poll();
+    const gks::InputEvent trigger = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_FLOAT_EQ(20, position.position.x);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+}
+
+TEST_F(TestWin32Pen, deliversCoalescedStrokeSamplesInTimeOrder)
+{
+    ASSERT_NO_FATAL_FAILURE(start(GFN_REQUEST_STROKE));
+    history = {frame(40, POINTER_FLAG_UP), frame(30, POINTER_FLAG_UPDATE),
+        frame(20, POINTER_FLAG_DOWN)};
+    ASSERT_TRUE(input->windowMessage(window, WM_POINTERUP, penId, 0));
+
+    const gks::InputEvent first = input->poll();
+    const gks::InputEvent second = input->poll();
+    const gks::InputEvent third = input->poll();
+    const gks::InputEvent trigger = input->poll();
+
+    ASSERT_EQ(gks::InputEventKind::Position, first.kind);
+    ASSERT_EQ(gks::InputEventKind::Position, second.kind);
+    ASSERT_EQ(gks::InputEventKind::Position, third.kind);
+    EXPECT_FLOAT_EQ(20, first.position.x);
+    EXPECT_FLOAT_EQ(30, second.position.x);
+    EXPECT_FLOAT_EQ(40, third.position.x);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+}
+
+TEST_F(TestWin32Pen, normalizesPressureForTheValuator)
+{
+    ASSERT_NO_FATAL_FAILURE(start(GFN_REQUEST_VALUATOR));
+    history = {frame(20, POINTER_FLAG_DOWN, 768)};
+    ASSERT_TRUE(input->windowMessage(window, WM_POINTERDOWN, penId, 0));
+
+    const gks::InputEvent position = input->poll();
+
+    ASSERT_TRUE(position.pressure);
+    EXPECT_FLOAT_EQ(0.75f, *position.pressure);
+}
+
+TEST_F(TestWin32Pen, reportsCancellationWithoutATrigger)
+{
+    ASSERT_NO_FATAL_FAILURE(start(GFN_REQUEST_STROKE));
+    history = {frame(20, POINTER_FLAG_DOWN)};
+    ASSERT_TRUE(input->windowMessage(window, WM_POINTERDOWN, penId, 0));
+    ASSERT_EQ(gks::InputEventKind::Position, input->poll().kind);
+    history = {frame(30, POINTER_FLAG_CANCELED | POINTER_FLAG_UP)};
+    ASSERT_TRUE(input->windowMessage(window, WM_POINTERUP, penId, 0));
+
+    const gks::InputEvent canceled = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Break, canceled.kind);
+    EXPECT_EQ(gks::InputEventKind::Idle, input->poll().kind);
+}
+
+TEST_F(TestWin32Pen, reportsLostPointerCaptureAsCancellation)
+{
+    ASSERT_NO_FATAL_FAILURE(start(GFN_REQUEST_STROKE));
+    history = {frame(20, POINTER_FLAG_DOWN)};
+    ASSERT_TRUE(input->windowMessage(window, WM_POINTERDOWN, penId, 0));
+    ASSERT_EQ(gks::InputEventKind::Position, input->poll().kind);
+
+    input->windowMessage(window, WM_POINTERCAPTURECHANGED, penId, 0);
+    const gks::InputEvent canceled = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Break, canceled.kind);
+}
+
+TEST_F(TestWin32Pen, keepsTheRealMouseUsableAfterPenInput)
+{
+    ASSERT_NO_FATAL_FAILURE(start(GFN_REQUEST_LOCATOR));
+    history = {frame(20, POINTER_FLAG_DOWN)};
+    ASSERT_TRUE(input->windowMessage(window, WM_POINTERDOWN, penId, 0));
+    ASSERT_EQ(gks::InputEventKind::Position, input->poll().kind);
+    ASSERT_EQ(gks::InputEventKind::Trigger, input->poll().kind);
+    ASSERT_TRUE(PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(50, 60)));
+
+    const gks::InputEvent mouse = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Position, mouse.kind);
+    EXPECT_FLOAT_EQ(50, mouse.position.x);
+    EXPECT_FALSE(mouse.pressure);
+}
 
 namespace
 {
