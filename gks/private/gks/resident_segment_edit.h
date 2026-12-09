@@ -6,7 +6,7 @@
 
 namespace gks
 {
-enum class ResidentSegmentEditKind { Delete, Visibility, Priority, Transform, Detectability, Highlighting };
+enum class ResidentSegmentEditKind { Delete, Visibility, Priority, Transform, Detectability, Highlighting, Copy };
 
 struct ResidentImageTransform
 {

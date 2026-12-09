@@ -7870,6 +7870,102 @@ Gint gassocsegws(Gint wsId, Gint name)
     return presentWorkstationOutput(*destination, function);
 }
 
+static bool sameResidentPolyline(const GWSState &state, const PictureEntry &resident,
+    const PictureEntry &copy)
+{
+    const RetainedPolyline *original = std::get_if<RetainedPolyline>(&resident.primitive);
+    const RetainedPolyline *requested = std::get_if<RetainedPolyline>(&copy.primitive);
+    if (!original || !requested || original->curve || requested->curve
+        || original->widthInNdc || requested->widthInNdc)
+    {
+        return false;
+    }
+
+    const Glimit visible = state.transform.current.w;
+    const Glimit sourceClip = original->clip.value_or(visible);
+    const Glimit targetClip = requested->clip.value_or(visible);
+    if (std::tie(sourceClip.xmin, sourceClip.xmax, sourceClip.ymin, sourceClip.ymax)
+        != std::tie(targetClip.xmin, targetClip.xmax, targetClip.ymin, targetClip.ymax))
+    {
+        return false;
+    }
+
+    const PrimitiveTransform sourcePlacement = picturePlacement(resident);
+    const PrimitiveTransform targetPlacement = picturePlacement(copy);
+    for (int row = 0; row < 2; ++row)
+    {
+        if (!std::equal(std::begin(sourcePlacement.matrix[row]),
+                std::end(sourcePlacement.matrix[row]), std::begin(targetPlacement.matrix[row])))
+        {
+            return false;
+        }
+    }
+    if (!std::equal(original->points.begin(), original->points.end(),
+            requested->points.begin(), requested->points.end(),
+            [](const Gpoint &first, const Gpoint &second) {
+                return first.x == second.x && first.y == second.y;
+            }))
+    {
+        return false;
+    }
+
+    RetainedPrimitive realizedSource = RetainedPolyline{
+        {}, original->lineType, original->colorIndex, original->widthScale, {}};
+    RetainedPrimitive realizedTarget = RetainedPolyline{
+        {}, requested->lineType, requested->colorIndex, requested->widthScale, {}};
+    realizePictureEntry(realizedSource, resident, state);
+    realizePictureEntry(realizedTarget, copy, state);
+    const RetainedPolyline &sourceLine = std::get<RetainedPolyline>(realizedSource);
+    const RetainedPolyline &targetLine = std::get<RetainedPolyline>(realizedTarget);
+    return sourceLine.lineType == GLN_SOLID && targetLine.lineType == GLN_SOLID
+        && sourceLine.colorIndex == targetLine.colorIndex
+        && sourceLine.widthScale == 1 && targetLine.widthScale == 1;
+}
+
+static bool copyResidentPicture(GWSState &state, const Segment &source,
+    const std::vector<PictureEntry> &entries)
+{
+    if (!gks::tekSupportsSegmentCopy(state.type) || !state.residentPictureCurrent
+        || workstationNeedsRegeneration(state) || entries.empty()
+        || source.attributes.vis != GVISIBLE || source.attributes.hilight != GNORMAL)
+    {
+        return false;
+    }
+    const std::optional<Gint> id = state.residentSegmentIds.find(source.attributes.seg);
+    if (!id)
+    {
+        return false;
+    }
+
+    const Segment *target = entries.front().segment.get();
+    if (target && (target->attributes.vis != GVISIBLE || target->attributes.hilight != GNORMAL))
+    {
+        return false;
+    }
+    std::size_t index = 0;
+    std::size_t pointCount = 0;
+    for (const PictureEntry &resident : state.primitives)
+    {
+        if (target && resident.segment && resident.segment->attributes.vis == GVISIBLE
+            && resident.segment->attributes.pri > target->attributes.pri)
+        {
+            return false;
+        }
+        if (resident.segment.get() == &source)
+        {
+            if (index == entries.size() || !sameResidentPolyline(state, resident, entries[index++]))
+            {
+                return false;
+            }
+            pointCount += std::get<RetainedPolyline>(resident.primitive).points.size();
+        }
+    }
+    // Small transfers cost less as ordinary vectors than as a display-list copy.
+    return index == entries.size() && pointCount >= 8
+        && state.backend->editResidentSegment({gks::ResidentSegmentEditKind::Copy, *id,
+            source.attributes.vis, source.attributes.det, {}});
+}
+
 Gint gcopysegws(Gint wsId, Gint name)
 {
     constexpr GFunction function = GFN_COPY_SEGMENT_TO_WORKSTATION;
@@ -7910,10 +8006,14 @@ Gint gcopysegws(Gint wsId, Gint name)
     {
         return reportError(GERROR_GKS_STORAGE_OVERFLOW, function, g_errFile);
     }
+    const bool copied = copyResidentPicture(*destination, source, entries);
     for (PictureEntry &entry : entries)
     {
         retainPictureEntry(*destination, std::move(entry));
-        drawSubmittedEntry(*destination);
+        if (!copied)
+        {
+            drawSubmittedEntry(*destination);
+        }
     }
     return presentWorkstationOutput(*destination, function);
 }
@@ -7997,10 +8097,14 @@ Gint ginsertseg(Gint name, const Gfloat matrix[2][3])
     for (Gint i = 0; i < g_gksState.numActiveWs; ++i)
     {
         GWSState &state = *findWorkstation(g_gksState.activeWs[i]);
+        const bool copied = copyResidentPicture(state, source, staged[i]);
         for (PictureEntry &entry : staged[i])
         {
             retainPictureEntry(state, std::move(entry));
-            drawSubmittedEntry(state);
+            if (!copied)
+            {
+                drawSubmittedEntry(state);
+            }
         }
     }
     return presentImmediateOutput(function);

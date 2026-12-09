@@ -319,6 +319,7 @@ struct TekColorProfile
     bool nativeRubberBand = false;
     bool ginPickFormatConfigurable = false;
     bool segmentHighlighting = false;
+    bool segmentCopy = false;
 };
 
 constexpr TekColorProfile tek4105{
@@ -485,6 +486,7 @@ constexpr TekColorProfile tek4205 = [] {
     profile.nativeRubberBand = true;
     profile.ginPickFormatConfigurable = true;
     profile.segmentHighlighting = true;
+    profile.segmentCopy = true;
     return profile;
 }();
 
@@ -510,6 +512,7 @@ constexpr TekColorProfile tek4224 = [] {
     TekColorProfile profile = withSegmentMemory(tek4207, 3 * 1024 * 1024);
     profile.nativeRubberBand = false;
     profile.segmentHighlighting = false;
+    profile.segmentCopy = false;
     profile.width = gks::tek4224Width;
     profile.height = gks::tek4224Height;
     profile.initializeSurface = "\x1bRD18";
@@ -1003,7 +1006,8 @@ public:
             markerSymbol = {};
             textState = {};
         }
-        if (!residentUsesRasterCells && output.size() - *residentOutputOffset <= residentBudget)
+        residentDefinitionBytes = output.size() - *residentOutputOffset;
+        if (!residentUsesRasterCells && residentDefinitionBytes <= residentBudget)
         {
             return true;
         }
@@ -1045,6 +1049,8 @@ public:
         case gks::ResidentSegmentEditKind::Detectability:
             appendResidentDetectability(edit.id, edit.detectability, output);
             return true;
+        case gks::ResidentSegmentEditKind::Copy:
+            return copyResidentSegment(edit.id, output);
         case gks::ResidentSegmentEditKind::Highlighting:
             if (!profile.segmentHighlighting)
             {
@@ -1754,6 +1760,38 @@ private:
         return true;
     }
 
+    bool copyResidentSegment(Gint source, std::string &output)
+    {
+        if (!profile.segmentCopy || usingResidentCopy || activeResidentId
+            || residentDefinitionBytes > residentBudget / 2)
+        {
+            return false;
+        }
+        const auto top = std::max_element(residentSegments.begin(), residentSegments.end(),
+            [](const std::pair<const Gint, Gint> &first, const std::pair<const Gint, Gint> &second) {
+                return first.second < second.second;
+            });
+        constexpr Gint copyId = 10; // Host segment IDs start at 11.
+        output.append("\x1bSP");
+        appendAddress(residentPivot(), output);
+        output.append("\x1bSO");
+        appendTekInteger(copyId, output);
+        output.append("\x1bLK");
+        appendTekInteger(source, output);
+        output.append("\x1bSC\x1bSS");
+        appendTekInteger(copyId, output);
+        appendTekInteger(top->second + 1, output);
+        output.append("\x1bSD");
+        appendTekInteger(copyId, output);
+        appendTekInteger(0, output);
+        appendRenewView(output);
+        usingResidentCopy = true;
+        lineColor = {};
+        lineStyle = {};
+        raster.invalidate();
+        return true;
+    }
+
     static void appendResidentHighlighting(Gint id, Gseghi highlighting, std::string &output)
     {
         output.append("\x1bSH");
@@ -1778,6 +1816,8 @@ private:
         output.append("\x1bSK!");
         residentSegments.clear();
         activeResidentId = 0;
+        residentDefinitionBytes = 0;
+        usingResidentCopy = false;
         residentOutputOffset.reset();
     }
 
@@ -2479,6 +2519,8 @@ private:
     bool preserving = false;
     bool residentMemoryOwned = false;
     std::map<Gint, Gint> residentSegments;
+    std::size_t residentDefinitionBytes = 0;
+    bool usingResidentCopy = false;
     Gint activeResidentId = 0;
     bool residentUsesRasterCells = false;
     Gseghi activeResidentHighlighting = GNORMAL;
@@ -2686,6 +2728,12 @@ std::unique_ptr<gks::Workstation> openColorModel(const Gconn *connection, Gwstyp
     }
     return openTekColor(gks::openTerminalByteStream(address.data()), *profile, mode, extended);
 }
+}
+
+bool gks::tekSupportsSegmentCopy(Gwstype type)
+{
+    const TekColorProfile *profile = colorProfileForModel(type);
+    return profile && profile->segmentCopy;
 }
 
 bool gks::tekSupportsSegmentHighlighting(Gwstype type)

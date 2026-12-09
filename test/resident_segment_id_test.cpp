@@ -290,12 +290,17 @@ protected:
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
         ASSERT_NO_FATAL_FAILURE(configureScene());
         ASSERT_EQ(GERROR_NONE, gcreateseg(1000000));
-        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
-        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+        ASSERT_NO_FATAL_FAILURE(drawSource());
         ASSERT_EQ(GERROR_NONE, gcloseseg());
     }
 
     virtual void configureScene() {}
+
+    virtual void drawSource()
+    {
+        Gpoint points[]{{0.25f, 0.25f}, {0.75f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
 };
 
 TEST_F(TestTek4205ResidentSegments, enclosesTheVectorInANativeDefinition)
@@ -613,6 +618,13 @@ protected:
     bool wissOpen = false;
     bool wissActive = false;
 
+    void drawSource() override
+    {
+        Gpoint points[]{{0.25f, 0.25f}, {0.3f, 0.4f}, {0.35f, 0.3f}, {0.4f, 0.5f},
+            {0.45f, 0.4f}, {0.5f, 0.6f}, {0.55f, 0.5f}, {0.75f, 0.75f}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(static_cast<Gint>(std::size(points)), points));
+    }
+
     void configureScene() override
     {
         ASSERT_EQ(GERROR_NONE, gopenws(wissId, nullptr, GWSTYPE_WISS));
@@ -674,6 +686,7 @@ TEST_F(TestTek4205ResidentWiss, associatesTheSegmentAgainFromItsHostGeometry)
 TEST_F(TestTek4205ResidentWiss, copiesTheSourceFromHostStorage)
 {
     ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gdelsegws(wsId, 1000000));
     const std::size_t before = readOutput().bytes.size();
 
     const Gint status = gcopysegws(wsId, 1000000);
@@ -681,6 +694,64 @@ TEST_F(TestTek4205ResidentWiss, copiesTheSourceFromHostStorage)
     ASSERT_EQ(GERROR_NONE, status);
     const std::string added = readOutput().bytes.substr(before);
     EXPECT_NE(std::string::npos, added.find("\x1bLG"));
+}
+
+TEST_F(TestTek4205ResidentWiss, copiesAnEquivalentResidentSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gcopysegws(wsId, 1000000);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bSO:\x1bLK;\x1bSC"));
+    EXPECT_EQ(std::string::npos, added.find("\x1bLG"));
+}
+
+TEST_F(TestTek4205ResidentWiss, preservesTheHostCopyAfterTheSourceIsRemoved)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gcopysegws(wsId, 1000000));
+    ASSERT_EQ(GERROR_NONE, gdelsegws(wsId, 1000000));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gupdatews(wsId, GPERFORM);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bLG"));
+    EXPECT_EQ(std::string::npos, added.find("\x1bLK"));
+}
+
+TEST_F(TestTek4205ResidentWiss, insertsAnEquivalentResidentSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(20));
+    const Gfloat matrix[2][3]{{1, 0, 0}, {0, 1, 0}};
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = ginsertseg(1000000, matrix);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bSO:\x1bLK;\x1bSC"));
+    EXPECT_EQ(std::string::npos, added.find("\x1bLG"));
+}
+
+TEST_F(TestTek4205ResidentWiss, replaysTheCopyWithTheNewRealizedBundle)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    const Glnbundl changed{GLN_SOLID, 1, 5};
+    ASSERT_EQ(GERROR_NONE, gsetlinerep(wsId, 1, &changed));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gcopysegws(wsId, 1000000);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::string added = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, added.find("\x1bML5"));
+    EXPECT_EQ(std::string::npos, added.find("\x1bLK"));
 }
 
 TEST_F(TestTek4205ResidentWiss, insertsTheSourceFromHostStorage)
