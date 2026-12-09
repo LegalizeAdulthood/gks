@@ -1562,6 +1562,37 @@ TEST_P(TestAed767Ellipse, encodesTheManualsSixtyByThirtyPixelEllipse)
 
 INSTANTIATE_TEST_SUITE_P(Manual, TestAed767Ellipse, testing::Values(GWSTYPE_AED767));
 
+class TestAed1024Ellipse : public TestAedGdp {};
+
+TEST_P(TestAed1024Ellipse, sendsTheLargestDocumentedAxisSize)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    const Gpoint xAxis{0.81875f, 0.5f};
+    const Gpoint yAxis{0.5f, 0.66f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gellipse(&center, &xAxis, &yAxis));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    ASSERT_GE(bytes.size(), 5u);
+    EXPECT_EQ(std::string("+\"\xff\x80\x40"), bytes.substr(bytes.size() - 5));
+}
+
+TEST_P(TestAed1024Ellipse, fallsBackOnePixelBeyondTheSizeOperand)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+    const Gpoint xAxis{0.82f, 0.5f};
+    const Gpoint yAxis{0.5f, 0.66f};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gellipse(&center, &xAxis, &yAxis));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, bytes.find("+\"")) << testing::PrintToString(bytes);
+}
+
+INSTANTIATE_TEST_SUITE_P(Manual, TestAed1024Ellipse, testing::Values(GWSTYPE_AED1024));
+
 class TestAedEllipse : public TestAedGdp {};
 
 TEST_P(TestAedEllipse, encodesTheAxisSizesAndTheCalculatedShapeConstant)
@@ -1574,7 +1605,7 @@ TEST_P(TestAedEllipse, encodesTheAxisSizesAndTheCalculatedShapeConstant)
 
     const std::string commands = readOutput().bytes.substr(before);
     ASSERT_GE(commands.size(), 5u);
-    const std::string expected = GetParam() == GWSTYPE_AED767 ? "+\"\xc8\x64\x40" : "+\"d2@";
+    const std::string expected = "+\"\xc8\x64\x40";
     EXPECT_EQ(expected, commands.substr(commands.size() - 5));
 }
 

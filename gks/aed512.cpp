@@ -479,10 +479,9 @@ public:
         const double yRadius = std::round(ellipse->radiusY * scale);
         if (!solid && curve.identifier == GGDP_ELLIPSE && profile.model != gks::aed::Model::Aed512)
         {
-            // The AED 767 ellipse example gives overall width and height.
-            const double axisFactor = profile.model == gks::aed::Model::Aed767 ? 2 : 1;
-            return drawNativeEllipse(center, std::round(ellipse->radiusX * scale * axisFactor),
-                std::round(ellipse->radiusY * scale * axisFactor), axisFactor, area.colorIndex, output);
+            // Both manuals give overall axis sizes in the ELP ellipse examples.
+            return drawNativeEllipse(center, std::round(ellipse->radiusX * scale * 2),
+                std::round(ellipse->radiusY * scale * 2), area.colorIndex, output);
         }
         if (curve.identifier != GGDP_CIRCLE || std::abs(ellipse->radiusX - ellipse->radiusY)
             > 8 * std::numeric_limits<Gfloat>::epsilon() * ellipse->radiusX
@@ -705,7 +704,7 @@ public:
         return true;
     }
 
-    bool drawNativeEllipse(const Gpoint &center, double width, double height, double axisFactor,
+    bool drawNativeEllipse(const Gpoint &center, double width, double height,
         Gint color, std::string &output)
     {
         if (width < 1 || width > 255 || height < 1 || height > 255)
@@ -718,8 +717,8 @@ public:
         {
             return false;
         }
-        const Gint x = static_cast<Gint>(std::ceil(width / axisFactor));
-        const Gint y = static_cast<Gint>(std::ceil(height / axisFactor));
+        const Gint x = static_cast<Gint>(std::ceil(width / 2));
+        const Gint y = static_cast<Gint>(std::ceil(height / 2));
         const Position position = point(center);
         if (position[0] < x || position[0] >= profile.raster.x - x
             || position[1] < y || position[1] >= profile.raster.y - y)
