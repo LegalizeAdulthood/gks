@@ -20,4 +20,6 @@ typedef Ghp239xlinepattern Ghp262xlinepattern;
 // Prefix the connection with graphics=uk: for a terminal already configured
 // for the UK 7-bit character set and fitted with the national graphics ROM.
 // Put the prefix before status and transport options.
+// Prefix a duplex connection with tablet: to use an attached HP 17623A.
+// Put tablet: before graphics=uk: and any status or transport options.
 #endif

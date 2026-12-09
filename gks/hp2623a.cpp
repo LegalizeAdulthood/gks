@@ -9,6 +9,7 @@
 
 #include <array>
 #include <map>
+#include <utility>
 
 namespace
 {
@@ -149,13 +150,21 @@ void selectAttribute(gks::TerminalAttribute<Gint> &current, Gint value, char com
 class Hp262xProtocol : public gks::hp::CursorProtocol, public gks::TerminalNativePolyline
 {
 public:
-    Hp262xProtocol(gks::hp2393a::StatusFormat format, gks::hp::GraphicsCharset charset)
-        : CursorProtocol({gks::hp2623aWidth, gks::hp2623aHeight}, format), charset(charset) {}
+    Hp262xProtocol(gks::hp2393a::StatusFormat format, gks::hp::GraphicsCharset charset,
+        bool tablet)
+        : CursorProtocol({gks::hp2623aWidth, gks::hp2623aHeight}, format), charset(charset),
+          tablet(tablet) {}
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
         hostLocatorEcho = tracksCursorWithoutTrigger(prompt);
         hostEchoType = prompt.promptEchoType;
+        tabletStroke = tablet && prompt.function == GFN_REQUEST_STROKE && prompt.echo == GECHO
+            && prompt.mode != GSAMPLE;
+        if (tabletStroke)
+        {
+            output.append("\x1b*j1D");
+        }
         CursorProtocol::beginInput(prompt, output);
         alphaMessage.begin(prompt, output);
     }
@@ -171,17 +180,33 @@ public:
         alphaMessage.echo(text, output);
     }
 
+    std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
+    {
+        // A pen-down report can begin with the tablet's stroke prefix.
+        constexpr std::string_view strokePrefixes = "}{][";
+        if (tabletStroke && !bytes.empty()
+            && strokePrefixes.find(bytes.front()) != std::string_view::npos)
+        {
+            bytes.erase(0, 1);
+        }
+        return CursorProtocol::decodeInput(bytes, output);
+    }
+
     void endInput(std::string &output) override
     {
         replaceLocatorEcho({}, output);
         hostLocatorEcho = false;
         CursorProtocol::endInput(output);
+        if (std::exchange(tabletStroke, false))
+        {
+            output.append("\x1b*j0D");
+        }
         alphaMessage.end(output);
     }
 
     void pollInputOnTimeout(std::string &output) override
     {
-        if (hostLocatorEcho)
+        if (hostLocatorEcho || tablet)
         {
             CursorProtocol::pollInput(output);
         }
@@ -243,7 +268,14 @@ public:
     bool supportsContinuousInput() const override { return true; }
     bool pollsNativeEvents() const override { return true; }
 
-    void open(std::string &output) override { output.append(gks::hp::showGraphics); }
+    void open(std::string &output) override
+    {
+        output.append(gks::hp::showGraphics);
+        if (tablet)
+        {
+            enableTablet(output);
+        }
+    }
 
     bool openPreserving(std::string &output) override
     {
@@ -282,11 +314,38 @@ protected:
     virtual void appendReversibleEcho([[maybe_unused]] const std::string &geometry,
         [[maybe_unused]] std::string &output) const {}
 
+    void appendGraphicsLabel(const gks::hp::NativeLabel &label, std::string_view text,
+        std::string &output) const
+    {
+        // The tablet moves the graphics text cursor while it tracks the pen.
+        if (tablet)
+        {
+            output.append("\x1b*j0A");
+        }
+        gks::hp::appendLabel(label.origin, label.bytes(text), output);
+        if (tablet)
+        {
+            enableTablet(output);
+        }
+    }
+
     const gks::hp::GraphicsCharset charset;
     Gint hostEchoType = 1;
 
 private:
+    const bool tablet;
+    bool tabletStroke = false;
     gks::hp::AlphaMessageLine alphaMessage;
+
+    void enableTablet(std::string &output) const
+    {
+        // Going online sets synchronous, low-resolution ASCII point mode.
+        output.append("\x1b*j1A");
+        if (tabletStroke)
+        {
+            output.append("\x1b*j1D");
+        }
+    }
 
     void replaceLocatorEcho(std::string geometry, std::string &output) const
     {
@@ -302,7 +361,7 @@ private:
     mutable std::string locatorEcho;
 
 protected:
-    bool supportsExtendedSelect() const override { return false; }
+    bool supportsExtendedSelect() const override { return tablet; }
 
     virtual void selectDrawing(Gint color, Gint pattern, std::string &output) const = 0;
 
@@ -620,7 +679,7 @@ public:
             selectAttribute(linePattern, 1, 'b', parameters);
             appendLabelSettings(*label, parameters);
             gks::hp::appendModeCommand(parameters, *output);
-            gks::hp::appendLabel(label->origin, label->bytes(text.string), *output);
+            appendGraphicsLabel(*label, text.string, *output);
         }
         return true;
     }
@@ -1162,7 +1221,7 @@ public:
             selectPattern(1, parameters);
             appendLabelSettings(*label, parameters);
             gks::hp::appendModeCommand(parameters, *output);
-            gks::hp::appendLabel(label->origin, label->bytes(text.string), *output);
+            appendGraphicsLabel(*label, text.string, *output);
         }
         return true;
     }
@@ -1432,9 +1491,12 @@ GError gks::setHp262xLinePattern(Workstation &display, const Ghp262xlinepattern 
 template<typename Protocol>
 static std::unique_ptr<gks::Workstation> openHp262xWithMode(
     std::unique_ptr<gks::TerminalByteSink> sink, gks::hp2393a::StatusFormat format,
-    gks::TerminalOpenMode mode, gks::hp::GraphicsCharset charset = gks::hp::GraphicsCharset::Ascii)
+    gks::TerminalOpenMode mode, gks::hp::GraphicsCharset charset, bool useTablet)
 {
-    return gks::openCharacterTerminal(std::move(sink), std::make_unique<Protocol>(format, charset),
+    const bool tablet = useTablet && sink && sink->supportsRead()
+        && gks::hp2393a::readStatus(*sink, 32, format, true) == "1";
+    return gks::openCharacterTerminal(std::move(sink),
+        std::make_unique<Protocol>(format, charset, tablet),
         Gipoint{gks::hp2623aWidth, gks::hp2623aHeight}, mode);
 }
 
@@ -1442,9 +1504,17 @@ template<typename Protocol>
 static std::unique_ptr<gks::Workstation> openHp262xConnection(const Gconn *connection,
     gks::TerminalOpenMode mode)
 {
+    constexpr std::string_view tabletPrefix = "tablet:";
+    const bool useTablet = connection
+        && std::string_view(connection).substr(0, tabletPrefix.size()) == tabletPrefix;
+    if (useTablet)
+    {
+        connection += tabletPrefix.size();
+    }
     const gks::hp::GraphicsCharset charset = gks::hp::parseGraphicsCharset(connection);
     const gks::hp2393a::StatusFormat format = gks::hp2393a::parseStatusFormat(connection);
-    return openHp262xWithMode<Protocol>(gks::openTerminalByteStream(connection), format, mode, charset);
+    return openHp262xWithMode<Protocol>(
+        gks::openTerminalByteStream(connection), format, mode, charset, useTablet);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2623a(const Gconn *connection)
@@ -1458,9 +1528,10 @@ std::unique_ptr<gks::Workstation> gks::openHp2623aPreserving(const Gconn *connec
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2623aWithSink(std::unique_ptr<TerminalByteSink> sink,
-    hp2393a::StatusFormat format)
+    hp2393a::StatusFormat format, bool useTablet)
 {
-    return openHp262xWithMode<Hp2623aProtocol>(std::move(sink), format, TerminalOpenMode::Standard);
+    return openHp262xWithMode<Hp2623aProtocol>(std::move(sink), format,
+        TerminalOpenMode::Standard, hp::GraphicsCharset::Ascii, useTablet);
 }
 
 Gint gks::hp2627a::realizePen(const Gcobundl &color)
@@ -1514,7 +1585,8 @@ std::unique_ptr<gks::Workstation> gks::openHp2627aPreserving(const Gconn *connec
 }
 
 std::unique_ptr<gks::Workstation> gks::openHp2627aWithSink(
-    std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format)
+    std::unique_ptr<TerminalByteSink> sink, hp2393a::StatusFormat format, bool useTablet)
 {
-    return openHp262xWithMode<Hp2627aProtocol>(std::move(sink), format, TerminalOpenMode::Standard);
+    return openHp262xWithMode<Hp2627aProtocol>(std::move(sink), format,
+        TerminalOpenMode::Standard, hp::GraphicsCharset::Ascii, useTablet);
 }

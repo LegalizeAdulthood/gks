@@ -4,16 +4,19 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 #include <hp_test_stream.h>
+#include <input_event_test.h>
 #include <terminal_capture.h>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <ostream>
+#include <utility>
 
 namespace
 {
@@ -277,6 +280,159 @@ TEST_F(TestHp2627aNativeEcho, disablesAnUncertainPreviewDuringWriteRecovery)
 
     EXPECT_NE(std::string::npos, stream->output.find("\x1b*dN\x1b*dL"));
 }
+
+class TestHp262xTablet : public testing::TestWithParam<Gwstype>
+{
+protected:
+    void open(std::deque<std::string> replies, gks::hp2393a::StatusFormat format = {})
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        stream->duplex = true;
+        stream->replies = std::move(replies);
+        workstation = GetParam() == GWSTYPE_HP2623A
+            ? gks::openHp2623aWithSink(std::move(sink), format, true)
+            : gks::openHp2627aWithSink(std::move(sink), format, true);
+        ASSERT_TRUE(workstation);
+        input = workstation->requestInput();
+        ASSERT_NE(nullptr, input);
+    }
+
+    static gks::InputPrompt prompt(GFunction function = GFN_REQUEST_LOCATOR)
+    {
+        return {GECHO, {0, 511, 0, 389}, {}, function};
+    }
+
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+    gks::RequestInput *input = nullptr;
+};
+
+TEST_P(TestHp262xTablet, selectsSynchronousDefaultsForAnIdentifiedTablet)
+{
+    ASSERT_NO_FATAL_FAILURE(open({"1", "\r", "\n"}, {"\r\n", true}));
+
+    const std::string output = stream->output;
+
+    EXPECT_EQ("\x1b*s32^\x11\r\x1b*dC\x1b*j1A", output);
+}
+
+TEST_P(TestHp262xTablet, mapsTheDocumentedSplitPenPosition)
+{
+    ASSERT_NO_FATAL_FAILURE(open({"1\x1e"}, {"\x1e", false}));
+    stream->replies = {"+00105,", "+00040,128", "\x1e"};
+    ASSERT_TRUE(input->begin(prompt()));
+
+    const gks::InputEvent position = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_EQ(105, position.position.x);
+    EXPECT_EQ(40, position.position.y);
+
+    input->end();
+}
+
+TEST_P(TestHp262xTablet, triggersTheLocatorOnceAfterThePosition)
+{
+    ASSERT_NO_FATAL_FAILURE(open({"1\r"}));
+    stream->replies = {"+00105,+00040,128\r"};
+    ASSERT_TRUE(input->begin(prompt()));
+    ASSERT_EQ(gks::InputEventKind::Position, input->read().kind);
+
+    const gks::InputEvent trigger = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+    EXPECT_EQ(gks::InputEventKind::Closed, input->read().kind);
+
+    input->end();
+}
+
+TEST_P(TestHp262xTablet, rearmsStrokePointsUntilTheKeyboardCompletesTheStroke)
+{
+    ASSERT_NO_FATAL_FAILURE(open({"1\r"}));
+    stream->replies = {"}+00105,+00040,128\r", "}+00108,+00050,128\r",
+        "+00110,+00052,046\r"};
+    ASSERT_TRUE(input->begin(prompt(GFN_REQUEST_STROKE)));
+
+    const gks::InputEvent first = input->read();
+    const gks::InputEvent second = input->read();
+    const gks::InputEvent last = input->read();
+    const gks::InputEvent trigger = input->read();
+
+    EXPECT_EQ(gks::InputEventKind::Position, first.kind);
+    EXPECT_EQ(gks::InputEventKind::Position, second.kind);
+    EXPECT_EQ(gks::InputEventKind::Position, last.kind);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+    EXPECT_NE(std::string::npos, stream->output.find(
+        "\x1b*j1D\x1b*s4^\x11\r\x1b*s4^\x11\r\x1b*s4^\x11\r"))
+        << testing::PrintToString(stream->output);
+
+    input->end();
+}
+
+TEST_P(TestHp262xTablet, resumesAPartialEventOnTheNextPoll)
+{
+    ASSERT_NO_FATAL_FAILURE(open({"1\r\n"}, {"\r\n", false}));
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GEVENT, GECHO));
+    gks::InputPrompt locator = prompt();
+    locator.continuous = true;
+    locator.mode = GEVENT;
+    input->setContinuousPrompt(locator);
+    stream->replies = {"+00105,+00040,128\r"};
+    ASSERT_EQ(gks::InputEventKind::Idle, input->poll().kind);
+
+    stream->replies = {"\n"};
+    const gks::InputEvent position = input->poll();
+    const gks::InputEvent trigger = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+    EXPECT_EQ(GFN_REQUEST_LOCATOR, trigger.target);
+
+    input->stopContinuousInput();
+}
+
+TEST_P(TestHp262xTablet, retainsKeyboardLocationWhenNoTabletIsAttached)
+{
+    ASSERT_NO_FATAL_FAILURE(open({"0\r"}));
+    stream->replies = {"+00105,+00040,128\r", "+00012,+00034,046\r"};
+    ASSERT_TRUE(input->begin(prompt()));
+
+    const gks::InputEvent position = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, position.kind);
+    EXPECT_EQ(12, position.position.x);
+    EXPECT_EQ(34, position.position.y);
+    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*j1A"));
+
+    input->end();
+}
+
+TEST_P(TestHp262xTablet, suspendsTabletTrackingDuringNativeLabels)
+{
+    ASSERT_NO_FATAL_FAILURE(open({"1\r"}));
+    const gks::Text label{{0.5f, 0.5f}, {0, 0.07f}, {-0.07f, 0}, "AB", {},
+        {GAH_LEFT, GAV_BOTTOM}, GTP_RIGHT, {1, GP_STRING}, 1, 1, 0};
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    stream->output.clear();
+
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+
+    const std::string &output = stream->output;
+    const std::size_t offline = output.find("\x1b*j0A");
+    const std::size_t text = output.find("\x1b*lAB\r", offline);
+    ASSERT_NE(std::string::npos, text) << testing::PrintToString(output);
+    EXPECT_EQ(text + std::string_view("\x1b*lAB\r").size(), output.find("\x1b*j1A", text))
+        << testing::PrintToString(output);
+}
+
+INSTANTIATE_TEST_SUITE_P(Tablet, TestHp262xTablet,
+    testing::Values(GWSTYPE_HP2623A, GWSTYPE_HP2627A),
+    [](const testing::TestParamInfo<Gwstype> &info) -> std::string
+    {
+        return info.param == GWSTYPE_HP2623A ? "HP2623A" : "HP2627A";
+    });
 
 class TestHp262xHostEcho : public testing::TestWithParam<Gwstype>
 {

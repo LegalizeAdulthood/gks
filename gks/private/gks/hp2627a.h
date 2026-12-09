@@ -9,7 +9,7 @@ namespace gks
 std::unique_ptr<Workstation> openHp2627a(const Gconn *connection);
 std::unique_ptr<Workstation> openHp2627aPreserving(const Gconn *connection);
 std::unique_ptr<Workstation> openHp2627aWithSink(std::unique_ptr<TerminalByteSink> sink,
-    hp2393a::StatusFormat format = {});
+    hp2393a::StatusFormat format = {}, bool useTablet = false);
 
 namespace hp2627a
 {

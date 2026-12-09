@@ -656,6 +656,23 @@ and media state on the hardware before starting another job.
 
 [Starlink CalComp 81 driver](https://github.com/LegalizeAdulthood/starlink/tree/3dc54cb688014a25e284a2fe4b37d062a4e0c36a/libraries/gks/drivers/calcomp)
 
+## HP 17623A tablet on HP 2623A and 2627A
+
+Open either workstation with `tablet:duplex:<device>` to query for an
+installed HP 17623A. Put `tablet:` before any `graphics=uk:`, `nodc1:`,
+`crlf:`, or `rs:` prefixes. Match the status handshake and terminator to
+the terminal configuration.
+
+A detected tablet uses low-resolution ASCII status reports. A pen press
+or Enter Point selects an echoed locator or pick. For strokes, hold the
+pen down to enter successive points and press the period key to finish.
+Sample mode reads the current cursor position. Requests with a hidden
+cursor or host-drawn locator echo use the keyboard trigger. The built-in
+keyboard cursor also works when no tablet is detected.
+
+See the HP 2623A/2627A Reference Manual Supplement, part 02627-90020,
+pages 2 through 7.
+
 ## Classic HP-GL plotter workstation
 
 Open `GWSTYPE_HPGL` with a filename to capture raw HP-GL, or
