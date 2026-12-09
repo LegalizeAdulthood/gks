@@ -33,6 +33,13 @@ struct InputPrompt
     Gint promptEchoType = 1;
     std::optional<Glnbundl> locatorEchoLine;
     Gint nativeStrokeDistance = 0;
+    bool residentPick = false;
+};
+
+struct ResidentPick
+{
+    Gint segment;
+    std::optional<Gint> identifier;
 };
 
 struct InputEvent
@@ -44,6 +51,7 @@ struct InputEvent
     Gint choice{};
     Gfloat fraction{};
     unsigned targets{};
+    std::optional<ResidentPick> residentPick;
 };
 
 class StringMeasure

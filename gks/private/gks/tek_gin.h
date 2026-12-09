@@ -9,7 +9,7 @@
 namespace gks
 {
 enum class TekGinTerminator { Optional, None, Cr, EotCr };
-enum class TekGinReport { Legacy, Extended, NativeLocator, NativeStroke };
+enum class TekGinReport { Legacy, Extended, NativeLocator, NativeStroke, NativePick };
 
 class TekGin
 {
@@ -74,14 +74,15 @@ public:
         {
             return decodeNativeStroke(bytes, output);
         }
-        const bool native = report == TekGinReport::NativeLocator;
+        const bool native = report == TekGinReport::NativeLocator || report == TekGinReport::NativePick;
         if (native && bytes.front() == locatorEnd)
         {
             bytes.erase(0, 1);
             return InputEvent{InputEventKind::Break, {}};
         }
         const std::string_view trailing = suffix();
-        const std::size_t payloadSize = native ? 8 : report == TekGinReport::Extended ? 13 : 5;
+        const std::size_t payloadSize = report == TekGinReport::NativePick ? 14
+            : native ? 8 : report == TekGinReport::Extended ? 13 : 5;
         const std::size_t size = payloadSize + trailing.size();
         if (bytes.size() < size)
         {
@@ -91,8 +92,8 @@ public:
         {
             return InputEvent{InputEventKind::Failed, {}};
         }
-        const std::optional<Gpoint> position = decodeReport(
-            std::string_view{bytes}.substr(0, payloadSize));
+        const std::string_view frame = std::string_view{bytes}.substr(0, payloadSize);
+        const std::optional<Gpoint> position = decodeReport(frame);
         if (!position)
         {
             return InputEvent{InputEventKind::Failed, {}};
@@ -103,6 +104,17 @@ public:
         {
             bytes.erase(0, size);
             return InputEvent{InputEventKind::Break, {}};
+        }
+        std::optional<ResidentPick> picked;
+        if (report == TekGinReport::NativePick)
+        {
+            const std::optional<Gint> segment = nativePickInteger(frame.substr(7, 3));
+            const std::optional<Gint> identifier = nativePickInteger(frame.substr(10, 3));
+            if (!segment || !identifier)
+            {
+                return InputEvent{InputEventKind::Failed, {}};
+            }
+            picked = ResidentPick{*segment, *identifier};
         }
         trigger = !stroke || key == '.' || (wyseReports && key == 0xf1);
         bytes.erase(0, size);
@@ -115,7 +127,9 @@ public:
             separatorExpected = terminator == TekGinTerminator::Optional;
             arm(output);
         }
-        return InputEvent{InputEventKind::Position, *position};
+        InputEvent event{InputEventKind::Position, *position};
+        event.residentPick = picked;
+        return event;
     }
 
     std::optional<Gpoint> decodePosition(std::string_view bytes) const
@@ -134,7 +148,8 @@ private:
 
     void arm(std::string &output) const
     {
-        if (report == TekGinReport::NativeLocator || report == TekGinReport::NativeStroke)
+        if (report == TekGinReport::NativeLocator || report == TekGinReport::NativeStroke
+            || report == TekGinReport::NativePick)
         {
             output.append("\x1bIE");
             appendTekInteger(nativeFunction, output);
@@ -152,10 +167,24 @@ private:
         {
         case TekGinReport::Legacy: return decodePosition(frame.substr(1));
         case TekGinReport::Extended: return decodeExtendedPosition(frame.substr(1));
-        case TekGinReport::NativeLocator: return decodeNativeLocator(frame);
+        case TekGinReport::NativeLocator:
+        case TekGinReport::NativePick: return decodeNativeLocator(frame);
         case TekGinReport::NativeStroke: break;
         }
         return std::nullopt;
+    }
+
+    static std::optional<Gint> nativePickInteger(std::string_view field)
+    {
+        const unsigned char high = field[0];
+        const unsigned char middle = field[1];
+        const unsigned char low = field[2];
+        if (high < 0x20 || high > 0x3f || middle < 0x20 || middle > 0x5f
+            || low < 0x30 || low > 0x3f)
+        {
+            return std::nullopt;
+        }
+        return ((high - 0x20) << 10) | ((middle - 0x20) << 4) | (low & 15);
     }
 
     static std::optional<Gpoint> decodeNativeLocator(std::string_view frame)

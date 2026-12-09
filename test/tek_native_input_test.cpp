@@ -8,6 +8,8 @@
 #include <gks/tek4112.h>
 #include <gks/tek4207.h>
 
+#include <ostream>
+
 namespace
 {
 class TestTekNativeLocator : public TestGKSOpen,
@@ -100,12 +102,90 @@ TEST_P(TestTekNativeLocator, leavesRubberBandDisabledWhenEchoIsOff)
 INSTANTIATE_TEST_SUITE_P(Keyboard, TestTekNativeLocator,
     testing::Values(GWSTYPE_TEK4107, GWSTYPE_TEK4112, GWSTYPE_TEK4207));
 
+class TestTekNativePick : public TestTekNativeLocator
+{
+protected:
+    void addDetectableSegment(Gint segment, Gfloat y, Gint firstIdentifier, Gint secondIdentifier)
+    {
+        ASSERT_EQ(GERROR_NONE, gcreateseg(segment));
+        ASSERT_EQ(GERROR_NONE, gsetpickid(firstIdentifier));
+        Gpoint first[]{{0.1f, y}, {0.4f, y}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, first));
+        ASSERT_EQ(GERROR_NONE, gsetpickid(secondIdentifier));
+        Gpoint second[]{{0.6f, y}, {0.9f, y}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, second));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+        ASSERT_EQ(GERROR_NONE, gsetdet(segment, GDETECTABLE));
+    }
+
+    void drawResidentPicture()
+    {
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        ASSERT_NO_FATAL_FAILURE(addDetectableSegment(100001, 0.25f, 0, 123));
+        ASSERT_NO_FATAL_FAILURE(addDetectableSegment(200002, 0.75f, 101, 60001));
+        ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    }
+};
+
+TEST_P(TestTekNativePick, labelsDistinctPrimitiveGroupsInEachResidentSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    ASSERT_NO_FATAL_FAILURE(addDetectableSegment(100001, 0.25f, 0, 123));
+    ASSERT_NO_FATAL_FAILURE(addDetectableSegment(200002, 0.75f, 101, 60001));
+    terminal->output.clear();
+
+    const Gint status = gredrawsegws(wsId);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    const std::size_t first = terminal->output.find("\x1bMI2");
+    ASSERT_NE(std::string::npos, first);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1bMI2", first + 1));
+}
+
+TEST_P(TestTekNativePick, returnsTheResidentSegmentAndPrimitiveIdentity)
+{
+    ASSERT_NO_FATAL_FAILURE(drawResidentPicture());
+    terminal->reads = {"La  , ,  < ", " 2Z"};
+    Gqpick result{};
+
+    const Gint status = greqpick(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GP_OK, result.status);
+    EXPECT_EQ(200002, result.pick.segment);
+    EXPECT_EQ(60001, result.pick.identifier);
+}
+
+TEST_P(TestTekNativePick, usesHostGeometryForAMixedPicture)
+{
+    ASSERT_NO_FATAL_FAILURE(drawResidentPicture());
+    Gpoint line[]{{0.1f, 0.5f}, {0.9f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    terminal->output.clear();
+    terminal->reads = {"a , ,"};
+    Gqpick result{};
+
+    const Gint status = greqpick(wsId, 1, &result);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1b\x1a"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Hardware, TestTekNativePick,
+    testing::Values(GWSTYPE_TEK4107, GWSTYPE_TEK4112, GWSTYPE_TEK4207));
+
 struct TekGinSelection
 {
     Gwstype type;
     gks::TekGinDevice device;
     const char *enable;
 };
+
+void PrintTo(const TekGinSelection &selection, std::ostream *stream)
+{
+    *stream << "workstation " << selection.type << ", GIN device "
+        << static_cast<int>(selection.device);
+}
 
 class TestTekGinDevice : public TestGKSOpen,
     public testing::WithParamInterface<TekGinSelection>

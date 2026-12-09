@@ -636,6 +636,11 @@ public:
         return protocol->residentSegmentIds().value_or(Workstation::residentSegmentIdRange());
     }
 
+    void selectResidentPickId(Gint id)
+    {
+        protocol->selectResidentPickId(id, pending);
+    }
+
     bool beginResidentSegment(const Gsegattr &attributes) override
     {
         if (inputActive)
@@ -1137,6 +1142,20 @@ gks::TerminalProtocol *gks::characterTerminalProtocol(Workstation &workstation)
 {
     CharacterTerminal *terminal = dynamic_cast<CharacterTerminal *>(&workstation);
     return terminal ? &terminal->terminalProtocol() : nullptr;
+}
+
+void gks::selectTerminalResidentPickId(Workstation &workstation, Gint id)
+{
+    if (CharacterTerminal *terminal = dynamic_cast<CharacterTerminal *>(&workstation))
+    {
+        terminal->selectResidentPickId(id);
+    }
+}
+
+Gint gks::terminalResidentPickIdLimit(Workstation &workstation)
+{
+    const TerminalProtocol *protocol = characterTerminalProtocol(workstation);
+    return protocol ? protocol->residentPickIdLimit() : 0;
 }
 
 GError gks::writeCharacterTerminalControl(Workstation &workstation,

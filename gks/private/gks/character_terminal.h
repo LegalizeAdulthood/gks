@@ -109,6 +109,9 @@ public:
     virtual bool beginResidentSegment([[maybe_unused]] const Gsegattr &attributes,
         [[maybe_unused]] std::string &output) { return false; }
     virtual bool endResidentSegment([[maybe_unused]] std::string &output) { return false; }
+    virtual Gint residentPickIdLimit() const { return 0; }
+    virtual void selectResidentPickId([[maybe_unused]] Gint id,
+        [[maybe_unused]] std::string &output) {}
     virtual bool redisplayResidentSegments([[maybe_unused]] std::string &output) { return false; }
     virtual bool editResidentSegment([[maybe_unused]] const ResidentSegmentEdit &edit,
         [[maybe_unused]] std::string &output) { return false; }

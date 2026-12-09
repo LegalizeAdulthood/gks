@@ -1484,6 +1484,35 @@ private:
     std::int64_t next = 0;
 };
 
+struct ResidentPickIds
+{
+    std::optional<Gint> assign(Gint identifier, Gint limit)
+    {
+        const std::map<Gint, Gint>::const_iterator assigned = wireIds.find(identifier);
+        if (assigned != wireIds.end())
+        {
+            return assigned->second;
+        }
+        if (identifiers.size() >= static_cast<std::size_t>(limit))
+        {
+            return std::nullopt;
+        }
+        identifiers.push_back(identifier);
+        const Gint id = static_cast<Gint>(identifiers.size());
+        wireIds.emplace(identifier, id);
+        return id;
+    }
+
+    std::optional<Gint> resolve(Gint id) const
+    {
+        return id > 0 && static_cast<std::size_t>(id) <= identifiers.size()
+            ? std::optional<Gint>{identifiers[id - 1]} : std::nullopt;
+    }
+
+    std::map<Gint, Gint> wireIds;
+    std::vector<Gint> identifiers;
+};
+
 struct GWSState
 {
     Gint id;
@@ -1506,6 +1535,7 @@ struct GWSState
     std::vector<PictureEntry> primitives;
     ResidentSegmentIds residentSegmentIds;
     std::map<Gint, PrimitiveTransform> residentDefinitions;
+    std::map<Gint, ResidentPickIds> residentPickIds;
     bool residentSegmentRecovery = false;
     bool residentPictureCurrent = false;
     Glimit deviceViewport{};
@@ -4035,6 +4065,7 @@ static void markResidentPictureUnknown(GWSState &state)
     {
         state.residentSegmentIds = {};
         state.residentDefinitions.clear();
+        state.residentPickIds.clear();
         state.residentSegmentRecovery = true;
         state.residentPictureCurrent = false;
         state.redrawNeeded = true;
@@ -4076,6 +4107,7 @@ Gint gclearws(Gint wsId, Gclrflag flag)
     state->primitives.clear();
     state->residentSegmentIds = {};
     state->residentDefinitions.clear();
+    state->residentPickIds.clear();
     state->residentSegmentRecovery = false;
     state->residentPictureCurrent = false;
     state->pendingUnretainedOutput = false;
@@ -4264,6 +4296,7 @@ bool drawResidentSegments(GWSState &state, const std::vector<const PictureEntry 
     const Gtran &transform)
 {
     const Segment *active = nullptr;
+    const Gint pickIdLimit = gks::terminalResidentPickIdLimit(*state.backend);
     for (const PictureEntry *entry : ordered)
     {
         const Segment *segment = entry->segment.get();
@@ -4285,6 +4318,17 @@ bool drawResidentSegments(GWSState &state, const std::vector<const PictureEntry 
             std::copy_n(native.segtran[1], 3, basis.matrix[1]);
             state.residentDefinitions.emplace(native.seg, basis);
             active = segment;
+        }
+        if (pickIdLimit > 0)
+        {
+            const Gint residentId = state.residentSegmentIds.at(segment->attributes.seg);
+            const std::optional<Gint> id = state.residentPickIds[residentId].assign(
+                entry->pickIdentifier, pickIdLimit);
+            if (!id)
+            {
+                return false;
+            }
+            gks::selectTerminalResidentPickId(*state.backend, *id);
         }
         drawPictureEntry(state, *entry, transform);
     }
@@ -4357,6 +4401,7 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
             return left->segment->attributes.pri < right->segment->attributes.pri;
         });
     state.residentDefinitions.clear();
+    state.residentPickIds.clear();
     drawNonsegmentPicture(state, transform, segmentsOnly);
     const bool attemptResident = reserveResidentSegmentIds(state, ordered);
     const bool usedResident = attemptResident && drawResidentSegments(state, ordered, transform);
@@ -4367,6 +4412,7 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
             return false;
         }
         state.residentDefinitions.clear();
+        state.residentPickIds.clear();
         drawNonsegmentPicture(state, transform, segmentsOnly);
     }
     if (!usedResident)
@@ -8084,6 +8130,12 @@ static void echoLocator(GWSState &state, const gks::InputEvent &event, Gesw echo
     }
 }
 
+static bool canPickResidentPicture(const GWSState &state)
+{
+    return state.residentPictureCurrent && !state.residentPickIds.empty()
+        && !workstationNeedsRegeneration(state);
+}
+
 static Gint nativeStrokeDistance(const Gdefstroke &setup, Gint wsId, Gint transform)
 {
     if (setup.timeInterval != 0 || setup.interval.x <= 0 || setup.interval.y <= 0)
@@ -8126,6 +8178,10 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
     {
         prompt.pointLimit = setup.maxPoints;
         prompt.nativeStrokeDistance = nativeStrokeDistance(setup, wsId, strokeTransform);
+    }
+    if constexpr (std::is_same_v<Setup, Gdefpick>)
+    {
+        prompt.residentPick = canPickResidentPicture(*findWorkstation(wsId));
     }
     if (initialPosition)
     {
@@ -9652,6 +9708,43 @@ Gint gsamplepick(Gint wsId, Gint device, Gqpick *value)
     return GERROR_NONE;
 }
 
+static const PictureEntry *resolvePick(const GWSState &state, const Gpoint &position,
+    const std::optional<gks::ResidentPick> &native)
+{
+    if (!native)
+    {
+        return pickPictureEntry(state, position);
+    }
+    if (!canPickResidentPicture(state) || native->segment <= 0)
+    {
+        return nullptr;
+    }
+
+    const std::map<Gint, ResidentPickIds>::const_iterator labels =
+        state.residentPickIds.find(native->segment);
+    if (labels == state.residentPickIds.end() || !native->identifier)
+    {
+        return nullptr;
+    }
+    const std::optional<Gint> identifier = labels->second.resolve(*native->identifier);
+    if (!identifier)
+    {
+        return nullptr;
+    }
+
+    for (auto entry = state.primitives.rbegin(); entry != state.primitives.rend(); ++entry)
+    {
+        if (entry->segment && entry->pickIdentifier == *identifier
+            && entry->segment->attributes.vis == GVISIBLE
+            && entry->segment->attributes.det == GDETECTABLE
+            && state.residentSegmentIds.find(entry->segment->attributes.seg) == native->segment)
+        {
+            return &*entry;
+        }
+    }
+    return nullptr;
+}
+
 Gint greqpick(Gint wsId, Gint device, Gqpick *value)
 {
     constexpr GFunction function = GFN_REQUEST_PICK;
@@ -9673,17 +9766,19 @@ Gint greqpick(Gint wsId, Gint device, Gqpick *value)
     Gistat status = GNONE;
     std::optional<Gpick> measure;
     std::optional<Gpoint> position;
+    std::optional<gks::ResidentPick> native;
     const Gint error = runDeviceRequest(wsId, setup, function, status, [] {},
         [&](const gks::InputEvent &event) {
             if (event.kind == gks::InputEventKind::Position)
             {
                 position = event.position;
+                native = event.residentPick;
             }
             if (event.kind != gks::InputEventKind::Trigger)
             {
                 return false;
             }
-            const PictureEntry *picked = position ? pickPictureEntry(state, *position)
+            const PictureEntry *picked = position ? resolvePick(state, *position, native)
                 : initialPickEntry(state, initial);
             if (picked)
             {

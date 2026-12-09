@@ -317,6 +317,7 @@ struct TekColorProfile
     bool verifyPreservedSurface = false;
     gks::TekGinReport ginReport = gks::TekGinReport::Legacy;
     bool nativeRubberBand = false;
+    bool ginPickFormatConfigurable = false;
 };
 
 constexpr TekColorProfile tek4105{
@@ -479,6 +480,7 @@ constexpr TekColorProfile tek4205 = [] {
         "\x1bMQ1\x1bMG1", 1, 3, 1, 128 * 1024, true, true
     };
     profile.nativeRubberBand = true;
+    profile.ginPickFormatConfigurable = true;
     return profile;
 }();
 
@@ -883,6 +885,7 @@ public:
         curveSmoothness.outputCompleted(written);
         paletteInputMode.outputCompleted(written);
         ginSignatures.outputCompleted(written);
+        ginPickFormat.outputCompleted(written);
         completePixelTransferState(written);
         textState.initialized.outputCompleted(written);
         textState.rotation.outputCompleted(written);
@@ -924,6 +927,21 @@ public:
         return gks::ResidentSegmentIdRange{11, 32767};
     }
 
+    Gint residentPickIdLimit() const override
+    {
+        return interactive && profile.nativeRubberBand && !preserving && !extendedCoordinates ? 32767 : 0;
+    }
+
+    void selectResidentPickId(Gint id, std::string &output) override
+    {
+        if (activeResidentId && id != residentPickId)
+        {
+            output.append("\x1bMI");
+            appendTekInteger(id, output);
+            residentPickId = id;
+        }
+    }
+
     bool beginResidentSegment(const Gsegattr &attributes, std::string &output) override
     {
         if (!residentOutputOffset)
@@ -945,6 +963,7 @@ public:
         output.append("\x1bSO");
         appendTekInteger(attributes.seg, output);
         activeResidentId = attributes.seg;
+        residentPickId = 1;
         residentUsesRasterCells = false;
         activeResidentDetectability = attributes.det;
         lineColor = {};
@@ -1540,9 +1559,11 @@ private:
         const bool configured = ginDevice && !prompt.continuous && !extendedCoordinates;
         const bool nativeStroke = configured && prompt.function == GFN_REQUEST_STROKE && device != 0;
         const bool nativeLocator = configured && prompt.function == GFN_REQUEST_LOCATOR;
-        ginFunction = nativeStroke ? device + 2 : nativeLocator ? device : 0;
+        const bool nativePick = !prompt.continuous && prompt.function == GFN_REQUEST_PICK
+            && prompt.residentPick && residentPickIdLimit() > 0;
+        ginFunction = nativePick ? device + 1 : nativeStroke ? device + 2 : nativeLocator ? device : 0;
         rubberBandActive = beginRubberBand(prompt, output);
-        nativeGinActive = nativeLocator || nativeStroke || rubberBandActive;
+        nativeGinActive = nativeLocator || nativeStroke || nativePick || rubberBandActive;
         if (profile.ginBypassConfigurable || nativeGinActive)
         {
             // Disable the report bypass in a host connection that does not echo.
@@ -1557,15 +1578,21 @@ private:
                 appendGinArea({bounds.xmin, bounds.ymin}, {bounds.xmax, bounds.ymax}, output);
             }
         }
+        if (nativePick && profile.ginPickFormatConfigurable && ginPickFormat.select(true))
+        {
+            output.append("\x1bIK0");
+        }
         if (nativeStroke)
         {
             appendGinParameter("\x1bIF", ginFunction, prompt.nativeStrokeDistance, output);
             appendTekInteger(0, output);
         }
-        const TekGinReport report = nativeStroke ? TekGinReport::NativeStroke
+        const TekGinReport report = nativePick ? TekGinReport::NativePick
+            : nativeStroke ? TekGinReport::NativeStroke
             : nativeLocator || rubberBandActive ? TekGinReport::NativeLocator
             : extendedCoordinates ? TekGinReport::Extended : profile.ginReport;
-        if (report == TekGinReport::NativeLocator || report == TekGinReport::NativeStroke)
+        if (report == TekGinReport::NativeLocator || report == TekGinReport::NativeStroke
+            || report == TekGinReport::NativePick)
         {
             if (ginSignatures.select(ginFunction))
             {
@@ -2434,6 +2461,7 @@ private:
     mutable gks::TerminalAttribute<std::array<Gint, 4>> pixelViewport;
     mutable gks::TerminalAttribute<bool> ginBypassDisabled;
     gks::TerminalAttribute<Gint> ginSignatures;
+    gks::TerminalAttribute<bool> ginPickFormat;
     struct GraphicTextState
     {
         gks::TerminalAttribute<bool> initialized;
@@ -2444,6 +2472,7 @@ private:
     mutable GraphicTextState textState;
     gks::TekGin gin;
     bool graphicsInputArmed = false;
+    Gint residentPickId = 1;
     bool rubberBandActive = false;
     bool ginAreaActive = false;
     bool nativeGinActive = false;

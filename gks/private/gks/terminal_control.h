@@ -15,6 +15,8 @@ class TerminalProtocol;
 class Workstation;
 
 TerminalProtocol *characterTerminalProtocol(Workstation &workstation);
+void selectTerminalResidentPickId(Workstation &workstation, Gint id);
+Gint terminalResidentPickIdLimit(Workstation &workstation);
 GError writeCharacterTerminalControl(Workstation &workstation,
     const std::function<GError(std::string &output)> &control);
 GError setCharacterTerminalDisplayView(Workstation &workstation, const Gdisplayview &view);
