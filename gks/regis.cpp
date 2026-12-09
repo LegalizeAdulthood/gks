@@ -112,6 +112,7 @@ struct RegisProfile
     Gint sixelColors = 0;
     bool graphicsTextCells = false;
     bool vt125Glyphs = false;
+    bool verticalStipple = false;
     bool macrographs = false;
     Hardcopy hardcopy = Hardcopy::None;
     bool locatorRubberBandLine = false;
@@ -336,6 +337,7 @@ constexpr RegisProfile vt240 = [] {
     profile.polygonVertexLimit = 256;
     profile.sixelColors = 4;
     profile.graphicsTextCells = true;
+    profile.verticalStipple = true;
     profile.macrographs = true;
     profile.hardcopy = Hardcopy::Monochrome;
     return profile;
@@ -352,6 +354,7 @@ constexpr RegisProfile vt241 = [] {
 constexpr RegisProfile vt330 = [] {
     RegisProfile profile = vt240;
     profile.arcFills = true;
+    profile.verticalStipple = false;
     profile.polygonVertexLimit = 0;
     profile.sixelColors = 0;
     profile.graphicsTextCells = false;
@@ -873,7 +876,8 @@ public:
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
         std::string &output) override
     {
-        const bool stipple = area.indexedPattern && profile.vt125Glyphs && !preserving
+        const bool stipple = area.indexedPattern && (profile.vt125Glyphs || profile.verticalStipple)
+            && !preserving
             && area.interior == GPATTERN && !area.curve;
         if ((!stipple && (area.indexedPattern || area.interior != GSOLID))
             || area.points.size() < 3)
@@ -1393,10 +1397,18 @@ private:
         selectAlphabet(numericAlphabet, output);
         const RectanglePixels &rect = *bounds;
         const Gint top = rect.top - 1; // The host span renderer excludes the upper edge.
-        const Gint reference = profile.scanLinePitch * (profile.height - 1 - rect.bottom);
         output += 'P';
-        appendPosition({static_cast<Gfloat>(rect.left), static_cast<Gfloat>(top)}, output);
-        output.append("V(W(R,S\"~\"[," + std::to_string(reference) + "]))");
+        if (profile.verticalStipple)
+        {
+            appendPosition({static_cast<Gfloat>(rect.right), static_cast<Gfloat>(rect.bottom)}, output);
+            output.append("V(W(R,S\"~\"(X)[" + std::to_string(rect.left) + "]))");
+        }
+        else
+        {
+            const Gint reference = profile.scanLinePitch * (profile.height - 1 - rect.bottom);
+            appendPosition({static_cast<Gfloat>(rect.left), static_cast<Gfloat>(top)}, output);
+            output.append("V(W(R,S\"~\"[," + std::to_string(reference) + "]))");
+        }
         appendPosition({static_cast<Gfloat>(rect.right), static_cast<Gfloat>(top)}, output);
         output.append(leaveRegis);
         for (Gint x = rect.left; x <= rect.right; ++x)

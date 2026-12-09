@@ -336,4 +336,33 @@ TEST_F(TestRegisMacrographWire, keepsOversizedGeometryOutOfTheSlot)
 
     EXPECT_EQ(std::string::npos, sink->bytes.find('@'));
 }
+
+class TestVt24xStipple : public RegisStippleCapture, public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestVt24xStipple() : RegisStippleCapture(GetParam()) {}
+};
+
+TEST_P(TestVt24xStipple, generatesAGlyphTileWithAVerticalReferenceLine)
+{
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = readOutput().bytes;
+    EXPECT_NE(std::string::npos, bytes.find("P[50,428]V(W(R,S\"~\"(X)[25]))[50,380]"));
+}
+
+TEST_P(TestVt24xStipple, usesTheSpanRendererForATaperedContour)
+{
+    points[2].x = 0.375f;
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(numOf(points), points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = readOutput().bytes;
+    EXPECT_EQ(std::string::npos, bytes.find("S\"~\"(X)"));
+    EXPECT_NE(std::string::npos, bytes.find("V["));
+}
+
+INSTANTIATE_TEST_SUITE_P(Regis, TestVt24xStipple, testing::Values(GWSTYPE_VT240, GWSTYPE_VT241));
 }
