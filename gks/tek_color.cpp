@@ -327,6 +327,9 @@ struct TekColorProfile
     bool extendedGraphtext = false;
     bool nativeCellRuns = false;
     Gint rasterCopierLimit = -1;
+    bool videoHardcopy = false;
+    bool colorHardcopyOption09 = false;
+    bool standardColorHardcopy = false;
 };
 
 constexpr TekColorProfile tek4105 = [] {
@@ -353,6 +356,8 @@ constexpr TekColorProfile tek4107 = [] {
 constexpr TekColorProfile tek4111 = [] {
     TekColorProfile profile = tek4107;
     profile.rasterCopierLimit = -1;
+    profile.videoHardcopy = true;
+    profile.standardColorHardcopy = true;
     profile.width = gks::tek4111Width;
     profile.height = gks::tek4111Height;
     profile.setup = "\x1bTM411\x1bRC1";
@@ -379,6 +384,7 @@ constexpr TekColorProfile tek4112 = [] {
     profile.normalizedViewport = {4095.0f, 3071.0f};
     profile.escapeCoordinateDel = true;
     profile.grayPalette = true;
+    profile.videoHardcopy = true;
     profile.nativeRubberBand = true;
     profile.segmentHighlighting = true;
     profile.backgroundColorCommand = "\x1bRB";
@@ -412,6 +418,7 @@ constexpr TekColorProfile makeTek4113Profile(const std::array<Gcobundl, Count> &
     profile.setup = "\x1bTM111\x1bRC1";
     profile.encodeColor = toTek4113Rgb;
     profile.grayPalette = false;
+    profile.colorHardcopyOption09 = true;
     profile.printableAsciiGraphtext = true;
     profile.preservedPaletteMode = "\x1bTM100";
     profile.backgroundColorCommand = "\x1bTB";
@@ -899,6 +906,10 @@ public:
     GError validateCopy([[maybe_unused]] const gks::TerminalByteSink &sink,
         const Ghardcopy &request) const override
     {
+        if (profile.videoHardcopy || profile.storageDisplay)
+        {
+            return validate4110Copy(request);
+        }
         if (request.unit < 0 || request.unit > profile.rasterCopierLimit)
         {
             return GERROR_ESCAPE_NOT_SUPPORTED;
@@ -923,23 +934,78 @@ public:
         Ghardcopyresult &result, [[maybe_unused]] std::string &queuedInput) override
     {
         std::string commands;
-        if (selectedCopier != request.unit)
+        const std::optional<Gint> copierInterface = copyInterface(request);
+        if (copierInterface && selectedCopier != copierInterface)
         {
             commands.append("\x1bQD");
-            appendTekInteger(request.unit, commands);
+            appendTekInteger(*copierInterface, commands);
         }
         commands.append("\x1bKH");
-        const Gint mode = request.options == GHC_DIALOG_ONLY ? 3
-            : request.options == GHC_POSITIVE ? 2 : 0;
-        appendTekInteger(mode, commands);
+        appendTekInteger(copyMode(request), commands);
         if (!gks::writeTerminalBytes(sink, commands))
         {
             selectedCopier.reset();
             return GERROR_IO_ERROR_WHILE_WRITING_WS;
         }
-        selectedCopier = request.unit;
+        selectedCopier = copierInterface;
         result.completion = GHC_SUBMITTED;
+        result.pictureChanged = profile.storageDisplay && request.options == GHC_INCLUDE_REFRESH;
         return GERROR_NONE;
+    }
+
+    GError validate4110Copy(const Ghardcopy &request) const
+    {
+        if (request.dimensions.x != 0 || request.copies != 1
+            || request.paperOffset.x != 0 || request.paperOffset.y != 0 || request.unit != 0)
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        if (profile.storageDisplay)
+        {
+            if (request.destination != GHC_STORAGE_COPIER)
+            {
+                return GERROR_ESCAPE_NOT_SUPPORTED;
+            }
+            return request.options == GHC_STORAGE_ONLY || request.options == GHC_INCLUDE_REFRESH
+                ? GERROR_NONE : GERROR_INVALID_ESCAPE_DATA;
+        }
+        const bool option09 = request.options & GHC_TEK_OPTION_09;
+        if ((option09 && !profile.colorHardcopyOption09)
+            || (request.destination != GHC_VIDEO_COPIER
+                && !((option09 || profile.standardColorHardcopy)
+                    && request.destination == GHC_COLOR_COPIER)))
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        return (request.options & ~(GHC_POSITIVE | GHC_TEK_OPTION_09)) == 0
+            ? GERROR_NONE : GERROR_INVALID_ESCAPE_DATA;
+    }
+
+    std::optional<Gint> copyInterface(const Ghardcopy &request) const
+    {
+        if (profile.rasterCopierLimit >= 0)
+        {
+            return request.unit;
+        }
+        if (profile.standardColorHardcopy || (profile.colorHardcopyOption09
+            && ((request.options & GHC_TEK_OPTION_09) || selectedCopier)))
+        {
+            return request.destination == GHC_COLOR_COPIER ? 1 : 0;
+        }
+        return std::nullopt;
+    }
+
+    Gint copyMode(const Ghardcopy &request) const
+    {
+        if (profile.storageDisplay)
+        {
+            return request.options == GHC_STORAGE_ONLY ? 1 : 0;
+        }
+        if (request.options & GHC_DIALOG_ONLY)
+        {
+            return 3;
+        }
+        return request.options & GHC_POSITIVE ? 2 : 0;
     }
 
     bool supportsDevicePixelReadback(Gpixelformat format) const override

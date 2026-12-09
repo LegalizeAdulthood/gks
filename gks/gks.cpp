@@ -2555,6 +2555,11 @@ static Gint copyDevicePicture(const Gescin *input, Gint capacity, Gescout *outpu
     {
         return reportError(status, GFN_ESCAPE, g_errFile);
     }
+    if (result.pictureChanged)
+    {
+        state->redrawNeeded = true;
+        state->residentPictureCurrent = false;
+    }
     if (output)
     {
         *static_cast<Ghardcopyresult *>(output->extension) = result;

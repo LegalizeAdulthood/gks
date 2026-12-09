@@ -309,6 +309,108 @@ INSTANTIATE_TEST_SUITE_P(ColorModels, TestTekRasterHardcopy,
     testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4107, GWSTYPE_TEK4205, GWSTYPE_TEK4207,
         GWSTYPE_TEK4208, GWSTYPE_TEK4209, GWSTYPE_TEK4224, GWSTYPE_TEK4225));
 
+class TestTek411xStorageHardcopy : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestTek411xStorageHardcopy() : TestTerminalCapture(GetParam()) {}
+};
+
+TEST_P(TestTek411xStorageHardcopy, copiesStorageWithoutFixingTheRefreshedPicture)
+{
+    const Ghardcopy request{{}, {}, GHC_STORAGE_COPIER, 1, GHC_STORAGE_ONLY};
+    Ghardcopyresult result{};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, request, &result));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bKH1"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+    EXPECT_EQ(0, result.pictureChanged);
+}
+
+TEST_P(TestTek411xStorageHardcopy, reportsTheEffectOfFixingTheRefreshedPicture)
+{
+    const Ghardcopy request{{}, {}, GHC_STORAGE_COPIER, 1, GHC_INCLUDE_REFRESH};
+    Ghardcopyresult result{};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, request, &result));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bKH0"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+    EXPECT_EQ(1, result.pictureChanged);
+}
+
+TEST_P(TestTek411xStorageHardcopy, requiresAnExplicitStorageContentChoice)
+{
+    const Ghardcopy request{{}, {}, GHC_STORAGE_COPIER, 1};
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = requestHardcopy(wsId, request);
+
+    EXPECT_EQ(GERROR_INVALID_ESCAPE_DATA, status);
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
+INSTANTIATE_TEST_SUITE_P(RefreshModels, TestTek411xStorageHardcopy,
+    testing::Values(GWSTYPE_TEK4114, GWSTYPE_TEK4116));
+
+class TestTek411xVideoHardcopy : public terminal_test::TestTerminalCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    TestTek411xVideoHardcopy() : TestTerminalCapture(GetParam()) {}
+};
+
+TEST_P(TestTek411xVideoHardcopy, usesTheVideoCopyCodeForPositiveOutput)
+{
+    const Ghardcopy request{{}, {}, GHC_VIDEO_COPIER, 1, GHC_POSITIVE};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, request));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bKH2"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+INSTANTIATE_TEST_SUITE_P(VideoModels, TestTek411xVideoHardcopy,
+    testing::Values(GWSTYPE_TEK4112, GWSTYPE_TEK4113, GWSTYPE_TEK4115));
+
+class TestTek4115ColorHardcopy : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4115ColorHardcopy() : TestTerminalCapture(GWSTYPE_TEK4115) {}
+};
+
+TEST_F(TestTek4115ColorHardcopy, selectsTheDeclaredOption09Interface)
+{
+    const Ghardcopy request{{}, {}, GHC_COLOR_COPIER, 1, GHC_TEK_OPTION_09};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, request));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bQD1\x1bKH0"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+class TestTek4111Hardcopy : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4111Hardcopy() : TestTerminalCapture(GWSTYPE_TEK4111) {}
+};
+
+TEST_F(TestTek4111Hardcopy, selectsTheBuiltInColorInterface)
+{
+    const Ghardcopy request{{}, {}, GHC_COLOR_COPIER, 1};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, requestHardcopy(wsId, request));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bQD1\x1bKH0"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
 class TestTek4205Copier : public terminal_test::TestTerminalCapture
 {
 protected:

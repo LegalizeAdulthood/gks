@@ -70,7 +70,9 @@ enum
     GHC_STORAGE_ONLY = 4,
     GHC_EXPANDED = 8,
     GHC_COMPRESSED = 16,
-    GHC_GRAPHICS_ONLY = 32
+    GHC_GRAPHICS_ONLY = 32,
+    GHC_INCLUDE_REFRESH = 64, // Fix refreshed marks on a 4114 or 4116.
+    GHC_TEK_OPTION_09 = 128   // Declares a 4113 or 4115 color copier interface.
 };
 
 typedef struct Ghardcopy
@@ -95,6 +97,7 @@ typedef enum Ghardcopycompletion
 typedef struct Ghardcopyresult
 {
     Ghardcopycompletion completion;
+    Gint pictureChanged; // One if copying changed the device picture.
 } Ghardcopyresult;
 
 #endif
