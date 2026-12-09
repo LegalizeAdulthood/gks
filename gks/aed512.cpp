@@ -468,6 +468,11 @@ public:
         {
             return false;
         }
+        if (curve.identifier == GGDP_RING)
+        {
+            return solid && profile.model == gks::aed::Model::Aed1024
+                && drawNativeRing(curve, transform, area.colorIndex, output);
+        }
         const std::optional<gks::AxisAlignedGdp> ellipse = gks::axisAlignedGdp(curve);
         if (!ellipse)
         {
@@ -681,6 +686,53 @@ public:
                 }
             }
         }
+    }
+
+    bool drawNativeRing(const gks::GdpPath &curve, const Gtran &transform,
+        Gint color, std::string &output)
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        constexpr double tolerance = 0.01;
+        const double radius = std::hypot(curve.axisX.x, curve.axisX.y) * scale;
+        const double otherRadius = std::hypot(curve.axisY.x, curve.axisY.y) * scale;
+        const double dot = static_cast<double>(curve.axisX.x) * curve.axisY.x
+            + static_cast<double>(curve.axisX.y) * curve.axisY.y;
+        const double inner = radius * curve.innerRadiusRatio;
+        const double roundedOuter = std::round(radius);
+        const double roundedInner = std::round(inner);
+        if (!(roundedInner >= 1 && roundedOuter <= 127 && roundedInner < roundedOuter)
+            || std::abs(radius - roundedOuter) > tolerance
+            || std::abs(inner - roundedInner) > tolerance
+            || std::abs(radius - otherRadius) > tolerance
+            || std::abs(dot) * scale * scale > tolerance * radius)
+        {
+            return false;
+        }
+        const Gpoint center = gks::mapWorkstationPoint(curve.center, transform, scale);
+        const Gint outer = static_cast<Gint>(roundedOuter);
+        if (center.x < outer || center.y < outer || center.x > profile.raster.x - 1 - outer
+            || center.y > profile.raster.y - 1 - outer)
+        {
+            return false;
+        }
+        const Position position = point(center);
+        if (std::abs(center.x - position[0]) > tolerance || std::abs(center.y - position[1]) > tolerance)
+        {
+            return false;
+        }
+
+        suspendCursor(output);
+        move(position, output);
+        selectColor(color, output);
+        selectLineStyle({255, 255}, output);
+        for (Gint ring = outer; ring >= static_cast<Gint>(roundedInner); --ring)
+        {
+            output.push_back('n'); // DFC draws contiguous one-pixel rings.
+            gks::aed::appendByte(output, ring);
+        }
+        shadow.forget(position[0] - outer, position[1] - outer,
+            position[0] + outer + 1, position[1] + outer + 1);
+        return true;
     }
 
     bool fillNativeCircle(const Gpoint &center, Gint radius, Gint color, std::string &output)

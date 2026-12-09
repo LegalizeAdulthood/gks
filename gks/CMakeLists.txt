@@ -1,5 +1,6 @@
 add_library(gks
     include/gks/gks.h
+    include/gks/gdp_extensions.h
     include/gks/gkserror.h
     include/gks/tek.h
     include/gks/whizzard1645.h

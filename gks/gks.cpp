@@ -2764,8 +2764,9 @@ Gint gemergencyclosegks(void)
 
 namespace
 {
-constexpr std::array<Gint, 7> supportedGdps{
-    GGDP_ARC, GGDP_CHORD, GGDP_SECTOR, GGDP_CIRCLE, GGDP_ELLIPSE, GGDP_OPEN_CURVE, GGDP_CLOSED_CURVE};
+constexpr std::array<Gint, 8> supportedGdps{
+    GGDP_ARC, GGDP_CHORD, GGDP_SECTOR, GGDP_CIRCLE, GGDP_ELLIPSE, GGDP_OPEN_CURVE,
+    GGDP_CLOSED_CURVE, GGDP_RING};
 
 bool isOpenGdp(Gint id)
 {
@@ -4283,8 +4284,19 @@ void drawPrimitive(gks::Workstation &backend, const gks::FillArea &area, const G
             return;
         }
         gks::FillArea flattened = area;
-        flattened.points = gks::flattenGdp(*area.curve, scale);
         flattened.curve.reset();
+        if (area.curve->identifier == GGDP_RING)
+        {
+            std::array<std::vector<Gpoint>, 2> parts = area.interior == GHOLLOW
+                ? gks::ringContours(*area.curve, scale) : gks::ringFillPolygons(*area.curve, scale);
+            for (std::vector<Gpoint> &points : parts)
+            {
+                flattened.points = std::move(points);
+                backend.fillArea(flattened, transform);
+            }
+            return;
+        }
+        flattened.points = gks::flattenGdp(*area.curve, scale);
         backend.fillArea(flattened, transform);
         return;
     }
@@ -7681,6 +7693,7 @@ static Gint submitGdp(Gint numPoints, const Gpoint *points, Gint gdpId, const Gg
     switch (gdpId)
     {
     case GGDP_CIRCLE: curve = gks::circleGdp(points); break;
+    case GGDP_RING: curve = gks::ringGdp(points); break;
     case GGDP_ELLIPSE: curve = gks::ellipseGdp(points); break;
     case GGDP_OPEN_CURVE:
     case GGDP_CLOSED_CURVE: curve = gks::interpolatingGdp(gdpId, numPoints, points); break;
@@ -7747,6 +7760,11 @@ Gint submitThreePointGdp(Gint id, const Gpoint *start, const Gpoint *through, co
 Gint garc(const Gpoint *start, const Gpoint *through, const Gpoint *end)
 {
     return submitThreePointGdp(GGDP_ARC, start, through, end);
+}
+
+Gint gring(const Gpoint *center, const Gpoint *inner, const Gpoint *outer)
+{
+    return submitThreePointGdp(GGDP_RING, center, inner, outer);
 }
 
 Gint gchord(const Gpoint *start, const Gpoint *through, const Gpoint *end)
@@ -9476,6 +9494,16 @@ bool hitsPrimitive(gks::FillArea &area, const Gfloat matrix[2][3],
         if (!gks::finiteGdp(*curve))
         {
             return false;
+        }
+        if (curve->identifier == GGDP_RING)
+        {
+            const bool filled = area.interior != GHOLLOW;
+            const std::array<std::vector<Gpoint>, 2> parts = filled
+                ? gks::ringFillPolygons(*curve, measure.scale) : gks::ringContours(*curve, measure.scale);
+            return std::any_of(parts.begin(), parts.end(), [&](const std::vector<Gpoint> &part)
+            {
+                return pickPolygon(part, measure.point, measure.aperture, filled);
+            });
         }
         area.points = gks::flattenGdp(*curve, measure.scale);
     }

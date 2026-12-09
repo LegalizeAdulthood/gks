@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gks/gks.h>
+#include <gks/gdp_extensions.h>
 
 #include <array>
 #include <optional>
@@ -27,6 +27,7 @@ struct GdpPath
     double throughAngle;
     double sweep;
     std::vector<std::array<Gpoint, 4>> cubics;
+    double innerRadiusRatio = 0;
 };
 
 
@@ -43,6 +44,9 @@ std::optional<AxisAlignedGdp> axisAlignedGdp(const GdpPath &path);
 std::optional<GdpPath> interpolatingGdp(Gint identifier, Gint count, const Gpoint *points);
 std::optional<GdpPath> ellipseGdp(const Gpoint *points);
 std::optional<GdpPath> circleGdp(const Gpoint *points);
+std::optional<GdpPath> ringGdp(const Gpoint *points);
+std::array<std::vector<Gpoint>, 2> ringContours(const GdpPath &path, double scale);
+std::array<std::vector<Gpoint>, 2> ringFillPolygons(const GdpPath &path, double scale);
 std::optional<GdpPath> circularGdp(Gint identifier, const Gpoint *points);
 bool finiteGdp(const GdpPath &path);
 bool gdpBoundsWithin(const GdpPath &path, const Glimit &bounds);

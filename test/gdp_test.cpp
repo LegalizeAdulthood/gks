@@ -1,6 +1,7 @@
 #include <TestGKSOpen.h>
 
 #include <gks/gdp.h>
+#include <gks/gdp_extensions.h>
 #include <gks/request_input.h>
 #include <gks/metafile.h>
 #include <gks/workstation.h>
@@ -1688,6 +1689,57 @@ TEST_P(TestAedEllipse, fallsBackWhenTheEllipseIsTooWideForTheCommand)
 
 INSTANTIATE_TEST_SUITE_P(Aed767, TestAedEllipse, testing::Values(GWSTYPE_AED767));
 INSTANTIATE_TEST_SUITE_P(Aed1024, TestAedEllipse, testing::Values(GWSTYPE_AED1024));
+
+class TestAed1024Ring : public TestAedGdp
+{
+protected:
+    const Gpoint inner{0.65f, 0.5f};
+    const Gpoint outer{0.6575f, 0.5f};
+};
+
+TEST_P(TestAed1024Ring, reproducesTheManualsFourContiguousRadii)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gring(&center, &inner, &outer));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, bytes.find("n?n>n=n<")) << testing::PrintToString(bytes);
+}
+
+TEST_P(TestAed1024Ring, retainsTheRingForReplay)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(25));
+    ASSERT_EQ(GERROR_NONE, gring(&center, &inner, &outer));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, bytes.find("n?n>n=n<")) << testing::PrintToString(bytes);
+}
+
+INSTANTIATE_TEST_SUITE_P(Aed1024, TestAed1024Ring, testing::Values(GWSTYPE_AED1024));
+
+TEST_F(TestCurveGdp, preservesTheHoleInTheSharedRingContour)
+{
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+    const Gpoint inner{0.625f, 0.5f};
+    const Gpoint center{0.5f, 0.5f};
+
+    ASSERT_EQ(GERROR_NONE, gring(&center, &inner, &start));
+
+    ASSERT_EQ(2u, output->regions.size());
+    for (const gks::FillArea &half : output->regions)
+    {
+        ASSERT_GT(half.points.size(), 4u);
+        EXPECT_NE(half.points.end(), std::find_if(half.points.begin(), half.points.end(),
+            [&](Gpoint point) { return point.x == inner.x && point.y == inner.y; }));
+    }
+}
 
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 

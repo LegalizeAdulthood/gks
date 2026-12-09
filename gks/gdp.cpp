@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <iterator>
 
 namespace
 {
@@ -149,6 +150,62 @@ std::optional<gks::GdpPath> gks::circleGdp(const Gpoint *points)
     return (axis.x || axis.y) && finiteGdp(path) ? std::optional<GdpPath>(path) : std::nullopt;
 }
 
+std::optional<gks::GdpPath> gks::ringGdp(const Gpoint *points)
+{
+    const Gpoint outer[]{points[0], points[2]};
+    std::optional<GdpPath> path = circleGdp(outer);
+    const double inner = std::hypot(static_cast<double>(points[1].x) - points[0].x,
+        static_cast<double>(points[1].y) - points[0].y);
+    if (!path || !(inner > 0))
+    {
+        return std::nullopt;
+    }
+    const double radius = std::hypot(static_cast<double>(path->axisX.x), path->axisX.y);
+    if (inner >= radius)
+    {
+        return std::nullopt;
+    }
+    path->identifier = GGDP_RING;
+    path->innerRadiusRatio = inner / radius;
+    return path;
+}
+
+std::array<std::vector<Gpoint>, 2> gks::ringContours(const GdpPath &path, double scale)
+{
+    GdpPath outer = path;
+    outer.identifier = GGDP_CIRCLE;
+    std::vector<Gpoint> outside = flattenGdp(outer, scale);
+    std::vector<Gpoint> inside;
+    inside.reserve(outside.size());
+    for (const Gpoint &point : outside)
+    {
+        inside.push_back({
+            static_cast<Gfloat>(path.center.x + path.innerRadiusRatio * (point.x - path.center.x)),
+            static_cast<Gfloat>(path.center.y + path.innerRadiusRatio * (point.y - path.center.y))});
+    }
+    return {std::move(outside), std::move(inside)};
+}
+
+std::array<std::vector<Gpoint>, 2> gks::ringFillPolygons(const GdpPath &path, double scale)
+{
+    const std::array<std::vector<Gpoint>, 2> contours = ringContours(path, scale);
+    const std::vector<Gpoint> &outside = contours[0];
+    const std::vector<Gpoint> &inside = contours[1];
+    const std::size_t middle = outside.size() / 2;
+    std::array<std::vector<Gpoint>, 2> halves;
+    const auto appendHalf = [&](std::vector<Gpoint> &half, std::size_t first, std::size_t last)
+    {
+        const std::ptrdiff_t begin = static_cast<std::ptrdiff_t>(first);
+        const std::ptrdiff_t end = static_cast<std::ptrdiff_t>(last);
+        half.assign(outside.begin() + begin, outside.begin() + end + 1);
+        half.insert(half.end(), std::make_reverse_iterator(inside.begin() + end + 1),
+            std::make_reverse_iterator(inside.begin() + begin));
+    };
+    appendHalf(halves[0], 0, middle);
+    appendHalf(halves[1], middle, outside.size() - 1);
+    return halves;
+}
+
 std::optional<gks::GdpPath> gks::circularGdp(Gint identifier, const Gpoint *points)
 {
     const double bx = static_cast<double>(points[1].x) - points[0].x;
@@ -212,7 +269,7 @@ bool gks::gdpBoundsWithin(const GdpPath &path, const Glimit &bounds)
 
 std::optional<gks::AxisAlignedGdp> gks::axisAlignedGdp(const GdpPath &path)
 {
-    if (!path.cubics.empty())
+    if (!path.cubics.empty() || path.identifier == GGDP_RING)
     {
         return std::nullopt;
     }
@@ -234,6 +291,12 @@ std::optional<gks::AxisAlignedGdp> gks::axisAlignedGdp(const GdpPath &path)
 
 std::vector<Gpoint> gks::flattenGdp(const GdpPath &path, double scale)
 {
+    if (path.identifier == GGDP_RING)
+    {
+        std::array<std::vector<Gpoint>, 2> contours = ringContours(path, scale);
+        contours[0].insert(contours[0].end(), contours[1].rbegin(), contours[1].rend());
+        return std::move(contours[0]);
+    }
     if (!path.cubics.empty())
     {
         std::vector<Gpoint> points{path.cubics.front()[0]};
