@@ -572,6 +572,17 @@ public:
         return InputEvent{InputEventKind::Position, *position};
     }
 
+    std::optional<int> inputReadTimeoutMilliseconds() const override
+    {
+        if (locatorPhase != LocatorPhase::Status && locatorPhase != LocatorPhase::Point)
+        {
+            return std::nullopt;
+        }
+        const std::chrono::milliseconds remaining =
+            std::chrono::duration_cast<std::chrono::milliseconds>(locatorDeadline - HpglClock::now());
+        return static_cast<int>(std::clamp<std::chrono::milliseconds::rep>(remaining.count(), 1, 100));
+    }
+
     void endInput(std::string &output) override
     {
         const LocatorPhase previous = std::exchange(locatorPhase, LocatorPhase::Idle);
@@ -849,7 +860,7 @@ Gcobundl gks::realizeHpglInk(const Gcobundl &color)
     return hpglColors[closestPen(color)];
 }
 
-std::unique_ptr<gks::Workstation> gks::openHpgl(const Gconn *connection)
+static std::unique_ptr<gks::Workstation> openClassicHpgl(const Gconn *connection, bool locator)
 {
     if (!connection)
     {
@@ -862,7 +873,7 @@ std::unique_ptr<gks::Workstation> gks::openHpgl(const Gconn *connection)
         connection += feed.size();
     }
     std::string_view selection(connection);
-    const std::optional<HpglPaper> paper = consumePaper(selection);
+    const std::optional<gks::HpglPaper> paper = consumePaper(selection);
     if (!paper)
     {
         return nullptr;
@@ -879,23 +890,36 @@ std::unique_ptr<gks::Workstation> gks::openHpgl(const Gconn *connection)
             return nullptr;
         }
     }
-    return openHpglWithSink(openTerminalByteStream(connection), *paper, automaticFeed, checkBuffer);
+    return gks::openHpglWithSink(gks::openTerminalByteStream(connection), *paper,
+        automaticFeed, checkBuffer, locator);
+}
+
+std::unique_ptr<gks::Workstation> gks::openHpgl(const Gconn *connection)
+{
+    return openClassicHpgl(connection, false);
+}
+
+std::unique_ptr<gks::Workstation> gks::openHpglLocator(const Gconn *connection)
+{
+    return openClassicHpgl(connection, true);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHpglWithSink(
-    std::unique_ptr<TerminalByteSink> sink, HpglPaper paper, bool automaticFeed, bool checkBuffer)
+    std::unique_ptr<TerminalByteSink> sink, HpglPaper paper, bool automaticFeed, bool checkBuffer,
+    bool locator)
 {
+    if ((checkBuffer || locator) && (!sink || !sink->supportsRead()))
+    {
+        return nullptr;
+    }
     if (checkBuffer)
     {
-        if (!sink || !sink->supportsRead())
-        {
-            return nullptr;
-        }
         sink = std::make_unique<BufferedHpglSink>(std::move(sink));
     }
     const Gipoint size = hpglRaster(paper);
     return openCharacterTerminal(std::move(sink),
-        std::make_unique<HpglProtocol>(size, automaticFeed, HpglModel::Classic), size);
+        std::make_unique<HpglProtocol>(size, automaticFeed, HpglModel::Classic,
+            HpglOptions{locator}), size);
 }
 
 Gcobundl gks::realizeIbm7371Ink(const Gcobundl &color)

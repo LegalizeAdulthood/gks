@@ -48,6 +48,61 @@ protected:
     }
 };
 
+class TestHpglPanelLocator : public TestGKSOpen
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGKSOpen::SetUp());
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<Hp2393aStream> transport = std::make_unique<Hp2393aStream>();
+            stream = transport.get();
+            stream->duplex = true;
+            return gks::openHpglWithSink(std::move(transport), gks::HpglPaper::A, false, false, true);
+        });
+        const Gint status = gopenws(wsId, nullptr, GWSTYPE_HPGL_LOCATOR);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, status);
+        stream->output.clear();
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    static constexpr Gint wsId = 25;
+    Hp2393aStream *stream = nullptr;
+};
+
+TEST_F(TestHpglPanelLocator, returnsTheDigitizedPanelPosition)
+{
+    stream->replies = {"0\r", "4\r", "25,60,0\r"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.25f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.6f, result.loc.position.y);
+}
+
+TEST_F(TestHpglPanelLocator, leavesThePenUpAfterCompletingTheDigitizer)
+{
+    stream->replies = {"4\r", "25,", "60,0\r"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_NE(std::string::npos, stream->output.find("DP;OS;OD;DC;PU;"));
+}
+
 TEST_F(TestHpglType, advertisesAnOutputOnlyWorkstation)
 {
     Gwscat category{};

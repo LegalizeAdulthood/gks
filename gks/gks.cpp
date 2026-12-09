@@ -856,6 +856,16 @@ WorkstationType hpglWorkstationType()
     return type;
 }
 
+WorkstationType hpglLocatorWorkstationType()
+{
+    WorkstationType type = hpglWorkstationType();
+    type.id = GWSTYPE_HPGL_LOCATOR;
+    type.open = gks::openHpglLocator;
+    type.category = GOUTIN;
+    type.inputDevices.locator = 1;
+    return type;
+}
+
 WorkstationType ibmPlotterWorkstationType(Gwstype id, Gipoint size, gks::WorkstationFactory open)
 {
     WorkstationType type = hpglWorkstationType();
@@ -1234,6 +1244,7 @@ static const WorkstationType g_workstationTypes[] =
         gks::openAed1024Preserving),
     withPreservingOpen(wy370WorkstationType(), gks::openWy370Preserving),
     hpglWorkstationType(),
+    hpglLocatorWorkstationType(),
     calcomp81WorkstationType(),
     calcomp1043gtWorkstationType(),
     calcompDrumWorkstationType(GWSTYPE_CALCOMP563, gks::calcomp563Standard),
