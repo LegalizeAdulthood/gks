@@ -13,7 +13,7 @@ include(CTest)
 set(GKS_ENABLE_X11 OFF)
 if("x11" IN_LIST VCPKG_MANIFEST_FEATURES)
     set(GKS_ENABLE_X11 ON)
-    find_package(X11 REQUIRED COMPONENTS Xrender)
+    find_package(X11 REQUIRED COMPONENTS Xrender Xi)
 endif()
 
 set(GKS_ENABLE_WIN32 OFF)

@@ -52,6 +52,7 @@ struct InputEvent
     Gfloat fraction{};
     unsigned targets{};
     std::optional<ResidentPick> residentPick;
+    std::optional<Gfloat> pressure;
 };
 
 class StringMeasure

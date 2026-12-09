@@ -8976,8 +8976,8 @@ static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
     if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
     {
         const Gfloat width = setup.echoArea.xmax - setup.echoArea.xmin;
-        const Gfloat fraction = std::clamp((event.position.x - setup.echoArea.xmin) / width,
-            0.0f, 1.0f);
+        const Gfloat fraction = std::clamp(event.pressure.value_or(
+            (event.position.x - setup.echoArea.xmin) / width), 0.0f, 1.0f);
         measure = static_cast<Gfloat>((1.0 - fraction) * setup.low + fraction * setup.high);
     }
     if (event.kind == gks::InputEventKind::Valuator && std::isfinite(event.fraction))

@@ -2,6 +2,7 @@
 #include <error.h>
 #include <gks/gdp.h>
 #include <gks/x11_workstation.h>
+#include <gks/x11_pen_input.h>
 
 #include <X11/Xlib.h>
 #include <X11/keysym.h>
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -179,6 +181,107 @@ protected:
         return BlackPixel(display, DefaultScreen(display));
     }
 };
+
+class TestX11Pen : public testing::Test
+{
+protected:
+    static constexpr Atom pressureLabel = 123;
+
+    TestX11Pen()
+    {
+        for (int index = 0; index < 2; ++index)
+        {
+            const int id = 12 + index;
+            axes[index].type = XIValuatorClass;
+            axes[index].sourceid = id;
+            axes[index].number = 4;
+            axes[index].label = pressureLabel;
+            axes[index].min = 100;
+            axes[index].max = 600;
+            axes[index].mode = XIModeAbsolute;
+            descriptions[index] = reinterpret_cast<XIAnyClassInfo *>(&axes[index]);
+            devices[index].deviceid = id;
+            devices[index].enabled = True;
+            devices[index].use = XISlavePointer;
+            devices[index].num_classes = 1;
+            devices[index].classes = &descriptions[index];
+        }
+    }
+
+    XIValuatorClassInfo axes[2]{};
+    XIAnyClassInfo *descriptions[2]{};
+    XIDeviceInfo devices[2]{};
+};
+
+TEST_F(TestX11Pen, choosesTheRequestedPressureCapableDevice)
+{
+    const std::optional<gks::X11PressureAxis> axis =
+        gks::x11PressureAxis(devices, 2, pressureLabel, 13);
+
+    ASSERT_TRUE(axis);
+    EXPECT_EQ(13, axis->device);
+}
+
+TEST_F(TestX11Pen, fallsBackWhenAutomaticSelectionIsAmbiguous)
+{
+    const std::optional<gks::X11PressureAxis> axis =
+        gks::x11PressureAxis(devices, 2, pressureLabel, 0);
+
+    EXPECT_FALSE(axis);
+}
+
+TEST_F(TestX11Pen, readsThePressureFromThePackedValuatorOrder)
+{
+    const gks::X11PressureAxis axis{12, 4, 100, 600};
+    unsigned char mask{0b00010101};
+    double values[]{80, 2000, 350};
+    XIDeviceEvent event{};
+    event.sourceid = 12;
+    event.valuators = {1, &mask, values};
+
+    const std::optional<Gfloat> pressure = gks::x11PointerPressure(event, axis);
+
+    ASSERT_TRUE(pressure);
+    EXPECT_FLOAT_EQ(0.5f, *pressure);
+}
+
+TEST_F(TestX11Pen, ignoresTheEmulatedCopyFromTheSelectedPen)
+{
+    XIDeviceEvent event{};
+    event.sourceid = 12;
+    event.flags = XIPointerEmulated;
+
+    const bool accepted = gks::x11AcceptPointer(event, {12, 4, 100, 600});
+
+    EXPECT_FALSE(accepted);
+}
+
+TEST_F(TestX11Pen, fallsBackToCoreInputForAnUnavailableDevice)
+{
+    if (!std::getenv("DISPLAY"))
+    {
+        GTEST_SKIP() << "No X11 display";
+    }
+    const std::unique_ptr<gks::Workstation> ws = gks::openX11("xinput2=99999:");
+    ASSERT_TRUE(ws);
+    gks::RequestInput *const input = ws->requestInput();
+    ASSERT_TRUE(input->begin({GNOECHO, {0, 200, 0, 200}}));
+    const Gx11handles handles = gks::x11Handles(*ws);
+    XEvent event{};
+    event.xmotion.type = MotionNotify;
+    event.xmotion.display = handles.display;
+    event.xmotion.window = handles.window;
+    event.xmotion.x = 30;
+    event.xmotion.y = 40;
+    ASSERT_NE(0, XSendEvent(handles.display, handles.window, False, PointerMotionMask, &event));
+    XSync(handles.display, False);
+
+    const gks::InputEvent result = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Position, result.kind);
+    EXPECT_FLOAT_EQ(30.0f, result.position.x);
+    input->end();
+}
 
 class TestX11Render : public testing::TestWithParam<bool>
 {

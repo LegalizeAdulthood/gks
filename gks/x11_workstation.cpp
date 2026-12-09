@@ -7,6 +7,7 @@
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 #include <gks/x11_workstation.h>
+#include <gks/x11_pen_input.h>
 
 #include <X11/Xlib.h>
 #include <X11/cursorfont.h>
@@ -18,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <chrono>
+#include <charconv>
 #include <thread>
 #include <cstdint>
 #include <optional>
@@ -220,7 +222,7 @@ public:
         return true;
     }
 
-    bool open(bool useRender)
+    bool open(bool useRender, int pen)
     {
         Display *connection = display.get();
         window = XCreateSimpleWindow(connection, RootWindow(connection, screen), 0, 0,
@@ -250,6 +252,7 @@ public:
         {
             initializeRender();
         }
+        configurePen(pen);
         XStoreName(connection, window, "GKS");
         XSelectInput(connection, window, ExposureMask | StructureNotifyMask);
         clear(GALWAYS);
@@ -791,7 +794,17 @@ public:
             XNextEvent(display.get(), &event);
             switch (event.type)
             {
+            case GenericEvent:
+                if (const std::optional<gks::InputEvent> input = readPenEvent(event.xcookie))
+                {
+                    return *input;
+                }
+                break;
             case ButtonPress:
+                if (pressureAxis && !event.xbutton.send_event)
+                {
+                    break;
+                }
                 if (event.xbutton.button != Button1)
                 {
                     return {InputEventKind::Break, {}};
@@ -799,7 +812,11 @@ public:
                 pendingTrigger = true;
                 return displayPositionEvent(event.xbutton.x, event.xbutton.y);
             case MotionNotify:
-                return displayPositionEvent(event.xmotion.x, event.xmotion.y);
+                if (!pressureAxis || event.xmotion.send_event)
+                {
+                    return displayPositionEvent(event.xmotion.x, event.xmotion.y);
+                }
+                break;
             case FocusOut:
                 if (event.xfocus.mode == NotifyNormal)
                 {
@@ -929,7 +946,7 @@ private:
         return true;
     }
 
-    gks::InputEvent displayPositionEvent(int x, int y) const
+    gks::InputEvent displayPositionEvent(double x, double y) const
     {
         const Gpoint position{static_cast<Gfloat>(x), static_cast<Gfloat>(requestedHeight - 1 - y)};
         return {gks::InputEventKind::Position, gks::scaleDisplayPoint(position, 1 / deviceScale)};
@@ -1522,6 +1539,101 @@ private:
             && coordinate <= std::numeric_limits<short>::max();
     }
 
+    void configurePen(int requested)
+    {
+        if (requested < 0)
+        {
+            return;
+        }
+        int event = 0;
+        int error = 0;
+        int major = 2;
+        int minor = 0;
+        if (XQueryExtension(display.get(), "XInputExtension", &xiOpcode, &event, &error)
+            && XIQueryVersion(display.get(), &major, &minor) == Success && major >= 2)
+        {
+            xiDevice = requested;
+        }
+    }
+
+    bool selectPen(bool enable)
+    {
+        if (!xiDevice || window == None)
+        {
+            return false;
+        }
+        if (enable)
+        {
+            const Atom pressure = XInternAtom(display.get(), "Abs Pressure", True);
+            int count = 0;
+            const std::unique_ptr<XIDeviceInfo, decltype(&XIFreeDeviceInfo)> devices(
+                XIQueryDevice(display.get(), XIAllDevices, &count), XIFreeDeviceInfo);
+            pressureAxis = devices ? gks::x11PressureAxis(devices.get(), count, pressure, *xiDevice)
+                : std::nullopt;
+            if (!pressureAxis)
+            {
+                return false;
+            }
+        }
+        else if (!pressureAxis)
+        {
+            return false;
+        }
+        unsigned char bits[XIMaskLen(XI_LASTEVENT)]{};
+        if (enable)
+        {
+            XISetMask(bits, XI_Motion);
+            XISetMask(bits, XI_ButtonPress);
+        }
+        XIEventMask mask{XIAllMasterDevices, static_cast<int>(sizeof(bits)), bits};
+        const bool selected = XISelectEvents(display.get(), window, &mask, 1) == Success;
+        if (!enable || !selected)
+        {
+            pressureAxis.reset();
+            lastPenPressure.reset();
+        }
+        return selected;
+    }
+
+    std::optional<gks::InputEvent> readPenEvent(XGenericEventCookie &cookie)
+    {
+        if (!pressureAxis || cookie.extension != xiOpcode
+            || (cookie.evtype != XI_Motion && cookie.evtype != XI_ButtonPress)
+            || !XGetEventData(display.get(), &cookie))
+        {
+            return std::nullopt;
+        }
+        const XIDeviceEvent &pointer = *static_cast<const XIDeviceEvent *>(cookie.data);
+        const std::optional<gks::InputEvent> result = translatePenEvent(pointer);
+        XFreeEventData(display.get(), &cookie);
+        return result;
+    }
+
+    std::optional<gks::InputEvent> translatePenEvent(const XIDeviceEvent &pointer)
+    {
+        using gks::InputEventKind;
+        if (pointer.event != window || !gks::x11AcceptPointer(pointer, *pressureAxis))
+        {
+            return std::nullopt;
+        }
+        if (pointer.evtype == XI_ButtonPress && pointer.detail != Button1)
+        {
+            lastPenPressure.reset();
+            return gks::InputEvent{InputEventKind::Break, {}};
+        }
+        pendingTrigger = pointer.evtype == XI_ButtonPress;
+        gks::InputEvent event = displayPositionEvent(pointer.event_x, pointer.event_y);
+        if (pointer.sourceid == pressureAxis->device)
+        {
+            if (const std::optional<Gfloat> pressure = gks::x11PointerPressure(pointer, *pressureAxis))
+            {
+                lastPenPressure = pressure;
+            }
+            event.pressure = lastPenPressure;
+        }
+        return event;
+    }
+
     void pollEvents()
     {
         XEvent event{};
@@ -1573,11 +1685,13 @@ private:
                     return false;
                 }
                 requestEventMask = attributes.your_event_mask;
+                const long pointerMask = selectPen(true) ? 0 : ButtonPressMask | PointerMotionMask;
                 XSelectInput(display.get(), window, *requestEventMask
-                    | ButtonPressMask | PointerMotionMask | KeyPressMask | FocusChangeMask);
+                    | pointerMask | KeyPressMask | FocusChangeMask);
             }
             else if (!active && requestEventMask)
             {
+                selectPen(false);
                 XSelectInput(display.get(), window, *requestEventMask);
                 requestEventMask.reset();
                 pendingTrigger = false;
@@ -1613,6 +1727,10 @@ private:
     std::optional<std::string> savedTitle;
     Cursor inputCursor = None;
     bool pendingTrigger = false;
+    int xiOpcode = 0;
+    std::optional<int> xiDevice;
+    std::optional<gks::X11PressureAxis> pressureAxis;
+    std::optional<Gfloat> lastPenPressure;
     DisplayConnection display;
     int screen;
     unsigned long background;
@@ -1742,6 +1860,28 @@ std::unique_ptr<gks::Workstation> gks::openX11(const Gconn *connection)
     {
         name.remove_prefix(renderPrefix.size());
     }
+    int pen = -1;
+    if (name.substr(0, 8) == "xinput2:")
+    {
+        pen = 0;
+        name.remove_prefix(8);
+    }
+    else if (name.substr(0, 8) == "xinput2=")
+    {
+        name.remove_prefix(8);
+        const std::size_t separator = name.find(':');
+        if (separator == std::string_view::npos)
+        {
+            return nullptr;
+        }
+        const char *end = name.data() + separator;
+        const std::from_chars_result parsed = std::from_chars(name.data(), end, pen);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || pen <= 1)
+        {
+            return nullptr;
+        }
+        name.remove_prefix(separator + 1);
+    }
     DisplayConnection display{
         XOpenDisplay(name.empty() ? nullptr : name.data()), XCloseDisplay
     };
@@ -1751,7 +1891,7 @@ std::unique_ptr<gks::Workstation> gks::openX11(const Gconn *connection)
     }
 
     std::unique_ptr<X11Workstation> workstation = std::make_unique<X11Workstation>(std::move(display));
-    if (!workstation->open(render))
+    if (!workstation->open(render, pen))
     {
         return nullptr;
     }
