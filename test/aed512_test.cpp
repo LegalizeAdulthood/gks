@@ -345,7 +345,19 @@ TEST_F(TestAed512, usesRunsForRepeatedPaletteIndices)
     workstation->cellArray(cells, pixels);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(std::string("Q\0\0\x03r\0\x27\x03\\\x28\xc8\0", 12), stream->output);
+    EXPECT_EQ(std::string("Q\0\0\x03s\x28\xc8\0", 8), stream->output);
+}
+
+TEST_F(TestAed512, splitsAFullByteRunBeforeTheReservedCountMarker)
+{
+    const Gtran pixels{{0, 511, 0, 511}, {0, 511, 0, 511}};
+    const gks::CellArray cells{{{10, 3}, {280, 2}}, {1, 1}, 1, {200}, {}};
+    stream->output.clear();
+
+    workstation->cellArray(cells, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string("Q\0\x0a\x03s\xfe\xc8\x10\xc8\0", 10), stream->output);
 }
 
 TEST_F(TestAed512, readsOneBinaryPixelAndLeavesTheNextByteQueued)

@@ -1344,7 +1344,33 @@ private:
         move(start, output);
         const unsigned int count = static_cast<unsigned int>(last - first);
         const std::string runs = encodePixelRuns(first, last);
-        if (runs.size() + 6 < count + 3)
+        std::string alternate;
+        if (runs.size() + 2 < count + 3)
+        {
+            for (std::size_t offset = 0; offset < runs.size();)
+            {
+                const char color = runs[offset + 1];
+                Gint length = 0;
+                do
+                {
+                    length += gks::aed::byte(runs[offset]);
+                    offset += 2;
+                } while (offset < runs.size() && runs[offset + 1] == color);
+                while (length > 0)
+                {
+                    const Gint chunk = std::min(length, 254);
+                    alternate.push_back(static_cast<char>(chunk));
+                    alternate.push_back(color);
+                    length -= chunk;
+                }
+            }
+        }
+        if (!alternate.empty() && alternate.size() + 2 < std::min<std::size_t>(runs.size() + 6, count + 3))
+        {
+            output.push_back('s');
+            output.append(alternate).push_back('\0');
+        }
+        else if (runs.size() + 6 < count + 3)
         {
             output.push_back('r');
             gks::aed::appendPoint(output, {start[0] + static_cast<Gint>(count) - 1, start[1]});
