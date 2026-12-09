@@ -180,6 +180,83 @@ protected:
     }
 };
 
+class TestX11Render : public testing::TestWithParam<bool>
+{
+protected:
+    void SetUp() override
+    {
+        std::unique_ptr<Display, decltype(&XCloseDisplay)> display(XOpenDisplay(nullptr), XCloseDisplay);
+        if (!display)
+        {
+            GTEST_SKIP() << "No X11 display";
+        }
+        int opcode = 0, event = 0, error = 0;
+        if (!XQueryExtension(display.get(), "RENDER", &opcode, &event, &error))
+        {
+            GTEST_SKIP() << "No XRender extension";
+        }
+        workstation = gks::openX11(GetParam() ? "xrender:" : nullptr);
+        ASSERT_TRUE(workstation);
+    }
+
+    std::vector<Gint> colors(Gipoint origin, Gipoint size)
+    {
+        std::vector<Gint> result(static_cast<std::size_t>(size.x) * size.y);
+        const Gpixelread request{origin, size, GPIXEL_RGB};
+        EXPECT_TRUE(workstation->readDevicePixels(request, result.data()));
+        return result;
+    }
+
+    bool hasIntermediateColors(const std::vector<Gint> &pixels) const
+    {
+        return std::any_of(pixels.begin(), pixels.end(),
+            [](Gint pixel) { return pixel != 0 && pixel != 0xffffff; });
+    }
+
+    const Gtran identity{{0, 100, 0, 100}, {0, 100, 0, 100}};
+    std::unique_ptr<gks::Workstation> workstation;
+};
+
+TEST_P(TestX11Render, smoothsAnEligibleDiagonalLineOnlyWhenSelected)
+{
+    workstation->polyline({{10, 10}, {75, 65}}, identity, GLN_SOLID, 1, 3, nullptr);
+
+    const std::vector<Gint> samples = colors({0, 90}, {90, 90});
+
+    EXPECT_EQ(GetParam(), hasIntermediateColors(samples));
+}
+
+TEST_P(TestX11Render, smoothsTheEdgesOfASolidTriangleOnlyWhenSelected)
+{
+    const gks::FillArea triangle{{{12, 12}, {73, 16}, {31, 69}}, {}, GSOLID, 1, 1};
+    workstation->fillArea(triangle, identity);
+
+    const std::vector<Gint> samples = colors({0, 90}, {90, 90});
+
+    EXPECT_EQ(GetParam(), hasIntermediateColors(samples));
+}
+
+TEST_P(TestX11Render, keepsDashedGeometryOnTheCoreRenderer)
+{
+    workstation->polyline({{10, 10}, {75, 65}}, identity, GLN_DASHED, 1, 3, nullptr);
+
+    const std::vector<Gint> samples = colors({0, 90}, {90, 90});
+
+    EXPECT_FALSE(hasIntermediateColors(samples));
+}
+
+TEST_P(TestX11Render, leavesThePixelsOutsideTheClipUntouched)
+{
+    const Glimit clip{0, 40, 0, 100};
+    workstation->polyline({{10, 40}, {76, 48}}, identity, GLN_SOLID, 1, 3, &clip);
+
+    const std::vector<Gint> samples = colors({41, 50}, {35, 15});
+
+    EXPECT_TRUE(std::all_of(samples.begin(), samples.end(), [](Gint pixel) { return pixel == 0; }));
+}
+
+INSTANTIATE_TEST_SUITE_P(Renderer, TestX11Render, testing::Values(false, true));
+
 TEST_F(TestX11, inquiresBorrowedHandlesForTheOpenWorkstation)
 {
     Gx11handles handles{};

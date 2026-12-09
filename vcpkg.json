@@ -8,7 +8,7 @@
   "features": {
     "x11": {
       "description": "Build the X11 Xlib workstation",
-      "dependencies": ["libx11"]
+      "dependencies": ["libx11", "libxrender"]
     },
     "svg-png": {
       "description": "Build the PNG workstation and embed PNG cell images in SVG",

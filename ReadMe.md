@@ -4,8 +4,8 @@ Basic GKS implementation
 
 ## Optional X11 workstation
 
-With vcpkg, select the `x11` feature to install `libx11` and enable the
-Xlib workstation. From the source directory, configure, build, and test:
+With vcpkg, select the `x11` feature to install `libx11` and
+`libxrender` and enable the Xlib workstation. From the source directory, configure, build, and test:
 
 ```sh
 cmake --workflow --preset x11
@@ -13,6 +13,10 @@ cmake --workflow --preset x11
 
 On Linux, the vcpkg port normally uses the system X11 development
 libraries. Install those libraries before configuring the feature.
+
+Prefix the X display connection with `xrender:` to antialias eligible
+solid lines and fills. `xrender:` alone uses the default display. The
+workstation uses Xlib when XRender is unavailable.
 
 ## Optional Win32 workstation
 

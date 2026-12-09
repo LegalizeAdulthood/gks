@@ -12,6 +12,7 @@
 #include <X11/cursorfont.h>
 #include <X11/keysym.h>
 #include <X11/Xutil.h>
+#include <X11/extensions/Xrender.h>
 
 #include <algorithm>
 #include <array>
@@ -139,6 +140,14 @@ public:
 
     ~X11Workstation() override
     {
+        releaseRenderTarget();
+        for (Picture source : renderSources)
+        {
+            if (source != None)
+            {
+                XRenderFreePicture(display.get(), source);
+            }
+        }
         if (nativeFont)
         {
             XFreeFont(display.get(), nativeFont);
@@ -211,7 +220,7 @@ public:
         return true;
     }
 
-    bool open()
+    bool open(bool useRender)
     {
         Display *connection = display.get();
         window = XCreateSimpleWindow(connection, RootWindow(connection, screen), 0, 0,
@@ -237,6 +246,10 @@ public:
             return false;
         }
 
+        if (useRender)
+        {
+            initializeRender();
+        }
         XStoreName(connection, window, "GKS");
         XSelectInput(connection, window, ExposureMask | StructureNotifyMask);
         clear(GALWAYS);
@@ -248,7 +261,10 @@ public:
     void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
         Gint lineType, Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
     {
-        drawPolyline(points, transform, lineType, colorIndex, widthScale, clip, false);
+        if (lineType != GLN_SOLID || !renderLine(points, transform, colorIndex, widthScale, clip))
+        {
+            drawPolyline(points, transform, lineType, colorIndex, widthScale, clip, false);
+        }
     }
 
     void drawPolyline(const std::vector<Gpoint> &points, const Gtran &transform,
@@ -420,6 +436,11 @@ public:
         const gks::MarkerPixelClip bounds =
             gks::markerPixelClip(transform, clip, scale, width, height);
         if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+        {
+            return;
+        }
+
+        if (area.interior == GSOLID && renderShape(area.points, transform, area.colorIndex, bounds))
         {
             return;
         }
@@ -669,8 +690,13 @@ public:
             return false;
         }
 
+        releaseRenderTarget();
         XFreePixmap(connection, backing);
         backing = replacement;
+        if (renderFormat)
+        {
+            renderTarget = XRenderCreatePicture(connection, backing, renderFormat, 0, nullptr);
+        }
         width = requestedWidth;
         height = requestedHeight;
         newSize = {width, height};
@@ -1373,6 +1399,123 @@ private:
         hasDrawing = true;
     }
 
+    void initializeRender()
+    {
+        Display *connection = display.get();
+        int event = 0;
+        int error = 0;
+        int major = 0;
+        int minor = 0;
+        if (!XRenderQueryExtension(connection, &event, &error)
+            || !XRenderQueryVersion(connection, &major, &minor)
+            || (major == 0 && minor < 10))
+        {
+            return;
+        }
+        XRenderPictFormat *const format = XRenderFindVisualFormat(connection,
+            DefaultVisual(connection, screen));
+        renderMask = XRenderFindStandardFormat(connection, PictStandardA8);
+        if (!format || format->type != PictTypeDirect || !renderMask
+            || DefaultVisual(connection, screen)->c_class != TrueColor)
+        {
+            return;
+        }
+        renderFormat = format;
+        renderTarget = XRenderCreatePicture(connection, backing, format, 0, nullptr);
+        constexpr XRenderColor colors[]{{0, 0, 0, 0xffff}, {0xffff, 0xffff, 0xffff, 0xffff}};
+        for (std::size_t index = 0; index < renderSources.size(); ++index)
+        {
+            renderSources[index] = XRenderCreateSolidFill(connection, &colors[index]);
+        }
+    }
+
+    void releaseRenderTarget()
+    {
+        if (renderTarget != None)
+        {
+            XRenderFreePicture(display.get(), renderTarget);
+            renderTarget = None;
+            renderClip.reset();
+        }
+    }
+
+    bool renderLine(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint color, Gfloat widthScale, const Glimit *clip)
+    {
+        if (renderTarget == None || points.size() != 2 || !std::isfinite(widthScale))
+        {
+            return false;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint start = gks::mapWorkstationPoint(points[0], transform, scale);
+        const Gpoint end = gks::mapWorkstationPoint(points[1], transform, scale);
+        const double length = std::hypot(end.x - start.x, end.y - start.y);
+        if (!(length > 0) || !std::isfinite(length))
+        {
+            return false;
+        }
+        const double width = std::round(std::clamp(widthScale, 1.0f,
+            static_cast<Gfloat>(gks::x11MaxLineWidth)));
+        const double dx = (start.y - end.y) * width / (2 * length);
+        const double dy = (start.x - end.x) * width / (2 * length);
+        const double top = height - 0.5 - start.y;
+        const double bottom = height - 0.5 - end.y;
+        const XPointDouble corners[]{
+            {start.x + 0.5 + dx, top + dy}, {end.x + 0.5 + dx, bottom + dy},
+            {end.x + 0.5 - dx, bottom - dy}, {start.x + 0.5 - dx, top - dy}};
+        return renderPolygon(corners, 4, color,
+            gks::markerPixelClip(transform, clip, scale, this->width, height));
+    }
+
+    bool renderShape(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint color, const gks::MarkerPixelClip &clip)
+    {
+        // Bound the client tessellator work. Complex polygons still use Xlib.
+        if (renderTarget == None || points.size() < 3 || points.size() > 64)
+        {
+            return false;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        std::vector<XPointDouble> vertices;
+        vertices.reserve(points.size());
+        for (Gpoint point : points)
+        {
+            const Gpoint device = gks::mapWorkstationPoint(point, transform, scale);
+            vertices.push_back({device.x + 0.5, height - 0.5 - device.y});
+        }
+        return renderPolygon(vertices.data(), static_cast<int>(vertices.size()), color, clip);
+    }
+
+    bool renderPolygon(const XPointDouble *points, int count, Gint color,
+        const gks::MarkerPixelClip &clip)
+    {
+        const Picture source = renderSources[color == 0 ? 0 : 1];
+        if (source == None || !fitsXCoordinate(clip.left) || !fitsXCoordinate(clip.top)
+            || !std::all_of(points, points + count, [](const XPointDouble &point) {
+                return fitsXCoordinate(point.x) && fitsXCoordinate(point.y);
+            }))
+        {
+            return false;
+        }
+        if (clip.left > clip.right || clip.top > clip.bottom)
+        {
+            return true;
+        }
+        const std::array<int, 4> bounds{static_cast<int>(clip.left), static_cast<int>(clip.top),
+            static_cast<int>(clip.right - clip.left + 1), static_cast<int>(clip.bottom - clip.top + 1)};
+        if (renderClip != bounds)
+        {
+            const XRectangle rectangle{static_cast<short>(bounds[0]), static_cast<short>(bounds[1]),
+                static_cast<unsigned short>(bounds[2]), static_cast<unsigned short>(bounds[3])};
+            XRenderSetPictureClipRectangles(display.get(), renderTarget, 0, 0, &rectangle, 1);
+            renderClip = bounds;
+        }
+        XRenderCompositeDoublePoly(display.get(), PictOpOver, source, renderTarget, renderMask,
+            0, 0, 0, 0, points, count, EvenOddRule);
+        markDrawn();
+        return true;
+    }
+
     static bool fitsXCoordinate(double coordinate)
     {
         return coordinate >= std::numeric_limits<short>::min()
@@ -1476,6 +1619,11 @@ private:
     unsigned long foreground;
     Window window = None;
     Pixmap backing = None;
+    XRenderPictFormat *renderFormat = nullptr;
+    XRenderPictFormat *renderMask = nullptr;
+    Picture renderTarget = None;
+    std::array<Picture, 2> renderSources{};
+    std::optional<std::array<int, 4>> renderClip;
     GC graphics = nullptr;
     GC presentation = nullptr;
     std::optional<unsigned long> activeForeground;
@@ -1587,8 +1735,15 @@ unsigned gks::x11GcChangesForTest(const Workstation &workstation)
 
 std::unique_ptr<gks::Workstation> gks::openX11(const Gconn *connection)
 {
+    std::string_view name = connection ? connection : "";
+    constexpr std::string_view renderPrefix = "xrender:";
+    const bool render = name.substr(0, renderPrefix.size()) == renderPrefix;
+    if (render)
+    {
+        name.remove_prefix(renderPrefix.size());
+    }
     DisplayConnection display{
-        XOpenDisplay(connection && *connection ? connection : nullptr), XCloseDisplay
+        XOpenDisplay(name.empty() ? nullptr : name.data()), XCloseDisplay
     };
     if (!display)
     {
@@ -1596,7 +1751,7 @@ std::unique_ptr<gks::Workstation> gks::openX11(const Gconn *connection)
     }
 
     std::unique_ptr<X11Workstation> workstation = std::make_unique<X11Workstation>(std::move(display));
-    if (!workstation->open())
+    if (!workstation->open(render))
     {
         return nullptr;
     }
