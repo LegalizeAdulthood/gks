@@ -13,6 +13,7 @@
 #include <gks/request_input.h>
 #include <gks/tek4014.h>
 #include <gks/tek_profile.h>
+#include <gks/tek.h>
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
 #include <gks/tek4111.h>
@@ -4277,7 +4278,7 @@ TEST_P(TestTekColorLine, usesSolidForUnsupportedLineType)
         readOutput());
 }
 
-TEST_P(TestTekColorLine, reportsFourStandardLineTypes)
+TEST_P(TestTekColorLine, preservesTheStandardLineTypePrefix)
 {
     Gint types[4]{};
     Gint count = 0;
@@ -4287,7 +4288,7 @@ TEST_P(TestTekColorLine, reportsFourStandardLineTypes)
     const Gint status = ginqlinefacil(GetParam(), numOf(types), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(4, count);
+    ASSERT_GE(count, 4);
     EXPECT_EQ((std::vector<Gint>{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT}),
         (std::vector<Gint>{std::begin(types), std::end(types)}));
 }
@@ -4295,6 +4296,47 @@ TEST_P(TestTekColorLine, reportsFourStandardLineTypes)
 INSTANTIATE_TEST_SUITE_P(Terminals, TestTekColorLine,
     testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4205),
     [](const testing::TestParamInfo<Gwstype> &info) { return tekColorTestName(info.param); });
+
+class TestTekRasterLinePreset : public TekColorLineCapture, public testing::WithParamInterface<Gwstype>
+{
+public:
+    TestTekRasterLinePreset() : TekColorLineCapture(GetParam()) {}
+};
+
+TEST_P(TestTekRasterLinePreset, advertisesEightDistinctPatterns)
+{
+    Gint types[8]{};
+    Gint count = 0;
+    Glnfac facilities{};
+    facilities.types = {numOf(types), types};
+
+    const Gint status = ginqlinefacil(GetParam(), numOf(types), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(numOf(types), count);
+    EXPECT_NE(std::end(types), std::find(std::begin(types), std::end(types), GLN_TEK_PRESET_5));
+}
+
+TEST_P(TestTekRasterLinePreset, selectsTheNewPatternOnceForTwoClippedPaths)
+{
+    Gpoint clipped[]{{-1, 0}, {1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_TEK_PRESET_5));
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(clipped), clipped));
+    ASSERT_EQ(GERROR_NONE, gpolyline(numOf(clipped), clipped));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = readOutput().bytes;
+    const std::size_t selected = bytes.find("\x1bMV5");
+    ASSERT_NE(std::string::npos, selected);
+    EXPECT_EQ(std::string::npos, bytes.find("\x1bMV5", selected + 1));
+}
+
+INSTANTIATE_TEST_SUITE_P(Terminals, TestTekRasterLinePreset,
+    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4107, GWSTYPE_TEK4111,
+        GWSTYPE_TEK4112, GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21, GWSTYPE_TEK4115,
+        GWSTYPE_TEK4115_OPTION22, GWSTYPE_TEK4115_OPTION23, GWSTYPE_TEK4205,
+        GWSTYPE_TEK4207, GWSTYPE_TEK4208, GWSTYPE_TEK4209));
 
 TEST_F(TestTek4105, programsPaletteUsingTektronixHls)
 {

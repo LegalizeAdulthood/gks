@@ -3,6 +3,7 @@
 #include <gks/resident_segment_edit.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
+#include <gks/tek.h>
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
 #include <gks/tek4111.h>
@@ -320,12 +321,17 @@ struct TekColorProfile
     bool ginPickFormatConfigurable = false;
     bool segmentHighlighting = false;
     bool segmentCopy = false;
+    bool rasterLinePresets = false;
 };
 
-constexpr TekColorProfile tek4105{
-    gks::tek4105Width, gks::tek4105Height, gks::tek4105Colors.data(), gks::tek4105ColorCount,
-    "", "", "", toTektronixHls, 5, 7, {}
-};
+constexpr TekColorProfile tek4105 = [] {
+    TekColorProfile profile{
+        gks::tek4105Width, gks::tek4105Height, gks::tek4105Colors.data(), gks::tek4105ColorCount,
+        "", "", "", toTektronixHls, 5, 7, {}
+    };
+    profile.rasterLinePresets = true;
+    return profile;
+}();
 
 constexpr TekColorProfile tek4107 = [] {
     TekColorProfile profile{
@@ -333,6 +339,7 @@ constexpr TekColorProfile tek4107 = [] {
         "\x1bRD14", "\x1bTM111", "", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", -1, 7, 1, 256 * 1024, true
     };
     profile.nativeRubberBand = true;
+    profile.rasterLinePresets = true;
     return profile;
 }();
 
@@ -371,6 +378,7 @@ constexpr TekColorProfile tek4112 = [] {
     profile.dialogPlanes = gks::tek4112DialogPlanes;
     profile.ginBypassConfigurable = true;
     profile.dashedLineStyle = 4;
+    profile.rasterLinePresets = true;
     profile.markerNeedsOverstrike = true;
     profile.nativeRasterCells = true;
     profile.savePixelRuns = true;
@@ -487,6 +495,7 @@ constexpr TekColorProfile tek4205 = [] {
     profile.ginPickFormatConfigurable = true;
     profile.segmentHighlighting = true;
     profile.segmentCopy = true;
+    profile.rasterLinePresets = true;
     return profile;
 }();
 
@@ -513,6 +522,7 @@ constexpr TekColorProfile tek4224 = [] {
     profile.nativeRubberBand = false;
     profile.segmentHighlighting = false;
     profile.segmentCopy = false;
+    profile.rasterLinePresets = false;
     profile.width = gks::tek4224Width;
     profile.height = gks::tek4224Height;
     profile.initializeSurface = "\x1bRD18";
@@ -717,13 +727,19 @@ Glimit panelBounds(const std::optional<Glimit> &clip, const Glimit &window)
         std::max(window.ymin, clip->ymin), std::min(window.ymax, clip->ymax)};
 }
 
-Gint tekLineStyle(Gint lineType, Gint dashedLineStyle)
+Gint tekLineStyle(Gint lineType, const TekColorProfile &profile)
 {
     switch (lineType)
     {
     case GLN_DOTTED: return 1;
     case GLN_DASHDOT: return 2;
-    case GLN_DASHED: return dashedLineStyle;
+    case GLN_DASHED: return profile.dashedLineStyle;
+    case GLN_TEK_PRESET_3:
+    case GLN_TEK_PRESET_4:
+    case GLN_TEK_PRESET_5:
+    case GLN_TEK_PRESET_6:
+    case GLN_TEK_PRESET_7:
+        return profile.rasterLinePresets ? GLN_TEK_PRESET_3 + 3 - lineType : 0;
     default: return 0;
     }
 }
@@ -1102,7 +1118,7 @@ public:
         }
         raster.invalidate();
         appendLineWidth(widthScale, output);
-        appendLineStyle(tekLineStyle(lineType, profile.dashedLineStyle), output);
+        appendLineStyle(tekLineStyle(lineType, profile), output);
         appendLineColor(colorIndex, output);
         output.append("\x1bLF");
         appendAddress(devicePoints.front(), output);
@@ -1123,7 +1139,7 @@ public:
             return false;
         }
         raster.invalidate();
-        appendLineStyle(tekLineStyle(stroke.type, profile.dashedLineStyle), output);
+        appendLineStyle(tekLineStyle(stroke.type, profile), output);
         appendLineColor(realizeFillColor(stroke.color), output);
         appendCurve(*points, 1, false, 0, output);
         return true;
@@ -1672,7 +1688,7 @@ private:
 
         const Glnbundl &line = *prompt.locatorEchoLine;
         appendLineColor(line.color, output);
-        appendLineStyle(tekLineStyle(line.type, profile.dashedLineStyle), output);
+        appendLineStyle(tekLineStyle(line.type, profile), output);
         appendLineWidth(line.width, output);
         appendGinArea(lower, upper, output);
         output.append("\x1bIX");
@@ -2740,6 +2756,28 @@ bool gks::tekSupportsSegmentHighlighting(Gwstype type)
 {
     const TekColorProfile *profile = colorProfileForModel(type);
     return profile && profile->segmentHighlighting;
+}
+
+Gintlist gks::tekColorLineTypes(Gwstype type)
+{
+    static Gint standard[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT};
+    static Gint dashed3[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT,
+        GLN_TEK_PRESET_4, GLN_TEK_PRESET_5, GLN_TEK_PRESET_6, GLN_TEK_PRESET_7};
+    static Gint dashed4[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT,
+        GLN_TEK_PRESET_3, GLN_TEK_PRESET_5, GLN_TEK_PRESET_6, GLN_TEK_PRESET_7};
+    static Gint dashed7[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT,
+        GLN_TEK_PRESET_3, GLN_TEK_PRESET_4, GLN_TEK_PRESET_5, GLN_TEK_PRESET_6};
+    const TekColorProfile *profile = colorProfileForModel(type);
+    if (!profile || !profile->rasterLinePresets)
+    {
+        return {static_cast<Gint>(std::size(standard)), standard};
+    }
+    switch (profile->dashedLineStyle)
+    {
+    case 4: return {static_cast<Gint>(std::size(dashed4)), dashed4};
+    case 7: return {static_cast<Gint>(std::size(dashed7)), dashed7};
+    default: return {static_cast<Gint>(std::size(dashed3)), dashed3};
+    }
 }
 
 bool gks::tekSupportsNativeRubberBand(Gwstype type)

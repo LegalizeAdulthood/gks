@@ -624,7 +624,7 @@ WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
     constexpr Gint colorCount = static_cast<Gint>(Count);
     WorkstationType type = polylineWorkstation(id, width, height,
         std::move(open), {colorCount, GCOLOR, predefined}, palette.data());
-    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.lineFacilities.types = gks::tekColorLineTypes(id);
     type.description.textFacilities = gks::terminalTextFacilities();
     type.realizeColor = realizeColor;
     type.description.lineFacilities.widths = maxLineWidth;
@@ -678,7 +678,7 @@ WorkstationType tek4112WorkstationType()
     type.description.textFacilities = gks::terminalTextFacilities();
     describeFill(type, tekColorFillFacilities());
     type.usesTekPanelPatterns = true;
-    type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
+    type.description.lineFacilities.types = gks::tekColorLineTypes(type.id);
     return type;
 }
 
