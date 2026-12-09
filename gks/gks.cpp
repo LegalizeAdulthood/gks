@@ -597,6 +597,10 @@ WorkstationType tek4110StorageWorkstationType(Gwstype id, Gint width, Gint heigh
         [id](const Gconn *connection) { return gks::openTekColorForModel(connection, id); });
     type.description.lineFacilities.widths = 2;
     type.description.lineFacilities.max_width = 2.0f;
+    if (gks::tekSupportsNativeRubberBand(id))
+    {
+        type.promptEchoTypes[0] |= 1u << 3;
+    }
     return type;
 }
 
@@ -621,6 +625,10 @@ WorkstationType tekColorWorkstationType(Gwstype id, Gint width, Gint height,
     type.realizeColor = realizeColor;
     type.description.lineFacilities.widths = maxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(maxLineWidth);
+    if (gks::tekSupportsNativeRubberBand(id))
+    {
+        type.promptEchoTypes[0] |= 1u << 3;
+    }
     describeFill(type, tekColorFillFacilities());
     type.usesTekPanelPatterns = true;
     return type;
@@ -659,6 +667,10 @@ WorkstationType tek4112WorkstationType()
             return gks::openTekColorForModel(connection, GWSTYPE_TEK4112);
         }, {colors, GMONOCHROME, colors}, gks::tek4112Colors.data());
     type.realizeColor = gks::realizeTek4112Color;
+    if (gks::tekSupportsNativeRubberBand(type.id))
+    {
+        type.promptEchoTypes[0] |= 1u << 3;
+    }
     type.description.textFacilities = gks::terminalTextFacilities();
     describeFill(type, tekColorFillFacilities());
     type.usesTekPanelPatterns = true;

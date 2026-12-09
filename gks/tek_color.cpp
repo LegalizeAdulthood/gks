@@ -316,6 +316,7 @@ struct TekColorProfile
     bool extendedPixelRuns = false;
     bool verifyPreservedSurface = false;
     gks::TekGinReport ginReport = gks::TekGinReport::Legacy;
+    bool nativeRubberBand = false;
 };
 
 constexpr TekColorProfile tek4105{
@@ -323,10 +324,14 @@ constexpr TekColorProfile tek4105{
     "", "", "", toTektronixHls, 5, 7, {}
 };
 
-constexpr TekColorProfile tek4107{
-    gks::tek4107Width, gks::tek4107Height, gks::tek4107Colors.data(), gks::tek4107ColorCount,
-    "\x1bRD14", "\x1bTM111", "", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", -1, 7, 1, 256 * 1024, true
-};
+constexpr TekColorProfile tek4107 = [] {
+    TekColorProfile profile{
+        gks::tek4107Width, gks::tek4107Height, gks::tek4107Colors.data(), gks::tek4107ColorCount,
+        "\x1bRD14", "\x1bTM111", "", toTektronixRgb, 7, 9, "\x1bMQ1\x1bMG1", -1, 7, 1, 256 * 1024, true
+    };
+    profile.nativeRubberBand = true;
+    return profile;
+}();
 
 constexpr TekColorProfile tek4111 = [] {
     TekColorProfile profile = tek4107;
@@ -356,6 +361,7 @@ constexpr TekColorProfile tek4112 = [] {
     profile.normalizedViewport = {4095.0f, 3071.0f};
     profile.escapeCoordinateDel = true;
     profile.grayPalette = true;
+    profile.nativeRubberBand = true;
     profile.backgroundColorCommand = "\x1bRB";
     profile.graphicsPlanes = gks::tek4112GraphicsPlanes;
     profile.dialogPlanes = gks::tek4112DialogPlanes;
@@ -407,6 +413,7 @@ constexpr TekColorProfile makeTek4110StorageProfile(Gint width, Gint height,
     TekColorProfile profile{width, height, tek4110StorageColors.data(),
         static_cast<Gint>(tek4110StorageColors.size()), "", "", "", nullptr, 40, 60, "\x1bMQ2\x1bMF0"};
     profile.storageDisplay = true;
+    profile.nativeRubberBand = true;
     profile.dashedLineStyle = 4;
     profile.maxLineWidth = 2;
     profile.ginBypassConfigurable = true;
@@ -464,12 +471,16 @@ constexpr TekColorProfile tek4115Option22 = makeTek4115Profile(gks::tek4115Optio
 constexpr TekColorProfile tek4115Option23 = makeTek4115Profile(gks::tek4115Option23Colors,
     gks::tek4115Option23Planes);
 
-constexpr TekColorProfile tek4205{
-    gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
-    // Give view 1 a four-bit surface and select RGB with opaque overlay.
-    "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9,
-    "\x1bMQ1\x1bMG1", 1, 3, 1, 128 * 1024, true, true
-};
+constexpr TekColorProfile tek4205 = [] {
+    TekColorProfile profile{
+        gks::tek4205Width, gks::tek4205Height, gks::tek4205Colors.data(), gks::tek4205ColorCount,
+        // Give view 1 a four-bit surface and select RGB with opaque overlay.
+        "\x1bRD14", "\x1bRC1\x1bTM110", "\x1bTM311", toTektronixRgb, 7, 9,
+        "\x1bMQ1\x1bMG1", 1, 3, 1, 128 * 1024, true, true
+    };
+    profile.nativeRubberBand = true;
+    return profile;
+}();
 
 constexpr TekColorProfile withSegmentMemory(TekColorProfile profile, std::size_t bytes)
 {
@@ -491,6 +502,7 @@ constexpr TekColorProfile tek4209 = withSegmentMemory(tek4207, 256 * 1024);
 constexpr TekColorProfile tek4224 = [] {
     // The 4220 catalog allocates 3 MiB to the standard display list.
     TekColorProfile profile = withSegmentMemory(tek4207, 3 * 1024 * 1024);
+    profile.nativeRubberBand = false;
     profile.width = gks::tek4224Width;
     profile.height = gks::tek4224Height;
     profile.initializeSurface = "\x1bRD18";
@@ -1360,14 +1372,15 @@ public:
         dialogEcho = dialogActive && prompt.echo == GECHO;
         dialogLabel = {};
         echoedLength = 0;
-        if (graphics && profile.ginBypassConfigurable)
+        rubberBandActive = beginRubberBand(prompt, output);
+        if (graphics && (profile.ginBypassConfigurable || rubberBandActive))
         {
             // Disable the report bypass in a host connection that does not echo.
             disableReportBypass(output);
         }
         graphicsInputArmed = graphics;
-        const gks::TekGinReport report = extendedCoordinates ? gks::TekGinReport::Extended
-            : profile.ginReport;
+        const gks::TekGinReport report = rubberBandActive ? gks::TekGinReport::NativeLocator
+            : extendedCoordinates ? gks::TekGinReport::Extended : profile.ginReport;
         if (graphics && report == gks::TekGinReport::NativeLocator)
         {
             if (ginSignatures.select(true))
@@ -1381,6 +1394,10 @@ public:
         }
         // The 4010 report drops the two low bits. Newer reports use window units.
         const Gfloat scale = report == gks::TekGinReport::Legacy ? 4.0f : 1.0f;
+        if (rubberBandActive)
+        {
+            output.append("\x1bIR02");
+        }
         gin.begin(prompt.function, {scale, scale}, output, false, report);
         if (!dialogActive)
         {
@@ -1434,6 +1451,16 @@ public:
         {
             output.append("\x1bLV0\x1bKA0\x1f");
         }
+        else if (rubberBandActive)
+        {
+            if (graphicsInputArmed)
+            {
+                output.append("\x1bKC");
+            }
+            output.append("\x1bIR00");
+            appendGinWindow({0, 0}, {4095, 4095}, output);
+            rubberBandActive = false;
+        }
         else if (profile.ginBypassConfigurable && graphicsInputArmed)
         {
             output.append("\x1bKC");
@@ -1463,6 +1490,50 @@ public:
     }
 
 private:
+    void appendGinWindow(Gpoint lower, Gpoint upper, std::string &output) const
+    {
+        output.append("\x1bIW");
+        appendAddress(lower, output);
+        appendAddress(upper, output);
+    }
+
+    bool beginRubberBand(const gks::InputPrompt &prompt, std::string &output)
+    {
+        if (!profile.nativeRubberBand || preserving || extendedCoordinates
+            || prompt.function != GFN_REQUEST_LOCATOR || prompt.promptEchoType != 4
+            || prompt.continuous || prompt.echo != GECHO
+            || !prompt.initialPosition || !prompt.locatorEchoLine)
+        {
+            return false;
+        }
+
+        const Gpoint lower{std::max(0.0f, std::ceil(prompt.area.xmin)),
+            std::max(0.0f, std::ceil(prompt.area.ymin))};
+        const Gpoint upper{std::min(profile.width - 1.0f, std::floor(prompt.area.xmax)),
+            std::min(profile.height - 1.0f, std::floor(prompt.area.ymax))};
+        const Gpoint &anchor = *prompt.initialPosition;
+        if (lower.x >= upper.x || lower.y >= upper.y
+            || !(anchor.x >= lower.x && anchor.x <= upper.x
+                && anchor.y >= lower.y && anchor.y <= upper.y))
+        {
+            return false;
+        }
+
+        const Glnbundl &line = *prompt.locatorEchoLine;
+        appendLineColor(line.color, output);
+        appendLineStyle(tekLineStyle(line.type, profile.dashedLineStyle), output);
+        appendLineWidth(line.width, output);
+        appendGinWindow(lower, upper, output);
+        // Map the whole keyboard GIN device to the bounded terminal window.
+        output.append("\x1bIV0!");
+        appendAddress({0, 0}, output);
+        appendAddress({4095, 4095}, output);
+        output.append("\x1bIX0");
+        appendAddress(anchor, output);
+        output.append("\x1bII00");
+        return true;
+    }
+
     static void appendResidentDetectability(Gint id, Gsegdet detectability, std::string &output)
     {
         output.append("\x1bSD");
@@ -2290,6 +2361,7 @@ private:
     mutable GraphicTextState textState;
     gks::TekGin gin;
     bool graphicsInputArmed = false;
+    bool rubberBandActive = false;
     bool dialogActive = false;
     bool dialogEcho = false;
     std::string_view dialogLabel;
@@ -2396,6 +2468,12 @@ std::unique_ptr<gks::Workstation> openColorModel(const Gconn *connection, Gwstyp
     const Gconn *address = extended ? connection + prefix.size() : connection;
     return openTekColor(gks::openTerminalByteStream(address), *profile, mode, extended);
 }
+}
+
+bool gks::tekSupportsNativeRubberBand(Gwstype type)
+{
+    const TekColorProfile *profile = colorProfileForModel(type);
+    return profile && profile->nativeRubberBand;
 }
 
 std::unique_ptr<gks::Workstation> gks::openTekColorForModel(const Gconn *connection, Gwstype type)

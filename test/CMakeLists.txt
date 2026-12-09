@@ -62,6 +62,7 @@ add_executable(test-gks
     aed512_test.cpp
     aed767_test.cpp
     regis_input_test.cpp
+    tek_native_input_test.cpp
     tek4014_test.cpp
     tek4115_test.cpp
     tek4116_test.cpp
