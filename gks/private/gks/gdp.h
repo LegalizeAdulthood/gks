@@ -28,6 +28,7 @@ struct GdpPath
     double sweep;
     std::vector<std::array<Gpoint, 4>> cubics;
     double innerRadiusRatio = 0;
+    Gint boundaryColor = 0;
 };
 
 

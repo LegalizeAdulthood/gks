@@ -1741,6 +1741,58 @@ TEST_F(TestCurveGdp, preservesTheHoleInTheSharedRingContour)
     }
 }
 
+class TestAedSeedFill : public TestAedGdp {};
+
+TEST_P(TestAedSeedFill, sendsTheBoundaryColorAfterSelectingTheFillColor)
+{
+    ASSERT_EQ(GERROR_NONE, gsetclip(GNOCLIP));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(2));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gaedboundaryfill(&center, 3));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, bytes.find("C\x02" "B\x03"))
+        << testing::PrintToString(bytes);
+}
+
+TEST_P(TestAedSeedFill, rejectsClippingBeforeSendingTheFill)
+{
+    ASSERT_EQ(GERROR_NONE, gsetclip(GCLIP));
+    const std::size_t before = readOutput().bytes.size();
+
+    const Gint status = gaedboundaryfill(&center, 3);
+
+    ASSERT_EQ(GERROR_ACTIVE_WS_CANT_GENERATE_GDP_TRANS_CLIP, status);
+    EXPECT_EQ(before, readOutput().bytes.size());
+}
+
+TEST_P(TestAedSeedFill, replaysTheSeedAfterTheEarlierSegmentMarks)
+{
+    ASSERT_EQ(GERROR_NONE, gsetclip(GNOCLIP));
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+    ASSERT_EQ(GERROR_NONE, gsetfillcolorind(2));
+    ASSERT_EQ(GERROR_NONE, gcreateseg(17));
+    Gpoint outline[]{{0.25f, 0.25f}, {0.75f, 0.25f}, {0.75f, 0.75f},
+        {0.25f, 0.75f}, {0.25f, 0.25f}};
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(3));
+    ASSERT_EQ(GERROR_NONE, gpolyline(5, outline));
+    ASSERT_EQ(GERROR_NONE, gaedboundaryfill(&center, 3));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    const std::size_t outlineColor = bytes.find("C\x03");
+    ASSERT_NE(std::string::npos, outlineColor) << testing::PrintToString(bytes);
+    EXPECT_NE(std::string::npos, bytes.find("C\x02" "B\x03", outlineColor))
+        << testing::PrintToString(bytes);
+}
+
+INSTANTIATE_TEST_SUITE_P(Aed, TestAedSeedFill,
+    testing::Values(GWSTYPE_AED512, GWSTYPE_AED767, GWSTYPE_AED1024));
+
 class TestArcDirection : public TestCurveGdp, public testing::WithParamInterface<bool> {};
 
 TEST_P(TestArcDirection, followsTheThroughPointAlongTheMajorArc)

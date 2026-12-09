@@ -462,6 +462,10 @@ public:
     bool nativeGdpFill(const gks::GdpPath &curve, const Gtran &transform, const gks::FillArea &area,
         std::string &output) override
     {
+        if (curve.identifier == GGDP_AED_BOUNDARY_FILL)
+        {
+            return drawBoundaryFill(curve, transform, area, output);
+        }
         const bool solid = area.interior == GSOLID;
         if ((!solid && area.interior != GHOLLOW) || !gks::gdpBoundsWithin(curve, transform.w)
             || (area.clip && !gks::gdpBoundsWithin(curve, *area.clip)))
@@ -686,6 +690,34 @@ public:
                 }
             }
         }
+    }
+
+    bool drawBoundaryFill(const gks::GdpPath &seed, const Gtran &transform,
+        const gks::FillArea &area, std::string &output)
+    {
+        const Gint boundary = seed.boundaryColor;
+        if (boundary < 0 || static_cast<std::size_t>(boundary) >= profile.colors || area.clip
+            || !gks::gdpBoundsWithin(seed, transform.w))
+        {
+            return false;
+        }
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint device = gks::mapWorkstationPoint(seed.center, transform, scale);
+        if (!(device.x >= 0 && device.x <= profile.raster.x - 1
+            && device.y >= 0 && device.y <= profile.raster.y - 1))
+        {
+            return false;
+        }
+
+        suspendCursor(output);
+        move(point(device), output);
+        selectColor(area.colorIndex, output);
+        output.push_back('B');
+        gks::aed::appendByte(output, boundary);
+        // Coverage depends on the existing pixels and open boundaries.
+        shadow.invalidate();
+        cap = {};
+        return true;
     }
 
     bool drawNativeRing(const gks::GdpPath &curve, const Gtran &transform,
