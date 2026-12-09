@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/terminal_escapes.h>
 #include <gks/workstation.h>
 #include <gks/whizzard_wire.h>
 
@@ -19,6 +20,7 @@ struct WhizzardGeometry
 inline constexpr WhizzardGeometry whizzard1024{1024, 960, 4};
 inline constexpr WhizzardGeometry whizzard1280{1280, 960, 2};
 
+GError setWhizzardViewport(Workstation &workstation, const Gwhizzardviewport &view);
 Gintlist whizzardLineTypes();
 Gcobundl realizeWhizzardColor(const Gcobundl &color);
 std::unique_ptr<Workstation> openWhizzard(const Gconn *connection);

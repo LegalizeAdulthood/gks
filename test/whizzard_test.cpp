@@ -142,6 +142,54 @@ TEST_F(TestWhizzardResident, repaintsTheSegmentByName)
         (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
+class TestWhizzardNativeView : public TestWhizzardResident
+{
+protected:
+    Gint selectViewport(const Gwhizzardviewport &view)
+    {
+        Gescin input{};
+        input.workstation = {wsId, &view, sizeof(view)};
+        return gescape(GESC_WHIZZARD_SET_VIEWPORT, &input, 0, nullptr, nullptr);
+    }
+
+    const Gwhizzardviewport viewport{{512, 480}, {520, 486}, 1, 1};
+};
+
+TEST_F(TestWhizzardNativeView, selectsNativeClipCoordinatesForTheResidentSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, selectViewport(viewport));
+
+    const std::string commands = readOutput().bytes.substr(before);
+    EXPECT_NE(std::string::npos, commands.find("\x1dJ@AF@@@@@`@X\x1f"));
+}
+
+TEST_F(TestWhizzardNativeView, repaintsAnUnchangedViewportWithoutRewritingTheSegment)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, selectViewport(viewport));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, selectViewport(viewport));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1d~Yh@@@@@`@X\x1f"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
+TEST_F(TestWhizzardNativeView, retainsTheViewportAtTheNextRetainedRedraw)
+{
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    ASSERT_EQ(GERROR_NONE, selectViewport(viewport));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1d~Yh@@@@@`@X\x1f"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+}
+
 TEST_F(TestWhizzardResident, hidesTheNamedSegment)
 {
     ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));

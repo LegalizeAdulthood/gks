@@ -2,6 +2,7 @@
 #include <gks/marker.h>
 #include <gks/raster_cell.h>
 #include <gks/resident_segment_edit.h>
+#include <gks/terminal_control.h>
 #include <gks/whizzard.h>
 #include <gks/whizzard1645.h>
 #include <gks/whizzard_wire.h>
@@ -571,6 +572,47 @@ public:
         : geometry(geometry), terminator(terminator), interactive(interactive),
           raster(geometry.width, geometry.height), input(geometry, terminator) {}
 
+    GError setViewport(const Gwhizzardviewport &view, std::string &output)
+    {
+        if (preserving || activeResidentId || hasImmediatePixels)
+        {
+            return GERROR_ESCAPE_NOT_SUPPORTED;
+        }
+        if ((view.enabled != 0 && view.enabled != 1) || (view.repaint != 0 && view.repaint != 1))
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+        const Viewport full = fullViewport();
+        const Viewport desired = view.enabled
+            ? Viewport{view.lowerLeft.x, view.lowerLeft.y, view.upperRight.x, view.upperRight.y} : full;
+        if (desired[0] < 0 || desired[1] < 0 || desired[2] < desired[0] || desired[3] < desired[1]
+            || desired[2] > full[2] || desired[3] > full[3])
+        {
+            return GERROR_INVALID_ESCAPE_DATA;
+        }
+
+        const Viewport current = viewport.value_or(full);
+        if (current == desired)
+        {
+            if (view.repaint)
+            {
+                repaintViewport(desired, 0x28, output);
+                raster.invalidate();
+            }
+            return GERROR_NONE;
+        }
+        repaintViewport(current, 0x20, output);
+        setSegmentViewport(0, desired, !viewport, output);
+        for (const std::pair<const Gint, bool> &entry : residentIds)
+        {
+            setSegmentViewport(entry.first, desired, !viewport, output);
+        }
+        repaintViewport(desired, 0x28, output);
+        pendingViewport = desired;
+        raster.invalidate();
+        return GERROR_NONE;
+    }
+
     bool supportsRequests() const override { return true; }
     bool supportsContinuousInput() const override { return true; }
     bool pollsNativeEvents() const override { return true; }
@@ -698,7 +740,11 @@ public:
         {
             return false;
         }
-        if (residentIds.size() == 1 && residentIds.begin()->second)
+        if (viewport)
+        {
+            repaintViewport(*viewport, 0x28, output);
+        }
+        else if (residentIds.size() == 1 && residentIds.begin()->second)
         {
             repaintSegment(output, residentIds.begin()->first);
         }
@@ -778,6 +824,10 @@ public:
     {
         output += terminalMode;
         command(output, {4, 0x3e, 0x1f, 2, 0x3e, 1, 1, 0x3e, 0x1d, 0});
+        if (viewport)
+        {
+            setSegmentViewport(0, *viewport, true, output);
+        }
     }
 
     void clear(std::string &output) override
@@ -801,6 +851,10 @@ public:
         }
         appendGroups(payload, {0x3e, 0x18});
         appendCommand(output, payload);
+        if (viewport)
+        {
+            setSegmentViewport(0, *viewport, true, output);
+        }
     }
 
     void close(std::string &output) override
@@ -811,6 +865,11 @@ public:
     void outputCompleted(bool written) override
     {
         residentOutputOffset.reset();
+        if (pendingViewport && written)
+        {
+            viewport = pendingViewport;
+        }
+        pendingViewport.reset();
         if (!written)
         {
             residentIds.clear();
@@ -886,8 +945,15 @@ public:
             return;
         }
         const Gint topRow = geometry.height - 1;
-        const gks::MarkerPixelClip clip = gks::markerPixelClip(transform,
+        gks::MarkerPixelClip clip = gks::markerPixelClip(transform,
             array.clip ? &*array.clip : nullptr, scale, geometry.width, geometry.height);
+        if (viewport)
+        {
+            clip.left = std::max<double>(clip.left, (*viewport)[0]);
+            clip.right = std::min<double>(clip.right, (*viewport)[2]);
+            clip.top = std::max<double>(clip.top, topRow - (*viewport)[3]);
+            clip.bottom = std::min<double>(clip.bottom, topRow - (*viewport)[1]);
+        }
         for (Guint row = 0; row < array.dimensions.y_dim; ++row)
         {
             for (Guint column = 0; column < array.dimensions.x_dim; ++column)
@@ -1062,6 +1128,45 @@ public:
     }
 
 private:
+    using Viewport = std::array<Gint, 4>;
+
+    Viewport fullViewport() const
+    {
+        return {0, 0, geometry.width - 1, geometry.height - 1};
+    }
+
+    void appendViewport(const Viewport &bounds, std::string &payload) const
+    {
+        appendPosition(payload, {static_cast<Gfloat>(bounds[0]), static_cast<Gfloat>(bounds[1])});
+        appendPosition(payload, {static_cast<Gfloat>(bounds[2]), static_cast<Gfloat>(bounds[3])});
+    }
+
+    void repaintViewport(const Viewport &bounds, unsigned mode, std::string &output) const
+    {
+        std::string payload;
+        appendGroups(payload, {0x3e, 0x19, mode});
+        appendViewport(bounds, payload);
+        appendCommand(output, payload);
+    }
+
+    void setSegmentViewport(Gint id, const Viewport &bounds, bool enable, std::string &output) const
+    {
+        std::string payload;
+        if (enable)
+        {
+            appendGroup(payload, 0x08);
+            appendCoordinate(payload, static_cast<unsigned>(id));
+            appendGroup(payload, 0x31);
+            appendCommand(output, payload);
+            payload.clear();
+        }
+        appendGroup(payload, 0x0a);
+        appendCoordinate(payload, static_cast<unsigned>(id));
+        appendGroup(payload, 0x06);
+        appendViewport(bounds, payload);
+        appendCommand(output, payload);
+    }
+
     static void repaintSegment(std::string &output, Gint id)
     {
         std::string payload;
@@ -1072,6 +1177,11 @@ private:
 
     void repaintResidentPicture(std::string &output) const
     {
+        if (viewport)
+        {
+            repaintViewport(*viewport, 0x28, output);
+            return;
+        }
         // Erase without deleting memory, then paint in the host priority order.
         std::string payload;
         appendGroups(payload, {0x3e, 0x19, 0x20});
@@ -1434,6 +1544,8 @@ private:
     Gint activeResidentId = 0;
     bool activeResidentVisible = false;
     bool hasImmediatePixels = false;
+    std::optional<Viewport> viewport;
+    std::optional<Viewport> pendingViewport;
     bool preserving = false;
 };
 }
@@ -1487,6 +1599,15 @@ static std::unique_ptr<gks::Workstation> openNativeWhizzard(const Gconn *connect
         }
     }
     return openWhizzardWithMode(gks::openTerminalByteStream(connection), geometry, ReplyTerminator::Cr, mode);
+}
+
+GError gks::setWhizzardViewport(Workstation &workstation, const Gwhizzardviewport &view)
+{
+    WhizzardProtocol *protocol = dynamic_cast<WhizzardProtocol *>(characterTerminalProtocol(workstation));
+    return protocol ? writeCharacterTerminalControl(workstation, [&](std::string &output)
+    {
+        return protocol->setViewport(view, output);
+    }) : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 std::unique_ptr<gks::Workstation> gks::openWhizzard(const Gconn *connection)

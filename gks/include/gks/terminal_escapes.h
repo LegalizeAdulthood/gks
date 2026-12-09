@@ -78,6 +78,19 @@ typedef struct Gregiswrite
     Gint patternZero[4];
 } Gregiswrite;
 
+// Clip and repaint a Whizzard 1645 display list in a native viewport.
+// Bounds are inclusive device pixels with upward Y. Disable to restore
+// the full raster. Set repaint to 1 to repaint an unchanged viewport.
+// Direct pixel writes are outside the resident display list.
+#define GESC_WHIZZARD_SET_VIEWPORT (-34)
+typedef struct Gwhizzardviewport
+{
+    Gipoint lowerLeft;
+    Gipoint upperRight;
+    Gint enabled;
+    Gint repaint;
+} Gwhizzardviewport;
+
 // Copy the current device picture using Gescin.workstation. A zero origin
 // and zero dimensions select the full picture. An explicit region uses
 // native pixels with an upward Y origin at its upper left.
