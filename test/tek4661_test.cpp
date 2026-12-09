@@ -178,6 +178,83 @@ protected:
     std::unique_ptr<gks::Workstation> workstation;
 };
 
+class TestTek4661Adapter : public TestTek4661
+{
+protected:
+    void openAdapter(bool relative = false)
+    {
+        std::unique_ptr<Hp2393aStream> endpoint = std::make_unique<Hp2393aStream>();
+        stream = endpoint.get();
+        stream->duplex = true;
+        stream->replies = {"O", "K\n", "OK\n"};
+        gks::Tek4661Setup setup;
+        setup.relative = relative;
+        workstation = gks::openTek4661WithAdapter(std::move(endpoint), setup);
+        ASSERT_TRUE(workstation);
+        stream->output.clear();
+    }
+
+    void acknowledge(std::size_t records)
+    {
+        stream->replies.assign(records, "OK\n");
+    }
+};
+
+TEST_F(TestTek4661Adapter, executesAbsoluteMovesWithAnAcknowledgmentForEachRecord)
+{
+    openAdapter();
+    line({10, 20}, {5, 20});
+    acknowledge(6);
+
+    const bool updated = workstation->update();
+
+    EXPECT_TRUE(updated);
+    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
+        "REMOTE 31 0.025\nREMOTE 32 0.100\nREMOTE 34\n", stream->output);
+}
+
+TEST_F(TestTek4661Adapter, returnsToAbsoluteCoordinatesAfterARelativePath)
+{
+    openAdapter(true);
+    line({10, 20}, {5, 25});
+    line({30, 20}, {35, 15});
+    acknowledge(12);
+
+    const bool updated = workstation->update();
+
+    EXPECT_TRUE(updated);
+    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
+        "REMOTE 35 -0.025\nREMOTE 36 0.025\nREMOTE 34\n"
+        "REMOTE 31 0.150\nREMOTE 32 0.100\nREMOTE 33\n"
+        "REMOTE 35 0.025\nREMOTE 36 -0.025\nREMOTE 34\n", stream->output);
+}
+
+TEST_F(TestTek4661Adapter, neverReissuesAMoveWhenItsAcknowledgmentIsLost)
+{
+    openAdapter();
+    line({10, 20}, {15, 25});
+    acknowledge(4);
+
+    EXPECT_FALSE(workstation->update());
+    EXPECT_FALSE(workstation->update());
+    EXPECT_FALSE(workstation->close());
+
+    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
+        "REMOTE 31 0.075\nREMOTE 32 0.125\n", stream->output);
+}
+
+TEST_F(TestTek4661Adapter, refusesToOpenAnAdapterWithoutAReadyReply)
+{
+    std::unique_ptr<Hp2393aStream> endpoint = std::make_unique<Hp2393aStream>();
+    endpoint->duplex = true;
+    endpoint->replies = {"NO\n"};
+
+    const std::unique_ptr<gks::Workstation> result =
+        gks::openTek4661WithAdapter(std::move(endpoint));
+
+    EXPECT_FALSE(result);
+}
+
 TEST_F(TestTek4661, writesXBeforeYAndKeepsDisjointTravelPenUp)
 {
     open();

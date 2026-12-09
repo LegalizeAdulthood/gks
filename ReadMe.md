@@ -516,7 +516,7 @@ that area and the default ink is black. Color index zero leaves
 paper unmarked.
 
 Optional connection prefixes go in the order
-`address=N:scale=X,Y:ink=RRGGBB:` before the filename. Each prefix
+`address=N:scale=X,Y:ink=RRGGBB:` before the filename or endpoint. Each prefix
 can be omitted. The calculator address group defaults to `3`.
 Use `full` or `half` for each axis and match the plotter's panel
 settings. For example, `address=4:scale=half,full:ink=0000ff:job.txt`
@@ -534,7 +534,15 @@ the operand as the calculator display value before issuing Remote
 with the indicated two digits. See the manual's worked examples
 for display normalization and the use of the retained X operand.
 
-Update transmits queued marks to the capture. Before ink is
+To use a calculator-bus bridge, open `duplex:<device>` after the
+setup prefixes. The bridge receives the same LF-terminated header and
+Remote records as a file capture. For each record it returns `OK\n`
+after accepting the operation and becoming ready for another. The
+bridge handles the calculator-bus signaling. A transfer error or
+missing acknowledgment stops the job. Add `relative:` before the
+endpoint for Remote 35 and 36 strokes.
+
+Update transmits queued marks. Before ink is
 transmitted, clear and regeneration can replace pending marks.
 After marking or interrupted I/O, use a fresh sheet and a new job
 for replay. Close leaves the pen raised and preserves the origin.

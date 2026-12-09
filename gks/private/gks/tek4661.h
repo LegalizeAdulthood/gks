@@ -18,9 +18,12 @@ struct Tek4661Setup
     bool halfX = false;
     bool halfY = false;
     Gcobundl ink = tek4661Inks[1];
+    bool relative = false;
 };
 
 std::unique_ptr<Workstation> openTek4661(const Gconn *connection);
 std::unique_ptr<Workstation> openTek4661WithSink(std::unique_ptr<TerminalByteSink> sink,
+    Tek4661Setup setup = {});
+std::unique_ptr<Workstation> openTek4661WithAdapter(std::unique_ptr<TerminalByteSink> adapter,
     Tek4661Setup setup = {});
 } // namespace gks

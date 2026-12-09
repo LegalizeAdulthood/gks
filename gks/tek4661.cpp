@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <chrono>
 #include <utility>
 
 namespace
@@ -58,8 +59,61 @@ bool parseSetup(std::string_view &path, gks::Tek4661Setup &setup)
         }
         setup.ink = *ink;
     }
+    setup.relative = consumePrefix(path, "relative:");
     return true;
 }
+
+// The bridge accepts each line of the existing calculator record format.
+// Send OK only when the calculator interface can accept another operation.
+class Tek4661AdapterSink : public gks::TerminalByteSink
+{
+public:
+    explicit Tek4661AdapterSink(std::unique_ptr<gks::TerminalByteSink> endpoint)
+        : endpoint(std::move(endpoint)) {}
+
+    gks::TerminalWriteResult writeSome(std::string_view bytes) override
+    {
+        if (failed)
+        {
+            return {0, true};
+        }
+        const std::size_t end = bytes.find('\n');
+        if (end == std::string_view::npos || !gks::writeTerminalBytes(*endpoint, bytes.substr(0, end + 1))
+            || !ready())
+        {
+            failed = true;
+            return {0, true};
+        }
+        return {end + 1, false};
+    }
+
+private:
+    bool ready()
+    {
+        using Clock = std::chrono::steady_clock;
+        using Milliseconds = std::chrono::milliseconds;
+        const Clock::time_point deadline = Clock::now() + std::chrono::seconds(30);
+        std::array<char, 3> reply{};
+        std::size_t received = 0;
+        while (received < reply.size() && Clock::now() < deadline)
+        {
+            const Milliseconds remaining = std::chrono::ceil<Milliseconds>(deadline - Clock::now());
+            const std::size_t capacity = reply.size() - received;
+            const gks::TerminalReadResult read = endpoint->readSomeFor(reply.data() + received,
+                capacity, static_cast<int>(remaining.count()));
+            if (read.status != gks::TerminalReadStatus::Data || read.count == 0
+                || read.count > capacity)
+            {
+                return false;
+            }
+            received += read.count;
+        }
+        return reply == std::array<char, 3>{'O', 'K', '\n'};
+    }
+
+    std::unique_ptr<gks::TerminalByteSink> endpoint;
+    bool failed = false;
+};
 
 class Tek4661Protocol : public gks::TerminalProtocol
 {
@@ -211,10 +265,14 @@ private:
 
     void appendCoordinate(Gint function, Gint steps, bool halfScale, std::string &output) const
     {
-        const Gint thousandths = steps * (1000 / gks::tek4661StepsPerInch) * (halfScale ? 2 : 1);
+        const Gint thousandths = std::abs(steps) * (1000 / gks::tek4661StepsPerInch) * (halfScale ? 2 : 1);
         const Gint fraction = thousandths % 1000;
         remote(function, output);
         output.push_back(' ');
+        if (steps < 0)
+        {
+            output.push_back('-');
+        }
         output.append(std::to_string(thousandths / 1000));
         output.push_back('.');
         output.push_back(static_cast<char>('0' + fraction / 100));
@@ -239,15 +297,18 @@ private:
         return {static_cast<Gint>(std::lround(point.x)), static_cast<Gint>(std::lround(point.y))};
     }
 
-    void moveTo(const Position &target, std::string &output)
+    void moveTo(const Position &target, std::string &output, bool relative = false)
     {
+        const Position previous = position.current().value_or(target);
         if (position.select(target))
         {
-            if (xOperand.select(target[0]))
+            const Gint x = relative ? target[0] - previous[0] : target[0];
+            const Gint y = relative ? target[1] - previous[1] : target[1];
+            if (xOperand.select({x, relative}))
             {
-                appendCoordinate(1, target[0], setup.halfX, output);
+                appendCoordinate(relative ? 5 : 1, x, setup.halfX, output);
             }
-            appendCoordinate(2, target[1], setup.halfY, output);
+            appendCoordinate(relative ? 6 : 2, y, setup.halfY, output);
         }
     }
 
@@ -267,7 +328,7 @@ private:
         setPenUp(false, output);
         for (std::size_t index = 1; index < path.size(); ++index)
         {
-            moveTo(stepsAt(path[index]), output);
+            moveTo(stepsAt(path[index]), output, setup.relative);
         }
     }
 
@@ -275,7 +336,7 @@ private:
     gks::PlotterSheet sheet;
     gks::TerminalAttribute<bool> penUp;
     gks::TerminalAttribute<Position> position;
-    gks::TerminalAttribute<Gint> xOperand;
+    gks::TerminalAttribute<std::pair<Gint, bool>> xOperand;
 };
 } // namespace
 
@@ -287,11 +348,16 @@ std::unique_ptr<gks::Workstation> gks::openTek4661(const Gconn *connection)
     }
     std::string_view path(connection);
     Tek4661Setup setup;
-    if (!parseSetup(path, setup) || !isPlotterCapturePath(path))
+    if (!parseSetup(path, setup))
     {
         return nullptr;
     }
-    return openTek4661WithSink(openTerminalByteStream(path.data()), setup);
+    if (path.substr(0, 7) == "duplex:" && path.size() > 7)
+    {
+        return openTek4661WithAdapter(openTerminalByteStream(path.data()), setup);
+    }
+    return isPlotterCapturePath(path)
+        ? openTek4661WithSink(openTerminalByteStream(path.data()), setup) : nullptr;
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4661WithSink(
@@ -303,4 +369,14 @@ std::unique_ptr<gks::Workstation> gks::openTek4661WithSink(
     }
     return openCharacterTerminal(std::move(sink), std::make_unique<Tek4661Protocol>(setup),
         tek4661Raster);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4661WithAdapter(
+    std::unique_ptr<TerminalByteSink> adapter, Tek4661Setup setup)
+{
+    if (!adapter || !adapter->supportsRead())
+    {
+        return nullptr;
+    }
+    return openTek4661WithSink(std::make_unique<Tek4661AdapterSink>(std::move(adapter)), setup);
 }
