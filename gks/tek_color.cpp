@@ -586,6 +586,8 @@ struct GraphicTextLayout
     }
 };
 
+constexpr Gint downloadedFontNumber = 30000;
+
 bool inside(const Gpoint &point, const Glimit &bounds)
 {
     return point.x >= bounds.xmin && point.x <= bounds.xmax
@@ -739,6 +741,44 @@ std::optional<GraphicTextLayout> realizeGraphicText(const gks::Text &text,
     layout.extent = {fromDevice(layout.at(concatX, shiftY)),
         ndc[0], ndc[1], ndc[2], ndc[3]};
     return layout;
+}
+
+std::optional<GraphicTextLayout> realizeDownloadedGraphicText(const gks::Text &text,
+    const Gtran &transform, const TekColorProfile &profile)
+{
+    if (text.font.font != GTXF_TEK_DOWNLOADED || text.font.prec != GP_STROKE
+        || text.string != "A" || text.path != GTP_RIGHT || text.expansion != 1 || text.spacing != 0
+        || (text.alignment.hor != GAH_LEFT && text.alignment.hor != GAH_NORMAL)
+        || (text.alignment.ver != GAV_BASE && text.alignment.ver != GAV_NORMAL)
+        || text.base.y != 0 || text.up.x != 0 || text.base.x != text.up.y)
+    {
+        return std::nullopt;
+    }
+    const Gfloat scale = gks::workstationScale(transform);
+    const Gfloat height = text.up.y * scale;
+    const Gpoint origin = gks::mapWorkstationPoint(text.anchor, transform, scale);
+    if (!(height >= 1 && height < profile.height) || std::abs(std::round(height) - height) > graphicTextTolerance
+        || std::round(origin.x) != origin.x || std::round(origin.y) != origin.y)
+    {
+        return std::nullopt;
+    }
+
+    const Gextent extent = gks::strokeTextExtent(text);
+    const Glimit raster{0, static_cast<Gfloat>(profile.width - 1),
+        0, static_cast<Gfloat>(profile.height - 1)};
+    const Gpoint corners[]{extent.corner_1, extent.corner_2, extent.corner_3, extent.corner_4};
+    for (const Gpoint &corner : corners)
+    {
+        if (!inside(gks::mapWorkstationPoint(corner, transform, scale), raster)
+            || !inside(corner, transform.w) || (text.clip && !inside(corner, *text.clip)))
+        {
+            return std::nullopt;
+        }
+    }
+    const Gint width = std::max(1, static_cast<Gint>(
+        std::lround((extent.concat.x - text.anchor.x) * scale)));
+    return GraphicTextLayout{origin, {1, 0}, {0, 1}, static_cast<Gint>(std::lround(height)), width,
+        0, 0, downloadedFontNumber, 0, extent};
 }
 
 Glimit panelBounds(const std::optional<Glimit> &clip, const Glimit &window)
@@ -942,6 +982,12 @@ public:
         textState.font.outputCompleted(written);
         textState.slant.outputCompleted(written);
         textState.color.outputCompleted(written);
+        downloadedGlyphHeight.outputCompleted(written);
+        if (written || downloadedGlyphQueued)
+        {
+            downloadedGlyphInterrupted = !written;
+        }
+        downloadedGlyphQueued = false;
     }
 
     void open(std::string &output) override
@@ -1117,6 +1163,11 @@ public:
     void resynchronize(std::string &output) override
     {
         output.append(preserving ? profile.preservedRecoveryPrefix : profile.recoveryPrefix);
+        if (downloadedGlyphInterrupted)
+        {
+            output.append("\x1bSU");
+            deleteDownloadedFont(output);
+        }
         if (residentMemoryOwned)
         {
             deleteResidentSegments(output);
@@ -1246,7 +1297,12 @@ public:
     bool graphicText(const gks::Text &text, const Gtran &transform, Gextent &extent,
         std::string *output) const override
     {
-        const std::optional<GraphicTextLayout> layout = realizeGraphicText(text, transform, profile);
+        std::optional<GraphicTextLayout> layout = realizeGraphicText(text, transform, profile);
+        if (profile.extendedGraphtext && !preserving && !activeResidentId
+            && text.font.font == GTXF_TEK_DOWNLOADED)
+        {
+            layout = realizeDownloadedGraphicText(text, transform, profile);
+        }
         if (!layout)
         {
             return false;
@@ -1267,6 +1323,10 @@ public:
                 {
                     output->append("\x1bMN0");
                 }
+            }
+            if (layout->strokeFont == downloadedFontNumber)
+            {
+                downloadGlyph(*layout, *output);
             }
             if (profile.extendedGraphtext)
             {
@@ -1602,6 +1662,10 @@ public:
         if (preserving)
         {
             return;
+        }
+        if (downloadedFontOwned)
+        {
+            deleteDownloadedFont(output);
         }
         output.append(profile.restore);
         if (interactive)
@@ -2210,6 +2274,48 @@ private:
         return reply.back() == '~';
     }
 
+    static void deleteDownloadedFont(std::string &output)
+    {
+        output.append("\x1bSZ");
+        appendTekInteger(downloadedFontNumber, output);
+        appendTekInteger(-1, output);
+    }
+
+    void downloadGlyph(const GraphicTextLayout &layout, std::string &output) const
+    {
+        if (!downloadedGlyphHeight.select(layout.height))
+        {
+            return;
+        }
+        downloadedFontOwned = true;
+        downloadedGlyphQueued = true;
+        if (!downloadedGlyphInterrupted)
+        {
+            deleteDownloadedFont(output);
+        }
+        // Define outside the workstation's view using the host stroke shape.
+        constexpr Gpoint pivot{0, 3500};
+        output.append("\x1bSP");
+        appendAddress(pivot, output);
+        output.append("\x1bSG");
+        appendTekInteger(downloadedFontNumber, output);
+        appendTekInteger(layout.pitch, output);
+        appendTekInteger(layout.height, output);
+        output.append("\x1bST");
+        appendTekInteger(downloadedFontNumber, output);
+        appendTekInteger('A', output);
+        const Gfloat height = static_cast<Gfloat>(layout.height);
+        const gks::Text glyph{pivot, {height, 0}, {0, height}, "A", {},
+            {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STROKE}, 1, 1, 0};
+        gks::forEachTextStroke(glyph, [&](const std::vector<Gpoint> &points)
+        {
+            output.append("\x1bLF");
+            appendAddress(points.front(), output);
+            appendDrawCommands(points, output);
+        });
+        output.append("\x1bSU");
+    }
+
     void selectGraphicTextFont(const GraphicTextLayout &layout, bool firstText,
         std::string &output) const
     {
@@ -2637,6 +2743,10 @@ private:
         gks::TerminalAttribute<Gint> color;
     };
     mutable GraphicTextState textState;
+    mutable gks::TerminalAttribute<Gint> downloadedGlyphHeight;
+    mutable bool downloadedFontOwned = false;
+    mutable bool downloadedGlyphQueued = false;
+    bool downloadedGlyphInterrupted = false;
     gks::TekGin gin;
     bool graphicsInputArmed = false;
     Gint residentPickId = 1;
@@ -2869,6 +2979,7 @@ Gtxfac gks::tekColorTextFacilities(Gwstype type)
             std::vector<Gtxfp> result(standard.fp_list, standard.fp_list + standard.fps);
             result.push_back({GTXF_TEK_UK, GP_STROKE});
             result.push_back({GTXF_TEK_UK_SLANTED, GP_STROKE});
+            result.push_back({GTXF_TEK_DOWNLOADED, GP_STROKE});
             return result;
         }();
         facilities.fp_list = fonts.data();

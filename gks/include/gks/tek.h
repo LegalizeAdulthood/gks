@@ -23,4 +23,8 @@
 #define GTXF_TEK_UK (-4201)
 #define GTXF_TEK_UK_SLANTED (-4202)
 
+/* Use GP_STROKE. Selecting this font reserves terminal stroke font 30000
+ * on a normal open. Eligible ASCII A glyphs use the GKS host stroke data. */
+#define GTXF_TEK_DOWNLOADED (-4208)
+
 #endif

@@ -22,6 +22,7 @@
 #include <gks/tek4114.h>
 #include <gks/tek4205.h>
 #include <gks/tek4207.h>
+#include <gks/tek_color_open.h>
 #include <hp_test_stream.h>
 #include <request_byte_stream.h>
 #include <terminal_capture.h>
@@ -4900,6 +4901,57 @@ TEST_F(TestTek4200StrokeGraphtext, restoresStringPrecisionAfterSlantedStrokeText
     EXPECT_NE(std::string::npos, bytes.find("\x1bMQ1\x1bMA00"));
 }
 
+TEST_F(TestTek4200StrokeGraphtext, downloadsTheHostStrokeGlyph)
+{
+    useFont(GTXF_TEK_DOWNLOADED, GP_STROKE);
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.3f));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = readOutput().bytes;
+    const std::size_t begin = bytes.find("\x1bST]S0D1");
+    ASSERT_NE(std::string::npos, begin);
+    const std::size_t end = bytes.find("\x1bSU", begin);
+    ASSERT_NE(std::string::npos, end);
+    const std::string glyph = bytes.substr(begin, end - begin);
+    EXPECT_EQ((TerminalBytes{"\x1bST]S0D1"
+        "\x1bLF\x3b\x63\x70\x20\x42\x1bLG\x3b\x60\x6b\x20\x40"
+        "\x1bLF\x3b\x63\x70\x20\x42\x1bLG\x3b\x62\x6b\x20\x45"
+        "\x1bLF\x3b\x6c\x6c\x20\x41\x1bLG\x3b\x6e\x6c\x20\x44"}), (TerminalBytes{glyph}));
+    EXPECT_NE(std::string::npos, bytes.find("\x1bMF]S0", end));
+}
+
+TEST_F(TestTek4200StrokeGraphtext, reusesTheDownloadedGlyph)
+{
+    useFont(GTXF_TEK_DOWNLOADED, GP_STROKE);
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.3f));
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "A"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string bytes = readOutput().bytes.substr(before);
+    EXPECT_EQ(std::string::npos, bytes.find("\x1bST"));
+    EXPECT_NE(std::string::npos, bytes.find("\x1bLT1A"));
+}
+
+TEST_F(TestTek4200StrokeGraphtext, retainsTheHostGlyphAdvance)
+{
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.3f));
+    useFont(1, GP_STROKE);
+    Gextent fallback{};
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "A", &fallback));
+    useFont(GTXF_TEK_DOWNLOADED, GP_STROKE);
+    Gextent downloaded{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "A", &downloaded));
+
+    EXPECT_FLOAT_EQ(fallback.concat.x, downloaded.concat.x);
+}
+
 class TestTekGraphicText : public TestTekGraphicTextBase,
     public testing::WithParamInterface<ColorTerminalCase>
 {
@@ -6464,6 +6516,64 @@ public:
         return result;
     }
 };
+
+TEST(TestTekDownloadedGraphtext, rebuildsTheOwnedSlotAfterAnInterruptedDefinition)
+{
+    std::unique_ptr<ScriptedByteSink> sink = std::make_unique<ScriptedByteSink>();
+    ScriptedByteSink *terminal = sink.get();
+    std::unique_ptr<gks::Workstation> workstation = gks::openTek4205WithSink(std::move(sink));
+    ASSERT_NE(nullptr, workstation);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::Text label{{0.25f, 0.25f}, {0.3f, 0}, {0, 0.3f}, "A", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {GTXF_TEK_DOWNLOADED, GP_STROKE}, 1, 1, 0};
+    workstation->drawText(label, transform);
+    terminal->writes = {{40, true}};
+    ASSERT_FALSE(workstation->update());
+    terminal->output.bytes.clear();
+
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, terminal->output.bytes.find("\x1bSU\x1bSZ]S0!"));
+    EXPECT_NE(std::string::npos, terminal->output.bytes.find("\x1bST]S0D1"));
+}
+
+TEST(TestTekDownloadedGraphtext, preservesAnExistingTerminalFontOnAttach)
+{
+    std::unique_ptr<ScriptedByteSink> sink = std::make_unique<ScriptedByteSink>();
+    ScriptedByteSink *terminal = sink.get();
+    std::unique_ptr<gks::Workstation> workstation =
+        gks::openTekColorPreservingWithSink(std::move(sink), GWSTYPE_TEK4205);
+    ASSERT_NE(nullptr, workstation);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::Text label{{0.25f, 0.25f}, {0.3f, 0}, {0, 0.3f}, "A", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {GTXF_TEK_DOWNLOADED, GP_STROKE}, 1, 1, 0};
+    terminal->output.bytes.clear();
+
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string::npos, terminal->output.bytes.find("\x1bSZ"));
+    EXPECT_NE(std::string::npos, terminal->output.bytes.find("\x1bLG"));
+}
+
+TEST(TestTekDownloadedGraphtext, releasesItsFontOnClose)
+{
+    std::unique_ptr<ScriptedByteSink> sink = std::make_unique<ScriptedByteSink>();
+    ScriptedByteSink *terminal = sink.get();
+    std::unique_ptr<gks::Workstation> workstation = gks::openTek4205WithSink(std::move(sink));
+    ASSERT_NE(nullptr, workstation);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const gks::Text label{{0.25f, 0.25f}, {0.3f, 0}, {0, 0.3f}, "A", {},
+        {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {GTXF_TEK_DOWNLOADED, GP_STROKE}, 1, 1, 0};
+    workstation->drawText(label, transform);
+    ASSERT_TRUE(workstation->update());
+    terminal->output.bytes.clear();
+
+    ASSERT_TRUE(workstation->close());
+
+    EXPECT_NE(std::string::npos, terminal->output.bytes.find("\x1bSZ]S0!"));
+}
 
 TEST(TestTekColorState, reselectsColorAfterAnIncompleteWrite)
 {
