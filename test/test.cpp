@@ -14,6 +14,7 @@
 
 #include <gks/gks.h>
 #include <gks/display_escapes.h>
+#include <gks/tek.h>
 
 #include <gtest/gtest.h>
 
@@ -21,6 +22,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <ostream>
 #include <string>
@@ -934,21 +936,33 @@ TEST_F(TestWorkstationDescTable, lineFacilities)
     ASSERT_EQ(1.0f, facil.max_width);
 }
 
-TEST_F(TestWorkstationDescTable, markerFacilities)
+TEST_F(TestWorkstationDescTable, reportsTheTek4105MarkerTypes)
 {
-    Gint markerTypes[10]{};
+    constexpr Gint expected[]{GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS,
+        GMK_TEK_SMALL_PLUS, GMK_TEK_SQUARE, GMK_TEK_DOTTED_DIAMOND, GMK_TEK_SQUARE_DOT,
+        GMK_TEK_HATCHED_DIAMOND, GMK_TEK_INVERSE_PLUS};
+    Gint markerTypes[std::size(expected)]{};
     Gint numMarkerTypes{};
-    Gmkfac facil{};
-    facil.types.number = numOf(markerTypes);
-    facil.types.integers = markerTypes;
+    Gmkfac facilities{};
+    facilities.types = {numOf(markerTypes), markerTypes};
 
-    const Gint status = ginqmarkerfacil(wsType, numOf(markerTypes), &numMarkerTypes, &facil);
+    const Gint status = ginqmarkerfacil(wsType, numOf(markerTypes), &numMarkerTypes, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(5, numMarkerTypes);
-    EXPECT_EQ((std::vector<Gint>{GMK_DOT, GMK_PLUS, GMK_STAR, GMK_CIRCLE, GMK_DIAGONAL_CROSS}),
-        std::vector<Gint>(markerTypes, markerTypes + numMarkerTypes));
-    ASSERT_EQ(0, facil.sizes);
+    EXPECT_EQ(numOf(expected), numMarkerTypes);
+    EXPECT_EQ(std::vector<Gint>(std::begin(expected), std::end(expected)),
+        std::vector<Gint>(std::begin(markerTypes), std::end(markerTypes)));
+}
+
+TEST_F(TestWorkstationDescTable, reportsContinuousMarkerSizes)
+{
+    Gint numMarkerTypes{};
+    Gmkfac facilities{};
+
+    const Gint status = ginqmarkerfacil(wsType, 0, &numMarkerTypes, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(0, facilities.sizes);
 }
 
 TEST_F(TestWorkstationDescTable, textFacilities)
