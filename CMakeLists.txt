@@ -51,6 +51,8 @@ if("hershey-fonts" IN_LIST VCPKG_MANIFEST_FEATURES)
 endif()
 
 find_package(cgm CONFIG REQUIRED)
+find_package(tinyxml2 CONFIG REQUIRED)
+find_package(unofficial-libtess2 CONFIG REQUIRED)
 
 set_cxx_standard(17)
 

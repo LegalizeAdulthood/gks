@@ -5,6 +5,7 @@
 #include <TestGKSOpen.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <iterator>
 #include <fstream>
@@ -38,6 +39,7 @@ protected:
         }
         std::filesystem::remove(path);
         std::filesystem::remove(path + ".hpgl");
+        std::filesystem::remove(path + ".svg");
         TestGKSOpen::TearDown();
     }
 
@@ -301,5 +303,173 @@ TEST_F(TestDxfInput, preservesDeclaredMillimetersInAPlotterCapture)
     std::ifstream file(capture, std::ios::binary);
     const std::string commands{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     EXPECT_NE(std::string::npos, commands.find("4000,2000")) << commands;
+}
+
+TEST_F(TestDrawingInput, registersSvgAsAMetafileInput)
+{
+    Gwscat category{};
+
+    const Gint status = ginqwscategory(GWSTYPE_SVG_INPUT, &category);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_EQ(GMI, category);
+}
+
+TEST_F(TestDrawingInput, mapsSvgCurvesThroughGroupAndElementTransforms)
+{
+    save(R"svg(<svg width="200" height="100" viewBox="0 0 100 50">
+      <g transform="translate(10 5)">
+        <path transform="scale(2)" d="M0 0 Q10 10 20 0 T40 0"
+              style="fill:none;stroke:#f00;stroke-width:2"/>
+      </g>
+    </svg>)svg");
+    ASSERT_EQ(GERROR_NONE, open(GWSTYPE_SVG_INPUT));
+
+    const std::optional<gks::MetafilePrimitive> item = primitive();
+
+    ASSERT_TRUE(item);
+    const gks::RetainedPolyline &line = std::get<gks::RetainedPolyline>(item->value);
+    ASSERT_GT(line.points.size(), 3u);
+    EXPECT_NEAR(0.1f, line.points.front().x, 0.000001f);
+    EXPECT_NEAR(0.45f, line.points.front().y, 0.000001f);
+    EXPECT_NEAR(0.9f, line.points.back().x, 0.000001f);
+    EXPECT_NEAR(0.45f, line.points.back().y, 0.000001f);
+}
+
+TEST_F(TestDrawingInput, honorsSvgViewBoxAlignmentWhenAspectRatiosDiffer)
+{
+    save(R"svg(<svg width="200" height="100" viewBox="0 0 100 100"
+             preserveAspectRatio="xMaxYMid meet">
+      <line x2="100" y2="100" stroke="SteelBlue"/>
+    </svg>)svg");
+    ASSERT_EQ(GERROR_NONE, open(GWSTYPE_SVG_INPUT));
+
+    const std::optional<gks::MetafilePrimitive> item = primitive();
+
+    ASSERT_TRUE(item);
+    const gks::RetainedPolyline &line = std::get<gks::RetainedPolyline>(item->value);
+    EXPECT_FLOAT_EQ(0.5f, line.points.front().x);
+    EXPECT_FLOAT_EQ(1.0f, line.points.back().x);
+    EXPECT_FLOAT_EQ(0.5f, line.points.front().y);
+    EXPECT_FLOAT_EQ(0.0f, line.points.back().y);
+}
+
+TEST_F(TestDrawingInput, retainsCurvatureOfSvgEllipticalArcs)
+{
+    save(R"svg(<svg viewBox="0 0 100 50">
+      <path d="M10 25 A15 10 0 0 1 40 25" fill="none" stroke="black"/>
+    </svg>)svg");
+    ASSERT_EQ(GERROR_NONE, open(GWSTYPE_SVG_INPUT));
+
+    const std::optional<gks::MetafilePrimitive> item = primitive();
+
+    ASSERT_TRUE(item);
+    const gks::RetainedPolyline &line = std::get<gks::RetainedPolyline>(item->value);
+    ASSERT_GT(line.points.size(), 3u);
+    const Gpoint middle = line.points[line.points.size() / 2];
+    EXPECT_NEAR(0.25f, middle.x, 0.01f);
+    EXPECT_NEAR(0.35f, middle.y, 0.001f);
+}
+
+TEST_F(TestDrawingInput, mapsRectangularSvgClipPathsToNormalizedCoordinates)
+{
+    save(R"svg(<svg viewBox="0 0 100 50">
+      <defs><clipPath id="clip"><rect x="10" y="5" width="40" height="30"/></clipPath></defs>
+      <g clip-path="url(#clip)"><line x2="100" y2="50" stroke="blue"/></g>
+    </svg>)svg");
+    ASSERT_EQ(GERROR_NONE, open(GWSTYPE_SVG_INPUT));
+
+    const std::optional<gks::MetafilePrimitive> item = primitive();
+
+    ASSERT_TRUE(item);
+    const gks::RetainedPolyline &line = std::get<gks::RetainedPolyline>(item->value);
+    ASSERT_TRUE(line.clip);
+    EXPECT_NEAR(0.1f, line.clip->xmin, 0.000001f);
+    EXPECT_NEAR(0.5f, line.clip->xmax, 0.000001f);
+    EXPECT_NEAR(0.15f, line.clip->ymin, 0.000001f);
+    EXPECT_NEAR(0.45f, line.clip->ymax, 0.000001f);
+}
+
+class TestSvgFillRule : public TestDrawingInput, public testing::WithParamInterface<bool> {};
+
+TEST_P(TestSvgFillRule, tessellatesCompoundContoursWithTheirDeclaredFillRule)
+{
+    save(std::string(R"(<svg viewBox="0 0 100 100"><path fill-rule=")")
+        + (GetParam() ? "evenodd" : "nonzero")
+        + R"(" d="M0 0H100V100H0Z M25 25H75V75H25Z"/></svg>)");
+    ASSERT_EQ(GERROR_NONE, open(GWSTYPE_SVG_INPUT));
+    Gfloat area = 0;
+    Ggksmit item{};
+    std::string data;
+
+    ASSERT_EQ(GERROR_NONE, read(item, data));
+    while (item.type != static_cast<Gint>(gks::MetafileItem::End))
+    {
+        const auto primitive = gks::decodeMetafilePrimitive(static_cast<gks::MetafileItem>(item.type), data);
+        ASSERT_TRUE(primitive);
+        const std::vector<Gpoint> &points = std::get<gks::FillArea>(primitive->value).points;
+        ASSERT_EQ(3u, points.size());
+        area += std::abs((points[1].x - points[0].x) * (points[2].y - points[0].y)
+            - (points[2].x - points[0].x) * (points[1].y - points[0].y)) / 2;
+        ASSERT_EQ(GERROR_NONE, read(item, data));
+    }
+
+    EXPECT_NEAR(GetParam() ? 0.75f : 1.0f, area, 0.000001f);
+}
+
+INSTANTIATE_TEST_SUITE_P(Rules, TestSvgFillRule, testing::Bool());
+
+TEST_F(TestDrawingInput, reportsMalformedSvg)
+{
+    save("<svg><rect/></sv>");
+    ASSERT_EQ(GERROR_NONE, open(GWSTYPE_SVG_INPUT));
+    Ggksmit item{};
+
+    const Gint status = ggetgksm(wsId, &item);
+
+    EXPECT_EQ(GERROR_INVALID_ITEM_CONTENT_DATA, status);
+}
+
+TEST_F(TestDrawingInput, reportsUnsupportedVisibleSvgFeatures)
+{
+    save(R"svg(<svg><rect width="10" height="10" fill="url(#gradient)"/></svg>)svg");
+    ASSERT_EQ(GERROR_NONE, open(GWSTYPE_SVG_INPUT));
+    Ggksmit item{};
+
+    const Gint status = ggetgksm(wsId, &item);
+
+    EXPECT_EQ(GERROR_CANT_INTERPRET_ITEM, status);
+}
+
+TEST_F(TestDrawingInput, replaysSupportedGeometryFromOurSvgWriter)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(43, path.c_str(), GWSTYPE_SVG));
+    ASSERT_EQ(GERROR_NONE, gactivatews(43));
+    output = 43;
+    Gpoint line[]{{0.2f, 0.2f}, {0.8f, 0.7f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(output));
+    ASSERT_EQ(GERROR_NONE, gclosews(output));
+    output = 0;
+    ASSERT_EQ(GERROR_NONE, open(GWSTYPE_SVG_INPUT));
+    ASSERT_EQ(GERROR_NONE, gopenws(43, (path + ".svg").c_str(), GWSTYPE_SVG));
+    ASSERT_EQ(GERROR_NONE, gactivatews(43));
+    output = 43;
+    Ggksmit item{};
+    std::string data;
+
+    ASSERT_EQ(GERROR_NONE, read(item, data));
+    while (item.type != static_cast<Gint>(gks::MetafileItem::End))
+    {
+        ASSERT_EQ(GERROR_NONE, ginterpret(&item, data.data()));
+        ASSERT_EQ(GERROR_NONE, read(item, data));
+    }
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(output));
+    ASSERT_EQ(GERROR_NONE, gclosews(output));
+    output = 0;
+
+    std::ifstream file(path + ".svg", std::ios::binary);
+    const std::string contents{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    EXPECT_NE(std::string::npos, contents.find("M100 400 L400 150")) << contents;
 }
 }

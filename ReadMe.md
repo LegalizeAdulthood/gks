@@ -51,6 +51,21 @@ Replay applies the physical size to active workstations with physical
 coordinates, including HP-GL. It reports a viewport error if the
 requested scale cannot fit the output.
 
+## SVG input workstation
+
+Open `GWSTYPE_SVG_INPUT` with a file path and replay its items through
+the GKS metafile API. The input reads static paths, rectangles, circles,
+ellipses, lines, polylines, and polygons. It applies group and element
+transforms, maps the view box and its aspect ratio to the output, and
+preserves even-odd and nonzero fills. Solid paints support hex, RGB,
+and CSS color names. A clip path may contain one rectangle that stays
+axis-aligned after transformation.
+
+The supported subset uses butt caps and GKS stroke joins. Visible
+text and images, stylesheets, gradients, patterns, filters, dashed
+strokes, and partial opacity cause a metafile input error. SVGs made
+by the GKS writer can be replayed when they use the supported geometry.
+
 ## Hershey stroke fonts
 
 Select the vcpkg `hershey-fonts` feature and use `gsettextfontprec` with a

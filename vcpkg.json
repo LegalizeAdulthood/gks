@@ -3,7 +3,9 @@
   "version": "1.0.0.0",
   "dependencies": [
     "cgm",
-    "gtest"
+    "gtest",
+    "libtess2",
+    "tinyxml2"
   ],
   "features": {
     "x11": {

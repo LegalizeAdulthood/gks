@@ -44,6 +44,9 @@ add_library(gks
     private/gks/file_page_geometry.h
     pdf.cpp
     svg.cpp
+    svg_input.cpp
+    svg_input_geometry.cpp
+    private/gks/svg_input_geometry.h
     drawing_input.cpp
     dxf_input.cpp
     private/gks/drawing_input.h
@@ -189,7 +192,7 @@ endif()
 
 target_sources(gks PRIVATE cgm.cpp cgm_input.cpp private/gks/cgm.h
         private/gks/cgm_coordinates.h private/gks/cgm_input.h)
-target_link_libraries(gks PRIVATE cgm::cgm)
+target_link_libraries(gks PRIVATE cgm::cgm tinyxml2::tinyxml2 unofficial::libtess2::libtess2)
 
 install(FILES include/gks/calcomp_provider.h DESTINATION include/gks
     COMPONENT CalcompProviderSDK)

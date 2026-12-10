@@ -1360,6 +1360,7 @@ static const WorkstationType g_workstationTypes[] =
     metafileWorkstationType(GWSTYPE_CGM_BINARY_INPUT, GMI, gks::openCgmBinaryInput),
     metafileWorkstationType(GWSTYPE_CGM_CLEAR_TEXT_INPUT, GMI, gks::openCgmClearTextInput),
     metafileWorkstationType(GWSTYPE_DXF_INPUT, GMI, gks::openDxfInput),
+    metafileWorkstationType(GWSTYPE_SVG_INPUT, GMI, gks::openSvgInput),
 };
 
 using gks::RetainedPolyline;
