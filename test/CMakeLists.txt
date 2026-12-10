@@ -111,7 +111,7 @@ if(GKS_ENABLE_SVG_PNG)
     target_link_libraries(test-gks PRIVATE PNG::PNG)
 endif()
 
-target_sources(test-gks PRIVATE cgm_test.cpp cgm_input_test.cpp cgm_input_fixture.h)
+target_sources(test-gks PRIVATE cgm_test.cpp cgm_input_test.cpp cgm_input_fixture.h drawing_input_test.cpp)
 if(MSVC)
     # Debug instantiations of cgm::Element exceed the default COFF section limit.
     set_property(SOURCE cgm_input_test.cpp APPEND PROPERTY COMPILE_OPTIONS /bigobj)

@@ -354,6 +354,7 @@ TEST_F(TestGKSOpen, availableWorkstationTypes)
     expected.push_back(GWSTYPE_CGM_CLEAR_TEXT);
     expected.push_back(GWSTYPE_CGM_BINARY_INPUT);
     expected.push_back(GWSTYPE_CGM_CLEAR_TEXT_INPUT);
+    expected.push_back(GWSTYPE_DXF_INPUT);
     std::vector<Gint> wsTypeValues(expected.size(), -1);
     Gintlist wsTypes{0, wsTypeValues.data()};
     Gint numAvailTypes = 0;

@@ -33,6 +33,24 @@ directory, configure, build, and test:
 cmake --workflow --preset win32
 ```
 
+## DXF input workstation
+
+Open `GWSTYPE_DXF_INPUT` with an ASCII DXF path and replay its items
+with `ggetgksm`, `greadgksm`, and `ginterpret`. It reads lines,
+2D polylines and bulges, circles, arcs, and block inserts from model
+space. It resolves entity and layer colors, BYBLOCK inheritance, and
+visible layers. Visible entities outside this subset cause a
+metafile input error.
+
+The default fits the drawing with its aspect ratio intact. For a
+physical plot use a connection such as `scale=0.5:plan.dxf` for half
+size. The input uses DXF `$INSUNITS`, or an explicit `units=mm:`,
+`units=cm:`, `units=m:`, `units=in:`, or `units=ft:` prefix for
+a unitless drawing. An explicit unit also overrides the file setting.
+Replay applies the physical size to active workstations with physical
+coordinates, including HP-GL. It reports a viewport error if the
+requested scale cannot fit the output.
+
 ## Hershey stroke fonts
 
 Select the vcpkg `hershey-fonts` feature and use `gsettextfontprec` with a

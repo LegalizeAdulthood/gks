@@ -58,6 +58,7 @@
 
 #include <gks/cgm.h>
 #include <gks/cgm_input.h>
+#include <gks/drawing_input.h>
 #ifdef GKS_HAVE_X11
 #include <gks/x11_workstation.h>
 #endif
@@ -1358,6 +1359,7 @@ static const WorkstationType g_workstationTypes[] =
     cgmWorkstationType(GWSTYPE_CGM_CLEAR_TEXT, gks::openCgmClearText),
     metafileWorkstationType(GWSTYPE_CGM_BINARY_INPUT, GMI, gks::openCgmBinaryInput),
     metafileWorkstationType(GWSTYPE_CGM_CLEAR_TEXT_INPUT, GMI, gks::openCgmClearTextInput),
+    metafileWorkstationType(GWSTYPE_DXF_INPUT, GMI, gks::openDxfInput),
 };
 
 using gks::RetainedPolyline;
@@ -11455,6 +11457,68 @@ Gint interpretWorkstationItem(MetafileItem type, std::istream &data)
         return forActiveWorkstations([&](Gint id) {
             return first < findWorkstation(id)->colorCount ? gsetcolorrep(id, first, &color) : GERROR_NONE;
         });
+    }
+    case MetafileItem::PhysicalViewport:
+    {
+        double meters = 0;
+        Gfloat width = 0;
+        Gfloat height = 0;
+        if (!metafileFields(data, meters, width, height) || !std::isfinite(meters)
+            || meters <= 0 || !(width >= 0 && width <= 1 && height >= 0 && height <= 1)
+            || std::max(width, height) != 1)
+        {
+            return invalidMetafileData();
+        }
+        Glimit window{0, std::max(0.000001f, width), 0, std::max(0.000001f, height)};
+        std::vector<std::pair<Gint, Glimit>> viewports;
+        const Gint validation = forActiveWorkstations([&](Gint id) {
+            const GWSState &state = *findWorkstation(id);
+            const WorkstationType &type = *findWorkstationType(state.type);
+            const Gdspsize &size = type.description.displaySpaceSize;
+            const bool hpgl = state.type == GWSTYPE_HPGL || state.type == GWSTYPE_HPGL_LOCATOR;
+            if (!hpgl && size.units != GDC_METERS)
+            {
+                return GERROR_NONE;
+            }
+            const double x = hpgl ? 1 / static_cast<double>(gks::hpglMetersPerStep)
+                : (type.defaultViewport.xmax - type.defaultViewport.xmin) / size.device.x;
+            const double y = hpgl ? x : (type.defaultViewport.ymax - type.defaultViewport.ymin) / size.device.y;
+            const Glimit &bounds = state.deviceViewport;
+            const double right = bounds.xmin + meters * window.xmax * x;
+            const double top = bounds.ymin + meters * window.ymax * y;
+            if (!(right <= bounds.xmax && top <= bounds.ymax))
+            {
+                return GERROR_WS_VIEWPORT_NOT_IN_DISPLAY;
+            }
+            const Glimit viewport{bounds.xmin, static_cast<Gfloat>(right), bounds.ymin,
+                static_cast<Gfloat>(top)};
+            if (!rectIsValid(&viewport))
+            {
+                return GERROR_INVALID_ITEM_CONTENT_DATA;
+            }
+            viewports.emplace_back(id, viewport);
+            return GERROR_NONE;
+        });
+        if (validation != GERROR_NONE)
+        {
+            return reportError(static_cast<GError>(validation), GFN_INTERPRET_METAFILE_ITEM, g_errFile);
+        }
+        for (auto &[id, viewport] : viewports)
+        {
+            if (const Gint error = gsetwswindow(id, &window))
+            {
+                return error;
+            }
+            if (const Gint error = gsetwsviewport(id, &viewport))
+            {
+                return error;
+            }
+            if (const Gint error = gupdatews(id, GPERFORM))
+            {
+                return error;
+            }
+        }
+        return GERROR_NONE;
     }
     case MetafileItem::Window:
     case MetafileItem::Viewport:

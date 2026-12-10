@@ -44,6 +44,9 @@ add_library(gks
     private/gks/file_page_geometry.h
     pdf.cpp
     svg.cpp
+    drawing_input.cpp
+    dxf_input.cpp
+    private/gks/drawing_input.h
     png_codec.cpp
     png_workstation.cpp
     raster_picture.cpp

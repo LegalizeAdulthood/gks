@@ -16,7 +16,8 @@ enum class MetafileItem : Gint
     End = 0, Clear = 1, Redraw = 2, Update = 3, Deferral = 4, Message = 5,
     Polyline = 11, Polymarker = 12, Text = 13, Fill = 14, CellArray = 15,
     LineRepresentation = 51, MarkerRepresentation = 52, TextRepresentation = 53,
-    FillRepresentation = 54, PatternRepresentation = 55, Color = 56, Window = 71, Viewport = 72, CreateSegment = 81,
+    FillRepresentation = 54, PatternRepresentation = 55, Color = 56,
+    Window = 71, Viewport = 72, PhysicalViewport = 73, CreateSegment = 81,
     CloseSegment = 82, RenameSegment = 83, DeleteSegment = 84,
     SegmentTransform = 91, Visibility = 92, Highlight = 93, Priority = 94, Detectability = 95
 };
