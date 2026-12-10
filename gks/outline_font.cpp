@@ -1,6 +1,9 @@
 #include <gks/outline_font.h>
 
+#include <algorithm>
+#include <array>
 #include <fstream>
+#include <optional>
 #include <limits>
 #include <map>
 #include <vector>
@@ -8,6 +11,7 @@
 #if defined(GKS_OUTLINE_FONTS)
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_BBOX_H
 #endif
 
 namespace
@@ -36,6 +40,7 @@ struct gks::OutlineFace::Native
     std::vector<FT_Byte> data;
     FT_Library library = nullptr;
     FT_Face face = nullptr;
+    std::array<std::optional<GlyphMetrics>, 256> metrics;
 #endif
 };
 
@@ -59,6 +64,61 @@ Guint gks::OutlineFace::glyphIndex([[maybe_unused]] unsigned char character) con
     return native->face->charmap ? FT_Get_Char_Index(native->face, character) : 0;
 #else
     return 0;
+#endif
+}
+
+gks::GlyphMetrics gks::OutlineFace::glyphMetrics([[maybe_unused]] unsigned char character) const
+{
+#if defined(GKS_OUTLINE_FONTS)
+    std::optional<GlyphMetrics> &cached = native->metrics[character];
+    if (!cached)
+    {
+        FT_Face face = native->face;
+        const Guint index = glyphIndex(character);
+        constexpr FT_Int32 flags = FT_LOAD_NO_SCALE | FT_LOAD_IGNORE_TRANSFORM;
+        if (FT_Load_Glyph(face, index, flags) != 0
+            && (index == 0 || FT_Load_Glyph(face, 0, flags) != 0))
+        {
+            cached = GlyphMetrics{{}, face->units_per_EM * 0.5f};
+        }
+        else
+        {
+            FT_BBox box{};
+            if (face->glyph->format == FT_GLYPH_FORMAT_OUTLINE)
+            {
+                FT_Outline_Get_BBox(&face->glyph->outline, &box);
+            }
+            cached = GlyphMetrics{{static_cast<Gfloat>(box.xMin), static_cast<Gfloat>(box.xMax),
+                static_cast<Gfloat>(box.yMin), static_cast<Gfloat>(box.yMax)},
+                static_cast<Gfloat>(face->glyph->metrics.horiAdvance)};
+        }
+    }
+    return *cached;
+#else
+    return {};
+#endif
+}
+
+gks::TextFontMetrics gks::OutlineFace::textMetrics() const
+{
+#if defined(GKS_OUTLINE_FONTS)
+    const auto topOf = [&](unsigned char letter) {
+        return glyphIndex(letter) == 0 ? 0.0f : glyphMetrics(letter).bounds.ymax;
+    };
+    Gfloat cap = topOf('H');
+    if (cap <= 0)
+    {
+        cap = topOf('A');
+    }
+    if (cap <= 0)
+    {
+        cap = std::max(1.0f, static_cast<Gfloat>(native->face->ascender));
+    }
+    const Gfloat half = topOf('a');
+    return {cap, cap, std::max(cap, static_cast<Gfloat>(native->face->ascender)),
+        cap, half > 0 ? half : cap * 0.5f, std::min(0.0f, static_cast<Gfloat>(native->face->descender))};
+#else
+    return {1, 1, 1, 1, 0.5f, 0};
 #endif
 }
 

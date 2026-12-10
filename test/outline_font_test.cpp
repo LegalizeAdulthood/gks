@@ -257,6 +257,55 @@ TEST_F(TestOutlineDrawing, acceptsARegisteredOutlineFontInATextBundle)
     EXPECT_EQ(GERROR_NONE, status);
 }
 
+TEST_F(TestOutlineDrawing, usesOutlineAdvancesIncludingSpaces)
+{
+    ASSERT_NO_FATAL_FAILURE(openOutput());
+    Gtxfp selected{registerFixture(), GP_STROKE};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&selected));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.14f));
+    Gpoint at{0.2f, 0.3f};
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &at, "A A", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NEAR(0.5f, extent.concat.x, 0.000001f);
+}
+
+TEST_F(TestOutlineDrawing, includesOutlineInkOverhangingBothSides)
+{
+    ASSERT_NO_FATAL_FAILURE(openOutput());
+    Gtxfp selected{registerFixture(), GP_STROKE};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&selected));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.14f));
+    Gpoint at{0.2f, 0.3f};
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &at, "A", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NEAR(0.19f, extent.corner_1.x, 0.000001f);
+    EXPECT_NEAR(0.334f, extent.corner_2.x, 0.000001f);
+}
+
+TEST_F(TestOutlineDrawing, rotatesOutlineAdvancesWithTheCharacterUpVector)
+{
+    ASSERT_NO_FATAL_FAILURE(openOutput());
+    Gtxfp selected{registerFixture(), GP_STROKE};
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&selected));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.14f));
+    Gpoint up{1, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcharup(&up));
+    Gpoint at{0.4f, 0.4f};
+    Gextent extent{};
+
+    const Gint status = ginqtextextent(wsId, &at, "A", &extent);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_NEAR(0.4f, extent.concat.x, 0.000001f);
+    EXPECT_NEAR(0.28f, extent.concat.y, 0.000001f);
+}
+
 #else
 
 TEST_F(TestOutlineEscape, reportsUnavailableBuildSupport)
