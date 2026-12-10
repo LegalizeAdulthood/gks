@@ -3,6 +3,7 @@ add_library(gks
     include/gks/gdp_extensions.h
     include/gks/gkserror.h
     include/gks/hershey_fonts.h
+    include/gks/outline_fonts.h
     include/gks/tek.h
     include/gks/whizzard1645.h
     include/gks/calcomp_provider.h

@@ -59,6 +59,8 @@
 #include <gks/cgm.h>
 #include <gks/cgm_input.h>
 #include <gks/drawing_input.h>
+#include <gks/outline_font.h>
+#include <gks/outline_fonts.h>
 #ifdef GKS_HAVE_X11
 #include <gks/x11_workstation.h>
 #endif
@@ -2691,6 +2693,58 @@ static Gint transferHp2648aSnapshot(Gint function, const Gescin *input, Gint cap
     return status == GERROR_NONE ? GERROR_NONE : reportError(status, GFN_ESCAPE, g_errFile);
 }
 
+static GError loadOutlineFontEscape(const Gescin *input, Gint capacity,
+    Gescout *output, Gint *outputSize)
+{
+#if defined(GKS_OUTLINE_FONTS)
+    if (!input || input->workstation.wsId != 0 || !input->workstation.data
+        || input->workstation.size != sizeof(Goutlinefontload) || !output
+        || !output->extension || capacity < static_cast<Gint>(sizeof(Gint)))
+    {
+        return GERROR_INVALID_ESCAPE_DATA;
+    }
+    const Goutlinefontload &request = *static_cast<const Goutlinefontload *>(input->workstation.data);
+    if (!request.path || !*request.path || request.faceIndex < 0 || request.faceIndex > 0xffff)
+    {
+        return GERROR_INVALID_ESCAPE_DATA;
+    }
+    try
+    {
+        std::unique_ptr<gks::OutlineFace> face =
+            gks::loadOutlineFace(std::filesystem::u8path(request.path), request.faceIndex);
+        if (!face)
+        {
+            return GERROR_INVALID_INPUT_DATA;
+        }
+        const Gint id = gks::registerOutlineFont(std::move(face));
+        if (id == 0)
+        {
+            return GERROR_GKS_STORAGE_OVERFLOW;
+        }
+        *static_cast<Gint *>(output->extension) = id;
+        if (outputSize)
+        {
+            *outputSize = static_cast<Gint>(sizeof(id));
+        }
+        return GERROR_NONE;
+    }
+    catch (const std::bad_alloc &)
+    {
+        return GERROR_GKS_STORAGE_OVERFLOW;
+    }
+    catch (const std::filesystem::filesystem_error &)
+    {
+        return GERROR_INVALID_INPUT_DATA;
+    }
+#else
+    static_cast<void>(input);
+    static_cast<void>(capacity);
+    static_cast<void>(output);
+    static_cast<void>(outputSize);
+    return GERROR_ESCAPE_NOT_SUPPORTED;
+#endif
+}
+
 Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint *escOutSize)
 {
     if (g_inErrorHandler)
@@ -2710,6 +2764,10 @@ Gint gescape(Gint function, Gescin *inData, Gint bufSize, Gescout *outData, Gint
     if (g_opState == GGKCL)
     {
         return reportError(GERROR_NOT_STATE_GKOP_WSOP_WSAC_SGOP, GFN_ESCAPE, g_errFile);
+    }
+    if (function == GESC_LOAD_OUTLINE_FONT)
+    {
+        return reportError(loadOutlineFontEscape(inData, bufSize, outData, escOutSize), GFN_ESCAPE, g_errFile);
     }
 #if defined(GKS_X11) || defined(GKS_WIN32) || defined(GKS_DIRECT2D)
     if (function == GESC_DISPLAY_SET_LOGICAL_EXTENT)
@@ -3063,6 +3121,7 @@ Gint gclosegks()
     }
 
     g_segments.clear();
+    gks::clearOutlineFonts();
     g_opState = GGKCL;
     g_errFile = stderr;
     return GERROR_NONE;
@@ -3092,6 +3151,7 @@ Gint gemergencyclosegks(void)
     g_gksState = g_initialGksState;
     g_openSegment.reset();
     g_segments.clear();
+    gks::clearOutlineFonts();
     g_opState = GGKCL;
     Gfile *const file = g_errFile;
     g_errFile = stderr;

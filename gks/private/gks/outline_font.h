@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gks/config.h>
+#include <gks/gks.h>
 
 #include <filesystem>
 #include <memory>
@@ -23,4 +23,7 @@ private:
 };
 
 std::unique_ptr<OutlineFace> loadOutlineFace(const std::filesystem::path &path, int faceIndex);
+Gint registerOutlineFont(std::unique_ptr<OutlineFace> face);
+const OutlineFace *findOutlineFont(Gint font);
+void clearOutlineFonts();
 }

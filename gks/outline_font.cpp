@@ -2,12 +2,21 @@
 
 #include <fstream>
 #include <limits>
+#include <map>
 #include <vector>
 
 #if defined(GKS_OUTLINE_FONTS)
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #endif
+
+namespace
+{
+// Keep registered IDs outside the built-in and workstation-specific ranges.
+constexpr Gint firstOutlineFont = -1000000;
+Gint nextOutlineFont = firstOutlineFont;
+std::map<Gint, std::unique_ptr<gks::OutlineFace>> outlineFonts;
+}
 
 struct gks::OutlineFace::Native
 {
@@ -75,4 +84,31 @@ std::unique_ptr<gks::OutlineFace> gks::loadOutlineFace(
 #else
     return nullptr;
 #endif
+}
+
+Gint gks::registerOutlineFont(std::unique_ptr<OutlineFace> face)
+{
+    if (!face || nextOutlineFont == std::numeric_limits<Gint>::min())
+    {
+        return 0;
+    }
+    const Gint font = nextOutlineFont;
+    outlineFonts.emplace(font, std::move(face));
+    --nextOutlineFont;
+    return font;
+}
+
+const gks::OutlineFace *gks::findOutlineFont(Gint font)
+{
+    if (font > firstOutlineFont)
+    {
+        return nullptr;
+    }
+    const auto entry = outlineFonts.find(font);
+    return entry == outlineFonts.end() ? nullptr : entry->second.get();
+}
+
+void gks::clearOutlineFonts()
+{
+    outlineFonts.clear();
 }
