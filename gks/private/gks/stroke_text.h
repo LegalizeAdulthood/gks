@@ -9,6 +9,7 @@ namespace gks
 Gextent strokeTextExtent(const Text &text, bool fill = false);
 bool usesGliFilledFont(const Text &text);
 Gtxfac terminalTextFacilities();
+bool hasStrokePrecision(const Gtxfac &facilities);
 const std::vector<Gtxfp> &hersheyStrokeFacilities(const Gtxfac &facilities);
 void forEachTextStroke(const Text &text, const PolylineVisitor &visit, bool fill = false);
 }

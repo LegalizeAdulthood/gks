@@ -53,6 +53,15 @@ std::string_view gks::OutlineFace::familyName() const
     return {};
 }
 
+Guint gks::OutlineFace::glyphIndex([[maybe_unused]] unsigned char character) const
+{
+#if defined(GKS_OUTLINE_FONTS)
+    return native->face->charmap ? FT_Get_Char_Index(native->face, character) : 0;
+#else
+    return 0;
+#endif
+}
+
 std::unique_ptr<gks::OutlineFace> gks::loadOutlineFace(
     [[maybe_unused]] const std::filesystem::path &path, [[maybe_unused]] int faceIndex)
 {
@@ -80,6 +89,8 @@ std::unique_ptr<gks::OutlineFace> gks::loadOutlineFace(
     {
         return nullptr;
     }
+    // Prefer the Unicode map so GKS bytes select the matching Latin-1 code points.
+    FT_Select_Charmap(native->face, FT_ENCODING_UNICODE);
     return std::unique_ptr<OutlineFace>(new OutlineFace(std::move(native)));
 #else
     return nullptr;
@@ -98,14 +109,29 @@ Gint gks::registerOutlineFont(std::unique_ptr<OutlineFace> face)
     return font;
 }
 
+bool gks::isOutlineFontId(Gint font)
+{
+    return font <= firstOutlineFont;
+}
+
 const gks::OutlineFace *gks::findOutlineFont(Gint font)
 {
-    if (font > firstOutlineFont)
+    if (!isOutlineFontId(font))
     {
         return nullptr;
     }
     const auto entry = outlineFonts.find(font);
     return entry == outlineFonts.end() ? nullptr : entry->second.get();
+}
+
+Gint gks::listOutlineFonts(Gint capacity, Gtxfp *fonts)
+{
+    Gint count = 0;
+    for (auto entry = outlineFonts.rbegin(); entry != outlineFonts.rend() && count < capacity; ++entry)
+    {
+        fonts[count++] = {entry->first, GP_STROKE};
+    }
+    return static_cast<Gint>(outlineFonts.size());
 }
 
 void gks::clearOutlineFonts()

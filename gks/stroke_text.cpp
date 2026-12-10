@@ -559,11 +559,16 @@ Gtxfac gks::terminalTextFacilities()
     return {static_cast<Gint>(std::size(fonts)), fonts, 0, 0.01f, 1024.0f, 0, 0.001f, 1024.0f, 6};
 }
 
+bool gks::hasStrokePrecision(const Gtxfac &facilities)
+{
+    return facilities.fps > 0 && std::any_of(facilities.fp_list, facilities.fp_list + facilities.fps,
+        [](Gtxfp entry) { return entry.prec == GP_STROKE; });
+}
+
 const std::vector<Gtxfp> &gks::hersheyStrokeFacilities([[maybe_unused]] const Gtxfac &facilities)
 {
 #if defined(GKS_HERSHEY_FONTS)
-    if (facilities.fps > 0 && std::any_of(facilities.fp_list, facilities.fp_list + facilities.fps,
-            [](Gtxfp entry) { return entry.prec == GP_STROKE; }))
+    if (hasStrokePrecision(facilities))
     {
         return hersheyFonts().available;
     }

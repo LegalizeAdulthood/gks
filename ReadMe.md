@@ -66,6 +66,32 @@ text and images, stylesheets, gradients, patterns, filters, dashed
 strokes, and partial opacity cause a metafile input error. SVGs made
 by the GKS writer can be replayed when they use the supported geometry.
 
+## Loadable outline fonts
+
+Enable the `outline-fonts` vcpkg feature to load scalable faces with
+FreeType. Include `<gks/outline_fonts.h>` and pass a UTF-8 path and a
+zero-based face index to `GESC_LOAD_OUTLINE_FONT`. The escape is
+available as soon as GKS opens. Loaded faces live until GKS closes.
+
+```c
+Goutlinefontload request = {"my-font.ttc", 0};
+Gescin input = {0};
+Gescout output = {0};
+Gint font = 0;
+input.workstation = (Gwsescapein){0, &request, sizeof(request)};
+output.extension = &font;
+if (gescape(GESC_LOAD_OUTLINE_FONT, &input, sizeof(font), &output, NULL) == 0)
+{
+    Gtxfp text_font = {font, GP_STROKE};
+    gsettextfontprec(&text_font);
+}
+```
+
+Stroke-capable workstations include registered faces in `ginqtextfacil`
+and accept them in text bundles. The shared renderer maps each text
+byte to its Latin-1 code point through the font's Unicode character map
+when available. A byte without a mapping selects the missing glyph.
+
 ## Hershey stroke fonts
 
 Select the vcpkg `hershey-fonts` feature and use `gsettextfontprec` with a

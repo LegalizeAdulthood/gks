@@ -6,6 +6,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
+
 #if defined(GKS_OUTLINE_FONTS)
 
 #include <filesystem>
@@ -67,6 +70,15 @@ protected:
     static std::string fixturePath()
     {
         return (std::filesystem::path(GKS_OUTLINE_FIXTURES) / "outline_fixture.ttc").u8string();
+    }
+
+    static Gint registerFixture(Gint index = 0)
+    {
+        const std::string path = fixturePath();
+        const Goutlinefontload request{path.c_str(), index};
+        Gint font = 0;
+        EXPECT_EQ(GERROR_NONE, load(request, font));
+        return font;
     }
 
     static Gint load(const Goutlinefontload &request, Gint &font, Gint *size = nullptr,
@@ -132,6 +144,117 @@ TEST_F(TestOutlineEscape, releasesSessionFontsWhenGksCloses)
     ASSERT_EQ(GERROR_NONE, gopengks(stderr, 0));
 
     EXPECT_FALSE(gks::findOutlineFont(font));
+}
+
+TEST_F(TestOutlineEscape, listsSessionFontsInStrokeFacilities)
+{
+    const Gint font = registerFixture();
+    std::array<Gtxfp, 100> fonts{};
+    Gtxfac facilities{};
+    facilities.fp_list = fonts.data();
+    Gint count = 0;
+
+    const Gint status = ginqtextfacil(GWSTYPE_SVG, static_cast<Gint>(fonts.size()), &count, &facilities);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_TRUE(std::any_of(fonts.begin(), fonts.begin() + facilities.fps,
+        [font](const Gtxfp &entry) { return entry.font == font && entry.prec == GP_STROKE; }));
+}
+
+TEST_F(TestOutlineEscape, selectsASessionFontAtStrokePrecision)
+{
+    Gtxfp selected{registerFixture(), GP_STROKE};
+
+    const Gint status = gsettextfontprec(&selected);
+
+    EXPECT_EQ(GERROR_NONE, status);
+}
+
+TEST_F(TestOutlineEscape, refusesToSelectASessionFontAtStringPrecision)
+{
+    Gtxfp selected{registerFixture(), GP_STRING};
+
+    const Gint status = gsettextfontprec(&selected);
+
+    EXPECT_EQ(GERROR_FONT_PREC_NOT_SUPPORTED, status);
+}
+
+TEST_F(TestOutlineEscape, mapsLatin1BytesThroughTheUnicodeCharmap)
+{
+    const gks::OutlineFace &face = *gks::findOutlineFont(registerFixture());
+
+    const Guint glyph = face.glyphIndex(0xe9);
+
+    EXPECT_EQ(7u, glyph);
+}
+
+TEST_F(TestOutlineEscape, selectsTheMissingGlyphForUnmappedBytes)
+{
+    const gks::OutlineFace &face = *gks::findOutlineFont(registerFixture());
+
+    const Guint glyph = face.glyphIndex(0xff);
+
+    EXPECT_EQ(0u, glyph);
+}
+
+class TestOutlineDrawing : public TestOutlineEscape
+{
+protected:
+    void SetUp() override
+    {
+        TestOutlineEscape::SetUp();
+        path = testing::UnitTest::GetInstance()->current_test_info()->name();
+        std::replace(path.begin(), path.end(), '/', '_');
+        path += ".outline";
+    }
+
+    void TearDown() override
+    {
+        closeOutput();
+        std::filesystem::remove(path);
+        TestOutlineEscape::TearDown();
+    }
+
+    void openOutput(Gwstype type = GWSTYPE_SVG, const std::string &prefix = {})
+    {
+        ASSERT_EQ(GERROR_NONE, gopenws(wsId, (prefix + path).c_str(), type));
+        opened = true;
+    }
+
+    void closeOutput()
+    {
+        if (active)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+            active = false;
+        }
+        if (opened)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+            opened = false;
+        }
+    }
+
+    void activate()
+    {
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        active = true;
+    }
+
+    static constexpr Gint wsId = 32;
+    std::string path;
+    bool opened = false;
+    bool active = false;
+};
+
+TEST_F(TestOutlineDrawing, acceptsARegisteredOutlineFontInATextBundle)
+{
+    ASSERT_NO_FATAL_FAILURE(openOutput());
+    const Gtxbundl request{{registerFixture(), GP_STROKE}, 1, 0, 1};
+
+    const Gint status = gsettextrep(wsId, 9, &request);
+
+    EXPECT_EQ(GERROR_NONE, status);
 }
 
 #else

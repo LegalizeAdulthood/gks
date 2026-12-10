@@ -3948,7 +3948,6 @@ Gint ginqtextfacil(Gwstype wsType, Gint buffSize, Gint *numFontPrecs, Gtxfac *va
             const Gtxfac &facil = desc.textFacilities;
             const std::vector<Gtxfp> &hershey = gks::hersheyStrokeFacilities(facil);
             const Gint additional = static_cast<Gint>(hershey.size());
-            *numFontPrecs = facil.fps + additional;
             const Gint nativeCount = std::clamp(buffSize, 0, facil.fps);
             const Gint hersheyCount = std::clamp(buffSize - nativeCount, 0, additional);
             value->fps = nativeCount + hersheyCount;
@@ -3957,6 +3956,15 @@ Gint ginqtextfacil(Gwstype wsType, Gint buffSize, Gint *numFontPrecs, Gtxfac *va
             {
                 std::copy_n(hershey.begin(), hersheyCount, value->fp_list + nativeCount);
             }
+            Gint outlineCount = 0;
+            if (gks::hasStrokePrecision(facil))
+            {
+                const Gint remaining = std::max(0, buffSize) - value->fps;
+                outlineCount = gks::listOutlineFonts(remaining,
+                    remaining > 0 ? value->fp_list + value->fps : nullptr);
+                value->fps += std::min(remaining, outlineCount);
+            }
+            *numFontPrecs = facil.fps + additional + outlineCount;
             value->heights = facil.heights;
             value->min_ht = facil.min_ht;
             value->max_ht = facil.max_ht;
@@ -4264,8 +4272,16 @@ Gint gsettextfontprec(Gtxfp *fontPrec)
             {
                 return GERROR_TEXT_FONT_ZERO;
             }
-            return fontPrec->prec >= GP_STRING && fontPrec->prec <= GP_STROKE
-                ? GERROR_NONE : GERROR_INVALID_ENUM;
+            if (fontPrec->prec < GP_STRING || fontPrec->prec > GP_STROKE)
+            {
+                return GERROR_INVALID_ENUM;
+            }
+            if (gks::isOutlineFontId(fontPrec->font)
+                && (fontPrec->prec != GP_STROKE || !gks::findOutlineFont(fontPrec->font)))
+            {
+                return GERROR_FONT_PREC_NOT_SUPPORTED;
+            }
+            return GERROR_NONE;
         });
 }
 
@@ -6981,7 +6997,9 @@ Gint gsettextrep(Gint wsId, Gint index, const Gtxbundl *value)
             if (std::none_of(begin, end, matches))
             {
                 const std::vector<Gtxfp> &hershey = gks::hersheyStrokeFacilities(facility);
-                if (std::none_of(hershey.begin(), hershey.end(), matches))
+                const bool outline = bundle.fp.prec == GP_STROKE && gks::findOutlineFont(bundle.fp.font)
+                    && gks::hasStrokePrecision(facility);
+                if (!outline && std::none_of(hershey.begin(), hershey.end(), matches))
                 {
                     return GERROR_FONT_PREC_NOT_SUPPORTED;
                 }

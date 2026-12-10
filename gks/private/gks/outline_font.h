@@ -13,6 +13,7 @@ class OutlineFace
 public:
     ~OutlineFace();
     std::string_view familyName() const;
+    Guint glyphIndex(unsigned char character) const;
 
 private:
     struct Native;
@@ -24,6 +25,8 @@ private:
 
 std::unique_ptr<OutlineFace> loadOutlineFace(const std::filesystem::path &path, int faceIndex);
 Gint registerOutlineFont(std::unique_ptr<OutlineFace> face);
+bool isOutlineFontId(Gint font);
 const OutlineFace *findOutlineFont(Gint font);
+Gint listOutlineFonts(Gint capacity, Gtxfp *fonts);
 void clearOutlineFonts();
 }
