@@ -33,6 +33,31 @@ directory, configure, build, and test:
 cmake --workflow --preset win32
 ```
 
+## Hershey stroke fonts
+
+Select the vcpkg `hershey-fonts` feature and use `gsettextfontprec` with a
+font index from `<gks/hershey_fonts.h>` and precision `GP_STROKE`.
+`ginqtextfacil` lists the available Hershey faces on stroke-capable
+workstations. The existing font indices and defaults still apply.
+The faces use the printable ASCII positions in the JHF files.
+
+| GKS indices | JHF faces |
+| --- | --- |
+| -5000 to -5001 | futural, futuram |
+| -5002 to -5004 | rowmans, rowmand, rowmant |
+| -5005 to -5008 | timesr, timesrb, timesi, timesib |
+| -5009 to -5011 | scripts, scriptc, cursive |
+| -5012 to -5014 | gothiceng, gothicger, gothicita |
+
+The port installs the library, header, notices, and JHF files. Its CMake
+package exports `hershey-fonts::hersheyfont` and
+`hershey-fonts_DATA_DIR`. GKS uses that directory for a local build.
+For deployment, copy the JHF files and set `HERSHEY_FONTS_DIR` to their
+directory before the first font inquiry or drawing call. Applications
+calling libhersheyfont directly can use that variable or pass a path to
+`hershey_jhf_font_load`. The library is GPL-2.0-or-later and the font
+data has its own notices in `share/hershey-fonts/copyright`.
+
 ## PNG file workstation
 
 Enable the vcpkg `svg-png` feature and open `GWSTYPE_PNG` with an output

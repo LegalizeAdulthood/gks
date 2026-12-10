@@ -4546,8 +4546,8 @@ TEST_P(TestTek4014Text, reportsTheStrokeAndFilledOutlineFonts)
     const Gint status = ginqtextfacil(GetParam(), numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(12, count);
-    ASSERT_EQ(count, facilities.fps);
+    ASSERT_GE(count, 12);
+    ASSERT_EQ(numOf(fonts), facilities.fps);
     EXPECT_EQ(1, fonts[0].font);
     EXPECT_EQ(GP_STROKE, fonts[0].prec);
     EXPECT_EQ(-51, fonts[9].font);

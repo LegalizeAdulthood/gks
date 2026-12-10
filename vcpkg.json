@@ -10,6 +10,10 @@
       "description": "Build the X11 Xlib workstation",
       "dependencies": ["libx11", "libxrender", "libxi"]
     },
+    "hershey-fonts": {
+      "description": "Render text with Hershey vector fonts",
+      "dependencies": ["hershey-fonts"]
+    },
     "svg-png": {
       "description": "Build the PNG workstation and embed PNG cell images in SVG",
       "dependencies": ["libpng"]

@@ -1,0 +1,4 @@
+@PACKAGE_INIT@
+
+set_and_check(hershey-fonts_DATA_DIR "@PACKAGE_font_data_dir@")
+include("${CMAKE_CURRENT_LIST_DIR}/hershey-fonts-targets.cmake")

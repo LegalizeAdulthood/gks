@@ -1154,7 +1154,8 @@ TEST_F(TestHp2648a, reportsNativeStringAndStrokeFonts)
     const Gint status = ginqtextfacil(GWSTYPE_HP2648A, numOf(fonts), &count, &facilities);
 
     ASSERT_EQ(GERROR_NONE, status);
-    ASSERT_EQ(numOf(fonts), count);
+    ASSERT_GE(count, numOf(fonts));
+    ASSERT_EQ(numOf(fonts), facilities.fps);
     EXPECT_EQ(1, fonts[0].font);
     EXPECT_EQ(GP_STROKE, fonts[0].prec);
     EXPECT_EQ(1, fonts[10].font);

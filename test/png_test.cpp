@@ -10,6 +10,12 @@
 #include <png.h>
 #endif
 
+#if defined(GKS_HERSHEY_FONTS)
+#include <gks/hershey_fonts.h>
+
+#include <array>
+#endif
+
 #include <algorithm>
 #include <filesystem>
 #include <optional>
@@ -459,6 +465,113 @@ TEST_F(TestPngText, reportsTheStrokeTextExtent)
     EXPECT_GT(extent.concat.x, extent.corner_1.x);
     EXPECT_GT(extent.corner_4.y, extent.corner_1.y);
 }
+
+#if defined(GKS_HERSHEY_FONTS)
+class TestPngHershey : public TestPng
+{
+protected:
+    void openSpecimen()
+    {
+        ASSERT_EQ(GERROR_NONE, open("size=257x257:"));
+        activate();
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.171875f));
+    }
+
+    static void selectFace(Gint number)
+    {
+        Gtxfp font{number, GP_STROKE};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    }
+
+    void finishSpecimen()
+    {
+        deactivate();
+        ASSERT_EQ(GERROR_NONE, close());
+    }
+};
+
+TEST_F(TestPngHershey, rendersDistinctFaces)
+{
+    ASSERT_NO_FATAL_FAILURE(openSpecimen());
+    Gpoint first{0.125f, 0.75f};
+    Gpoint second{0.125f, 0.25f};
+    ASSERT_NO_FATAL_FAILURE(selectFace(GTXF_HERSHEY_FUTURAL));
+    ASSERT_EQ(GERROR_NONE, gtext(&first, "Ag AV"));
+
+    ASSERT_NO_FATAL_FAILURE(selectFace(GTXF_HERSHEY_TIMESR));
+    ASSERT_EQ(GERROR_NONE, gtext(&second, "Ag AV"));
+    ASSERT_NO_FATAL_FAILURE(finishSpecimen());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    const std::size_t band = 128 * image->width * 3;
+    const auto middle = image->samples.begin() + band;
+    ASSERT_GT(std::count(image->samples.begin(), middle, 0), 0);
+    ASSERT_GT(std::count(middle, middle + band, 0), 0);
+    EXPECT_FALSE(std::equal(image->samples.begin(), middle, middle));
+}
+
+TEST_F(TestPngHershey, drawsWithinTheInquiredExtent)
+{
+    ASSERT_NO_FATAL_FAILURE(openSpecimen());
+    ASSERT_NO_FATAL_FAILURE(selectFace(GTXF_HERSHEY_TIMESR));
+    Gpoint anchor{0.125f, 0.25f};
+    Gextent extent{};
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "Ag", &extent));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&anchor, "Ag"));
+    ASSERT_NO_FATAL_FAILURE(finishSpecimen());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    unsigned ink = 0;
+    for (Guint row = 0; row < image->height; ++row)
+    {
+        for (Guint x = 0; x < image->width; ++x)
+        {
+            if (image->pixel(x, row) == Rgb{0, 0, 0})
+            {
+                ++ink;
+                EXPECT_GE(x + 1.0f, extent.corner_1.x * 256);
+                EXPECT_LE(x - 1.0f, extent.corner_2.x * 256);
+                const Gfloat y = 256.0f - row;
+                EXPECT_GE(y + 1, extent.corner_1.y * 256);
+                EXPECT_LE(y - 1, extent.corner_4.y * 256);
+            }
+        }
+    }
+    EXPECT_GT(ink, 0u);
+}
+
+TEST_F(TestPngHershey, advancesByTheHersheyWidthsIncludingSpaces)
+{
+    ASSERT_NO_FATAL_FAILURE(openSpecimen());
+    ASSERT_NO_FATAL_FAILURE(selectFace(GTXF_HERSHEY_FUTURAL));
+    Gpoint anchor{0.125f, 0.25f};
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &anchor, "A A", &extent));
+
+    // futural has an A advance of 18 and a space advance of 16, in cap units of 21.
+    EXPECT_NEAR(anchor.x + 0.171875f * (18 + 16 + 18) / 21, extent.concat.x, 0.00001f);
+}
+
+TEST_F(TestPngHershey, advertisesHersheyStrokePrecision)
+{
+    std::array<Gtxfp, 96> fonts{};
+    Gtxfac facility{};
+    facility.fp_list = fonts.data();
+    Gint count = 0;
+
+    ASSERT_EQ(GERROR_NONE, ginqtextfacil(GWSTYPE_PNG, static_cast<Gint>(fonts.size()),
+        &count, &facility));
+
+    EXPECT_TRUE(std::any_of(fonts.begin(), fonts.begin() + facility.fps, [](Gtxfp entry) {
+        return entry.font == GTXF_HERSHEY_FUTURAL && entry.prec == GP_STROKE;
+    }));
+}
+
+#endif
 
 TEST_F(TestPng, rasterizesAClosedGdpThroughTheFillFallback)
 {

@@ -44,6 +44,12 @@ if("svg-png" IN_LIST VCPKG_MANIFEST_FEATURES)
     find_package(PNG REQUIRED)
 endif()
 
+set(GKS_ENABLE_HERSHEY_FONTS OFF)
+if("hershey-fonts" IN_LIST VCPKG_MANIFEST_FEATURES)
+    set(GKS_ENABLE_HERSHEY_FONTS ON)
+    find_package(hershey-fonts CONFIG REQUIRED)
+endif()
+
 find_package(cgm CONFIG REQUIRED)
 
 set_cxx_standard(17)

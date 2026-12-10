@@ -3883,10 +3883,17 @@ Gint ginqtextfacil(Gwstype wsType, Gint buffSize, Gint *numFontPrecs, Gtxfac *va
         [buffSize, numFontPrecs, value](const GWSDesc &desc)
         {
             const Gtxfac &facil = desc.textFacilities;
-            *numFontPrecs = facil.fps;
-            const int numToCopy = std::min(buffSize, facil.fps);
-            value->fps = numToCopy;
-            std::copy_n(facil.fp_list, numToCopy, value->fp_list);
+            const std::vector<Gtxfp> &hershey = gks::hersheyStrokeFacilities(facil);
+            const Gint additional = static_cast<Gint>(hershey.size());
+            *numFontPrecs = facil.fps + additional;
+            const Gint nativeCount = std::clamp(buffSize, 0, facil.fps);
+            const Gint hersheyCount = std::clamp(buffSize - nativeCount, 0, additional);
+            value->fps = nativeCount + hersheyCount;
+            std::copy_n(facil.fp_list, nativeCount, value->fp_list);
+            if (hersheyCount > 0)
+            {
+                std::copy_n(hershey.begin(), hersheyCount, value->fp_list + nativeCount);
+            }
             value->heights = facil.heights;
             value->min_ht = facil.min_ht;
             value->max_ht = facil.max_ht;
@@ -6905,11 +6912,16 @@ Gint gsettextrep(Gint wsId, Gint index, const Gtxbundl *value)
             const Gtxfac &facility = findWorkstationType(state.type)->description.textFacilities;
             const Gtxfp *begin = facility.fp_list;
             const Gtxfp *end = begin + facility.fps;
-            if (std::none_of(begin, end, [&](const Gtxfp &entry) {
-                    return entry.font == bundle.fp.font && entry.prec == bundle.fp.prec;
-                }))
+            const auto matches = [&](Gtxfp entry) {
+                return entry.font == bundle.fp.font && entry.prec == bundle.fp.prec;
+            };
+            if (std::none_of(begin, end, matches))
             {
-                return GERROR_FONT_PREC_NOT_SUPPORTED;
+                const std::vector<Gtxfp> &hershey = gks::hersheyStrokeFacilities(facility);
+                if (std::none_of(hershey.begin(), hershey.end(), matches))
+                {
+                    return GERROR_FONT_PREC_NOT_SUPPORTED;
+                }
             }
             return bundle.expansion > 0 && std::isfinite(bundle.expansion)
                 ? GERROR_NONE : GERROR_CHAR_EXPANSION_NOT_POSITIVE;

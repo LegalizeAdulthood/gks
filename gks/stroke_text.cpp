@@ -9,6 +9,16 @@
 #include <sstream>
 #include <string_view>
 
+#if defined(GKS_HERSHEY_FONTS)
+#include <gks/hershey_fonts.h>
+
+#include <hersheyfont.h>
+
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#endif
+
 // The stroke data and layout are adapted from Xgks. See the IBM notice
 // in x11_stroke_fonts.inc.
 namespace
@@ -20,6 +30,9 @@ struct Glyph
 {
     Glimit bounds{};
     std::vector<std::vector<Gpoint>> strokes;
+    std::optional<Gfloat> advance;
+
+    Gfloat horizontalAdvance() const { return advance.value_or(bounds.xmax); }
 
     void addPoint(char operation, Gpoint point)
     {
@@ -184,12 +197,147 @@ const Font &gliFilledFont()
     return filled;
 }
 
+#if defined(GKS_HERSHEY_FONTS)
+struct HersheyFace
+{
+    Gint index;
+    const char *filename;
+};
+
+constexpr std::array<HersheyFace, 15> hersheyFaces{{
+    {GTXF_HERSHEY_FUTURAL, "futural.jhf"},
+    {GTXF_HERSHEY_FUTURAM, "futuram.jhf"},
+    {GTXF_HERSHEY_ROWMANS, "rowmans.jhf"},
+    {GTXF_HERSHEY_ROWMAND, "rowmand.jhf"},
+    {GTXF_HERSHEY_ROWMANT, "rowmant.jhf"},
+    {GTXF_HERSHEY_TIMESR, "timesr.jhf"},
+    {GTXF_HERSHEY_TIMESRB, "timesrb.jhf"},
+    {GTXF_HERSHEY_TIMESI, "timesi.jhf"},
+    {GTXF_HERSHEY_TIMESIB, "timesib.jhf"},
+    {GTXF_HERSHEY_SCRIPTS, "scripts.jhf"},
+    {GTXF_HERSHEY_SCRIPTC, "scriptc.jhf"},
+    {GTXF_HERSHEY_CURSIVE, "cursive.jhf"},
+    {GTXF_HERSHEY_GOTHICENG, "gothiceng.jhf"},
+    {GTXF_HERSHEY_GOTHICGER, "gothicger.jhf"},
+    {GTXF_HERSHEY_GOTHICITA, "gothicita.jhf"},
+}};
+
+void normalizeHersheyGlyph(Glyph &glyph, Gfloat baseline, Font &font)
+{
+    if (glyph.strokes.empty())
+    {
+        return;
+    }
+    glyph.bounds.ymin -= baseline;
+    glyph.bounds.ymax -= baseline;
+    font.top = std::max(font.top, glyph.bounds.ymax);
+    font.bottom = std::min(font.bottom, glyph.bounds.ymin);
+    for (std::vector<Gpoint> &stroke : glyph.strokes)
+    {
+        for (Gpoint &point : stroke)
+        {
+            point.y -= baseline;
+        }
+    }
+}
+
+std::optional<Font> loadHersheyFace(const std::filesystem::path &path)
+{
+    const std::unique_ptr<hershey_font, decltype(&hershey_font_free)> source(
+        hershey_jhf_font_load(path.string().c_str()), &hershey_font_free);
+    if (!source)
+    {
+        return std::nullopt;
+    }
+
+    Font font;
+    for (std::size_t code = 0; code < font.glyphs.size(); ++code)
+    {
+        const hershey_glyph &entry = *hershey_font_glyph(source.get(),
+            static_cast<unsigned char>(code));
+        Glyph &glyph = font.glyphs[code];
+        glyph.advance = static_cast<Gfloat>(entry.width);
+        for (const hershey_path *outline = entry.paths; outline; outline = outline->next)
+        {
+            for (unsigned short vertex = 0; vertex < outline->nverts; ++vertex)
+            {
+                const hershey_vertex point = outline->verts[vertex];
+                glyph.addPoint(vertex == 0 ? 'm' : 'n',
+                    {static_cast<Gfloat>(point.x), static_cast<Gfloat>(point.y)});
+            }
+        }
+    }
+
+    const Glyph &capital = font.glyphs['A'];
+    const Gfloat baseline = capital.bounds.ymin;
+    font.height = capital.bounds.ymax - baseline;
+    if (font.height <= 0 || font.glyphs[' '].horizontalAdvance() <= 0)
+    {
+        return std::nullopt;
+    }
+    font.width = font.height;
+    for (Glyph &glyph : font.glyphs)
+    {
+        normalizeHersheyGlyph(glyph, baseline, font);
+    }
+    return font;
+}
+
+struct HersheyFonts
+{
+    std::array<std::optional<Font>, hersheyFaces.size()> loaded;
+    std::vector<Gtxfp> available;
+};
+
+const HersheyFonts &hersheyFonts()
+{
+    static const HersheyFonts fonts = []
+    {
+        const char *overridePath = std::getenv("HERSHEY_FONTS_DIR");
+        const std::filesystem::path directory = overridePath && *overridePath
+            ? overridePath : GKS_HERSHEY_DATA_DIR;
+        HersheyFonts result;
+        for (std::size_t i = 0; i < hersheyFaces.size(); ++i)
+        {
+            const HersheyFace &face = hersheyFaces[i];
+            result.loaded[i] = loadHersheyFace(directory / face.filename);
+            if (result.loaded[i])
+            {
+                result.available.push_back({face.index, GP_STROKE});
+            }
+        }
+        return result;
+    }();
+    return fonts;
+}
+#endif
+
 const Font &strokeFont(Gint number)
 {
     static const std::array<Font, 9> fonts{Font(fontSources[0]), Font(fontSources[1]),
         Font(fontSources[2]), Font(fontSources[3]), Font(fontSources[4]), Font(fontSources[5]),
         Font(fontSources[6]), Font(fontSources[7]), Font(fontSources[8])};
     return fonts[number >= 1 && number <= static_cast<Gint>(fonts.size()) ? number - 1 : 0];
+}
+
+const Font &textStrokeFont(const Gtxfp &selection)
+{
+#if defined(GKS_HERSHEY_FONTS)
+    if (selection.prec == GP_STROKE)
+    {
+        const auto face = std::find_if(hersheyFaces.begin(), hersheyFaces.end(),
+            [&](const HersheyFace &entry) { return entry.index == selection.font; });
+        if (face != hersheyFaces.end())
+        {
+            const std::optional<Font> &font = hersheyFonts().loaded[face - hersheyFaces.begin()];
+            if (font)
+            {
+                return *font;
+            }
+        }
+    }
+#endif
+    return strokeFont(selection.font);
 }
 
 const Glyph &tekPoundGlyph()
@@ -263,15 +411,15 @@ struct Layout
     }
 };
 
-Gpoint nextOrigin(Gpoint point, const Glimit &current, const Glimit &next,
+Gpoint nextOrigin(Gpoint point, const Glyph &current, const Glyph &next,
     Gtxpath path, Gfloat spacingX, Gfloat spacingY)
 {
     switch (path)
     {
-    case GTP_LEFT: point.x -= next.xmax + spacingX; break;
-    case GTP_UP: point.y += current.ymax - next.ymin + spacingY; break;
-    case GTP_DOWN: point.y -= next.ymax - current.ymin + spacingY; break;
-    default: point.x += current.xmax + spacingX; break;
+    case GTP_LEFT: point.x -= next.horizontalAdvance() + spacingX; break;
+    case GTP_UP: point.y += current.bounds.ymax - next.bounds.ymin + spacingY; break;
+    case GTP_DOWN: point.y -= next.bounds.ymax - current.bounds.ymin + spacingY; break;
+    default: point.x += current.horizontalAdvance() + spacingX; break;
     }
     return point;
 }
@@ -279,10 +427,10 @@ Gpoint nextOrigin(Gpoint point, const Glimit &current, const Glimit &next,
 void alignHorizontal(Layout &layout, Gfloat length)
 {
     const gks::Text &text = layout.text;
-    const Glimit &first = layout.glyphs.front().glyph->bounds;
+    const Glyph &first = *layout.glyphs.front().glyph;
     const bool left = text.path == GTP_LEFT;
-    const Gfloat start = left ? first.xmax : first.xmin;
-    const Gfloat end = left ? first.xmax - length : length;
+    const Gfloat start = left ? first.horizontalAdvance() : first.bounds.xmin;
+    const Gfloat end = left ? start - length : length;
     Glimit alignmentBox = layout.box;
     alignmentBox.xmin = std::min(start, end);
     alignmentBox.xmax = std::max(start, end);
@@ -349,7 +497,7 @@ void alignVertical(Layout &layout, Gfloat length, Gfloat spacingY)
 
 Layout layoutText(const gks::Text &text, bool fill)
 {
-    const Font &font = fill ? gliFilledFont() : strokeFont(text.font.font);
+    const Font &font = fill ? gliFilledFont() : textStrokeFont(text.font);
     Layout layout{text, font, {}, {}, {}, {}};
     if (text.string.empty())
     {
@@ -370,7 +518,7 @@ Layout layoutText(const gks::Text &text, bool fill)
         const Glimit &bounds = glyph.bounds;
         if (previous)
         {
-            origin = nextOrigin(origin, previous->bounds, bounds, text.path, spacingX, spacingY);
+            origin = nextOrigin(origin, *previous, glyph, text.path, spacingX, spacingY);
             layout.box.xmin = std::min(layout.box.xmin, origin.x + bounds.xmin);
             layout.box.xmax = std::max(layout.box.xmax, origin.x + bounds.xmax);
             layout.box.ymin = std::min(layout.box.ymin, origin.y + bounds.ymin);
@@ -380,7 +528,8 @@ Layout layoutText(const gks::Text &text, bool fill)
         {
             layout.box = bounds;
         }
-        length += vertical ? bounds.ymax - bounds.ymin + spacingY : bounds.xmax + spacingX;
+        length += vertical ? bounds.ymax - bounds.ymin + spacingY
+            : glyph.horizontalAdvance() + spacingX;
         layout.glyphs.push_back({&glyph, origin});
         previous = &glyph;
     }
@@ -408,6 +557,19 @@ Gtxfac gks::terminalTextFacilities()
         {4, GP_STROKE}, {5, GP_STROKE}, {6, GP_STROKE}, {7, GP_STROKE},
         {8, GP_STROKE}, {9, GP_STROKE}, {-51, GP_STROKE}, {1, GP_STRING}, {1, GP_CHAR}};
     return {static_cast<Gint>(std::size(fonts)), fonts, 0, 0.01f, 1024.0f, 0, 0.001f, 1024.0f, 6};
+}
+
+const std::vector<Gtxfp> &gks::hersheyStrokeFacilities([[maybe_unused]] const Gtxfac &facilities)
+{
+#if defined(GKS_HERSHEY_FONTS)
+    if (facilities.fps > 0 && std::any_of(facilities.fp_list, facilities.fp_list + facilities.fps,
+            [](Gtxfp entry) { return entry.prec == GP_STROKE; }))
+    {
+        return hersheyFonts().available;
+    }
+#endif
+    static const std::vector<Gtxfp> empty;
+    return empty;
 }
 
 Gextent gks::strokeTextExtent(const Text &text, bool fill)

@@ -461,9 +461,10 @@ TEST_F(TestTek4661Type, reportsTheStrokeFontFacilities)
     facilities.fp_list = fonts;
     Gint count = 0;
 
-    ASSERT_EQ(GERROR_NONE, ginqtextfacil(GWSTYPE_TEK4661, 12, &count, &facilities));
+    ASSERT_EQ(GERROR_NONE, ginqtextfacil(GWSTYPE_TEK4661, numOf(fonts), &count, &facilities));
 
-    EXPECT_EQ(12, count);
+    EXPECT_GE(count, numOf(fonts));
+    EXPECT_EQ(numOf(fonts), facilities.fps);
     EXPECT_EQ(GP_STROKE, fonts[0].prec);
 }
 

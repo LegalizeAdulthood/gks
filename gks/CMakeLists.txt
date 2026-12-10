@@ -2,6 +2,7 @@ add_library(gks
     include/gks/gks.h
     include/gks/gdp_extensions.h
     include/gks/gkserror.h
+    include/gks/hershey_fonts.h
     include/gks/tek.h
     include/gks/whizzard1645.h
     include/gks/calcomp_provider.h
@@ -128,6 +129,7 @@ add_library(gks
 set(GKS_X11 ${GKS_ENABLE_X11})
 set(GKS_WIN32 ${GKS_ENABLE_WIN32})
 set(GKS_DIRECT2D ${GKS_ENABLE_DIRECT2D})
+set(GKS_HERSHEY_FONTS ${GKS_ENABLE_HERSHEY_FONTS})
 configure_file(include/gks/config.h.in generated/gks/config.h @ONLY NEWLINE_STYLE CRLF)
 target_include_directories(gks PUBLIC include "${CMAKE_CURRENT_BINARY_DIR}/generated"
     PRIVATE private)
@@ -169,6 +171,12 @@ endif()
 if(GKS_ENABLE_PDF_FLATE)
     set_source_files_properties(pdf_writer.cpp PROPERTIES COMPILE_DEFINITIONS GKS_HAVE_PDF_FLATE)
     target_link_libraries(gks PRIVATE ZLIB::ZLIB)
+endif()
+
+if(GKS_ENABLE_HERSHEY_FONTS)
+    set_property(SOURCE stroke_text.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        "GKS_HERSHEY_DATA_DIR=\"${hershey-fonts_DATA_DIR}\"")
+    target_link_libraries(gks PRIVATE hershey-fonts::hersheyfont)
 endif()
 
 if(GKS_ENABLE_SVG_PNG)
