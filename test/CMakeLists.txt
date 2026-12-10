@@ -125,6 +125,14 @@ endif()
 
 gtest_discover_tests(test-gks)
 
+add_executable(test-gks-outline-fonts outline_font_test.cpp TestGKSOpen.cpp error.cpp)
+target_include_directories(test-gks-outline-fonts PRIVATE . ../gks/private)
+target_compile_definitions(test-gks-outline-fonts PRIVATE
+    GKS_OUTLINE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/outline_fixtures")
+target_link_libraries(test-gks-outline-fonts PRIVATE gks GTest::gtest_main)
+target_folder(test-gks-outline-fonts "Tests")
+gtest_discover_tests(test-gks-outline-fonts)
+
 if(GKS_ENABLE_X11)
     target_compile_definitions(test-gks PRIVATE GKS_HAVE_X11)
 

@@ -50,6 +50,12 @@ if("hershey-fonts" IN_LIST VCPKG_MANIFEST_FEATURES)
     find_package(hershey-fonts CONFIG REQUIRED)
 endif()
 
+set(GKS_ENABLE_OUTLINE_FONTS OFF)
+if("outline-fonts" IN_LIST VCPKG_MANIFEST_FEATURES)
+    set(GKS_ENABLE_OUTLINE_FONTS ON)
+    find_package(Freetype REQUIRED)
+endif()
+
 find_package(cgm CONFIG REQUIRED)
 find_package(tinyxml2 CONFIG REQUIRED)
 find_package(unofficial-libtess2 CONFIG REQUIRED)

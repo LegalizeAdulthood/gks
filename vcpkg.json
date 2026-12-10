@@ -16,6 +16,10 @@
       "description": "Render text with Hershey vector fonts",
       "dependencies": ["hershey-fonts"]
     },
+    "outline-fonts": {
+      "description": "Load scalable outline fonts with FreeType",
+      "dependencies": [{ "name": "freetype", "default-features": false }]
+    },
     "svg-png": {
       "description": "Build the PNG workstation and embed PNG cell images in SVG",
       "dependencies": ["libpng"]

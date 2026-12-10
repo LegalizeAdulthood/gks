@@ -43,6 +43,8 @@ add_library(gks
     private/gks/file_output.h
     private/gks/file_page_geometry.h
     pdf.cpp
+    outline_font.cpp
+    private/gks/outline_font.h
     svg.cpp
     svg_input.cpp
     svg_input_geometry.cpp
@@ -136,6 +138,7 @@ set(GKS_X11 ${GKS_ENABLE_X11})
 set(GKS_WIN32 ${GKS_ENABLE_WIN32})
 set(GKS_DIRECT2D ${GKS_ENABLE_DIRECT2D})
 set(GKS_HERSHEY_FONTS ${GKS_ENABLE_HERSHEY_FONTS})
+set(GKS_OUTLINE_FONTS ${GKS_ENABLE_OUTLINE_FONTS})
 configure_file(include/gks/config.h.in generated/gks/config.h @ONLY NEWLINE_STYLE CRLF)
 target_include_directories(gks PUBLIC include "${CMAKE_CURRENT_BINARY_DIR}/generated"
     PRIVATE private)
@@ -183,6 +186,10 @@ if(GKS_ENABLE_HERSHEY_FONTS)
     set_property(SOURCE stroke_text.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         "GKS_HERSHEY_DATA_DIR=\"${hershey-fonts_DATA_DIR}\"")
     target_link_libraries(gks PRIVATE hershey-fonts::hersheyfont)
+endif()
+
+if(GKS_ENABLE_OUTLINE_FONTS)
+    target_link_libraries(gks PRIVATE Freetype::Freetype)
 endif()
 
 if(GKS_ENABLE_SVG_PNG)
