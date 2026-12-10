@@ -5,6 +5,7 @@
 #include <gks/postscript.h>
 #include <gks/postscript_bounds.h>
 #include <gks/stroke_text.h>
+#include <gks/outline_path.h>
 #include <gks/svg.h>
 
 #include <algorithm>
@@ -191,7 +192,7 @@ struct LineStyle
     Gint type;
 };
 
-class SvgWorkstation : public gks::Workstation
+class SvgWorkstation : public gks::Workstation, public gks::OutlineOutput
 {
 public:
     SvgWorkstation(std::unique_ptr<gks::FileOutput> output, gks::FileFrameFactory nextFrame,
@@ -309,6 +310,31 @@ public:
     {
         const std::optional<gks::NativeText> layout = gks::courierLayout(text);
         extent = layout ? layout->extent() : gks::strokeTextExtent(text);
+        return true;
+    }
+
+    bool fillOutline(const gks::OutlineShape &shape, const Gtran &transform,
+        Gint colorIndex, const Glimit *clip) override
+    {
+        const std::optional<Glimit> clipArea = clipBounds(transform, clip);
+        if (!clipArea)
+        {
+            return true;
+        }
+        gks::OutlineShape device = shape;
+        const Gfloat scale = gks::workstationScale(transform);
+        gks::mapOutline(device, [&](Gpoint point) { return svgPoint(point, transform, scale); });
+        const std::optional<Glimit> bounds = gks::outlineControlBounds(device);
+        if (!bounds || !usable(intersect(*bounds, *clipArea)))
+        {
+            return true;
+        }
+        selectClip(*clipArea);
+        endLineStyle();
+        body << "<path d=\"";
+        gks::writeOutline(body, device, {"M", "L", "C", "Z", true});
+        body << "\" fill-rule=\"" << (shape.evenOdd ? "evenodd" : "nonzero")
+            << "\" fill=\"" << colorHex(realizedColor(colorIndex)) << "\"/>\n";
         return true;
     }
 

@@ -7,6 +7,7 @@
 #include <gks/postscript.h>
 #include <gks/postscript_bounds.h>
 #include <gks/stroke_text.h>
+#include <gks/outline_path.h>
 
 #include <algorithm>
 #include <array>
@@ -193,7 +194,7 @@ struct StreamResource
     std::string bytes;
 };
 
-class PdfWorkstation : public gks::Workstation
+class PdfWorkstation : public gks::Workstation, public gks::OutlineOutput
 {
 public:
     PdfWorkstation(std::unique_ptr<gks::FileOutput> output, bool landscape, bool grayscale,
@@ -369,6 +370,29 @@ public:
     {
         const std::optional<gks::NativeText> layout = nativeLayout(text);
         extent = layout ? layout->extent() : gks::strokeTextExtent(text);
+        return true;
+    }
+
+    bool fillOutline(const gks::OutlineShape &shape, const Gtran &transform,
+        Gint colorIndex, const Glimit *clip) override
+    {
+        const std::optional<Glimit> clipArea = clipBounds(transform, clip);
+        if (!clipArea)
+        {
+            return true;
+        }
+        gks::OutlineShape device = shape;
+        const Gfloat scale = gks::workstationScale(transform);
+        gks::mapOutline(device, [&](Gpoint point) { return gks::mapWorkstationPoint(point, transform, scale); });
+        const std::optional<Glimit> bounds = gks::outlineControlBounds(device);
+        if (!bounds || !usable(intersect(*bounds, *clipArea)))
+        {
+            return true;
+        }
+        selectClip(*clipArea);
+        selectColor(colorIndex, false);
+        gks::writeOutline(content, device, {"m", "l", "c", "h", false});
+        content << (shape.evenOdd ? "\nf*\n" : "\nf\n");
         return true;
     }
 

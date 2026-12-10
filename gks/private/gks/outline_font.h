@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gks/gks.h>
+#include <gks/outline_path.h>
 
 #include <filesystem>
 #include <memory>
@@ -32,6 +33,7 @@ public:
     Guint glyphIndex(unsigned char character) const;
     GlyphMetrics glyphMetrics(unsigned char character) const;
     TextFontMetrics textMetrics() const;
+    const OutlineShape &glyphOutline(unsigned char character) const;
 
 private:
     struct Native;

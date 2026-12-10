@@ -45,7 +45,11 @@ add_library(gks
     private/gks/file_page_geometry.h
     pdf.cpp
     outline_font.cpp
+    outline_path.cpp
+    contour_fill.cpp
     private/gks/outline_font.h
+    private/gks/outline_path.h
+    private/gks/contour_fill.h
     svg.cpp
     svg_input.cpp
     svg_input_geometry.cpp

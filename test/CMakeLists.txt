@@ -130,6 +130,10 @@ target_include_directories(test-gks-outline-fonts PRIVATE . ../gks/private)
 target_compile_definitions(test-gks-outline-fonts PRIVATE
     GKS_OUTLINE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/outline_fixtures")
 target_link_libraries(test-gks-outline-fonts PRIVATE gks GTest::gtest_main)
+if(GKS_ENABLE_SVG_PNG)
+    target_compile_definitions(test-gks-outline-fonts PRIVATE GKS_HAVE_SVG_PNG)
+    target_link_libraries(test-gks-outline-fonts PRIVATE PNG::PNG)
+endif()
 target_folder(test-gks-outline-fonts "Tests")
 gtest_discover_tests(test-gks-outline-fonts)
 

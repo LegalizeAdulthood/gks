@@ -6,6 +6,7 @@
 #include <gks/raster_cell.h>
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
+#include <gks/outline_path.h>
 #include <gks/win32_input.h>
 
 #include <dwrite.h>
@@ -142,7 +143,7 @@ bool copyDcPixels(HDC source, Gipoint origin, Gipoint size, Gint *pixels)
     return copied;
 }
 
-class Direct2dWorkstation : public gks::Workstation
+class Direct2dWorkstation : public gks::Workstation, public gks::OutlineOutput
 {
 public:
     Direct2dWorkstation(gks::Direct2dTargetGate gate, void *gateContext)
@@ -362,6 +363,27 @@ public:
         {
             paintGeometry(*path, {GLN_SOLID, area.colorIndex, 1}, filled);
         }
+    }
+
+    bool fillOutline(const gks::OutlineShape &shape, const Gtran &transform,
+        Gint colorIndex, const Glimit *clip) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(transform, clip, scale, size.x, size.y);
+        if (!visible(bounds))
+        {
+            return true;
+        }
+        const ComPtr<ID2D1PathGeometry> path = makePath([&](ID2D1GeometrySink &sink) {
+            return addOutline(sink, shape, transform, scale);
+        });
+        if (!path || !beginDrawing() || !selectBrush(colorIndex))
+        {
+            return false;
+        }
+        const TargetClip region(*target(), bounds);
+        target()->FillGeometry(path.get(), solidBrush.get());
+        return true;
     }
 
     void drawText(const gks::Text &text, const Gtran &transform) override
@@ -764,6 +786,51 @@ private:
             return {};
         }
         return path;
+    }
+
+    bool addOutline(ID2D1GeometrySink &sink, const gks::OutlineShape &shape,
+        const Gtran &transform, Gfloat scale) const
+    {
+        sink.SetFillMode(shape.evenOdd ? D2D1_FILL_MODE_ALTERNATE : D2D1_FILL_MODE_WINDING);
+        bool open = false;
+        for (const gks::OutlineCommand &command : shape.commands)
+        {
+            const D2D1_POINT_2F first = map(command.points[0], transform, scale);
+            if (!finite(first))
+            {
+                return false;
+            }
+            switch (command.verb)
+            {
+            case gks::OutlineVerb::Move:
+                if (open)
+                {
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                }
+                sink.BeginFigure(first, D2D1_FIGURE_BEGIN_FILLED);
+                open = true;
+                break;
+            case gks::OutlineVerb::Line:
+                sink.AddLine(first);
+                break;
+            case gks::OutlineVerb::Cubic:
+            {
+                const D2D1_POINT_2F second = map(command.points[1], transform, scale);
+                const D2D1_POINT_2F end = map(command.points[2], transform, scale);
+                if (!finite(second) || !finite(end))
+                {
+                    return false;
+                }
+                sink.AddBezier(D2D1::BezierSegment(first, second, end));
+                break;
+            }
+            }
+        }
+        if (open)
+        {
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+        }
+        return true;
     }
 
     ComPtr<ID2D1PathGeometry> makePolyline(const std::vector<Gpoint> &points,

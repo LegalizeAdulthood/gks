@@ -1,7 +1,7 @@
+#include <gks/contour_fill.h>
 #include <gks/svg_input_geometry.h>
 
 #include <tinyxml2.h>
-#include <tesselator.h>
 
 #include <algorithm>
 #include <array>
@@ -832,53 +832,11 @@ private:
     void fillPaths(const std::vector<std::vector<Gpoint>> &paths, const Glimit &clip,
         const Gcobundl &color, bool evenOdd)
     {
-        const std::unique_ptr<TESStesselator, decltype(&tessDeleteTess)> tess(tessNewTess(nullptr), tessDeleteTess);
-        if (!tess)
+        const GError status = gks::tessellateContours(paths, evenOdd,
+            [&](const std::vector<Gpoint> &points) { queue(gks::FillArea{points, clip, GSOLID, 1, 0}, color); });
+        if (status != GERROR_NONE)
         {
-            throw GERROR_GKS_STORAGE_OVERFLOW;
-        }
-        bool any = false;
-        for (const std::vector<Gpoint> &path : paths)
-        {
-            if (path.size() < 3)
-            {
-                continue;
-            }
-            std::vector<std::array<TESSreal, 2>> vertices;
-            vertices.reserve(path.size());
-            for (Gpoint point : path)
-            {
-                vertices.push_back({static_cast<TESSreal>(point.x), static_cast<TESSreal>(point.y)});
-            }
-            tessAddContour(tess.get(), 2, vertices.data(), sizeof(vertices.front()), static_cast<int>(vertices.size()));
-            any = true;
-        }
-        if (!any)
-        {
-            return;
-        }
-        if (!tessTesselate(tess.get(), evenOdd ? TESS_WINDING_ODD : TESS_WINDING_NONZERO,
-                TESS_POLYGONS, 3, 2, nullptr))
-        {
-            throw invalid;
-        }
-        const TESSreal *vertices = tessGetVertices(tess.get());
-        const TESSindex *triangles = tessGetElements(tess.get());
-        for (int i = 0; i < tessGetElementCount(tess.get()); ++i)
-        {
-            gks::FillArea area{{}, clip, GSOLID, 1, 0};
-            for (int edge = 0; edge < 3; ++edge)
-            {
-                const TESSindex index = triangles[3 * i + edge];
-                if (index != TESS_UNDEF)
-                {
-                    area.points.push_back({vertices[2 * index], vertices[2 * index + 1]});
-                }
-            }
-            if (area.points.size() == 3)
-            {
-                queue(area, color);
-            }
+            throw status;
         }
     }
 

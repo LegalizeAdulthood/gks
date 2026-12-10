@@ -12,6 +12,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_BBOX_H
+#include FT_OUTLINE_H
 #endif
 
 namespace
@@ -20,6 +21,82 @@ namespace
 constexpr Gint firstOutlineFont = -1000000;
 Gint nextOutlineFont = firstOutlineFont;
 std::map<Gint, std::unique_ptr<gks::OutlineFace>> outlineFonts;
+
+#if defined(GKS_OUTLINE_FONTS)
+bool loadOutlineGlyph(FT_Face face, Guint index)
+{
+    const auto load = [face](Guint glyph) {
+        constexpr FT_Int32 flags = FT_LOAD_NO_SCALE | FT_LOAD_IGNORE_TRANSFORM;
+        return FT_Load_Glyph(face, glyph, flags) == 0 && face->glyph->format == FT_GLYPH_FORMAT_OUTLINE;
+    };
+    return load(index) || (index != 0 && load(0));
+}
+
+Gpoint pointFromFreeType(const FT_Vector &point)
+{
+    return {static_cast<Gfloat>(point.x), static_cast<Gfloat>(point.y)};
+}
+
+class GlyphBuilder
+{
+public:
+    gks::OutlineShape build(FT_Outline &outline)
+    {
+        shape.evenOdd = (outline.flags & FT_OUTLINE_EVEN_ODD_FILL) != 0;
+        shape.commands.reserve(outline.n_points + 2u * outline.n_contours);
+        const FT_Outline_Funcs functions{moveTo, lineTo, conicTo, cubicTo, 0, 0};
+        if (FT_Outline_Decompose(&outline, &functions, this) != 0)
+        {
+            return {};
+        }
+        return std::move(shape);
+    }
+
+private:
+    static int moveTo(const FT_Vector *end, void *user)
+    {
+        return static_cast<GlyphBuilder *>(user)->add(gks::OutlineVerb::Move, *end);
+    }
+
+    static int lineTo(const FT_Vector *end, void *user)
+    {
+        return static_cast<GlyphBuilder *>(user)->add(gks::OutlineVerb::Line, *end);
+    }
+
+    static int conicTo(const FT_Vector *control, const FT_Vector *end, void *user)
+    {
+        GlyphBuilder &builder = *static_cast<GlyphBuilder *>(user);
+        const Gpoint from = builder.current;
+        const Gpoint middle = pointFromFreeType(*control);
+        const Gpoint to = pointFromFreeType(*end);
+        builder.shape.commands.push_back({gks::OutlineVerb::Cubic, {{
+            {from.x + (middle.x - from.x) * (2.0f / 3), from.y + (middle.y - from.y) * (2.0f / 3)},
+            {to.x + (middle.x - to.x) * (2.0f / 3), to.y + (middle.y - to.y) * (2.0f / 3)}, to}}});
+        builder.current = to;
+        return 0;
+    }
+
+    static int cubicTo(const FT_Vector *first, const FT_Vector *second,
+        const FT_Vector *end, void *user)
+    {
+        GlyphBuilder &builder = *static_cast<GlyphBuilder *>(user);
+        builder.current = pointFromFreeType(*end);
+        builder.shape.commands.push_back({gks::OutlineVerb::Cubic,
+            {pointFromFreeType(*first), pointFromFreeType(*second), builder.current}});
+        return 0;
+    }
+
+    int add(gks::OutlineVerb verb, const FT_Vector &end)
+    {
+        current = pointFromFreeType(end);
+        shape.commands.push_back({verb, {current}});
+        return 0;
+    }
+
+    gks::OutlineShape shape;
+    Gpoint current{};
+};
+#endif
 }
 
 struct gks::OutlineFace::Native
@@ -41,6 +118,7 @@ struct gks::OutlineFace::Native
     FT_Library library = nullptr;
     FT_Face face = nullptr;
     std::array<std::optional<GlyphMetrics>, 256> metrics;
+    std::map<Guint, OutlineShape> outlines;
 #endif
 };
 
@@ -75,19 +153,14 @@ gks::GlyphMetrics gks::OutlineFace::glyphMetrics([[maybe_unused]] unsigned char 
     {
         FT_Face face = native->face;
         const Guint index = glyphIndex(character);
-        constexpr FT_Int32 flags = FT_LOAD_NO_SCALE | FT_LOAD_IGNORE_TRANSFORM;
-        if (FT_Load_Glyph(face, index, flags) != 0
-            && (index == 0 || FT_Load_Glyph(face, 0, flags) != 0))
+        if (!loadOutlineGlyph(face, index))
         {
             cached = GlyphMetrics{{}, face->units_per_EM * 0.5f};
         }
         else
         {
             FT_BBox box{};
-            if (face->glyph->format == FT_GLYPH_FORMAT_OUTLINE)
-            {
-                FT_Outline_Get_BBox(&face->glyph->outline, &box);
-            }
+            FT_Outline_Get_BBox(&face->glyph->outline, &box);
             cached = GlyphMetrics{{static_cast<Gfloat>(box.xMin), static_cast<Gfloat>(box.xMax),
                 static_cast<Gfloat>(box.yMin), static_cast<Gfloat>(box.yMax)},
                 static_cast<Gfloat>(face->glyph->metrics.horiAdvance)};
@@ -119,6 +192,22 @@ gks::TextFontMetrics gks::OutlineFace::textMetrics() const
         cap, half > 0 ? half : cap * 0.5f, std::min(0.0f, static_cast<Gfloat>(native->face->descender))};
 #else
     return {1, 1, 1, 1, 0.5f, 0};
+#endif
+}
+
+const gks::OutlineShape &gks::OutlineFace::glyphOutline([[maybe_unused]] unsigned char character) const
+{
+#if defined(GKS_OUTLINE_FONTS)
+    const Guint index = glyphIndex(character);
+    auto [entry, inserted] = native->outlines.try_emplace(index);
+    if (inserted && loadOutlineGlyph(native->face, index))
+    {
+        entry->second = GlyphBuilder().build(native->face->glyph->outline);
+    }
+    return entry->second;
+#else
+    static const OutlineShape empty;
+    return empty;
 #endif
 }
 

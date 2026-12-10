@@ -7,6 +7,7 @@
 #include <gks/raster_cell.h>
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
+#include <gks/outline_path.h>
 #include <gks/win32_workstation.h>
 #include <gks/win32_input.h>
 
@@ -178,7 +179,7 @@ bool withTopDownDib(HDC reference, int width, int height, const Visitor &visit)
     return success;
 }
 
-class Win32Workstation : public gks::Workstation
+class Win32Workstation : public gks::Workstation, public gks::OutlineOutput
 {
 public:
     ~Win32Workstation() override
@@ -448,6 +449,42 @@ public:
         }
     }
 
+    bool fillOutline(const gks::OutlineShape &shape, const Gtran &transform,
+        Gint colorIndex, const Glimit *clip) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(transform, clip, scale, width, height);
+        if (bounds.left > bounds.right || bounds.top > bounds.bottom)
+        {
+            return true;
+        }
+        if (!selectGdpPaint({GLN_SOLID, colorIndex, 1}, true) || !applyClip(bounds)
+            || !attributes.select(attributes.fillMode, shape.evenOdd ? ALTERNATE : WINDING,
+                [&](int mode) { return SetPolyFillMode(backing, mode) != 0; })
+            || !BeginPath(backing))
+        {
+            return false;
+        }
+
+        bool open = false;
+        for (const gks::OutlineCommand &command : shape.commands)
+        {
+            if (!addOutlineCommand(command, transform, scale, open))
+            {
+                AbortPath(backing);
+                return false;
+            }
+            open = true;
+        }
+        if (!CloseFigure(backing) || !EndPath(backing) || !FillPath(backing))
+        {
+            AbortPath(backing);
+            return false;
+        }
+        markDrawn();
+        return true;
+    }
+
     void drawText(const gks::Text &text, const Gtran &transform) override
     {
         const Glimit *clip = text.clip ? &*text.clip : nullptr;
@@ -712,6 +749,33 @@ private:
         const decltype(&Arc) command = id == GGDP_SECTOR ? Pie : id == GGDP_CHORD ? Chord : Arc;
         return command(backing, box.left, box.top, box.right, box.bottom,
             geometry.start.x, geometry.start.y, geometry.end.x, geometry.end.y) != FALSE;
+    }
+
+    bool addOutlineCommand(const gks::OutlineCommand &command, const Gtran &transform,
+        Gfloat scale, bool open)
+    {
+        std::array<POINT, 3> mapped{};
+        const std::size_t count = command.verb == gks::OutlineVerb::Cubic ? 3 : 1;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const std::optional<POINT> point = curvePixel(command.points[i], transform, scale);
+            if (!point)
+            {
+                return false;
+            }
+            mapped[i] = *point;
+        }
+        switch (command.verb)
+        {
+        case gks::OutlineVerb::Move:
+            return (!open || CloseFigure(backing))
+                && MoveToEx(backing, mapped[0].x, mapped[0].y, nullptr);
+        case gks::OutlineVerb::Line:
+            return LineTo(backing, mapped[0].x, mapped[0].y) != FALSE;
+        case gks::OutlineVerb::Cubic:
+            return PolyBezierTo(backing, mapped.data(), static_cast<DWORD>(count)) != FALSE;
+        }
+        return false;
     }
 
     bool encodeCubics(const gks::GdpPath &curve, const Gtran &transform,

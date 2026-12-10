@@ -4738,7 +4738,10 @@ void drawPrimitive(gks::Workstation &backend, const RetainedPolymarker &markers,
 
 void drawPrimitive(gks::Workstation &backend, const gks::Text &text, const Gtran &transform)
 {
-    backend.drawText(text, transform);
+    if (!gks::drawOutlineText(backend, text, transform))
+    {
+        backend.drawText(text, transform);
+    }
 }
 
 void drawPrimitive(gks::Workstation &backend, const gks::FillArea &area, const Gtran &transform)

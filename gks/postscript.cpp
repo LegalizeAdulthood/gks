@@ -5,6 +5,7 @@
 #include <gks/postscript_bounds.h>
 #include <gks/polyline.h>
 #include <gks/stroke_text.h>
+#include <gks/outline_path.h>
 
 #include <algorithm>
 #include <cmath>
@@ -299,7 +300,7 @@ void writePath(std::ostream &out, const std::vector<Gpoint> &path)
     }
 }
 
-class PostScriptWorkstation : public gks::Workstation
+class PostScriptWorkstation : public gks::Workstation, public gks::OutlineOutput
 {
 public:
     PostScriptWorkstation(std::unique_ptr<gks::PostScriptOutput> output,
@@ -456,6 +457,36 @@ public:
             body << "1 setlinejoin\n";
         }
         body << "1 setlinewidth\n[] 0 setdash\n" << radius << ' ' << procedure << "\ngrestore\n";
+        return true;
+    }
+
+    bool fillOutline(const gks::OutlineShape &shape, const Gtran &transform,
+        Gint colorIndex, const Glimit *clip) override
+    {
+        if (!selectClip(transform, clip))
+        {
+            return true;
+        }
+        gks::OutlineShape device = shape;
+        const Gfloat scale = gks::workstationScale(transform);
+        gks::mapOutline(device, [&](Gpoint point) { return gks::mapWorkstationPoint(point, transform, scale); });
+        const std::optional<Glimit> bounds = gks::outlineControlBounds(device);
+        if (!bounds || !nonempty(intersect(*bounds, *activeClip)))
+        {
+            return true;
+        }
+        if (encapsulated)
+        {
+            includeInk(intersect(*bounds, *activeClip));
+        }
+        else
+        {
+            includeMark(*bounds);
+        }
+        selectColor(colorIndex);
+        body << "newpath\n";
+        gks::writeOutline(body, device, {"moveto", "lineto", "curveto", "closepath", false});
+        body << (shape.evenOdd ? "\neofill\n" : "\nfill\n");
         return true;
     }
 

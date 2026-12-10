@@ -615,6 +615,28 @@ Gextent gks::strokeTextExtent(const Text &text, bool fill)
         : layoutExtent(layoutStrokes(text, fill ? gliFilledFont() : textStrokeFont(text.font)));
 }
 
+bool gks::forEachOutlineGlyph(const Text &text, const OutlineVisitor &visit)
+{
+    const OutlineFace *face = text.font.prec == GP_STROKE ? findOutlineFont(text.font.font) : nullptr;
+    if (!face)
+    {
+        return false;
+    }
+    const Layout layout = layoutOutline(text, *face);
+    for (const Placement &placement : layout.glyphs)
+    {
+        OutlineShape shape = face->glyphOutline(placement.character);
+        if (!shape.commands.empty())
+        {
+            mapOutline(shape, [&](Gpoint point) {
+                return layout.map({point.x + placement.origin.x, point.y + placement.origin.y});
+            });
+            visit(shape);
+        }
+    }
+    return true;
+}
+
 void gks::forEachTextStroke(const Text &text, const PolylineVisitor &visit, bool fill)
 {
     const Font &font = fill ? gliFilledFont() : textStrokeFont(text.font);
