@@ -2,6 +2,9 @@
 
 #include <gks/file_output.h>
 #include <gks/png_codec.h>
+
+#ifdef GKS_HAVE_SVG_PNG
+#include <gks/png_picture.h>
 #include <gks/raster_workstation.h>
 
 #include <charconv>
@@ -54,24 +57,52 @@ std::optional<PngConnection> pngConnection(const Gconn *connection)
     return result;
 }
 
-class PngWorkstation : public gks::RasterWorkstation
+class PngWorkstation : public gks::IndexedRasterWorkstation, public gks::OutlineOutput
 {
 public:
-    PngWorkstation(gks::RasterPicture raster, std::unique_ptr<gks::FileOutput> output,
+    PngWorkstation(Gipoint size, std::unique_ptr<gks::FileOutput> output,
         gks::FileFrameFactory nextFrame, gks::PngEncoder encoder)
-        : RasterWorkstation(std::move(raster)), output(std::move(output)), nextFrame(std::move(nextFrame)),
-          encoder(encoder)
+        : picture(size), output(std::move(output)), nextFrame(std::move(nextFrame)), encoder(encoder)
     {
     }
 
-    bool clear([[maybe_unused]] Gclrflag flag) override
+    std::optional<Gipoint> rasterSize() const override { return picture.size(); }
+
+    void polyline(const std::vector<Gpoint> &points, const Gtran &transform, Gint lineType,
+        Gint color, Gfloat width, const Glimit *clip) override
     {
-        return !failed && (picture.empty() || commit());
+        picture.stroke(points, transform, lineType, color, width, clip);
     }
+
+    std::size_t drawDotBatch(const Gpoint *centers, std::size_t count, const Gtran &transform,
+        const Glimit *clip, Gint color) override
+    {
+        picture.dots(centers, count, transform, clip, color);
+        return count;
+    }
+
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        picture.fill(area, transform);
+    }
+
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        picture.cells(array, transform);
+    }
+
+    bool fillOutline(const gks::OutlineShape &shape, const Gtran &transform, Gint color,
+        const Glimit *clip) override
+    {
+        picture.outline(shape, transform, color, clip);
+        return true;
+    }
+
+    bool clear([[maybe_unused]] Gclrflag flag) override { return commit(false); }
 
     bool clearForRegeneration() override
     {
-        if (failed)
+        if (failed || !picture.good())
         {
             return false;
         }
@@ -79,17 +110,41 @@ public:
         return true;
     }
 
-    bool update() override { return !failed; }
+    bool update() override { return !failed && picture.good(); }
 
-    bool close() override
-    {
-        return !failed && ((!output && picture.empty()) || commit());
-    }
+    bool close() override { return commit(output != nullptr); }
 
 private:
-    bool commit()
+    std::optional<gks::PngFrame> rasterize() const
     {
-        if (!output && nextFrame)
+        try
+        {
+            return picture.rasterize(palette);
+        }
+        catch (const std::bad_alloc &)
+        {
+            return std::nullopt;
+        }
+    }
+
+    bool commit(bool writeEmpty)
+    {
+        if (failed)
+        {
+            return false;
+        }
+        if (!writeEmpty && picture.empty() && picture.good())
+        {
+            return true;
+        }
+
+        const std::optional<gks::PngFrame> rasterized = rasterize();
+        if (rasterized && !rasterized->drawn && !writeEmpty)
+        {
+            picture.clear();
+            return true;
+        }
+        if (!output && nextFrame && rasterized)
         {
             try
             {
@@ -106,7 +161,7 @@ private:
             failed = true;
             return false;
         }
-        const bool written = output->stream() && writePicture();
+        const bool written = rasterized && output->stream() && writePicture(rasterized->samples);
         const bool closed = output->close();
         output.reset();
         if (!written || !closed)
@@ -119,13 +174,12 @@ private:
         return true;
     }
 
-    bool writePicture()
+    bool writePicture(std::string_view samples)
     {
         try
         {
             const Gipoint size = picture.size();
-            const std::optional<std::string> encoded =
-                encoder(size.x, size.y, false, picture.rgbSamples(palette));
+            const std::optional<std::string> encoded = encoder(size.x, size.y, false, samples);
             if (encoded)
             {
                 return static_cast<bool>(output->stream().write(encoded->data(), encoded->size()));
@@ -138,6 +192,7 @@ private:
         return false;
     }
 
+    gks::PngPicture picture;
     std::unique_ptr<gks::FileOutput> output;
     gks::FileFrameFactory nextFrame;
     gks::PngEncoder encoder;
@@ -145,15 +200,14 @@ private:
     bool failed = false;
 };
 
-std::unique_ptr<gks::Workstation> openPicture(gks::RasterPicture picture,
+std::unique_ptr<gks::Workstation> openPicture(Gipoint size,
     std::unique_ptr<gks::FileOutput> output, gks::FileFrameFactory nextFrame, gks::PngEncoder encoder)
 {
     if (!output || !output->stream() || !encoder)
     {
         return {};
     }
-    return std::make_unique<PngWorkstation>(std::move(picture), std::move(output),
-        std::move(nextFrame), encoder);
+    return std::make_unique<PngWorkstation>(size, std::move(output), std::move(nextFrame), encoder);
 }
 }
 
@@ -166,10 +220,9 @@ std::unique_ptr<gks::Workstation> gks::openPng(const Gconn *connection)
     }
     try
     {
-        RasterPicture picture(file->size);
         const std::string path(file->path);
         FileFrameFactory nextFrame = numberedFileFrames(path);
-        return openPicture(std::move(picture), openBinaryFile(path), std::move(nextFrame), encodePng);
+        return openPicture(file->size, openBinaryFile(path), std::move(nextFrame), encodePng);
     }
     catch (const std::bad_alloc &)
     {
@@ -184,5 +237,21 @@ std::unique_ptr<gks::Workstation> gks::openPngOutput(Gipoint size, std::unique_p
     {
         return {};
     }
-    return openPicture(RasterPicture(size), std::move(output), std::move(nextFrame), encoder);
+    return openPicture(size, std::move(output), std::move(nextFrame), encoder);
 }
+
+#else
+
+std::unique_ptr<gks::Workstation> gks::openPng([[maybe_unused]] const Gconn *connection)
+{
+    return {};
+}
+
+std::unique_ptr<gks::Workstation> gks::openPngOutput([[maybe_unused]] Gipoint size,
+    [[maybe_unused]] std::unique_ptr<FileOutput> output, [[maybe_unused]] FileFrameFactory nextFrame,
+    [[maybe_unused]] PngEncoder encoder)
+{
+    return {};
+}
+
+#endif

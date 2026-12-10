@@ -1,12 +1,10 @@
 #include <gks/raster_picture.h>
 
-#include <gks/file_samples.h>
 #include <gks/postscript.h>
 #include <gks/raster_pattern.h>
 #include <gks/terminal_stroke.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 
@@ -54,22 +52,33 @@ void gks::RasterPicture::stroke(const std::vector<Gpoint> &points, const Gtran &
         dimensions, maxWidth, [this, color](const CellPixelRect &span) { paint(span, color); });
 }
 
-void gks::RasterPicture::dot(const Gpoint &point, const Gtran &transform, Gint color,
-    const Glimit *clip)
+std::optional<gks::CellPixelRect> gks::rasterDotPixel(const Gpoint &point, const Gtran &transform,
+    const Glimit *clip, Gipoint dimensions)
 {
     const Gfloat scale = workstationScale(transform);
     if (!std::isfinite(scale) || scale < 0)
     {
-        return;
+        return std::nullopt;
     }
     const Gpoint mapped = mapWorkstationPoint(point, transform, scale);
     const MarkerPixelClip bounds = markerPixelClip(transform, clip, scale, dimensions.x, dimensions.y);
     const double x = std::round(mapped.x);
     const double y = dimensions.y - 1 - std::round(mapped.y);
-    if (bounds.intersects(x, y, 0))
+    if (!bounds.intersects(x, y, 0))
     {
-        paint({static_cast<Gint>(x), static_cast<Gint>(y),
-            static_cast<Gint>(x) + 1, static_cast<Gint>(y) + 1}, color);
+        return std::nullopt;
+    }
+    const Gint column = static_cast<Gint>(x);
+    const Gint row = static_cast<Gint>(y);
+    return CellPixelRect{column, row, column + 1, row + 1};
+}
+
+void gks::RasterPicture::dot(const Gpoint &point, const Gtran &transform, Gint color,
+    const Glimit *clip)
+{
+    if (const std::optional<CellPixelRect> dot = rasterDotPixel(point, transform, clip, dimensions))
+    {
+        paint(*dot, color);
     }
 }
 
@@ -206,27 +215,6 @@ std::string gks::RasterPicture::monochromeSamples(Gipoint output,
                 }
             }
         }
-    }
-    return samples;
-}
-
-std::string gks::RasterPicture::rgbSamples(const std::vector<Gcobundl> &palette) const
-{
-    using Samples = std::array<char, 3>;
-    std::vector<Samples> colors;
-    colors.reserve(palette.size());
-    for (const Gcobundl &color : palette)
-    {
-        colors.push_back({static_cast<char>(colorSample(color.red)),
-            static_cast<char>(colorSample(color.green)), static_cast<char>(colorSample(color.blue))});
-    }
-
-    std::string samples;
-    samples.reserve(pixels.size() * 3);
-    for (Gint index : pixels)
-    {
-        const Samples &color = colors[index];
-        samples.append(color.data(), color.size());
     }
     return samples;
 }

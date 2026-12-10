@@ -22,7 +22,11 @@
     },
     "svg-png": {
       "description": "Build the PNG workstation and embed PNG cell images in SVG",
-      "dependencies": ["libpng"]
+      "dependencies": [
+        "libpng",
+        { "name": "cairo", "default-features": false },
+        { "name": "pkgconf", "host": true }
+      ]
     },
     "win32": {
       "description": "Build the Win32 GDI workstation"

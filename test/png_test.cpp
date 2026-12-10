@@ -173,6 +173,47 @@ std::optional<PngImage> readImage(const std::string &path)
     return decoded ? std::optional<PngImage>(std::move(result)) : std::nullopt;
 }
 
+bool hasPartialCoverage(const PngImage &image)
+{
+    return std::any_of(image.samples.begin(), image.samples.end(),
+        [](unsigned char sample) { return sample > 0 && sample < 255; });
+}
+
+bool hasDarkGrayCoverage(const Rgb &pixel)
+{
+    return pixel.red < 64 && pixel.red == pixel.green && pixel.red == pixel.blue;
+}
+
+TEST_F(TestPng, antialiasesAnObliqueStroke)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+
+    line({0.125f, 0.25f}, {0.875f, 0.6875f});
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_TRUE(hasPartialCoverage(*image));
+}
+
+TEST_F(TestPng, resolvesAStrokeColorAtFrameWrite)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+    line({0.125f, 0.5f}, {0.875f, 0.5f});
+    Gcobundl green{0, 1, 0};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &green));
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_EQ((Rgb{0, 255, 0}), image->pixel(16, 16));
+}
+
 TEST_F(TestPng, advertisesTheDefaultRaster)
 {
     Gdspsize size{};
@@ -349,6 +390,34 @@ TEST_F(TestPngFill, fillsASolidArea)
     EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(6, 16));
 }
 
+class TestPngPolygonCoverage : public TestPng, public testing::WithParamInterface<Gflinter>
+{
+};
+
+TEST_P(TestPngPolygonCoverage, antialiasesAnObliquePolygonEdge)
+{
+    ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
+    activate();
+    Gint index = 1;
+    Gptbundl pattern{{1, 1}, &index};
+    Gpoint dimensions{0.25f, 0.25f};
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 2, 1, &pattern));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(2));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&dimensions));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GetParam()));
+    Gpoint points[]{{0.125f, 0.25f}, {0.875f, 0.25f}, {0.625f, 0.8125f}};
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(3, points));
+    deactivate();
+    ASSERT_EQ(GERROR_NONE, close());
+
+    const std::optional<PngImage> image = readImage(path);
+    ASSERT_TRUE(image);
+    EXPECT_TRUE(hasPartialCoverage(*image));
+}
+
+INSTANTIATE_TEST_SUITE_P(InteriorStyles, TestPngPolygonCoverage, testing::Values(GSOLID, GPATTERN));
+
 TEST_F(TestPngFill, outlinesAHollowArea)
 {
     ASSERT_EQ(GERROR_NONE, open("size=33x33:"));
@@ -376,7 +445,7 @@ TEST_F(TestPngFill, leavesGapsBetweenHatchStrokes)
 
     const std::optional<PngImage> image = readImage(path);
     ASSERT_TRUE(image);
-    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(69, 128));
+    EXPECT_PRED1(hasDarkGrayCoverage, image->pixel(69, 128));
     EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(68, 128));
 }
 
@@ -400,7 +469,9 @@ TEST_F(TestPngFill, samplesAnIndexedAreaPattern)
     const std::optional<PngImage> image = readImage(path);
     ASSERT_TRUE(image);
     EXPECT_EQ((Rgb{255, 0, 0}), image->pixel(10, 16));
+    EXPECT_EQ((Rgb{0, 0, 255}), image->pixel(12, 16));
     EXPECT_EQ((Rgb{0, 0, 255}), image->pixel(14, 16));
+    EXPECT_EQ((Rgb{255, 0, 0}), image->pixel(16, 16));
     EXPECT_EQ((Rgb{255, 0, 0}), image->pixel(18, 16));
 }
 
@@ -602,7 +673,7 @@ TEST_F(TestPng, rasterizesAnOpenGdpThroughTheStrokeFallback)
 
     const std::optional<PngImage> image = readImage(path);
     ASSERT_TRUE(image);
-    EXPECT_EQ((Rgb{0, 0, 0}), image->pixel(32, 16));
+    EXPECT_PRED1(hasDarkGrayCoverage, image->pixel(32, 16));
     EXPECT_EQ((Rgb{255, 255, 255}), image->pixel(32, 32));
 }
 

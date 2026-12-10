@@ -8,6 +8,8 @@
 namespace gks
 {
 Gcobundl realizeRasterMonochrome(const Gcobundl &color);
+std::optional<CellPixelRect> rasterDotPixel(const Gpoint &point, const Gtran &transform,
+    const Glimit *clip, Gipoint dimensions);
 
 class RasterPicture
 {
@@ -24,7 +26,6 @@ public:
     void dot(const Gpoint &point, const Gtran &transform, Gint color, const Glimit *clip);
     void fill(const FillArea &area, const Gtran &transform);
     void cells(const CellArray &array, const Gtran &transform);
-    std::string rgbSamples(const std::vector<Gcobundl> &palette) const;
     std::string monochromeSamples(Gipoint output, const std::vector<Gcobundl> &palette) const;
 
 private:

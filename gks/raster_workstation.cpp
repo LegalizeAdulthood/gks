@@ -6,9 +6,14 @@
 #include <algorithm>
 #include <utility>
 
-gks::RasterWorkstation::RasterWorkstation(RasterPicture raster)
-    : picture(std::move(raster)), palette(makeWorkstationColorTable(postScriptColorCount,
+gks::IndexedRasterWorkstation::IndexedRasterWorkstation()
+    : palette(makeWorkstationColorTable(postScriptColorCount,
         postScriptColors.data(), static_cast<Gint>(postScriptColors.size())))
+{
+}
+
+gks::RasterWorkstation::RasterWorkstation(RasterPicture raster)
+    : picture(std::move(raster))
 {
 }
 
@@ -43,7 +48,7 @@ void gks::RasterWorkstation::cellArray(const CellArray &array, const Gtran &tran
     picture.cells(array, transform);
 }
 
-void gks::RasterWorkstation::drawText(const Text &text, const Gtran &transform)
+void gks::IndexedRasterWorkstation::drawText(const Text &text, const Gtran &transform)
 {
     const Glimit *clip = text.clip ? &*text.clip : nullptr;
     const bool filled = usesGliFilledFont(text);
@@ -51,25 +56,25 @@ void gks::RasterWorkstation::drawText(const Text &text, const Gtran &transform)
     {
         if (filled && path.size() >= 3)
         {
-            picture.fill({path, text.clip, GSOLID, 1, text.colorIndex}, transform);
+            fillArea({path, text.clip, GSOLID, 1, text.colorIndex}, transform);
         }
-        picture.stroke(path, transform, GLN_SOLID, text.colorIndex, 1, clip);
+        polyline(path, transform, GLN_SOLID, text.colorIndex, 1, clip);
     }, filled);
 }
 
-bool gks::RasterWorkstation::textExtent(const Text &text, [[maybe_unused]] const Gtran &transform,
+bool gks::IndexedRasterWorkstation::textExtent(const Text &text, [[maybe_unused]] const Gtran &transform,
     Gextent &extent) const
 {
     extent = strokeTextExtent(text, usesGliFilledFont(text));
     return true;
 }
 
-void gks::RasterWorkstation::setColor(Gint index, const Gcobundl &color)
+void gks::IndexedRasterWorkstation::setColor(Gint index, const Gcobundl &color)
 {
     palette[index] = color;
 }
 
-gks::ColorRead gks::RasterWorkstation::readColors(Gint first, std::size_t count, Gcobundl *colors) const
+gks::ColorRead gks::IndexedRasterWorkstation::readColors(Gint first, std::size_t count, Gcobundl *colors) const
 {
     std::copy_n(palette.begin() + first, count, colors);
     return ColorRead::Complete;

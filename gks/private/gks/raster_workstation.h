@@ -4,7 +4,21 @@
 
 namespace gks
 {
-class RasterWorkstation : public Workstation
+class IndexedRasterWorkstation : public Workstation
+{
+public:
+    IndexedRasterWorkstation();
+
+    void drawText(const Text &text, const Gtran &transform) override;
+    bool textExtent(const Text &text, const Gtran &transform, Gextent &extent) const override;
+    void setColor(Gint index, const Gcobundl &color) override;
+    ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override;
+
+protected:
+    std::vector<Gcobundl> palette;
+};
+
+class RasterWorkstation : public IndexedRasterWorkstation
 {
 public:
     explicit RasterWorkstation(RasterPicture raster);
@@ -16,13 +30,8 @@ public:
         const Glimit *clip, Gint colorIndex) override;
     void fillArea(const FillArea &area, const Gtran &transform) override;
     void cellArray(const CellArray &array, const Gtran &transform) override;
-    void drawText(const Text &text, const Gtran &transform) override;
-    bool textExtent(const Text &text, const Gtran &transform, Gextent &extent) const override;
-    void setColor(Gint index, const Gcobundl &color) override;
-    ColorRead readColors(Gint first, std::size_t count, Gcobundl *colors) const override;
 
 protected:
     RasterPicture picture;
-    std::vector<Gcobundl> palette;
 };
 }

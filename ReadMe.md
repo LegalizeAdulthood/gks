@@ -127,6 +127,7 @@ data has its own notices in `share/hershey-fonts/copyright`.
 Enable the vcpkg `svg-png` feature and open `GWSTYPE_PNG` with an output
 path. The default image is 1024 by 768 pixels. Prefix the path with
 `size=WIDTHxHEIGHT:` to select a different size, up to 16,777,216 pixels.
+Cairo antialiases strokes, polygon edges, and loaded outline glyphs.
 The picture is opaque RGB with its background set by color index zero.
 
 Clear writes a nonempty picture and starts a fresh one. Update keeps the
