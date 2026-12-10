@@ -43,6 +43,14 @@ std::vector<std::vector<Gpoint>> flatten(const gks::OutlineShape &shape, double 
     finish();
     return contours;
 }
+
+void visitOutlineFill(const gks::OutlineShape &shape, const gks::Text &text,
+    double scale, const gks::OutlineFillVisitor &visit)
+{
+    gks::tessellateContours(flatten(shape, scale), shape.evenOdd, [&](const std::vector<Gpoint> &polygon) {
+        visit({polygon, text.clip, GSOLID, 1, text.colorIndex});
+    });
+}
 }
 
 void gks::writeOutline(std::ostream &output, const OutlineShape &shape, const OutlineOperators &operators)
@@ -116,6 +124,13 @@ void gks::mapOutline(OutlineShape &shape, const OutlinePointMap &map)
     }
 }
 
+bool gks::forEachOutlineFill(const Text &text, double scale, const OutlineFillVisitor &visit)
+{
+    return forEachOutlineGlyph(text, [&](const OutlineShape &shape) {
+        visitOutlineFill(shape, text, scale, visit);
+    });
+}
+
 bool gks::drawOutlineText(Workstation &workstation, const Text &text, const Gtran &transform)
 {
     return forEachOutlineGlyph(text, [&](const OutlineShape &shape) {
@@ -126,8 +141,8 @@ bool gks::drawOutlineText(Workstation &workstation, const Text &text, const Gtra
             return;
         }
         const double scale = std::max(1.0, static_cast<double>(workstationScale(transform)));
-        tessellateContours(flatten(shape, scale), shape.evenOdd, [&](const std::vector<Gpoint> &polygon) {
-            workstation.fillArea({polygon, text.clip, GSOLID, 1, text.colorIndex}, transform);
+        visitOutlineFill(shape, text, scale, [&](const FillArea &area) {
+            workstation.fillArea(area, transform);
         });
     });
 }

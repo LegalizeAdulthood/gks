@@ -92,6 +92,11 @@ and accept them in text bundles. The shared renderer maps each text
 byte to its Latin-1 code point through the font's Unicode character map
 when available. A byte without a mapping selects the missing glyph.
 
+The registry owns the font data so retained segments can redraw or
+copy after the source file is removed. A GKSM recording stores the
+realized glyph fills, including counters, for playback in a separate
+session. The recording uses the text attributes resolved at capture.
+
 ## Hershey stroke fonts
 
 Select the vcpkg `hershey-fonts` feature and use `gsettextfontprec` with a

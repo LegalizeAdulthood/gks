@@ -3,6 +3,7 @@
 #include <gks/gkserror.h>
 
 #include <TestGKSOpen.h>
+#include <error.h>
 
 #include <gtest/gtest.h>
 
@@ -260,6 +261,15 @@ protected:
         return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
     }
 
+    static void storeOutlineSegment(Gint name)
+    {
+        ASSERT_EQ(GERROR_NONE, gcreateseg(name));
+        Gpoint at{0.2f, 0.3f};
+        const Gint status = gtext(&at, "O");
+        EXPECT_EQ(GERROR_NONE, status);
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+    }
+
     static constexpr Gint wsId = 32;
     std::string path;
     bool opened = false;
@@ -420,6 +430,172 @@ TEST_F(TestOutlinePng, turnsOutlinedGlyphsWithTheTextBasis)
 }
 
 #endif
+
+class TestRetainedOutline : public TestOutlineDrawing
+{
+protected:
+    void TearDown() override
+    {
+        if (getGksOpState() == GSGOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gcloseseg());
+        }
+        if (storageActive)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(storageId));
+        }
+        if (storageOpen)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(storageId));
+        }
+        std::filesystem::remove(path + ".ttc");
+        TestOutlineDrawing::TearDown();
+    }
+
+    void loadAndRemoveFont(Gint &font)
+    {
+        const std::string copy = path + ".ttc";
+        ASSERT_TRUE(std::filesystem::copy_file(fixturePath(), copy));
+        const Goutlinefontload request{copy.c_str(), 0};
+        ASSERT_EQ(GERROR_NONE, load(request, font));
+        ASSERT_TRUE(std::filesystem::remove(copy));
+        Gtxfp selected{font, GP_STROKE};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&selected));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.35f));
+    }
+
+    void openWiss()
+    {
+        ASSERT_EQ(GERROR_NONE, gopenws(storageId, nullptr, GWSTYPE_WISS));
+        storageOpen = true;
+        ASSERT_EQ(GERROR_NONE, gactivatews(storageId));
+        storageActive = true;
+    }
+
+    static constexpr Gint storageId = 33;
+    bool storageOpen = false;
+    bool storageActive = false;
+};
+
+TEST_F(TestRetainedOutline, redrawsTheSegmentAfterTheFontFileIsRemoved)
+{
+    Gint font = 0;
+    ASSERT_NO_FATAL_FAILURE(openOutput());
+    ASSERT_NO_FATAL_FAILURE(activate());
+    ASSERT_NO_FATAL_FAILURE(loadAndRemoveFont(font));
+    ASSERT_NO_FATAL_FAILURE(storeOutlineSegment(1));
+    const Gfloat shift[2][3]{{1, 0, 0.2f}, {0, 1, 0}};
+    ASSERT_EQ(GERROR_NONE, gsetsegtran(1, shift));
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+    closeOutput();
+
+    const std::string svg = contents();
+    EXPECT_NE(std::string::npos, svg.find("M 200 ")) << svg;
+    EXPECT_NE(std::string::npos, svg.find(" C")) << svg;
+}
+
+TEST_F(TestRetainedOutline, copiesTheOutlineFromWissAfterTheFontFileIsRemoved)
+{
+    Gint font = 0;
+    ASSERT_NO_FATAL_FAILURE(openWiss());
+    ASSERT_NO_FATAL_FAILURE(loadAndRemoveFont(font));
+    ASSERT_NO_FATAL_FAILURE(storeOutlineSegment(1));
+    ASSERT_NO_FATAL_FAILURE(openOutput());
+
+    ASSERT_EQ(GERROR_NONE, gcopysegws(wsId, 1));
+    closeOutput();
+
+    const std::string svg = contents();
+    EXPECT_NE(std::string::npos, svg.find(" C")) << svg;
+}
+
+class TestOutlineMetafile : public TestOutlineDrawing, public testing::WithParamInterface<bool>
+{
+protected:
+    void SetUp() override
+    {
+        TestOutlineDrawing::SetUp();
+        recordedPath = path + ".gksm";
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GSGOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gcloseseg());
+        }
+        if (inputOpen)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(inputId));
+        }
+        std::filesystem::remove(recordedPath);
+        TestOutlineDrawing::TearDown();
+    }
+
+    void recordInFirstSession()
+    {
+        std::swap(path, recordedPath);
+        ASSERT_NO_FATAL_FAILURE(openOutput(GWSTYPE_GKSM_OUTPUT));
+        ASSERT_NO_FATAL_FAILURE(activate());
+        const Gint font = registerFixture();
+        if (GetParam())
+        {
+            Gtxbundl bundle{{font, GP_STROKE}, 1.1f, 0.1f, 1};
+            ASSERT_EQ(GERROR_NONE, gsettextrep(wsId, 9, &bundle));
+            Gasfs aspects{};
+            ASSERT_EQ(GERROR_NONE, ginqasf(&aspects));
+            aspects.tx_fp = GBUNDLED;
+            ASSERT_EQ(GERROR_NONE, gsetasf(&aspects));
+            ASSERT_EQ(GERROR_NONE, gsettextind(9));
+        }
+        else
+        {
+            Gtxfp selected{font, GP_STROKE};
+            ASSERT_EQ(GERROR_NONE, gsettextfontprec(&selected));
+        }
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.35f));
+        ASSERT_NO_FATAL_FAILURE(storeOutlineSegment(2));
+        closeOutput();
+        std::swap(path, recordedPath);
+        ASSERT_EQ(GERROR_NONE, gclosegks());
+        ASSERT_EQ(GERROR_NONE, gopengks(stderr, 0));
+    }
+
+    void replay()
+    {
+        Ggksmit item{};
+        ASSERT_EQ(GERROR_NONE, ggetgksm(inputId, &item));
+        while (item.type != 0)
+        {
+            std::string data(static_cast<std::size_t>(item.length), '\0');
+            ASSERT_EQ(GERROR_NONE, greadgksm(inputId, item.length, data.data()));
+            ASSERT_EQ(GERROR_NONE, ginterpret(&item, data.data()));
+            ASSERT_EQ(GERROR_NONE, ggetgksm(inputId, &item));
+        }
+    }
+
+    static constexpr Gint inputId = 34;
+    std::string recordedPath;
+    bool inputOpen = false;
+};
+
+TEST_P(TestOutlineMetafile, replaysFilledGlyphGeometryInAFreshSession)
+{
+    ASSERT_NO_FATAL_FAILURE(recordInFirstSession());
+    ASSERT_NO_FATAL_FAILURE(openOutput());
+    ASSERT_EQ(GERROR_NONE, gopenws(inputId, recordedPath.c_str(), GWSTYPE_GKSM_INPUT));
+    inputOpen = true;
+    ASSERT_NO_FATAL_FAILURE(activate());
+
+    ASSERT_NO_FATAL_FAILURE(replay());
+    closeOutput();
+
+    const std::string svg = contents();
+    EXPECT_NE(std::string::npos, svg.find("fill-rule=\"evenodd\" fill=\"#000000\"")) << svg;
+}
+
+INSTANTIATE_TEST_SUITE_P(Precisions, TestOutlineMetafile, testing::Bool());
 
 #else
 

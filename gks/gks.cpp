@@ -6783,8 +6783,11 @@ static bool recordBundle(GWSState &state, Gint index, const Gmkbundl &bundle)
 
 static bool recordBundle(GWSState &state, Gint index, const Gtxbundl &bundle)
 {
+    // A session font is recorded as fill geometry. Keep the bundle's other
+    // aspects available to text that refers to it during ordinary playback.
+    const Gtxfp portable = gks::isOutlineFontId(bundle.fp.font) ? Gtxfp{1, GP_STROKE} : bundle.fp;
     return recordMetafile(state, gks::MetafileItem::TextRepresentation,
-        index, bundle.fp.font, bundle.fp.prec, bundle.expansion, bundle.spacing, bundle.color);
+        index, portable.font, portable.prec, bundle.expansion, bundle.spacing, bundle.color);
 }
 
 static bool recordBundle(GWSState &state, Gint index, const Gflbundl &bundle)
@@ -7940,12 +7943,39 @@ bool patchHpResidentPicture(GWSState &state, const Segment &segment, Gint id)
         });
 }
 
+static bool recordOutlineText(GWSState &state, const PictureEntry &entry)
+{
+    const gks::Text *text = std::get_if<gks::Text>(&entry.primitive);
+    if (!text)
+    {
+        return false;
+    }
+    const Gtxfp &selected = entry.binding && entry.binding->aspects.tx_fp == GBUNDLED
+        ? bundleForDrawing(state.textBundles, entry.binding->index).fp : text->font;
+    if (selected.prec != GP_STROKE || !gks::findOutlineFont(selected.font))
+    {
+        return false;
+    }
+
+    RetainedPrimitive realized = *text;
+    realizePictureEntry(realized, entry, state);
+    // Use subpixel precision at an 8192-pixel replay scale, independent of
+    // the recording workstation's dimensions and the original face.
+    constexpr double replayScale = 8192;
+    return gks::forEachOutlineFill(std::get<gks::Text>(realized), replayScale, [&](const gks::FillArea &area) {
+        gks::writeMetafilePrimitive(*state.backend, area, {}, entry.placement, entry.pickIdentifier);
+    });
+}
+
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform)
 {
     if (recordsGksm(state))
     {
-        gks::writeMetafilePrimitive(*state.backend, entry.primitive, entry.binding, entry.placement,
-            entry.pickIdentifier);
+        if (!recordOutlineText(state, entry))
+        {
+            gks::writeMetafilePrimitive(*state.backend, entry.primitive, entry.binding, entry.placement,
+                entry.pickIdentifier);
+        }
         return;
     }
     const FileStrokeScope scope(state, entry);

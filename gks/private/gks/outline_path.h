@@ -11,6 +11,7 @@
 namespace gks
 {
 class Workstation;
+struct FillArea;
 
 enum class OutlineVerb { Move, Line, Cubic };
 
@@ -34,6 +35,7 @@ public:
         Gint color, const Glimit *clip) = 0;
 };
 
+using OutlineFillVisitor = std::function<void(const FillArea &area)>;
 using OutlineVisitor = std::function<void(const OutlineShape &shape)>;
 using OutlinePointMap = std::function<Gpoint(Gpoint point)>;
 
@@ -50,5 +52,6 @@ void writeOutline(std::ostream &output, const OutlineShape &shape, const Outline
 std::optional<Glimit> outlineControlBounds(const OutlineShape &shape);
 void mapOutline(OutlineShape &shape, const OutlinePointMap &map);
 bool forEachOutlineGlyph(const Text &text, const OutlineVisitor &visit);
+bool forEachOutlineFill(const Text &text, double scale, const OutlineFillVisitor &visit);
 bool drawOutlineText(Workstation &workstation, const Text &text, const Gtran &transform);
 }
