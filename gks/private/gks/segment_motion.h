@@ -43,6 +43,16 @@ inline std::optional<Glimit> motionStrokeFootprint(const std::vector<Gpoint> &po
     return bounds;
 }
 
+inline std::optional<Glimit> motionMarkerFootprint(const Gpoint &center,
+    Gfloat deviceRadius, Gfloat padding)
+{
+    if (!std::isfinite(deviceRadius) || deviceRadius < 0 || padding < 0)
+    {
+        return std::nullopt;
+    }
+    return motionStrokeFootprint({center}, deviceRadius + padding);
+}
+
 inline bool motionFootprintsAreDisjoint(const Glimit &first, const Glimit &second)
 {
     return first.xmax < second.xmin || second.xmax < first.xmin

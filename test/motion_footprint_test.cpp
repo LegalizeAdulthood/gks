@@ -28,3 +28,15 @@ TEST(TestMotionFootprint, includesAnUnroundedEndpointAndItsCap)
     EXPECT_FLOAT_EQ(1.5f, bounds->ymin);
     EXPECT_FLOAT_EQ(7.5f, bounds->ymax);
 }
+
+TEST(TestMotionFootprint, checksTheMarkerGlyphInsteadOfItsCenter)
+{
+    const std::vector<Gpoint> line{{0, 4}, {12, 4}};
+    const std::optional<Glimit> stroke = gks::motionStrokeFootprint(line, 1);
+    ASSERT_TRUE(stroke);
+
+    const std::optional<Glimit> glyph = gks::motionMarkerFootprint({6, 0}, 3, 1);
+
+    ASSERT_TRUE(glyph);
+    EXPECT_FALSE(gks::motionFootprintsAreDisjoint(*stroke, *glyph));
+}
