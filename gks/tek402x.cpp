@@ -82,6 +82,7 @@ public:
         {
             entry.outputCompleted(written);
         }
+        selectedColor.outputCompleted(written);
         line.outputCompleted(written);
         beam.outputCompleted(written);
         if (!written)
@@ -114,7 +115,7 @@ public:
         {
             coordinates.push_back(wirePoint(point));
         }
-        writeVectors(coordinates, color == 0 ? 'E' : lineCode(type), output);
+        writeVectors(coordinates, color == 0 ? 'E' : lineCode(type), color, output);
     }
 
     bool drawMarker(const Gpoint &center, Gint type, Gint color, std::string &output) override
@@ -125,7 +126,7 @@ public:
         }
 
         const Gipoint point = wirePoint(center);
-        writeVectors({point, point}, color == 0 ? 'E' : 'P', output);
+        writeVectors({point, point}, color == 0 ? 'E' : 'P', color, output);
         return true;
     }
 
@@ -148,7 +149,7 @@ public:
         {
             coordinates.push_back(wirePoint(point));
         }
-        writeVectors(coordinates, 'P', output);
+        writeVectors(coordinates, 'P', color, output);
     }
 
     void drawCellArray(const gks::CellArray &array, const Gtran &transform, std::string &output) override
@@ -248,7 +249,7 @@ public:
         extent = {right, from, right, {right.x, top}, {from.x, top}};
         if (output)
         {
-            writeVectors({origin, origin}, 'P', *output);
+            writeVectors({origin, origin}, 'P', text.colorIndex, *output);
             const char delimiter = delimiters[delimiterIndex];
             *output += "!STR ";
             output->push_back(delimiter);
@@ -400,7 +401,16 @@ private:
         }
     }
 
-    void writeVectors(const std::vector<Gipoint> &points, char lineType, std::string &output) const
+    void selectColor(Gint index, std::string &output) const
+    {
+        if (!monochrome && selectedColor.select(colorCode(index)))
+        {
+            output += "!COL " + colorCode(index) + "\r";
+        }
+    }
+
+    void writeVectors(const std::vector<Gipoint> &points, char lineType, Gint color,
+        std::string &output) const
     {
         std::optional<Gipoint> previous;
         if (beam.current())
@@ -411,6 +421,10 @@ private:
             points, '!', previous, vectorLineBytes);
         if (command)
         {
+            if (lineType != 'E')
+            {
+                selectColor(color, output);
+            }
             selectLine(lineType, output);
             output += *command;
             lastLabel.reset();
@@ -430,6 +444,7 @@ private:
     std::size_t monitorLength = 0;
     mutable std::bitset<maximumWorkspaceRows * gks::tek402xColumns> occupied;
     mutable std::optional<CellLabel> lastLabel;
+    mutable gks::TerminalAttribute<std::string> selectedColor;
     mutable gks::TerminalAttribute<char> line;
     mutable gks::TerminalAttribute<std::array<Gint, 2>> beam;
 };

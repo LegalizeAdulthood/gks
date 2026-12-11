@@ -334,6 +334,42 @@ TEST_F(TestTek4027, mapsBackgroundToTerminalIndexSeven)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("!MIX C7 0,0,100\r"));
 }
 
+
+class TestTek4027Draw : public TestTek4027
+{
+protected:
+    void SetUp() override
+    {
+        TestTek4027::SetUp();
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+};
+
+TEST_F(TestTek4027Draw, selectsIndexedColorForNativeVectors)
+{
+    Gpoint points[]{{0.20f, 0.30f}, {0.22f, 0.31f}};
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(4));
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("!COL C3\r!LIN 1\r!VEC"));
+}
+
+TEST_F(TestTek4027Draw, selectsIndexedColorForNativeDots)
+{
+    Gpoint center{0.20f, 0.30f};
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    ASSERT_EQ(GERROR_NONE, gsetmarkercolorind(3));
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &center));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("!COL C2\r!LIN P\r!VEC"));
+}
+
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
 {
     constexpr Gint workId = 17;
