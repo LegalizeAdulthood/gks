@@ -24,6 +24,10 @@ TEST_F(TestGKSOpen, openGlRegistryFollowsTheManifestFeature)
 #include <GLFW/glfw3.h>
 #include <gks/opengl_workstation.h>
 #include <gks/gdp.h>
+#include <gks/hershey_fonts.h>
+#include <gks/outline_fonts.h>
+
+#include <filesystem>
 #include <gks/request_input.h>
 #include <gks/stroke_text.h>
 
@@ -255,10 +259,14 @@ TEST_F(TestOpenGlDraw, measuresRotatedStrokeTextWithTheSharedLayout)
     EXPECT_GT(extent.concat.y, text.anchor.y);
 }
 
-TEST_F(TestOpenGlDraw, drawsStrokeTextInsideItsMeasuredExtent)
+class TestOpenGlFont : public TestOpenGlDraw, public testing::WithParamInterface<Gint>
+{
+};
+
+TEST_P(TestOpenGlFont, drawsStrokeTextInsideItsMeasuredExtent)
 {
     const gks::Text text{{0.35f, 0.35f}, {0.1f, 0}, {0, 0.15f},
-        "L", {}, {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STROKE}, 1, 1, 0};
+        "L", {}, {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {GetParam(), GP_STROKE}, 1, 1, 0};
     const Gextent expected = gks::strokeTextExtent(text);
 
     target->drawText(text, transform);
@@ -276,6 +284,12 @@ TEST_F(TestOpenGlDraw, drawsStrokeTextInsideItsMeasuredExtent)
     EXPECT_TRUE(ink);
 }
 
+
+#ifdef GKS_HERSHEY_FONTS
+INSTANTIATE_TEST_SUITE_P(Font, TestOpenGlFont, testing::Values(1, GTXF_HERSHEY_FUTURAL));
+#else
+INSTANTIATE_TEST_SUITE_P(Font, TestOpenGlFont, testing::Values(1));
+#endif
 
 TEST_F(TestOpenGlDraw, samplesTheUpperRowOfAClippedIndexedCellArray)
 {
@@ -470,7 +484,7 @@ TEST_F(TestOpenGlInput, disablingOneDeviceRemovesItsQueuedEvent)
 }
 
 
-class TestOpenGlGksInput : public TestOpenGl
+class TestOpenGlGks : public TestOpenGl
 {
 protected:
     void SetUp() override
@@ -511,7 +525,7 @@ protected:
     GLFWwindow *window = nullptr;
 };
 
-TEST_F(TestOpenGlGksInput, samplesTheLocatorThroughTheGksEntryPoint)
+TEST_F(TestOpenGlGks, samplesTheLocatorThroughTheGksEntryPoint)
 {
     ASSERT_EQ(GERROR_NONE, gsetlocmode(first, 1, GSAMPLE, GNOECHO));
     Gloc result{};
@@ -522,7 +536,7 @@ TEST_F(TestOpenGlGksInput, samplesTheLocatorThroughTheGksEntryPoint)
     EXPECT_GT(result.position.x, 0);
 }
 
-TEST_F(TestOpenGlGksInput, queuesAWindowTriggerThroughTheGksEntryPoint)
+TEST_F(TestOpenGlGks, queuesAWindowTriggerThroughTheGksEntryPoint)
 {
     ASSERT_EQ(GERROR_NONE, gsetlocmode(first, 1, GEVENT, GNOECHO));
     const GLFWmousebuttonfun click = glfwSetMouseButtonCallback(window, nullptr);
@@ -536,5 +550,77 @@ TEST_F(TestOpenGlGksInput, queuesAWindowTriggerThroughTheGksEntryPoint)
 
     EXPECT_EQ(first, event.wsId);
 }
+
+
+TEST_F(TestOpenGlDraw, fillsTheOutsideBevelOfAWideLineCorner)
+{
+    const std::vector<Gpoint> points{{0.2f, 0.4f}, {0.5f, 0.4f}, {0.5f, 0.7f}};
+
+    target->polyline(points, transform, GLN_SOLID, 1, 10, nullptr);
+
+    EXPECT_EQ((std::array<unsigned char, 4>{255, 255, 255, 255}),
+        gks::openGlPixel(*target, {51, 39}));
+}
+
+TEST_F(TestOpenGlDraw, preservesDashPhaseAtTheClipBoundary)
+{
+    const Glimit clip{0.05f, 0.5f, 0.2f, 0.8f};
+
+    target->polyline({{0, 0.5f}, {0.5f, 0.5f}}, transform, GLN_DASHED, 1, 1, &clip);
+
+    EXPECT_EQ((std::array<unsigned char, 4>{0, 0, 0, 255}),
+        gks::openGlPixel(*target, {10, 50}));
+}
+
+
+TEST_F(TestOpenGlGks, readsThePictureThroughThePublicDevicePixelEscape)
+{
+    Gcobundl color{1, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(first, 0, &color));
+    ASSERT_EQ(GERROR_NONE, gclearws(first, GALWAYS));
+    const Gpixelread request{{31, 35}, {1, 1}, GPIXEL_RGB};
+    Gescin input{};
+    input.workstation = {first, &request, sizeof(request)};
+    Gint sample = 0;
+    Gescout output{};
+    output.extension = &sample;
+
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_DISPLAY_READ_PIXELS, &input, sizeof(sample), &output, nullptr));
+
+    EXPECT_EQ(0xff0000, sample);
+}
+
+#ifdef GKS_OUTLINE_FONTS
+TEST_F(TestOpenGlGks, preservesTheCounterOfARegisteredOutlineGlyph)
+{
+    const std::string path = (std::filesystem::path(GKS_OUTLINE_FIXTURES) / "outline_fixture.ttc").u8string();
+    const Goutlinefontload request{path.c_str(), 0};
+    Gescin input{};
+    input.workstation = {0, &request, sizeof(request)};
+    Gtxfp font{0, GP_STROKE};
+    Gescout output{};
+    output.extension = &font.font;
+    ASSERT_EQ(GERROR_NONE, gescape(GESC_LOAD_OUTLINE_FONT, &input, sizeof(font.font), &output, nullptr));
+    Glimit viewport{0, 200, 0, 200};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(first, &viewport));
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.35f));
+    ASSERT_EQ(GERROR_NONE, gactivatews(first));
+    Gpoint at{0.2f, 0.3f};
+
+    ASSERT_EQ(GERROR_NONE, gtext(&at, "O"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(first, GPERFORM));
+    ASSERT_EQ(GERROR_NONE, gdeactivatews(first));
+
+    Gint counter = -1;
+    Gint rim = -1;
+    const Gpoint hole{0.35f, 0.475f};
+    const Gpoint stroke{0.22f, 0.475f};
+    ASSERT_EQ(GERROR_NONE, ginqpixel(first, &hole, &counter));
+    ASSERT_EQ(GERROR_NONE, ginqpixel(first, &stroke, &rim));
+    ASSERT_EQ(1, rim);
+    EXPECT_EQ(0, counter);
+}
+#endif
 
 #endif

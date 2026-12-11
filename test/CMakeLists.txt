@@ -148,9 +148,14 @@ if("opengl" IN_LIST VCPKG_MANIFEST_FEATURES)
 endif()
 if(GKS_ENABLE_OPENGL)
     target_link_libraries(test-gks-opengl PRIVATE glfw)
+    if(GKS_ENABLE_OUTLINE_FONTS)
+        target_compile_definitions(test-gks-opengl PRIVATE
+            GKS_OUTLINE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/outline_fixtures")
+    endif()
     target_include_directories(test-gks-opengl PRIVATE "${GKS_OPENGL_HEADERS}")
 endif()
-gtest_discover_tests(test-gks-opengl)
+gtest_discover_tests(test-gks-opengl
+    PROPERTIES RESOURCE_LOCK gks_opengl_display TIMEOUT 30)
 
 add_executable(test-gks-outline-fonts outline_font_test.cpp TestGKSOpen.cpp error.cpp)
 target_include_directories(test-gks-outline-fonts PRIVATE . ../gks/private)

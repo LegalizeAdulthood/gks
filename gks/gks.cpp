@@ -593,6 +593,10 @@ WorkstationType openGlWorkstationType()
     type.description.lineFacilities.types = {4, g_standardLineTypes};
     type.description.lineFacilities.widths = 1024;
     type.description.lineFacilities.max_width = 1024;
+    type.realizeColor = [](const Gcobundl &color) {
+        return Gcobundl{std::round(color.red * 255) / 255, std::round(color.green * 255) / 255,
+            std::round(color.blue * 255) / 255};
+    };
     type.redrawOnColorChange = true;
     static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
     const gks::FillFacilities vectorFill = gks::tek4014FillFacilities();

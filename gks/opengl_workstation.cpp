@@ -244,6 +244,7 @@ public:
         std::vector<Gpoint> vertices;
         Gpoint previous = gks::mapWorkstationPoint(points.front(), transform, scale);
         double phase = 0;
+        std::optional<Gpoint> previousNormal;
         for (std::size_t index = 1; index < points.size(); ++index)
         {
             const Gpoint current = gks::mapWorkstationPoint(points[index], transform, scale);
@@ -251,7 +252,21 @@ public:
             if (std::isfinite(length) && length > 0)
             {
                 appendStroke({previous, current}, centerClip, lineType, width, phase, vertices);
+                if (lineType == GLN_SOLID)
+                {
+                    const Gpoint normal = strokeNormal(previous, current, width, length);
+                    if (previousNormal && previous.x >= centerClip.xmin && previous.x <= centerClip.xmax
+                        && previous.y >= centerClip.ymin && previous.y <= centerClip.ymax)
+                    {
+                        appendStrokeJoin(previous, *previousNormal, normal, vertices);
+                    }
+                    previousNormal = normal;
+                }
                 phase += length;
+            }
+            else if (!std::isfinite(length))
+            {
+                previousNormal.reset();
             }
             previous = current;
         }
@@ -644,6 +659,20 @@ private:
         vertices.insert(vertices.end(), {a, b, c, a, c, d});
     }
 
+    static Gpoint strokeNormal(Gpoint a, Gpoint b, Gfloat width, double length)
+    {
+        const double scale = width / (2 * length);
+        return {static_cast<Gfloat>((static_cast<double>(b.y) - a.y) * scale),
+            static_cast<Gfloat>((static_cast<double>(a.x) - b.x) * scale)};
+    }
+
+    static void appendStrokeJoin(Gpoint center, Gpoint a, Gpoint b, std::vector<Gpoint> &vertices)
+    {
+        vertices.insert(vertices.end(), {center, {center.x + a.x, center.y + a.y},
+            {center.x + b.x, center.y + b.y}, center, {center.x - a.x, center.y - a.y},
+            {center.x - b.x, center.y - b.y}});
+    }
+
     static void appendStroke(const std::vector<Gpoint> &segment, const Glimit &clip, Gint lineType,
         Gfloat width, double phase, std::vector<Gpoint> &vertices)
     {
@@ -655,10 +684,9 @@ private:
                 const double length = distance(a, b);
                 if (length > 0)
                 {
-                    const Gfloat x = static_cast<Gfloat>((b.y - a.y) * width / (2 * length));
-                    const Gfloat y = static_cast<Gfloat>((a.x - b.x) * width / (2 * length));
-                    appendQuad(vertices, {a.x + x, a.y + y}, {b.x + x, b.y + y},
-                        {b.x - x, b.y - y}, {a.x - x, a.y - y});
+                    const Gpoint offset = strokeNormal(a, b, width, length);
+                    appendQuad(vertices, {a.x + offset.x, a.y + offset.y}, {b.x + offset.x, b.y + offset.y},
+                        {b.x - offset.x, b.y - offset.y}, {a.x - offset.x, a.y - offset.y});
                 }
             }, 1, offset);
         });
