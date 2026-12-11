@@ -79,6 +79,40 @@ public:
         writeVectors(coordinates, color == 0 ? 'E' : lineCode(type), output);
     }
 
+    bool drawMarker(const Gpoint &center, Gint type, Gint color, std::string &output) override
+    {
+        if (type != GMK_DOT)
+        {
+            return false;
+        }
+
+        const Gipoint point = wirePoint(center);
+        writeVectors({point, point}, color == 0 ? 'E' : 'P', output);
+        return true;
+    }
+
+    bool supportsDotBatch() const override { return true; }
+
+    void drawDots(const std::vector<Gpoint> &positions, Gint color, std::string &output) override
+    {
+        if (color == 0)
+        {
+            for (Gpoint point : positions)
+            {
+                drawMarker(point, GMK_DOT, color, output);
+            }
+            return;
+        }
+        std::vector<Gipoint> coordinates;
+        coordinates.reserve(positions.size() + 1);
+        coordinates.push_back(wirePoint(positions.front()));
+        for (Gpoint point : positions)
+        {
+            coordinates.push_back(wirePoint(point));
+        }
+        writeVectors(coordinates, 'P', output);
+    }
+
 private:
     Gipoint raster() const { return {gks::tek402xWidth, rows * gks::tek402xCellHeight}; }
 

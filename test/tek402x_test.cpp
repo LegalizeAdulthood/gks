@@ -85,6 +85,18 @@ TEST_F(TestTek4025Vectors, leavesUnchangedLineStateSelected)
     EXPECT_EQ(first, rendered.rfind("!LIN 1\r"));
 }
 
+
+TEST_F(TestTek4025Vectors, plotsDotsInNativePointMode)
+{
+    Gpoint centers[]{{0.20f, 0.30f}, {0.21f, 0.31f}};
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(2, centers));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("!LIN P\r!VEC20,30,20,30,21,31\r"));
+}
+
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
 {
     constexpr Gint workId = 17;
