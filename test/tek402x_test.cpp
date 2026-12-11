@@ -231,6 +231,42 @@ TEST_F(TestTek4025Keyboard, restoresLocalEchoAfterCancel)
     EXPECT_EQ("!ECH L\r", stream->output.substr(stream->output.size() - 7));
 }
 
+
+TEST_F(TestTek4025Keyboard, samplesAvailableMonitorKeys)
+{
+    char text[16]{};
+    stream->replies = {"M", "O"};
+
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GSAMPLE, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsamplestring(wsId, 1, text, sizeof(text)));
+
+    EXPECT_STREQ("MO", text);
+}
+
+TEST_F(TestTek4025Keyboard, deliversTriggeredMonitorStringAsAnEvent)
+{
+    char text[16]{};
+    Gevent event{};
+    stream->replies = {"OK\r"};
+
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.01f, &event));
+    ASSERT_EQ(GERROR_NONE, ggetstring(text, sizeof(text)));
+
+    EXPECT_STREQ("OK", text);
+}
+
+TEST_F(TestTek4025Keyboard, disarmingSampleRestoresMonitorEcho)
+{
+    char text[16]{};
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GSAMPLE, GECHO));
+    ASSERT_EQ(GERROR_NONE, gsamplestring(wsId, 1, text, sizeof(text)));
+
+    ASSERT_EQ(GERROR_NONE, gsetstringmode(wsId, 1, GREQUEST, GECHO));
+
+    EXPECT_NE(std::string::npos, stream->output.rfind("!ECH L\r"));
+}
+
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
 {
     constexpr Gint workId = 17;

@@ -141,6 +141,13 @@ public:
     }
 
     bool supportsRequests() const override { return true; }
+    bool supportsContinuousInput() const override { return true; }
+
+    bool supportsContinuousRequest(GFunction request) const override
+    {
+        return request == GFN_REQUEST_STRING || request == GFN_REQUEST_CHOICE ||
+            request == GFN_REQUEST_VALUATOR;
+    }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
