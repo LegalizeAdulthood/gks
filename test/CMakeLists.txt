@@ -126,7 +126,8 @@ endif()
 
 gtest_discover_tests(test-gks)
 
-add_executable(test-gks-motion segment_motion_test.cpp TestGKSOpen.cpp error.cpp)
+add_executable(test-gks-motion
+    segment_motion_test.cpp motion_footprint_test.cpp TestGKSOpen.cpp error.cpp)
 target_include_directories(test-gks-motion PRIVATE . ../gks/private)
 target_link_libraries(test-gks-motion PRIVATE gks GTest::gtest_main)
 target_folder(test-gks-motion "Tests")
