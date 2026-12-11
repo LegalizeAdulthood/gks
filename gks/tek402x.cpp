@@ -172,7 +172,14 @@ public:
                 polyline(span, GLN_SOLID, index - 1, output, 1);
             },
             [&](Gpoint point, Gint index) { drawMarker(point, GMK_DOT, index - 1, output); },
-            [](Gint index) { return index == 0 ? 1 : 2; });
+            [&](Gint index) {
+                if (index == 0)
+                {
+                    return 1;
+                }
+                return !monochrome && index > 0 && static_cast<std::size_t>(index) < palette.size()
+                    ? index + 1 : 2;
+            });
     }
 
     bool supportsRequests() const override { return true; }

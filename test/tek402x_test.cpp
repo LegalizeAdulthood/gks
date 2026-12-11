@@ -424,6 +424,21 @@ TEST_F(TestTek4027Draw, drawsSolidSectorWithNativePieCommand)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("!PIE 10,0,180\r"));
 }
 
+
+TEST_F(TestTek4027Draw, batchesIndexedColorRunsInCellArrays)
+{
+    Grect rectangle{{0.20f, 0.34f}, {0.26f, 0.30f}};
+    Gidim dimensions{3, 2};
+    Gint indices[]{2, 2, 4, 0, 3, 3};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, indices));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string output = readOutput().bytes;
+    EXPECT_LT(output.find("!COL C1\r!LIN 1\r!VEC20,34,23,34\r"), output.find("!COL C3\r"))
+        << testing::PrintToString(output);
+}
+
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
 {
     constexpr Gint workId = 17;
