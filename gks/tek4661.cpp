@@ -274,10 +274,21 @@ private:
             output.push_back('-');
         }
         output.append(std::to_string(thousandths / 1000));
-        output.push_back('.');
-        output.push_back(static_cast<char>('0' + fraction / 100));
-        output.push_back(static_cast<char>('0' + (fraction / 10) % 10));
-        output.push_back(static_cast<char>('0' + fraction % 10));
+        if (fraction)
+        {
+            // Keep each significant decimal digit without rounding the
+            // calculator operand or changing the retained X operation.
+            output.push_back('.');
+            output.push_back(static_cast<char>('0' + fraction / 100));
+            if (fraction % 100)
+            {
+                output.push_back(static_cast<char>('0' + (fraction / 10) % 10));
+            }
+            if (fraction % 10)
+            {
+                output.push_back(static_cast<char>('0' + fraction % 10));
+            }
+        }
         output.push_back('\n');
     }
 

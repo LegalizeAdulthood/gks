@@ -633,8 +633,9 @@ lines, dashes, filled spans and cell arrays.
 The file starts with a header such as
 `# 4661 ADDRESS 3 SCALE FULL,FULL`. Subsequent LF-delimited records are
 `REMOTE dd` for pen operations or `REMOTE dd inches` for coordinate
-operands. The file records calculator operations for reproduction
-through a 21/31 or a compatible adapter. For manual replay, set the
+operands. Decimal operands omit trailing fractional zeros and
+keep every significant digit. Use a 21/31 calculator or a compatible
+adapter to reproduce the operations. For manual replay, set the
 plotter origin and panel first. For each coordinate record, enter
 the operand as the calculator display value before issuing Remote
 with the indicated two digits. See the manual's worked examples

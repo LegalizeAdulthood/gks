@@ -209,8 +209,8 @@ TEST_F(TestTek4661Adapter, executesAbsoluteMovesWithAnAcknowledgmentForEachRecor
     const bool updated = workstation->update();
 
     EXPECT_TRUE(updated);
-    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
-        "REMOTE 31 0.025\nREMOTE 32 0.100\nREMOTE 34\n", stream->output);
+    EXPECT_EQ("REMOTE 31 0.05\nREMOTE 32 0.1\nREMOTE 33\n"
+        "REMOTE 31 0.025\nREMOTE 32 0.1\nREMOTE 34\n", stream->output);
 }
 
 TEST_F(TestTek4661Adapter, returnsToAbsoluteCoordinatesAfterARelativePath)
@@ -223,9 +223,9 @@ TEST_F(TestTek4661Adapter, returnsToAbsoluteCoordinatesAfterARelativePath)
     const bool updated = workstation->update();
 
     EXPECT_TRUE(updated);
-    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
+    EXPECT_EQ("REMOTE 31 0.05\nREMOTE 32 0.1\nREMOTE 33\n"
         "REMOTE 35 -0.025\nREMOTE 36 0.025\nREMOTE 34\n"
-        "REMOTE 31 0.150\nREMOTE 32 0.100\nREMOTE 33\n"
+        "REMOTE 31 0.15\nREMOTE 32 0.1\nREMOTE 33\n"
         "REMOTE 35 0.025\nREMOTE 36 -0.025\nREMOTE 34\n", stream->output);
 }
 
@@ -239,7 +239,7 @@ TEST_F(TestTek4661Adapter, neverReissuesAMoveWhenItsAcknowledgmentIsLost)
     EXPECT_FALSE(workstation->update());
     EXPECT_FALSE(workstation->close());
 
-    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
+    EXPECT_EQ("REMOTE 31 0.05\nREMOTE 32 0.1\nREMOTE 33\n"
         "REMOTE 31 0.075\nREMOTE 32 0.125\n", stream->output);
 }
 
@@ -263,10 +263,10 @@ TEST_F(TestTek4661, writesXBeforeYAndKeepsDisjointTravelPenUp)
     line({25, 35}, {30, 40});
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
-        "REMOTE 31 0.100\nREMOTE 32 0.150\nREMOTE 34\n"
+    EXPECT_EQ("REMOTE 31 0.05\nREMOTE 32 0.1\nREMOTE 33\n"
+        "REMOTE 31 0.1\nREMOTE 32 0.15\nREMOTE 34\n"
         "REMOTE 31 0.125\nREMOTE 32 0.175\nREMOTE 33\n"
-        "REMOTE 31 0.150\nREMOTE 32 0.200\nREMOTE 34\n", stream->output);
+        "REMOTE 31 0.15\nREMOTE 32 0.2\nREMOTE 34\n", stream->output);
 }
 
 TEST_F(TestTek4661, retainsTheAbsoluteXOperandForVerticalMotion)
@@ -279,7 +279,7 @@ TEST_F(TestTek4661, retainsTheAbsoluteXOperandForVerticalMotion)
     line({10, 30}, {10, 40});
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("REMOTE 33\nREMOTE 32 0.200\nREMOTE 34\n", stream->output);
+    EXPECT_EQ("REMOTE 33\nREMOTE 32 0.2\nREMOTE 34\n", stream->output);
 }
 
 TEST_F(TestTek4661, clipsBothEndsBeforeConvertingToInches)
@@ -290,8 +290,8 @@ TEST_F(TestTek4661, clipsBothEndsBeforeConvertingToInches)
     workstation->polyline({{0, 20}, {3010, 20}}, limits, GLN_SOLID, 1, 1, nullptr);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("REMOTE 31 0.000\nREMOTE 32 0.100\nREMOTE 33\n"
-        "REMOTE 31 15.000\nREMOTE 32 0.100\nREMOTE 34\n", stream->output);
+    EXPECT_EQ("REMOTE 31 0\nREMOTE 32 0.1\nREMOTE 33\n"
+        "REMOTE 31 15\nREMOTE 32 0.1\nREMOTE 34\n", stream->output);
 }
 
 class TestTek4661HalfScale : public TestTek4661,
@@ -305,10 +305,10 @@ TEST_P(TestTek4661HalfScale, doublesOnlyTheHalfScaleAxisOperand)
     line({10, 20}, {10, 30});
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(halfX ? "REMOTE 41 0.100\nREMOTE 42 0.100\nREMOTE 43\n"
-        "REMOTE 42 0.150\nREMOTE 44\n"
-        : "REMOTE 41 0.050\nREMOTE 42 0.200\nREMOTE 43\n"
-        "REMOTE 42 0.300\nREMOTE 44\n", stream->output);
+    EXPECT_EQ(halfX ? "REMOTE 41 0.1\nREMOTE 42 0.1\nREMOTE 43\n"
+        "REMOTE 42 0.15\nREMOTE 44\n"
+        : "REMOTE 41 0.05\nREMOTE 42 0.2\nREMOTE 43\n"
+        "REMOTE 42 0.3\nREMOTE 44\n", stream->output);
 }
 
 INSTANTIATE_TEST_SUITE_P(Axes, TestTek4661HalfScale, testing::Bool());
@@ -321,10 +321,10 @@ TEST_F(TestTek4661, travelsPenUpAcrossDashGaps)
     line({10, 20}, {50, 20}, GLN_DASHED);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
-        "REMOTE 31 0.130\nREMOTE 32 0.100\nREMOTE 34\n"
-        "REMOTE 31 0.180\nREMOTE 32 0.100\nREMOTE 33\n"
-        "REMOTE 31 0.250\nREMOTE 32 0.100\nREMOTE 34\n", stream->output);
+    EXPECT_EQ("REMOTE 31 0.05\nREMOTE 32 0.1\nREMOTE 33\n"
+        "REMOTE 31 0.13\nREMOTE 32 0.1\nREMOTE 34\n"
+        "REMOTE 31 0.18\nREMOTE 32 0.1\nREMOTE 33\n"
+        "REMOTE 31 0.25\nREMOTE 32 0.1\nREMOTE 34\n", stream->output);
 }
 
 TEST_F(TestTek4661, strokesWideLinesWithMultiplePasses)
@@ -398,7 +398,7 @@ TEST_F(TestTek4661, drawsADotWithAPenDownAndPenUpPair)
     ASSERT_TRUE(workstation->drawMarker({10, 20}, coordinates, nullptr, GMK_DOT, 1, 1, 3));
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\nREMOTE 34\n", stream->output);
+    EXPECT_EQ("REMOTE 31 0.05\nREMOTE 32 0.1\nREMOTE 33\nREMOTE 34\n", stream->output);
 }
 
 TEST_F(TestTek4661, clipsDotsBeyondThePhysicalGrid)
@@ -483,8 +483,8 @@ TEST_F(TestTek4661, fillsASolidRectangleWithPenSpacedSpans)
     workstation->fillArea(area, coordinates);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(0U, stream->output.find("REMOTE 31 0.050\nREMOTE 32 0.060\nREMOTE 33\n"
-        "REMOTE 31 0.100\nREMOTE 32 0.060\nREMOTE 34\n"));
+    EXPECT_EQ(0U, stream->output.find("REMOTE 31 0.05\nREMOTE 32 0.06\nREMOTE 33\n"
+        "REMOTE 31 0.1\nREMOTE 32 0.06\nREMOTE 34\n"));
 }
 
 TEST_F(TestTek4661, drawsAClosedHollowOutline)
@@ -495,9 +495,9 @@ TEST_F(TestTek4661, drawsAClosedHollowOutline)
     workstation->fillArea(area, coordinates);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.060\nREMOTE 33\n"
-        "REMOTE 31 0.100\nREMOTE 32 0.060\nREMOTE 32 0.090\n"
-        "REMOTE 31 0.050\nREMOTE 32 0.090\nREMOTE 32 0.060\nREMOTE 34\n",
+    EXPECT_EQ("REMOTE 31 0.05\nREMOTE 32 0.06\nREMOTE 33\n"
+        "REMOTE 31 0.1\nREMOTE 32 0.06\nREMOTE 32 0.09\n"
+        "REMOTE 31 0.05\nREMOTE 32 0.09\nREMOTE 32 0.06\nREMOTE 34\n",
         stream->output);
 }
 
@@ -549,7 +549,7 @@ TEST_F(TestTek4661, mergesReversedAdjacentInkCells)
     workstation->cellArray(row, coordinates);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("REMOTE 31 0.100\nREMOTE 32 0.295\nREMOTE 33\n"
+    EXPECT_EQ("REMOTE 31 0.1\nREMOTE 32 0.295\nREMOTE 33\n"
         "REMOTE 31 0.195\nREMOTE 32 0.295\nREMOTE 34\n", stream->output);
 }
 
@@ -562,7 +562,7 @@ TEST_F(TestTek4661, clipsACellToTheLastPlotterStep)
     workstation->cellArray(row, edge);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("REMOTE 31 15.000\nREMOTE 32 0.060\nREMOTE 33\nREMOTE 34\n", stream->output);
+    EXPECT_EQ("REMOTE 31 15\nREMOTE 32 0.06\nREMOTE 33\nREMOTE 34\n", stream->output);
 }
 
 TEST_F(TestTek4661, leavesPaperCellsBlank)
@@ -624,7 +624,7 @@ TEST_F(TestTek4661Gks, replaysUnsentMarksAtTheLatestViewport)
 
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    EXPECT_NE(std::string::npos, stream->output.find("REMOTE 31 0.100\nREMOTE 32 0.100\n"));
+    EXPECT_NE(std::string::npos, stream->output.find("REMOTE 31 0.1\nREMOTE 32 0.1\n"));
 }
 
 TEST_F(TestTek4661, discardsUnsentDrawingOnClear)
@@ -655,8 +655,8 @@ TEST_F(TestTek4661, closesWithThePenUpAndKeepsTheOrigin)
 
     ASSERT_TRUE(workstation->close());
 
-    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
-        "REMOTE 31 0.150\nREMOTE 32 0.200\nREMOTE 34\n", stream->output);
+    EXPECT_EQ("REMOTE 31 0.05\nREMOTE 32 0.1\nREMOTE 33\n"
+        "REMOTE 31 0.15\nREMOTE 32 0.2\nREMOTE 34\n", stream->output);
 }
 
 
@@ -788,8 +788,8 @@ TEST(TestTek4661CalculatorExample, retainsTheRelativeXOperandAcrossYCommands)
 {
     // Operator's Manual, Data Input, example of absolute Y with a retained relative X.
     const std::string example = "# 4661 ADDRESS 3 SCALE FULL,FULL\n"
-        "REMOTE 34\nREMOTE 31 0.000\nREMOTE 32 0.000\n"
-        "REMOTE 35 0.500\nREMOTE 33\nREMOTE 32 4.000\nREMOTE 32 4.500\nREMOTE 34\n";
+        "REMOTE 34\nREMOTE 31 0\nREMOTE 32 0\n"
+        "REMOTE 35 0.5\nREMOTE 33\nREMOTE 32 4\nREMOTE 32 4.5\nREMOTE 34\n";
 
     const std::optional<std::vector<PlotStroke>> trace = decodeCalculatorCapture(example);
 
@@ -840,7 +840,7 @@ TEST_F(TestTek4661, keepsThePenDownForConnectedPathsInOneBatch)
     line({10, 30}, {10, 40});
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("REMOTE 31 0.050\nREMOTE 32 0.100\nREMOTE 33\n"
-        "REMOTE 32 0.150\nREMOTE 32 0.200\nREMOTE 34\n", stream->output);
+    EXPECT_EQ("REMOTE 31 0.05\nREMOTE 32 0.1\nREMOTE 33\n"
+        "REMOTE 32 0.15\nREMOTE 32 0.2\nREMOTE 34\n", stream->output);
 }
 } // namespace
