@@ -190,6 +190,34 @@ TEST_P(TestAedRelativeCoordinates, usesIndividualVectorsWhenABatchCostsMore)
         << testing::PrintToString(terminal_test::TerminalBytes{stream->output});
 }
 
+TEST_P(TestAedRelativeCoordinates, usesTheQualifiedRectangleFormAtThePositiveLimit)
+{
+    const Gtran pixels{{0, 300, 0, 300}, {0, 300, 0, 300}};
+    const gks::FillArea area{{{40, 40}, {167, 40}, {167, 50}, {40, 50}},
+        std::nullopt, GSOLID, 1, 1, {}, {}, {}, {}};
+
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    const std::string expected = GetParam() == GWSTYPE_AED1024
+        ? std::string("Q\0((,\x7f\x0a", 7) : std::string("Q\0((o\0\xa7\x32", 8);
+    EXPECT_NE(std::string::npos, stream->output.find(expected))
+        << testing::PrintToString(terminal_test::TerminalBytes{stream->output});
+}
+
+TEST_P(TestAedRelativeCoordinates, keepsTheAbsoluteRectangleWhenTheDeltaIsTooLarge)
+{
+    const Gtran pixels{{0, 300, 0, 300}, {0, 300, 0, 300}};
+    const gks::FillArea area{{{40, 40}, {168, 40}, {168, 50}, {40, 50}},
+        std::nullopt, GSOLID, 1, 1, {}, {}, {}, {}};
+
+    workstation->fillArea(area, pixels);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("Q\0((o\0\xa8\x32", 8)))
+        << testing::PrintToString(terminal_test::TerminalBytes{stream->output});
+}
+
 INSTANTIATE_TEST_SUITE_P(Devices, TestAedRelativeCoordinates,
     testing::Values(GWSTYPE_AED512, GWSTYPE_AED512_SUPEROAM, GWSTYPE_AED767, GWSTYPE_AED1024));
 

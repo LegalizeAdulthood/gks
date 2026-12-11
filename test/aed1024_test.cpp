@@ -529,7 +529,7 @@ TEST_F(TestAed1024, fillsRectanglesNativelyAtTheRightEdge)
     workstation->fillArea(area, pixels);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(std::string("C\x06Q\x32\xe8\xe4o\x32\xff\xfe", 10), stream->output);
+    EXPECT_EQ(std::string("C\x06Q\x32\xe8\xe4,\x17\x1a", 9), stream->output);
 }
 
 class TestAed1024Stipple : public TestAed1024
@@ -549,7 +549,7 @@ TEST_F(TestAed1024Stipple, realizesAUniformZeroTileWithOneRectangle)
     workstation->fillArea(area, pixels);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(std::string("C\0Q\x22\xfe\x58o\x32\x0b\x62", 10), stream->output);
+    EXPECT_EQ(std::string("C\0Q\x22\xfe\x58,\x0d\x0a", 9), stream->output);
 }
 
 TEST_F(TestAed1024Stipple, appliesTheRequestedPhaseAcrossTheQuadrant)

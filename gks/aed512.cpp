@@ -1887,8 +1887,10 @@ private:
         suspendCursor(output);
         selectColor(color, output);
         move(lower, output);
-        output.push_back('o');
-        gks::aed::appendPoint(output, {upper[0], upper[1]});
+        // The available 512/767 manual scan flags FRR as unverified.
+        const std::optional<Position> start = profile.model == gks::aed::Model::Aed1024
+            ? std::optional<Position>{lower} : std::nullopt;
+        appendAddress(output, upper, start, 'o', ',');
         cap.select(upper);
     }
 
