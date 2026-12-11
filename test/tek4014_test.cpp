@@ -458,7 +458,8 @@ TEST_F(TestTek4207Output, clipsAVectorToTheFullRasterBounds)
     const bool written = workstation->update();
 
     ASSERT_TRUE(written);
-    EXPECT_EQ("\x1bMV3\x1bML?\x1bLF#ju$]\x1bLG#ow$_", terminal->output);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bMV3\x1bML?\x1bLF#ju$]\x1bLG#ow$_"}),
+        terminal_test::expandTekNativeVectors(terminal->output));
 }
 
 TEST_F(TestTek4207Output, drawsANativeMarkerAtTheHighestColorIndex)
@@ -4927,7 +4928,8 @@ TEST_F(TestTek4200StrokeGraphtext, downloadsTheHostStrokeGlyph)
     EXPECT_EQ((TerminalBytes{"\x1bST]S0D1"
         "\x1bLF\x3b\x63\x70\x20\x42\x1bLG\x3b\x60\x6b\x20\x40"
         "\x1bLF\x3b\x63\x70\x20\x42\x1bLG\x3b\x62\x6b\x20\x45"
-        "\x1bLF\x3b\x6c\x6c\x20\x41\x1bLG\x3b\x6e\x6c\x20\x44"}), (TerminalBytes{glyph}));
+        "\x1bLF\x3b\x6c\x6c\x20\x41\x1bLG\x3b\x6e\x6c\x20\x44"}),
+        terminal_test::expandTekNativeVectors(glyph));
     EXPECT_NE(std::string::npos, bytes.find("\x1bMF]S0", end));
 }
 

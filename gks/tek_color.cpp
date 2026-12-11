@@ -529,6 +529,7 @@ constexpr TekColorProfile tek4205 = [] {
     profile.nativeCellRuns = true;
     profile.advancedGin = true;
     profile.compositeGinSpeed = true;
+    profile.shortenedXY = true;
     return profile;
 }();
 
@@ -554,6 +555,7 @@ constexpr TekColorProfile tek4209 = withSegmentMemory(tek4207, 256 * 1024);
 constexpr TekColorProfile tek4224 = [] {
     // The 4220 catalog allocates 3 MiB to the standard display list.
     TekColorProfile profile = withSegmentMemory(tek4207, 3 * 1024 * 1024);
+    profile.shortenedXY = false;
     profile.nativeRubberBand = false;
     profile.segmentHighlighting = false;
     profile.segmentCopy = false;
