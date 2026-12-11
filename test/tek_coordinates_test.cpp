@@ -1,5 +1,4 @@
 #include <gks/tek4014.h>
-#include <gks/tek4105.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek_color_open.h>
 #include <request_byte_stream.h>
@@ -206,10 +205,10 @@ protected:
     {
         std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
         terminal = sink.get();
-        workstation = GetParam() == GWSTYPE_TEK4105
-            ? gks::openTek4105WithSink(std::move(sink))
-            : gks::openTekColorWithGinDevice(std::move(sink), GetParam(),
-                gks::TekGinDevice::Keyboard);
+        // A capture sink uses the same drawing path without live status
+        // reports, regardless of whether the profile supports GIN devices.
+        sink->duplex = false;
+        workstation = gks::openTekColorPreservingWithSink(std::move(sink), GetParam());
         ASSERT_NE(nullptr, workstation);
         terminal->output.clear();
     }
@@ -232,7 +231,9 @@ TEST_P(TestShortTekXY, shortensDrawArgumentsWithinOneVectorPath)
         (terminal_test::TerminalBytes{terminal->output.substr(start)}));
 }
 
-TEST_P(TestShortTekXY, shortensDrawArgumentsWithinOnePanel)
+class TestShortTekPanel : public TestShortTekXY {};
+
+TEST_P(TestShortTekPanel, shortensDrawArgumentsWithinOnePanel)
 {
     gks::FillArea area{};
     area.points = points;
@@ -261,5 +262,15 @@ TEST_P(TestShortTekXY, seedsTheFirstVectorAfterAnotherPrimitive)
 
 INSTANTIATE_TEST_SUITE_P(Native4100, TestShortTekXY,
     testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4107));
+INSTANTIATE_TEST_SUITE_P(Native4100, TestShortTekPanel,
+    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4107));
+
+INSTANTIATE_TEST_SUITE_P(Native4110, TestShortTekXY, testing::Values(
+    GWSTYPE_TEK4111, GWSTYPE_TEK4112, GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21,
+    GWSTYPE_TEK4114, GWSTYPE_TEK4115, GWSTYPE_TEK4115_OPTION22,
+    GWSTYPE_TEK4115_OPTION23, GWSTYPE_TEK4116));
+INSTANTIATE_TEST_SUITE_P(Native4110, TestShortTekPanel, testing::Values(
+    GWSTYPE_TEK4111, GWSTYPE_TEK4112, GWSTYPE_TEK4113, GWSTYPE_TEK4113_OPTION21,
+    GWSTYPE_TEK4115, GWSTYPE_TEK4115_OPTION22, GWSTYPE_TEK4115_OPTION23));
 
 } // namespace

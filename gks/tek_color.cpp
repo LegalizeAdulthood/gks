@@ -363,7 +363,6 @@ constexpr TekColorProfile tek4107 = [] {
 
 constexpr TekColorProfile tek4111 = [] {
     TekColorProfile profile = tek4107;
-    profile.shortenedXY = false;
     profile.advancedGin = false;
     profile.rasterCopierLimit = -1;
     profile.videoHardcopy = true;
@@ -413,6 +412,7 @@ constexpr TekColorProfile tek4112 = [] {
     profile.graphicTextSetup = "\x1bMQ2\x1bMF0";
     profile.sizedGraphicText = true;
     profile.panelSetup = "\x1bMS013";
+    profile.shortenedXY = true;
     return profile;
 }();
 
@@ -460,6 +460,7 @@ constexpr TekColorProfile makeTek4110StorageProfile(Gint width, Gint height,
     profile.printableAsciiGraphtext = true;
     profile.escapeCoordinateDel = true;
     profile.recoveryPrefix = "\x1bKC";
+    profile.shortenedXY = true;
     return profile;
 }
 

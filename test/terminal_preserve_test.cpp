@@ -13,6 +13,7 @@
 
 #include <request_byte_stream.h>
 #include <terminal_capture.h>
+#include <tek_graph_capture.h>
 
 #include <algorithm>
 #include <cmath>
@@ -625,7 +626,7 @@ TEST_P(TestTek4115Coordinates, clipsTheVectorBeforePackingItsCoordinates)
         ? "\x1bLFP0\x60" "0\x1bLGo?\x60" "0"
         : "\x1bLF\x24\x60\x60\x22\x40\x1bLG\x24\x63\x60\x25\x5f"};
     ASSERT_NE(std::string::npos, move);
-    EXPECT_EQ(expected, (terminal_test::TerminalBytes{output.substr(move)}));
+    EXPECT_EQ(expected, terminal_test::expandTekNativeVectors(output.substr(move)));
 }
 
 TEST_P(TestTek4115Coordinates, clearsTheActiveViewWithoutChangingCoordinateMode)
@@ -736,7 +737,7 @@ TEST_F(TestTek4116Drawing, mapsTheUpperEdgeToTheVisibleTwelveBitCoordinates)
 
     const terminal_test::TerminalBytes expected{
         "\x1bLF\x38\x6c\x6b\x20\x40\x1bLG\x38\x6f\x6b\x3f\x5f"};
-    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+    EXPECT_EQ(expected, terminal_test::expandTekNativeVectors(readOutput().bytes.substr(before)));
 }
 
 TEST_F(TestTek4116Drawing, drawsNativeGraphtextInStorageMode)
@@ -1731,7 +1732,7 @@ TEST_F(TestTek4112, mapsTheGksViewportWithThePhysicalRasterWindow)
 
     const terminal_test::TerminalBytes expected{
         "\x1bML1\x1bLF\x20\x60\x65\x20\x59\x1bLG\x21\x60\x77\x22\x4b"};
-    EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
+    EXPECT_EQ(expected, terminal_test::expandTekNativeVectors(readOutput().bytes.substr(before)));
 }
 
 class TestTek4111Vectors : public terminal_test::TestTerminalCapture
@@ -1768,7 +1769,7 @@ TEST_F(TestTek4111Vectors, clipsInWorkstationCoordinatesBeforeDrawing)
     expected += "\x1bLG";
     gks::appendTekCoordinate(384, 0, true, false, expected);
     EXPECT_EQ((terminal_test::TerminalBytes{expected}),
-        (terminal_test::TerminalBytes{readOutput().bytes.substr(startupLength)}));
+        terminal_test::expandTekNativeVectors(readOutput().bytes.substr(startupLength)));
 }
 
 TEST_F(TestTek4111Vectors, suppressesARepeatedLineColor)
