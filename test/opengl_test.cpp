@@ -138,4 +138,42 @@ TEST_F(TestOpenGl, recreatesTheBackingTargetsAtTheNewFramebufferSize)
     EXPECT_EQ(actual.y, changed.y);
 }
 
+
+TEST_F(TestOpenGl, drawsPartiallyCoveredPixelsAlongAnObliqueStroke)
+{
+    std::unique_ptr<gks::Workstation> target = gks::openGl("hidden");
+    ASSERT_TRUE(target);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+
+    target->polyline({{0.10f, 0.12f}, {0.8f, 0.6f}}, transform, GLN_SOLID, 1, 1, nullptr);
+
+    Gint partial = 0;
+    for (Gint y = 22; y <= 28; ++y)
+    {
+        for (Gint x = 27; x <= 32; ++x)
+        {
+            const std::optional<std::array<unsigned char, 4>> pixel = gks::openGlPixel(*target, {x, y});
+            ASSERT_TRUE(pixel);
+            if ((*pixel)[0] > 0 && (*pixel)[0] < 255)
+            {
+                ++partial;
+            }
+        }
+    }
+    EXPECT_GT(partial, 0);
+}
+
+TEST_F(TestOpenGl, clipsAWideStrokeToTheGraphicsBounds)
+{
+    std::unique_ptr<gks::Workstation> target = gks::openGl("hidden");
+    ASSERT_TRUE(target);
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+    const Glimit clip{0.3f, 0.7f, 0.3f, 0.7f};
+
+    target->polyline({{0.20f, 0.32f}, {0.8f, 0.32f}}, transform, GLN_SOLID, 1, 10, &clip);
+
+    EXPECT_EQ((std::array<unsigned char, 4>{0, 0, 0, 255}),
+        gks::openGlPixel(*target, {40, 28}));
+}
+
 #endif

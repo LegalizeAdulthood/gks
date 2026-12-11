@@ -1,4 +1,5 @@
 #include <gks/opengl_workstation.h>
+#include <gks/polyline.h>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -8,6 +9,8 @@
 #include <GL/glcorearb.h>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <string_view>
 #include <utility>
 
@@ -61,7 +64,35 @@ using Window = std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)>;
     F(PFNGLBLITFRAMEBUFFERPROC, BlitFramebuffer) \
     F(PFNGLCLEARCOLORPROC, ClearColor) \
     F(PFNGLCLEARPROC, Clear) \
-    F(PFNGLREADPIXELSPROC, ReadPixels)
+    F(PFNGLREADPIXELSPROC, ReadPixels) \
+    F(PFNGLCREATESHADERPROC, CreateShader) \
+    F(PFNGLSHADERSOURCEPROC, ShaderSource) \
+    F(PFNGLCOMPILESHADERPROC, CompileShader) \
+    F(PFNGLGETSHADERIVPROC, GetShaderiv) \
+    F(PFNGLDELETESHADERPROC, DeleteShader) \
+    F(PFNGLCREATEPROGRAMPROC, CreateProgram) \
+    F(PFNGLATTACHSHADERPROC, AttachShader) \
+    F(PFNGLLINKPROGRAMPROC, LinkProgram) \
+    F(PFNGLGETPROGRAMIVPROC, GetProgramiv) \
+    F(PFNGLDELETEPROGRAMPROC, DeleteProgram) \
+    F(PFNGLUSEPROGRAMPROC, UseProgram) \
+    F(PFNGLGETUNIFORMLOCATIONPROC, GetUniformLocation) \
+    F(PFNGLUNIFORM2FPROC, Uniform2f) \
+    F(PFNGLUNIFORM3FPROC, Uniform3f) \
+    F(PFNGLGENVERTEXARRAYSPROC, GenVertexArrays) \
+    F(PFNGLDELETEVERTEXARRAYSPROC, DeleteVertexArrays) \
+    F(PFNGLBINDVERTEXARRAYPROC, BindVertexArray) \
+    F(PFNGLGENBUFFERSPROC, GenBuffers) \
+    F(PFNGLDELETEBUFFERSPROC, DeleteBuffers) \
+    F(PFNGLBINDBUFFERPROC, BindBuffer) \
+    F(PFNGLBUFFERDATAPROC, BufferData) \
+    F(PFNGLVERTEXATTRIBPOINTERPROC, VertexAttribPointer) \
+    F(PFNGLENABLEVERTEXATTRIBARRAYPROC, EnableVertexAttribArray) \
+    F(PFNGLDRAWARRAYSPROC, DrawArrays) \
+    F(PFNGLENABLEPROC, Enable) \
+    F(PFNGLDISABLEPROC, Disable) \
+    F(PFNGLSCISSORPROC, Scissor) \
+    F(PFNGLVIEWPORTPROC, Viewport)
 
 struct OpenGlFunctions
 {
@@ -102,6 +133,18 @@ public:
         const ScopedContext context{window.get()};
         if (context && gl.DeleteFramebuffers)
         {
+            if (program)
+            {
+                gl.DeleteProgram(program);
+            }
+            if (vertexBuffer)
+            {
+                gl.DeleteBuffers(1, &vertexBuffer);
+            }
+            if (vertexArray)
+            {
+                gl.DeleteVertexArrays(1, &vertexArray);
+            }
             release(multisampled);
             release(resolved);
         }
@@ -121,7 +164,7 @@ public:
         {
             framebuffer = {gks::openGlWidth, gks::openGlHeight};
         }
-        if (!resize(framebuffer) || !clear(GALWAYS))
+        if (!resize(framebuffer) || !initializeGeometry() || !clear(GALWAYS))
         {
             return false;
         }
@@ -156,6 +199,36 @@ public:
         gl.ClearColor(color.red, color.green, color.blue, 1);
         gl.Clear(GL_COLOR_BUFFER_BIT);
         return gl.GetError() == GL_NO_ERROR;
+    }
+
+    void polyline(const std::vector<Gpoint> &points, const Gtran &transform, Gint lineType,
+        Gint colorIndex, Gfloat widthScale, const Glimit *clip) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (points.size() < 2 || !(scale > 0) || !std::isfinite(scale) || !std::isfinite(widthScale))
+        {
+            return;
+        }
+        const Glimit clipPixels = deviceClip(transform, clip, scale);
+        const Gfloat width = std::clamp(widthScale, 1.0f, 1024.0f);
+        const Gfloat radius = width / 2;
+        const Glimit centerClip{clipPixels.xmin - radius, clipPixels.xmax + radius,
+            clipPixels.ymin - radius, clipPixels.ymax + radius};
+        std::vector<Gpoint> vertices;
+        Gpoint previous = gks::mapWorkstationPoint(points.front(), transform, scale);
+        double phase = 0;
+        for (std::size_t index = 1; index < points.size(); ++index)
+        {
+            const Gpoint current = gks::mapWorkstationPoint(points[index], transform, scale);
+            const double length = distance(previous, current);
+            if (std::isfinite(length) && length > 0)
+            {
+                appendStroke({previous, current}, centerClip, lineType, width, phase, vertices);
+                phase += length;
+            }
+            previous = current;
+        }
+        drawTriangles(vertices, colors[colorIndex], clipPixels);
     }
 
     bool prepareRegeneration(Gipoint &newSize) override
@@ -221,6 +294,152 @@ public:
     }
 
 private:
+    static double distance(Gpoint first, Gpoint last)
+    {
+        return std::hypot(static_cast<double>(last.x) - first.x, static_cast<double>(last.y) - first.y);
+    }
+
+    static void appendQuad(std::vector<Gpoint> &vertices, Gpoint a, Gpoint b, Gpoint c, Gpoint d)
+    {
+        vertices.insert(vertices.end(), {a, b, c, a, c, d});
+    }
+
+    static void appendStroke(const std::vector<Gpoint> &segment, const Glimit &clip, Gint lineType,
+        Gfloat width, double phase, std::vector<Gpoint> &vertices)
+    {
+        gks::forEachClippedPolyline(segment, clip, [&](const std::vector<Gpoint> &clipped) {
+            const double offset = phase + distance(segment.front(), clipped.front());
+            gks::forEachDashedPolyline(clipped, lineType, [&](const std::vector<Gpoint> &run) {
+                const Gpoint a = run.front();
+                const Gpoint b = run.back();
+                const double length = distance(a, b);
+                if (length > 0)
+                {
+                    const Gfloat x = static_cast<Gfloat>((b.y - a.y) * width / (2 * length));
+                    const Gfloat y = static_cast<Gfloat>((a.x - b.x) * width / (2 * length));
+                    appendQuad(vertices, {a.x + x, a.y + y}, {b.x + x, b.y + y},
+                        {b.x - x, b.y - y}, {a.x - x, a.y - y});
+                }
+            }, 1, offset);
+        });
+    }
+
+    Glimit deviceClip(const Gtran &transform, const Glimit *clip, Gfloat scale) const
+    {
+        Glimit bounds = transform.w;
+        if (clip)
+        {
+            bounds = {std::max(bounds.xmin, clip->xmin), std::min(bounds.xmax, clip->xmax),
+                std::max(bounds.ymin, clip->ymin), std::min(bounds.ymax, clip->ymax)};
+        }
+        const Gpoint minimum = gks::mapWorkstationPoint({bounds.xmin, bounds.ymin}, transform, scale);
+        const Gpoint maximum = gks::mapWorkstationPoint({bounds.xmax, bounds.ymax}, transform, scale);
+        return {std::max(minimum.x, 0.0f), std::min(maximum.x, size.x - 1.0f),
+            std::max(minimum.y, 0.0f), std::min(maximum.y, size.y - 1.0f)};
+    }
+
+    GLuint compileShader(GLenum kind, const char *source)
+    {
+        const GLuint shader = gl.CreateShader(kind);
+        gl.ShaderSource(shader, 1, &source, nullptr);
+        gl.CompileShader(shader);
+        GLint compiled = GL_FALSE;
+        gl.GetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
+        if (!compiled)
+        {
+            gl.DeleteShader(shader);
+            return 0;
+        }
+        return shader;
+    }
+
+    bool initializeGeometry()
+    {
+        const GLuint vertex = compileShader(GL_VERTEX_SHADER, R"GLSL(#version 330 core
+layout(location = 0) in vec2 position;
+uniform vec2 extent;
+void main()
+{
+    gl_Position = vec4(2.0 * (position + vec2(0.5)) / extent - 1.0, 0.0, 1.0);
+}
+)GLSL");
+        const GLuint fragment = compileShader(GL_FRAGMENT_SHADER, R"GLSL(#version 330 core
+out vec4 color;
+uniform vec3 ink;
+void main()
+{
+    color = vec4(ink, 1.0);
+}
+)GLSL");
+        if (vertex && fragment)
+        {
+            program = gl.CreateProgram();
+            gl.AttachShader(program, vertex);
+            gl.AttachShader(program, fragment);
+            gl.LinkProgram(program);
+        }
+        if (vertex)
+        {
+            gl.DeleteShader(vertex);
+        }
+        if (fragment)
+        {
+            gl.DeleteShader(fragment);
+        }
+        GLint linked = GL_FALSE;
+        if (program)
+        {
+            gl.GetProgramiv(program, GL_LINK_STATUS, &linked);
+        }
+        if (!linked)
+        {
+            return false;
+        }
+        extentUniform = gl.GetUniformLocation(program, "extent");
+        inkUniform = gl.GetUniformLocation(program, "ink");
+        gl.GenVertexArrays(1, &vertexArray);
+        gl.GenBuffers(1, &vertexBuffer);
+        gl.BindVertexArray(vertexArray);
+        gl.BindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
+        gl.VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Gpoint), nullptr);
+        gl.EnableVertexAttribArray(0);
+        return gl.GetError() == GL_NO_ERROR;
+    }
+
+    void drawTriangles(const std::vector<Gpoint> &vertices, const Gcobundl &color, const Glimit &clip)
+    {
+        if (vertices.empty() || vertices.size() > std::numeric_limits<GLsizei>::max() ||
+            !(clip.xmin <= clip.xmax && clip.ymin <= clip.ymax))
+        {
+            return;
+        }
+        const ScopedContext context{window.get()};
+        if (!context)
+        {
+            return;
+        }
+        const GLint left = static_cast<GLint>(std::ceil(clip.xmin));
+        const GLint right = static_cast<GLint>(std::floor(clip.xmax));
+        const GLint bottom = static_cast<GLint>(std::ceil(clip.ymin));
+        const GLint top = static_cast<GLint>(std::floor(clip.ymax));
+        if (left > right || bottom > top)
+        {
+            return;
+        }
+        gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, drawingTarget());
+        gl.Viewport(0, 0, size.x, size.y);
+        gl.Enable(GL_SCISSOR_TEST);
+        gl.Scissor(left, bottom, right - left + 1, top - bottom + 1);
+        gl.UseProgram(program);
+        gl.Uniform2f(extentUniform, static_cast<GLfloat>(size.x), static_cast<GLfloat>(size.y));
+        gl.Uniform3f(inkUniform, color.red, color.green, color.blue);
+        gl.BindVertexArray(vertexArray);
+        gl.BindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
+        gl.BufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Gpoint), vertices.data(), GL_STREAM_DRAW);
+        gl.DrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
+        gl.Disable(GL_SCISSOR_TEST);
+    }
+
     bool resize(Gipoint dimensions)
     {
         RenderTarget replacement;
@@ -300,6 +519,11 @@ private:
 
     Window window;
     OpenGlFunctions gl;
+    GLuint program = 0;
+    GLuint vertexArray = 0;
+    GLuint vertexBuffer = 0;
+    GLint extentUniform = -1;
+    GLint inkUniform = -1;
     Gipoint size{};
     RenderTarget resolved;
     RenderTarget multisampled;

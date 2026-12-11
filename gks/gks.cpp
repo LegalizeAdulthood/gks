@@ -590,6 +590,10 @@ WorkstationType openGlWorkstationType()
     WorkstationType type = polylineWorkstation(GWSTYPE_OPENGL, gks::openGlWidth,
         gks::openGlHeight, gks::openGl,
         {gks::openGlColorCount, GCOLOR, static_cast<Gint>(gks::openGlColors.size())}, gks::openGlColors.data());
+    type.description.lineFacilities.types = {4, g_standardLineTypes};
+    type.description.lineFacilities.widths = 1024;
+    type.description.lineFacilities.max_width = 1024;
+    type.redrawOnColorChange = true;
     type.category = GOUTPUT;
     type.inputDevices = {};
     return type;
