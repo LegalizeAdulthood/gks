@@ -186,6 +186,7 @@ if(GKS_ENABLE_DIRECT2D)
 endif()
 
 if(GKS_ENABLE_OPENGL)
+    target_sources(gks PRIVATE opengl_workstation.cpp private/gks/opengl_workstation.h)
     target_include_directories(gks PRIVATE "${GKS_OPENGL_HEADERS}")
     target_link_libraries(gks PRIVATE glfw)
 endif()

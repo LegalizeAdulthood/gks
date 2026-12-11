@@ -18,3 +18,87 @@ TEST_F(TestGKSOpen, openGlRegistryFollowsTheManifestFeature)
     EXPECT_NE(GERROR_NONE, status);
 #endif
 }
+
+#ifdef GKS_OPENGL
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+#include <gks/opengl_workstation.h>
+
+namespace
+{
+class TestOpenGl : public TestGKSOpen
+{
+protected:
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        if (!glfwInit())
+        {
+            GTEST_SKIP() << "No GLFW display";
+        }
+        glfwDefaultWindowHints();
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+        glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+        outside = glfwCreateWindow(32, 32, "GLFW context probe", nullptr, nullptr);
+        if (!outside)
+        {
+            GTEST_SKIP() << "No desktop OpenGL 3.3 core context";
+        }
+    }
+
+    void TearDown() override
+    {
+        if (outside)
+        {
+            glfwDestroyWindow(outside);
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    static constexpr Gint first = 14;
+    static constexpr Gint second = 15;
+    GLFWwindow *outside = nullptr;
+};
+}
+
+TEST_F(TestOpenGl, opensAndClosesAHiddenWorkstation)
+{
+    const Gint result = gopenws(first, "hidden", GWSTYPE_OPENGL);
+
+    EXPECT_EQ(GERROR_NONE, result);
+
+    if (result == GERROR_NONE)
+    {
+        EXPECT_EQ(GERROR_NONE, gclosews(first));
+    }
+}
+
+TEST_F(TestOpenGl, restoresTheCurrentContextAfterOpen)
+{
+    glfwMakeContextCurrent(outside);
+
+    const Gint result = gopenws(first, "hidden", GWSTYPE_OPENGL);
+
+    EXPECT_EQ(outside, glfwGetCurrentContext());
+
+    if (result == GERROR_NONE)
+    {
+        EXPECT_EQ(GERROR_NONE, gclosews(first));
+    }
+}
+
+TEST_F(TestOpenGl, closingOneWorkstationPreservesOtherContexts)
+{
+    ASSERT_EQ(GERROR_NONE, gopenws(first, "hidden", GWSTYPE_OPENGL));
+    ASSERT_EQ(GERROR_NONE, gopenws(second, "hidden", GWSTYPE_OPENGL));
+    glfwMakeContextCurrent(outside);
+
+    ASSERT_EQ(GERROR_NONE, gclosews(first));
+
+    EXPECT_EQ(outside, glfwGetCurrentContext());
+
+    EXPECT_EQ(GERROR_NONE, gclosews(second));
+}
+#endif

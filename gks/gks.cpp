@@ -33,6 +33,9 @@
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 #include <gks/workstation.h>
+#ifdef GKS_OPENGL
+#include <gks/opengl_workstation.h>
+#endif
 #include <gks/segment_motion.h>
 #include <gks/resident_segment_edit.h>
 #include <gks/tek4014.h>
@@ -584,10 +587,8 @@ WorkstationType direct2dWorkstationType()
 #ifdef GKS_OPENGL
 WorkstationType openGlWorkstationType()
 {
-    WorkstationType type = polylineWorkstation(GWSTYPE_OPENGL, 640, 480,
-        []([[maybe_unused]] const Gconn *connection) -> std::unique_ptr<gks::Workstation> {
-            return nullptr;
-        });
+    WorkstationType type = polylineWorkstation(GWSTYPE_OPENGL, gks::openGlWidth,
+        gks::openGlHeight, gks::openGl);
     type.category = GOUTPUT;
     type.inputDevices = {};
     return type;
@@ -1962,7 +1963,7 @@ GError missingWorkstationTypeError(Gwstype wsType)
 {
     // These public workstation types can be omitted by the build.
     return wsType == GWSTYPE_X11 || wsType == GWSTYPE_WIN32 || wsType == GWSTYPE_PNG
-        || wsType == GWSTYPE_DIRECT2D
+        || wsType == GWSTYPE_DIRECT2D || wsType == GWSTYPE_OPENGL
         ? GERROR_WSTYPE_DOES_NOT_EXIST : GERROR_INVALID_WSTYPE;
 }
 
