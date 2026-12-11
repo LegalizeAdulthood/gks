@@ -21,7 +21,7 @@ struct Wy370Options
 constexpr tek::Profile wy370Profile(bool twelveBit)
 {
     return {{640, 480}, twelveBit ? Gipoint{4095, 3127} : Gipoint{1023, 780},
-        twelveBit, true, false};
+        twelveBit, true, false, true};  // WY-370 Programmer's Guide, Table H-3.
 }
 
 GError setWy370PointIntensity(Workstation &workstation, const Gwy370pointintensity &request);

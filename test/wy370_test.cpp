@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iterator>
 #include <ostream>
+#include <string_view>
 
 namespace
 {
@@ -121,12 +122,59 @@ protected:
     }
 };
 
+struct WyGraphAddress
+{
+    bool enhanced;
+    const char *name;
+    std::string_view coordinates;
+};
+
+void PrintTo(const WyGraphAddress &test, std::ostream *output)
+{
+    *output << test.name;
+}
+
+class TestWy370ShortGraph : public TestWy370,
+    public testing::WithParamInterface<WyGraphAddress> {};
+
+TEST_P(TestWy370ShortGraph, omitsUnchangedAddressFields)
+{
+    gks::Wy370Options options;
+    options.twelveBit = GetParam().enhanced;
+    ASSERT_NO_FATAL_FAILURE(open(options));
+    stream->output.clear();
+
+    line({0, 0}, {1, 0});
+
+    const std::size_t start = stream->output.find('\x1d');
+    ASSERT_NE(std::string::npos, start);
+    EXPECT_EQ((terminal_test::TerminalBytes{std::string(GetParam().coordinates)}),
+        (terminal_test::TerminalBytes{stream->output.substr(start + 1)}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Widths, TestWy370ShortGraph, testing::Values(
+    WyGraphAddress{false, "10-bit", " ` @B"},
+    WyGraphAddress{true, "12-bit", " `` @b`A"}));
+
+TEST_F(TestWy370, escapesDelInAShortenedAddress)
+{
+    gks::Wy370Options options;
+    options.escapeDel = true;
+    ASSERT_NO_FATAL_FAILURE(open(options));
+    stream->output.clear();
+
+    line({0, 18}, {0, 19});
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1d } @\x1b?@"));
+}
+
+
 class TestWy370IncrementalPlot : public TestWy370
 {
 protected:
     void drawEdge()
     {
-        workstation->polyline({{636, 40}, {637, 40}, {638, 40}, {639, 40}},
+        workstation->polyline({{636, 41}, {637, 41}, {637, 42}, {637, 41}, {637, 42}, {637, 41}},
             pixels, GLN_SOLID, 49, 1, nullptr);
         ASSERT_TRUE(workstation->update());
     }
@@ -139,7 +187,7 @@ TEST_F(TestWy370IncrementalPlot, usesTekPointStepsAtTheVisibleRightEdge)
 
     ASSERT_NO_FATAL_FAILURE(drawEdge());
 
-    EXPECT_EQ("\x1b[49;1x\x1d\"a?Z\"a?\\\x1ePAAA\x1f", stream->output);
+    EXPECT_EQ("\x1b[49;1x\x1d\"c?Z\\\x1ePDHDH\x1f", stream->output);
 }
 
 TEST_F(TestWy370IncrementalPlot, retainsTheForegroundAcrossTheModeChange)
@@ -161,7 +209,7 @@ TEST_F(TestWy370IncrementalPlot, leavesIncrementalModeBeforeTheNextGinRequest)
 
     ASSERT_TRUE(input->begin({GECHO, {}, {}, GFN_REQUEST_LOCATOR}));
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1ePAAA\x1f\x1b\x1a"));
+    EXPECT_NE(std::string::npos, stream->output.find("\x1ePDHDH\x1f\x1b\x1a"));
 
     input->end();
 }
@@ -241,7 +289,7 @@ TEST_F(TestWy370, escapesLowYDelWhenTheTerminalRequiresIt)
 
     line({0, 19}, {639, 19});
 
-    EXPECT_EQ("\x1b[64;1x\x1d\x20\x1b?\x20\x40\x20\x1b?\x3f\x5f", stream->output);
+    EXPECT_EQ("\x1b[64;1x\x1d\x20\x1b?\x20\x40\x1b?\x3f\x5f", stream->output);
 }
 
 TEST_F(TestWy370, selectsTheNearestFixedForegroundColorOnce)
