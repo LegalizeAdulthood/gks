@@ -1,11 +1,16 @@
+#include <gks/tek4014.h>
 #include <gks/tek_coordinates.h>
+#include <request_byte_stream.h>
 #include <terminal_capture.h>
 
 #include <gtest/gtest.h>
 
+#include <memory>
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -124,4 +129,71 @@ TEST(TestTekCoordinateEncoder, reseedsAllFieldsAfterReset)
     EXPECT_EQ((terminal_test::TerminalBytes{" b\x1b? @"}),
         (terminal_test::TerminalBytes{output}));
 }
+
+struct TekGraphProfile
+{
+    Gwstype type;
+    const char *name;
+    std::string_view path;
+    std::string_view seed;
+};
+
+void PrintTo(const TekGraphProfile &profile, std::ostream *output)
+{
+    *output << profile.name;
+}
+
+class TestShortTekGraph : public testing::TestWithParam<TekGraphProfile>
+{
+protected:
+    void SetUp() override
+    {
+        std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+        terminal = sink.get();
+        workstation = gks::openTek4014WithSink(std::move(sink), GetParam().type);
+        ASSERT_NE(nullptr, workstation);
+        terminal->output.clear();
+    }
+
+    void draw(const std::vector<Gpoint> &points)
+    {
+        workstation->polyline(points, transform, GLN_SOLID, 1, 1, nullptr);
+    }
+
+    const Gtran transform{{0, 1, 0, 1}, {0, 128, 0, 128}};
+    std::unique_ptr<gks::Workstation> workstation;
+    RequestByteStream *terminal = nullptr;
+};
+
+TEST_P(TestShortTekGraph, writesShortenedGraphAddresses)
+{
+    const std::vector<Gpoint> points{{0.25f, 0.25f}, {0.3125f, 0.25f}, {0.3125f, 0.3125f}};
+
+    draw(points);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ((terminal_test::TerminalBytes{std::string(GetParam().path)}),
+        (terminal_test::TerminalBytes{terminal->output}));
+}
+
+TEST_P(TestShortTekGraph, seedsTheFirstAddressAfterAShortWrite)
+{
+    const std::vector<Gpoint> points{{0.25f, 0.25f}, {0.3125f, 0.25f}};
+    terminal->failNextWrite = true;
+    draw(points);
+    ASSERT_FALSE(workstation->update());
+    terminal->output.clear();
+
+    draw(points);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, terminal->output.find(GetParam().seed));
+}
+
+INSTANTIATE_TEST_SUITE_P(Storage, TestShortTekGraph, testing::Values(
+    TekGraphProfile{GWSTYPE_TEK4010, "Tek4010", "\x1d!`!@HhH", "\x1d!`!@"},
+    TekGraphProfile{GWSTYPE_TEK4014, "Tek4014", "\x1d!`!@HhH", "\x1d!`!@"},
+    TekGraphProfile{GWSTYPE_TEK4014_ENHANCED, "Tek4014Enhanced",
+        "\x1d `h HJjJ", "\x1d `h H"}));
+
 } // namespace

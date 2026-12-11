@@ -26,6 +26,7 @@
 #include <hp_test_stream.h>
 #include <request_byte_stream.h>
 #include <terminal_capture.h>
+#include <tek_graph_capture.h>
 
 #include <algorithm>
 #include <array>
@@ -3615,10 +3616,10 @@ constexpr Gwstype levelMaWorkstations[]{
 INSTANTIATE_TEST_SUITE_P(Workstations, TestLevelMaOutputFacilities,
     testing::ValuesIn(levelMaWorkstations));
 
-class TestTek4014 : public TestTerminalCapture
+class TestTek4014 : public terminal_test::TestTekStorageCapture
 {
 public:
-    TestTek4014() : TestTerminalCapture(GWSTYPE_TEK4014) {}
+    TestTek4014() : TestTekStorageCapture(GWSTYPE_TEK4014) {}
 };
 
 class TestTek4105 : public TestTerminalCapture
@@ -3776,10 +3777,10 @@ INSTANTIATE_TEST_SUITE_P(ColorTerminals, TestTekColorMarker, testing::Values(
     ColorTerminalCase{GWSTYPE_TEK4105, tek4105Setup},
     ColorTerminalCase{GWSTYPE_TEK4205, tek4205Setup}));
 
-class TestTek4014Enhanced : public TestTerminalCapture
+class TestTek4014Enhanced : public terminal_test::TestTekStorageCapture
 {
 public:
-    TestTek4014Enhanced() : TestTerminalCapture(GWSTYPE_TEK4014_ENHANCED) {}
+    TestTek4014Enhanced() : TestTekStorageCapture(GWSTYPE_TEK4014_ENHANCED) {}
 };
 
 TEST_F(TestTek4014Enhanced, restoresSolidForPointPlot)
@@ -3862,16 +3863,15 @@ TEST_F(TestTek4014IncrementalPlot, preservesTheNativeDashedVectorMode)
     EXPECT_EQ(std::string::npos, added.find('\x1e'));
 }
 
-TEST_F(TestTek4014IncrementalPlot, keepsAbsoluteEncodingWhenTheStepsWouldCostMore)
+TEST_F(TestTek4014IncrementalPlot, usesShortenedAddressesWhenIncrementalPlotCostsMore)
 {
-    Gpoint points[]{{24.0f / 128, 0.25f}, {32.0f / 128, 0.25f}, {40.0f / 128, 0.25f}};
-    const std::size_t before = readOutput().bytes.size();
+    Gpoint points[]{{24.0f / 128, 0.25f}, {28.0f / 128, 0.25f}, {32.0f / 128, 0.25f}};
+    const std::size_t before = TestTerminalCapture::readOutput().bytes.size();
 
     ASSERT_EQ(GERROR_NONE, gpolyline(numOf(points), points));
 
-    const std::string added = readOutput().bytes.substr(before);
-    EXPECT_EQ(std::string::npos, added.find('\x1e'));
-    EXPECT_EQ(16u, added.size());
+    EXPECT_EQ((TerminalBytes{"\x1d \x60h FG" "H"}),
+        (TerminalBytes{TestTerminalCapture::readOutput().bytes.substr(before)}));
 }
 
 TEST_F(TestTek4014Enhanced, reportsEnhancedRasterSize)
@@ -3992,7 +3992,7 @@ TEST_F(TestTek4014, drawsSoftwareDashesWithTenBitAddresses)
         "\x1d\x20\x60\x20\x4d\x20\x60\x20\x50"}), readOutput());
 }
 
-TEST_F(TestTek4014, plotsADotWithARepeatedAddress)
+TEST_F(TestTek4014, plotsADotAtTheSameCoordinatesAsTheDarkMove)
 {
     Glimit viewport{0.0f, 100.0f, 0.0f, 100.0f};
     Gpoint center{0.5f, 0.5f};
@@ -4512,10 +4512,10 @@ const std::string glyphAEnhanced{
     "\x1d\x20\x64\x67\x20\x47\x20\x65\x67\x20\x49"
 };
 
-class TestTek4014Text : public TestTerminalCapture, public testing::WithParamInterface<Gwstype>
+class TestTek4014Text : public terminal_test::TestTekStorageCapture, public testing::WithParamInterface<Gwstype>
 {
 public:
-    TestTek4014Text() : TestTerminalCapture(GetParam()) {}
+    TestTek4014Text() : TestTekStorageCapture(GetParam()) {}
 
 protected:
     Gpoint anchor{0.25f, 0.25f};
@@ -5231,10 +5231,10 @@ TEST_F(TestTek4014, reportsMonochromeFacilities)
     EXPECT_EQ(GMONOCHROME, facilities.coavail);
     EXPECT_EQ(2, count);
 }
-class TestTek4014Fill : public TestTerminalCapture, public testing::WithParamInterface<Gwstype>
+class TestTek4014Fill : public terminal_test::TestTekStorageCapture, public testing::WithParamInterface<Gwstype>
 {
 public:
-    TestTek4014Fill() : TestTerminalCapture(GetParam()) {}
+    TestTek4014Fill() : TestTekStorageCapture(GetParam()) {}
 
 protected:
     void drawFill(Gflinter style, Gint index = 1, Gint color = 1)
@@ -5879,10 +5879,10 @@ INSTANTIATE_TEST_SUITE_P(Terminals, TestTekColorFill,
         return info.param == GWSTYPE_TEK4105 ? "Tek4105" : "Tek4205";
     });
 
-class TestTek4010 : public TestTerminalCapture
+class TestTek4010 : public terminal_test::TestTekStorageCapture
 {
 public:
-    TestTek4010() : TestTerminalCapture(GWSTYPE_TEK4010) {}
+    TestTek4010() : TestTekStorageCapture(GWSTYPE_TEK4010) {}
 };
 
 TEST_F(TestTek4010, opensAndClosesInAlphaMode)
@@ -6712,12 +6712,12 @@ TEST(TestTek4014IncrementalRecovery, leavesIncrementalModeBeforeRestartingAfterA
     ASSERT_NE(nullptr, workstation);
     const Gtran transform{{0, 1, 0, 1}, {0, 128, 0, 128}};
     const std::vector<Gpoint> shortPath{{32.0f / 128, 0.25f}, {36.0f / 128, 0.25f},
-        {37.0f / 128, 0.25f}, {38.0f / 128, 0.25f}};
+        {37.0f / 128, 33.0f / 128}, {38.0f / 128, 34.0f / 128}};
     workstation->polyline(shortPath, transform, GLN_SOLID, 1, 1, nullptr);
     terminal->output.bytes.clear();
-    terminal->writes = {{13, true}};
+    terminal->writes = {{9, true}};
     ASSERT_FALSE(workstation->update());
-    ASSERT_EQ('\x1e', terminal->output.bytes[11]);
+    ASSERT_NE(std::string::npos, terminal->output.bytes.find("\x1eP"));
     terminal->output.bytes.clear();
     const std::vector<Gpoint> next{{0, 0}, {1, 1}};
 

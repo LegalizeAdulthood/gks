@@ -1,6 +1,7 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 #include <request_byte_stream.h>
+#include <tek_graph_capture.h>
 
 #include <gks/tek4014.h>
 
@@ -18,8 +19,10 @@ constexpr std::string_view stored = "\x1b" "\x60";
 using WirePoint = std::pair<int, int>;
 using WirePath = std::vector<WirePoint>;
 
-std::vector<WirePath> captureVectors(std::string_view bytes, bool enhanced = false)
+std::vector<WirePath> captureVectors(std::string_view captured, bool enhanced = false)
 {
+    const terminal_test::TerminalBytes expanded = terminal_test::expandTekGraphAddresses(captured, enhanced);
+    const std::string_view bytes = expanded.bytes;
     const std::size_t addressBytes = enhanced ? 5 : 4;
     std::vector<WirePath> vectors;
     for (std::size_t start = bytes.find('\x1d'); start != std::string_view::npos;

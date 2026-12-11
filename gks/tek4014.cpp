@@ -552,11 +552,11 @@ public:
             {
                 selectVectorMode(vectorStyle(lineType), output);
             }
-            appendGraph(devicePoints, output);
+            appendGraph(devicePoints, output, profile.shortAddresses);
             return;
         }
         gks::forEachDashedPolyline(devicePoints, lineType,
-            [&](const std::vector<Gpoint> &run) { appendGraph(run, output); });
+            [&](const std::vector<Gpoint> &run) { appendGraph(run, output, profile.shortAddresses); });
     }
 
     bool usesSoftwareLineWidths() const override { return wyse.has_value(); }
@@ -632,8 +632,10 @@ public:
         else
         {
             // The first address moves the dark beam. The second writes the dot.
-            beginGraph(deviceCenter, output);
-            appendAddress(deviceCenter, output);
+            gks::TekCoordinateEncoder encoder(isEnhanced());
+            gks::TekCoordinateEncoder *state = profile.shortAddresses ? &encoder : nullptr;
+            beginGraph(deviceCenter, output, state);
+            appendAddress(deviceCenter, output, state);
         }
         return true;
     }
@@ -950,10 +952,18 @@ private:
             wireCoordinate(point.y, profile.raster.y, profile.wireMaximum.y)};
     }
 
-    void appendAddress(const Gpoint &point, std::string &output) const
+    void appendAddress(const Gpoint &point, std::string &output,
+        gks::TekCoordinateEncoder *encoder = nullptr) const
     {
         const Gipoint address = wirePoint(point);
-        gks::appendTekCoordinate(address.x, address.y, isEnhanced(), wyse && wyse->escapeDel, output);
+        if (encoder)
+        {
+            encoder->append(address.x, address.y, output);
+        }
+        else
+        {
+            gks::appendTekCoordinate(address.x, address.y, isEnhanced(), wyse && wyse->escapeDel, output);
+        }
     }
 
     void appendCellSpans(const gks::CellPixelRect &cell, int bottomRow,
@@ -990,11 +1000,12 @@ private:
         output.push_back(alphaMode);
     }
 
-    void beginGraph(const Gpoint &point, std::string &output) const
+    void beginGraph(const Gpoint &point, std::string &output,
+        gks::TekCoordinateEncoder *encoder = nullptr) const
     {
         // The first address after GS moves the beam with the beam dark.
         output.push_back(graphMode);
-        appendAddress(point, output);
+        appendAddress(point, output, encoder);
     }
 
     bool appendIncrementalGraph(const std::vector<Gpoint> &points, std::string &output) const
@@ -1014,7 +1025,17 @@ private:
         // Keep the initial dark move and first vector absolute. The first
         // incremental point is one step beyond that already-drawn vector.
         constexpr char directions[3][3]{{'J', 'H', 'I'}, {'B', 0, 'A'}, {'F', 'D', 'E'}};
-        const std::size_t absoluteBytes = (points.size() - 2) * (isEnhanced() ? 5 : 4);
+        gks::TekCoordinateEncoder encoder(isEnhanced(), wyse && wyse->escapeDel);
+        gks::TekCoordinateEncoder *state = profile.shortAddresses ? &encoder : nullptr;
+        std::string graph;
+        beginGraph(points[0], graph, state);
+        appendAddress(points[1], graph, state);
+        const std::size_t prefixBytes = graph.size();
+        for (std::size_t i = 2; i < points.size(); ++i)
+        {
+            appendAddress(points[i], graph, state);
+        }
+        const std::size_t absoluteBytes = graph.size() - prefixBytes;
         std::string steps{incrementalPlotMode, 'P'};
         for (std::size_t i = 2; i < points.size(); ++i)
         {
@@ -1037,19 +1058,21 @@ private:
             previous = next;
         }
 
-        beginGraph(points[0], output);
-        appendAddress(points[1], output);
+        output.append(graph, 0, prefixBytes);
         output.append(steps);
         output.push_back(alphaMode);
         return true;
     }
 
-    void appendGraph(const std::vector<Gpoint> &points, std::string &output) const
+    void appendGraph(const std::vector<Gpoint> &points, std::string &output,
+        bool shorten = false) const
     {
-        beginGraph(points.front(), output);
+        gks::TekCoordinateEncoder encoder(isEnhanced(), wyse && wyse->escapeDel);
+        gks::TekCoordinateEncoder *state = shorten ? &encoder : nullptr;
+        beginGraph(points.front(), output, state);
         for (std::size_t i = 1; i < points.size(); ++i)
         {
-            appendAddress(points[i], output);
+            appendAddress(points[i], output, state);
         }
     }
 
