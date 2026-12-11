@@ -229,4 +229,15 @@ TEST_F(TestOpenGlDraw, samplesTheIndexedPatternFromItsReferencePoint)
         gks::openGlPixel(*target, {13, 23}));
 }
 
+
+TEST_F(TestOpenGlDraw, batchesDotsAtTheMappedDevicePixels)
+{
+    const Gpoint points[]{{0.2f, 0.3f}, {0.4f, 0.5f}};
+
+    target->drawDotBatch(points, 2, transform, nullptr, 3);
+
+    EXPECT_EQ((std::array<unsigned char, 4>{0, 255, 0, 255}),
+        gks::openGlPixel(*target, {40, 50}));
+}
+
 #endif

@@ -233,6 +233,39 @@ public:
         drawTriangles(vertices, colorAt(colorIndex), clipPixels);
     }
 
+    bool drawMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
+        Gint type, [[maybe_unused]] Gfloat markerSize, Gint colorIndex,
+        [[maybe_unused]] Gfloat deviceRadius) override
+    {
+        return type == GMK_DOT && drawDotBatch(&center, 1, transform, clip, colorIndex) == 1;
+    }
+
+    std::size_t drawDotBatch(const Gpoint *centers, std::size_t count, const Gtran &transform,
+        const Glimit *clip, Gint colorIndex) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return count;
+        }
+        const Glimit bounds = deviceClip(transform, clip, scale);
+        std::vector<Gpoint> pixels;
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const Gpoint position = gks::mapWorkstationPoint(centers[index], transform, scale);
+            if (position.x >= bounds.xmin && position.x <= bounds.xmax &&
+                position.y >= bounds.ymin && position.y <= bounds.ymax)
+            {
+                const Gfloat x = std::round(position.x);
+                const Gfloat y = std::round(position.y);
+                appendQuad(pixels, {x - 0.5f, y - 0.5f}, {x + 0.5f, y - 0.5f},
+                    {x + 0.5f, y + 0.5f}, {x - 0.5f, y + 0.5f});
+            }
+        }
+        drawTriangles(pixels, colorAt(colorIndex), bounds);
+        return count;
+    }
+
     void fillArea(const gks::FillArea &area, const Gtran &transform) override
     {
         if (area.points.size() < 3)
