@@ -110,8 +110,8 @@ public:
 
     gks::TerminalWriteResult writeSome(std::string_view bytes) override
     {
-        const std::size_t payload = blockSize(bytes);
-        if (!payload)
+        const Block payload = encodeBlock(bytes);
+        if (!payload.consumed)
         {
             return {0, true};
         }
@@ -120,14 +120,14 @@ public:
         {
             frame.append("& 17 13 255 0 13 0 0 65 71 ");
         }
-        frame.append(bytes.substr(0, payload));
+        frame.append(payload.commands);
         if (!gks::writeTerminalBytes(*sink, frame) || !awaitReady()
             || !gks::writeTerminalBytes(*sink, "\x03"))
         {
             return {0, true};
         }
         first = false;
-        return {payload, false};
+        return {payload.consumed, false};
     }
 
 private:
@@ -176,21 +176,74 @@ private:
         return std::nullopt;
     }
 
-    static std::size_t blockSize(std::string_view bytes)
+    using Address = std::array<std::string_view, 2>;
+
+    struct Block
+    {
+        std::string commands;
+        std::size_t consumed = 0;
+    };
+
+    static std::string encodeCommand(std::string_view command, std::optional<Address> &previous)
+    {
+        const std::size_t separator = command.find('/');
+        if (command.size() < 5 || command.substr(command.size() - 2) != "K "
+            || separator == 0 || separator >= command.size() - 3)
+        {
+            if (command != "H " && command != "I ")
+            {
+                previous.reset();
+            }
+            return std::string(command);
+        }
+        const Address next{command.substr(0, separator),
+            command.substr(separator + 1, command.size() - separator - 3)};
+        std::string encoded;
+        if (previous && *previous != next)
+        {
+            if ((*previous)[0] != next[0])
+            {
+                encoded.append(next[0]);
+            }
+            encoded.push_back('/');
+            if ((*previous)[1] != next[1])
+            {
+                encoded.append(next[1]);
+            }
+            encoded.append("K ");
+        }
+        else
+        {
+            encoded.assign(command);
+        }
+        previous = next;
+        return encoded;
+    }
+
+    static Block encodeBlock(std::string_view bytes)
     {
         constexpr std::size_t limit = 64;
-        std::size_t count = 0;
-        while (count < bytes.size())
+        Block block;
+        // Starlink's GK0CPA invalidates both axes at a frame boundary.
+        std::optional<Address> previous;
+        while (block.consumed < bytes.size())
         {
-            const char terminator = bytes[count] == 'B' ? '\r' : ' ';
-            const std::size_t end = bytes.find(terminator, count);
-            if (end == std::string_view::npos || end >= limit)
+            const char terminator = bytes[block.consumed] == 'B' ? '\r' : ' ';
+            const std::size_t end = bytes.find(terminator, block.consumed);
+            if (end == std::string_view::npos)
             {
                 break;
             }
-            count = end + 1;
+            const std::string_view command = bytes.substr(block.consumed, end + 1 - block.consumed);
+            const std::string encoded = encodeCommand(command, previous);
+            if (block.commands.size() + encoded.size() > limit)
+            {
+                break;
+            }
+            block.commands.append(encoded);
+            block.consumed = end + 1;
         }
-        return count;
+        return block;
     }
 
     std::unique_ptr<gks::TerminalByteSink> sink;

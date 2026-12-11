@@ -4,6 +4,7 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 #include <hp_test_stream.h>
+#include <terminal_capture.h>
 
 #include <gtest/gtest.h>
 
@@ -604,7 +605,7 @@ TEST_F(TestCalcomp81, framesTheNativeInitializationForDuplex)
         stream->output);
 }
 
-TEST_F(TestCalcomp81, usesCompleteAddressesInsideBoundedFrames)
+TEST_F(TestCalcomp81, reseedsTheCoordinatesAtEveryBoundedFrame)
 {
     openFramed();
     stream->output.clear();
@@ -617,9 +618,12 @@ TEST_F(TestCalcomp81, usesCompleteAddressesInsideBoundedFrames)
     workstation->polyline(points, units, GLN_SOLID, 1, 1, nullptr);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_GT(std::count(stream->output.begin(), stream->output.end(), '\x03'), 1);
-    EXPECT_NE(std::string::npos, stream->output.find("40/20K "));
-    EXPECT_EQ(std::string::npos, stream->output.find("/K "));
+    using terminal_test::TerminalBytes;
+    EXPECT_EQ((TerminalBytes{
+        "\x01P F1 10/20K I 11/K 12/K 13/K 14/K 15/K 16/K 17/K 18/K 19/K 20/K \x11\r\x03"
+        "\x01P 21/20K 22/K 23/K 24/K 25/K 26/K 27/K 28/K 29/K 30/K 31/K 32/K \x11\r\x03"
+        "\x01P 33/20K 34/K 35/K 36/K 37/K 38/K 39/K 40/K H \x11\r\x03"}),
+        (TerminalBytes{stream->output}));
 }
 
 TEST_F(TestCalcomp81, keepsTheNativeLabelTerminatorInsideTheFrame)
