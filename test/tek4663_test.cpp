@@ -316,7 +316,7 @@ TEST_F(TestTek4663Capture, fallsBackForAnArcWithoutOption31)
     ASSERT_NO_FATAL_FAILURE(closePlotter());
 
     const std::string bytes = capture();
-    EXPECT_NE(std::string::npos, bytes.find("\x1b" "AY25,50\r"))
+    EXPECT_NE(std::string::npos, bytes.find("\x1b" "AX75,50\r\x1b" "ABO1\r\x1b" "AY,5,-2,5"))
         << testing::PrintToString(bytes);
 }
 
@@ -669,6 +669,20 @@ protected:
     Hp2393aStream *stream = nullptr;
     std::unique_ptr<gks::Workstation> workstation;
 };
+
+TEST_F(TestTek4663Serial, restoresAbsoluteModeAfterAShorterRelativeDraw)
+{
+    ASSERT_NO_FATAL_FAILURE(open("format=2:duplex:"));
+    const Gtran pixels{{0, 2000, 0, 2000}, {0, 2000, 0, 2000}};
+    const std::vector<Gpoint> points{{1000, 1000}, {1001, 1000}, {1001, 1002},
+        {1000, 1002}, {1000, 1000}};
+
+    workstation->polyline(points, pixels, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b" "AX1000,1000\r"
+        "\x1b" "ABO1\r\x1b" "AY1,0,,2,-1,0,,-2\r\x1b" "ABO0\r"));
+}
 
 TEST_F(TestTek4663Serial, resumesAfterTheStartFlag)
 {

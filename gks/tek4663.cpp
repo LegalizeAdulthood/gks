@@ -1216,6 +1216,44 @@ private:
         }
     }
 
+    std::string decimalDraws(Position previous, const std::vector<Position> &points,
+        bool relative) const
+    {
+        std::string commands;
+        if (relative)
+        {
+            control("BO1\r", commands);
+        }
+        std::string group{"Y"};
+        const std::size_t limit = serial.blockSize
+            ? static_cast<std::size_t>(serial.blockSize) : std::string::npos;
+        for (const Position &next : points)
+        {
+            const Gint x = relative ? next[0] - previous[0] : next[0];
+            const Gint y = relative ? next[1] - previous[1] : next[1];
+            // A null numeric X denotes zero. Keep the separator explicit.
+            const std::string pair = (x ? std::to_string(x) : std::string{}) + ',' + std::to_string(y);
+            // Leave room for attention, address, point separator and CR.
+            if (group.size() > 1 && group.size() + pair.size() + 4 > limit)
+            {
+                control(group + '\r', commands);
+                group = "Y";
+            }
+            if (group.size() > 1)
+            {
+                group.push_back(',');
+            }
+            group.append(pair);
+            previous = next;
+        }
+        control(group + '\r', commands);
+        if (relative)
+        {
+            control("BO0\r", commands);
+        }
+        return commands;
+    }
+
     void drawPath(const std::vector<Gpoint> &path, Gint color, std::string &output,
         Gint type = GLN_SOLID, bool physicalInk = false)
     {
@@ -1245,13 +1283,29 @@ private:
         {
             emitMove(start, output);
         }
+        const bool combine = native && type == GLN_SOLID;
+        std::vector<Position> decimalPoints;
         for (auto point = firstDraw; point != path.end(); ++point)
         {
             const Position next = quantize(*point);
-            if (position.select(next))
+            if (!position.select(next))
+            {
+                continue;
+            }
+            if (combine)
+            {
+                decimalPoints.push_back(next);
+            }
+            else
             {
                 emitDraw(next, output);
             }
+        }
+        if (!decimalPoints.empty())
+        {
+            const std::string absolute = decimalDraws(start, decimalPoints, false);
+            const std::string relative = decimalDraws(start, decimalPoints, true);
+            output.append(relative.size() < absolute.size() ? relative : absolute);
         }
     }
 
