@@ -599,6 +599,7 @@ WorkstationType openGlWorkstationType()
     describeFill(type, {numOf(interiors), interiors, vectorFill.hatches, 5});
     type.predefinedPatterns = 1;
     type.predefinedPattern = gks::postScriptPredefinedPattern;
+    type.description.textFacilities = gks::terminalTextFacilities();
     type.category = GOUTPUT;
     type.inputDevices = {};
     return type;

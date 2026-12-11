@@ -2,6 +2,8 @@
 #include <gks/contour_fill.h>
 #include <gks/polyline.h>
 #include <gks/raster_pattern.h>
+#include <gks/outline_path.h>
+#include <gks/stroke_text.h>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -302,6 +304,29 @@ public:
         }
         drawContours({gks::clipFillContour(area.points, transform.w)}, transform, scale,
             true, area.colorIndex, bounds);
+    }
+
+    void drawText(const gks::Text &text, const Gtran &transform) override
+    {
+        if (gks::drawOutlineText(*this, text, transform))
+        {
+            return;
+        }
+        const bool filled = gks::usesGliFilledFont(text);
+        gks::forEachTextStroke(text, [&](const std::vector<Gpoint> &path) {
+            if (filled && path.size() > 2)
+            {
+                fillArea({path, text.clip, GSOLID, 1, text.colorIndex}, transform);
+            }
+            polyline(path, transform, GLN_SOLID, text.colorIndex, 1, text.clip ? &*text.clip : nullptr);
+        }, filled);
+    }
+
+    bool textExtent(const gks::Text &text, [[maybe_unused]] const Gtran &transform,
+        Gextent &extent) const override
+    {
+        extent = gks::strokeTextExtent(text, gks::usesGliFilledFont(text));
+        return true;
     }
 
     bool prepareRegeneration(Gipoint &newSize) override

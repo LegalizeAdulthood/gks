@@ -23,6 +23,7 @@ TEST_F(TestGKSOpen, openGlRegistryFollowsTheManifestFeature)
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <gks/opengl_workstation.h>
+#include <gks/stroke_text.h>
 
 namespace
 {
@@ -238,6 +239,39 @@ TEST_F(TestOpenGlDraw, batchesDotsAtTheMappedDevicePixels)
 
     EXPECT_EQ((std::array<unsigned char, 4>{0, 255, 0, 255}),
         gks::openGlPixel(*target, {40, 50}));
+}
+
+
+TEST_F(TestOpenGlDraw, measuresRotatedStrokeTextWithTheSharedLayout)
+{
+    const gks::Text text{{0.35f, 0.35f}, {0, 0.1f}, {-0.15f, 0},
+        "O", {}, {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STROKE}, 1, 1, 0};
+    Gextent extent{};
+
+    ASSERT_TRUE(target->textExtent(text, transform, extent));
+
+    EXPECT_GT(extent.concat.y, text.anchor.y);
+}
+
+TEST_F(TestOpenGlDraw, drawsStrokeTextInsideItsMeasuredExtent)
+{
+    const gks::Text text{{0.35f, 0.35f}, {0.1f, 0}, {0, 0.15f},
+        "L", {}, {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STROKE}, 1, 1, 0};
+    const Gextent expected = gks::strokeTextExtent(text);
+
+    target->drawText(text, transform);
+
+    bool ink = false;
+    for (Gint y = 35; y <= 50 && !ink; ++y)
+    {
+        for (Gint x = 35; x <= static_cast<Gint>(expected.concat.x * 100) && !ink; ++x)
+        {
+            const std::optional<std::array<unsigned char, 4>> result = gks::openGlPixel(*target, {x, y});
+            ASSERT_TRUE(result);
+            ink = (*result)[0] != 0;
+        }
+    }
+    EXPECT_TRUE(ink);
 }
 
 #endif
