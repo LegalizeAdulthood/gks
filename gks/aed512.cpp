@@ -124,6 +124,21 @@ bool appendDelta(std::string &output, Position first, Position last)
     return true;
 }
 
+void appendAddress(std::string &output, Position next, const std::optional<Position> &previous,
+    char absoluteOpcode, char relativeOpcode)
+{
+    const std::size_t opcode = output.size();
+    output.push_back(absoluteOpcode);
+    if (previous && appendDelta(output, *previous, next))
+    {
+        output[opcode] = relativeOpcode;
+    }
+    else
+    {
+        gks::aed::appendPoint(output, {next[0], next[1]});
+    }
+}
+
 bool appendPixelStep(std::string &output, Position first, Position last)
 {
     // Use signed deltas common to the documented WMP range and the wire byte.
@@ -1916,10 +1931,10 @@ private:
 
     void move(Position position, std::string &output) const
     {
+        const std::optional<Position> previous = cap.current();
         if (cap.select(position))
         {
-            output.push_back('Q');
-            gks::aed::appendPoint(output, {position[0], position[1]});
+            appendAddress(output, position, previous, 'Q', 'i');
         }
     }
 
@@ -1992,11 +2007,12 @@ private:
         }
         if (relative.empty())
         {
+            Position previous = start;
             for (std::size_t index = 1; index < path.size(); ++index)
             {
                 const Position next = point(path[index]);
-                output.push_back('A');
-                gks::aed::appendPoint(output, {next[0], next[1]});
+                appendAddress(output, next, previous, 'A', 'l');
+                previous = next;
             }
         }
         else

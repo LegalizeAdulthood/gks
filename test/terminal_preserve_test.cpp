@@ -2555,7 +2555,7 @@ TEST_P(TestAedPreserve, drawsUsingTheInheritedPalette)
 
     ASSERT_NO_FATAL_FAILURE(drawFirstVector(wsId));
 
-    EXPECT_EQ((terminal_test::TerminalBytes{startup() + std::string("C*Q\0\x18\x18" "A\0HH", 10)}),
+    EXPECT_EQ((terminal_test::TerminalBytes{startup() + std::string("C*Q\0\x18\x18l\x30\x30", 9)}),
         readOutput());
 }
 

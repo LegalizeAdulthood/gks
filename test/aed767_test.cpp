@@ -126,7 +126,7 @@ TEST_F(TestAed767, clipsAThinVectorAcrossTheQuadrantBoundary)
     workstation->polyline({{508, 520}, {516, 520}}, pixels, GLN_SOLID, 4, 1, &clip);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(std::string("C\x04Q\x12\xfe\x08" "A\x22\x02\x08", 10), stream->output);
+    EXPECT_EQ(std::string("C\x04Q\x12\xfe\x08l\x04\0", 9), stream->output);
 }
 
 TEST_F(TestAed767, reusesThePositionForHighCoordinateDots)
@@ -422,7 +422,7 @@ TEST_F(TestAed767LegacyDfp, usesScanlinesWhenThePixelCoverageIsUnknown)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_EQ(std::string::npos, stream->output.find("DFP"));
-    EXPECT_NE(std::string::npos, stream->output.find('A'));
+    EXPECT_NE(std::string::npos, stream->output.find('l'));
 }
 
 TEST_F(TestAed767LegacyDfp, usesScanlinesWhenThePolygonIsClipped)
@@ -435,7 +435,7 @@ TEST_F(TestAed767LegacyDfp, usesScanlinesWhenThePolygonIsClipped)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_EQ(std::string::npos, stream->output.find("DFP"));
-    EXPECT_NE(std::string::npos, stream->output.find('A'));
+    EXPECT_NE(std::string::npos, stream->output.find('l'));
 }
 
 class TestAed767Stipple : public TestAed767

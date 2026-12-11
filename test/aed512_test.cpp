@@ -6,6 +6,7 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 #include <hp_test_stream.h>
+#include <terminal_capture.h>
 
 #include <gtest/gtest.h>
 
@@ -94,6 +95,79 @@ protected:
         ASSERT_TRUE(workstation);
     }
 };
+
+class TestAedRelativeCoordinates : public testing::TestWithParam<Gwstype>
+{
+protected:
+    void SetUp() override
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        switch (GetParam())
+        {
+        case GWSTYPE_AED512: workstation = gks::openAed512WithSink(std::move(sink)); break;
+        case GWSTYPE_AED512_SUPEROAM: workstation = gks::openAed512SuperoamWithSink(std::move(sink)); break;
+        case GWSTYPE_AED767: workstation = gks::openAed767WithSink(std::move(sink)); break;
+        case GWSTYPE_AED1024: workstation = gks::openAed1024WithSink(std::move(sink)); break;
+        }
+        ASSERT_NE(nullptr, workstation);
+        stream->output.clear();
+    }
+
+    void draw(const std::vector<Gpoint> &points)
+    {
+        const Gtran pixels{{0, 300, 0, 300}, {0, 300, 0, 300}};
+        workstation->polyline(points, pixels, GLN_SOLID, 1, 1, nullptr);
+    }
+
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+};
+
+TEST_P(TestAedRelativeCoordinates, drawsAtTheSignedByteLimits)
+{
+    using terminal_test::TerminalBytes;
+    const std::string expected{"Q\0\x28\x80l\x7f\x80", 7};
+
+    draw({{40, 128}, {167, 0}});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find(expected))
+        << testing::PrintToString(TerminalBytes{stream->output});
+}
+
+TEST_P(TestAedRelativeCoordinates, movesFromTheKnownAccessPosition)
+{
+    using terminal_test::TerminalBytes;
+    draw({{40, 40}, {100, 100}});
+    ASSERT_TRUE(workstation->update());
+    stream->output.clear();
+
+    draw({{227, 100}, {228, 100}});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ((TerminalBytes{std::string("i\x7f\0l\x01\0", 6)}),
+        (TerminalBytes{stream->output}));
+}
+
+TEST_P(TestAedRelativeCoordinates, reseedsTheAccessPositionAfterAPartialWrite)
+{
+    draw({{40, 40}, {50, 50}});
+    ASSERT_TRUE(workstation->update());
+    stream->failNextWrite = true;
+    draw({{51, 51}, {60, 60}});
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    draw({{61, 61}, {65, 65}});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("Q\0==l\x04\x04", 7)))
+        << testing::PrintToString(terminal_test::TerminalBytes{stream->output});
+}
+
+INSTANTIATE_TEST_SUITE_P(Devices, TestAedRelativeCoordinates,
+    testing::Values(GWSTYPE_AED512, GWSTYPE_AED512_SUPEROAM, GWSTYPE_AED767, GWSTYPE_AED1024));
 
 class TestAed512Superoam : public testing::Test
 {
@@ -217,7 +291,7 @@ TEST_F(TestAed512, reusesTheCurrentPositionAndColor)
     workstation->polyline({{1, 1}, {0, 0}}, transform, GLN_SOLID, 200, 1, nullptr);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(std::string("C\xc8Q\0\0\0A\0\x64\x64" "A\0\0\0", 14), stream->output);
+    EXPECT_EQ(std::string("C\xc8Q\0\0\0l\x64\x64l\x9c\x9c", 12), stream->output);
 }
 
 TEST_F(TestAed512, batchesConnectedRelativeVectors)
@@ -240,7 +314,7 @@ TEST_F(TestAed512, sendsTheManualAlternatingDotPatternOnlyOnce)
     workstation->polyline({{1, 0}, {0, 0}}, transform, GLN_DOTTED, 1, 1, nullptr);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(std::string("C\x01" "1\xaa\xffQ\0\0\0A\0\x64\0A\0\0\0", 17),
+    EXPECT_EQ(std::string("C\x01" "1\xaa\xffQ\0\0\0l\x64\0l\x9c\0", 15),
         stream->output);
 }
 
@@ -252,7 +326,7 @@ TEST_F(TestAed512, usesSolidStrokesForUnsupportedNativeWidths)
         GLN_SOLID, 1, 3, nullptr);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_NE(std::string::npos, stream->output.find(std::string("A\0\x5a\x31", 4)));
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("l\x50\0", 3)));
 }
 
 TEST_F(TestAed512, plotsNativeDotsInTheRequestedIndexWithoutMovingCap)
@@ -321,7 +395,7 @@ TEST_F(TestAed512, fillsOtherPolygonsWithSharedScanlines)
     workstation->fillArea(area, transform);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_NE(std::string::npos, stream->output.find('A'));
+    EXPECT_NE(std::string::npos, stream->output.find('l'));
 }
 
 TEST_F(TestAed512, writesCountedRowsWithBinaryPaletteIndices)
@@ -854,7 +928,8 @@ TEST_F(TestAed512Requests, replaysRetainedVectorsAfterAGksClear)
 
     ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
 
-    EXPECT_NE(std::string::npos, stream->output.find(std::string("~Q\0\x18\x18" "A\0\x30\x30", 9)));
+    EXPECT_NE(std::string::npos, stream->output.find(std::string("~i\xe8\xe8l\x18\x18", 7)))
+        << testing::PrintToString(terminal_test::TerminalBytes{stream->output});
 }
 
 TEST_F(TestAed512, mapsTheRawJoystickWhenEchoIsDisabled)

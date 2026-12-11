@@ -136,7 +136,7 @@ TEST_F(TestAed1024, clipsAndConnectsNativeVectorsAtTheRightEdge)
     workstation->polyline({{1023, 600}, {1010, 650}}, pixels, GLN_SOLID, 9, 1, nullptr);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(std::string("C\x09Q\x32\xe8\x58" "A\x32\xff\x58" "A\x32\xf2\x8a", 14),
+    EXPECT_EQ(std::string("C\x09Q\x32\xe8\x58l\x17\0l\xf3\x32", 12),
         stream->output);
 }
 
@@ -173,7 +173,7 @@ TEST_F(TestAed1024, continuesVectorsFromTheEndOfTheDotBatch)
     workstation->polyline({dots.back(), {772, 524}}, pixels, GLN_SOLID, 9, 1, nullptr);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(std::string("A\x32\x04\x0c", 4), stream->output);
+    EXPECT_EQ(std::string("l\x02\x01", 3), stream->output);
 }
 
 TEST_F(TestAed1024, reusesTheBitmapDefinitionForAMarker)
@@ -504,7 +504,7 @@ TEST_F(TestAed1024Polygon, usesScanlinesWithUnknownScratchCoverage)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_EQ(std::string::npos, stream->output.find("DFP"));
-    EXPECT_NE(std::string::npos, stream->output.find('A'));
+    EXPECT_NE(std::string::npos, stream->output.find('l'));
 }
 
 TEST_F(TestAed1024Polygon, usesScanlinesForAClippedPolygon)
@@ -517,7 +517,7 @@ TEST_F(TestAed1024Polygon, usesScanlinesForAClippedPolygon)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_EQ(std::string::npos, stream->output.find("DFP"));
-    EXPECT_NE(std::string::npos, stream->output.find('A'));
+    EXPECT_NE(std::string::npos, stream->output.find('l'));
 }
 
 TEST_F(TestAed1024, fillsRectanglesNativelyAtTheRightEdge)
@@ -838,7 +838,7 @@ TEST_F(TestAed1024, preservesCapAcrossAKeyboardOnlyInputRequest)
     workstation->polyline({{900, 600}, {905, 605}}, pixels, GLN_SOLID, 7, 1, nullptr);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(std::string("C\x07" "A\x32\x89\x5d", 6), stream->output);
+    EXPECT_EQ(std::string("C\x07l\x05\x05", 5), stream->output);
 }
 
 TEST_F(TestAed1024Gks, editsKeyboardTextAcrossFragmentedReads)
