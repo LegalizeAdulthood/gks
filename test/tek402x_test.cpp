@@ -1,5 +1,7 @@
+#include <hp_test_stream.h>
 #include <terminal_capture.h>
 #include <gks/gks.h>
+#include <gks/tek402x.h>
 
 namespace
 {
@@ -172,6 +174,61 @@ TEST_F(TestTek4025Text, usesStrokesToPreserveGraphicsInTextCells)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     EXPECT_EQ(std::string::npos, readOutput().bytes.find("!STR"));
+}
+
+
+class TestTek4025Keyboard : public TestGKSOpen
+{
+protected:
+    void SetUp() override
+    {
+        TestGKSOpen::SetUp();
+        gks::setWorkstationFactoryForTest([this]([[maybe_unused]] const Gconn *address) {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            stream->duplex = true;
+            return gks::openTek4025WithSink(std::move(sink));
+        });
+        const Gint opened = gopenws(wsId, nullptr, GWSTYPE_TEK4025);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, opened);
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    static constexpr Gint wsId = 17;
+    Hp2393aStream *stream = nullptr;
+};
+
+TEST_F(TestTek4025Keyboard, requestsMonitorStringAcrossReadBoundaries)
+{
+    stream->replies = {"Te", "k\r"};
+    char text[16]{};
+    Gistat status = GNONE;
+
+    ASSERT_EQ(GERROR_NONE, greqstring(wsId, 1, text, sizeof(text), &status));
+    ASSERT_EQ(GOK, status);
+
+    EXPECT_STREQ("Tek", text);
+}
+
+TEST_F(TestTek4025Keyboard, restoresLocalEchoAfterCancel)
+{
+    stream->replies = {"\x1b"};
+    char text[16]{};
+    Gistat status = GOK;
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, greqstring(wsId, 1, text, sizeof(text), &status));
+
+    EXPECT_EQ("!ECH L\r", stream->output.substr(stream->output.size() - 7));
 }
 
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)

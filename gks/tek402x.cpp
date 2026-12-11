@@ -140,6 +140,47 @@ public:
             [](Gint index) { return index == 0 ? 1 : 2; });
     }
 
+    bool supportsRequests() const override { return true; }
+
+    void beginInput(const gks::InputPrompt &prompt, std::string &output) override
+    {
+        output += "!MON H K\r!BUF N\r!ECH R\r!EOL 13\r";
+        if (prompt.echo != GECHO)
+        {
+            return;
+        }
+        switch (prompt.function)
+        {
+        case GFN_REQUEST_CHOICE: output += "Choice> "; break;
+        case GFN_REQUEST_VALUATOR: output += "Value> "; break;
+        default: output += "String> "; break;
+        }
+        echoInput(prompt.initialText, prompt.initialText.size(), output);
+    }
+
+    void echoInput(std::string_view text, std::size_t cursor, std::string &output) override
+    {
+        constexpr std::size_t monitorCapacity = 71;
+        const std::size_t length = std::min(text.size(), monitorCapacity);
+        output.append(monitorCursor, '\b');
+        for (char value : text.substr(0, length))
+        {
+            output.push_back(value >= ' ' && value <= '~' && value != '!' ? value : '?');
+        }
+        const std::size_t used = std::max(length, monitorLength);
+        output.append(used - length, ' ');
+        monitorCursor = std::min(cursor, length);
+        output.append(used - monitorCursor, '\b');
+        monitorLength = length;
+    }
+
+    void endInput(std::string &output) override
+    {
+        output += "\r!ECH L\r";
+        monitorCursor = 0;
+        monitorLength = 0;
+    }
+
     bool supportsStrokeText() const override { return true; }
 
     bool graphicText(const gks::Text &text, const Gtran &transform,
@@ -290,6 +331,8 @@ private:
     }
 
     Gint rows;
+    std::size_t monitorCursor = 0;
+    std::size_t monitorLength = 0;
     mutable std::bitset<maximumWorkspaceRows * gks::tek402xColumns> occupied;
     mutable std::optional<CellLabel> lastLabel;
     mutable gks::TerminalAttribute<char> line;
@@ -340,6 +383,17 @@ std::unique_ptr<gks::Workstation> gks::openTek4025(const Gconn *connection)
         return nullptr;
     }
 
-    return openCharacterTerminal(openTerminalByteStream(address.data()),
-        std::make_unique<Tek402xProtocol>(rows), Gipoint{tek402xWidth, rows * tek402xCellHeight});
+    return openTek4025WithSink(openTerminalByteStream(address.data()), rows);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4025WithSink(
+    std::unique_ptr<TerminalByteSink> sink, Gint rows)
+{
+    if (rows < 2 || rows > maximumWorkspaceRows)
+    {
+        return nullptr;
+    }
+
+    return openCharacterTerminal(std::move(sink), std::make_unique<Tek402xProtocol>(rows),
+        Gipoint{tek402xWidth, rows * tek402xCellHeight});
 }

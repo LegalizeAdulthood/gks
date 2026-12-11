@@ -595,8 +595,7 @@ WorkstationType tek4025WorkstationType()
     describeFill(type, {numOf(interiors), interiors, vectorFill.hatches, 5});
     type.predefinedPatterns = 1;
     type.predefinedPattern = gks::postScriptPredefinedPattern;
-    type.category = GOUTPUT;
-    type.inputDevices = {};
+    type.inputDevices = {0, 0, 1, 1, 0, 1};
     return type;
 }
 
