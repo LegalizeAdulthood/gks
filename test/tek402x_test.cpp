@@ -370,6 +370,37 @@ TEST_F(TestTek4027Draw, selectsIndexedColorForNativeDots)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("!COL C2\r!LIN P\r!VEC"));
 }
 
+
+TEST_F(TestTek4027Draw, fillsCompletePolygonNatively)
+{
+    Gpoint points[]{{0.2f, 0.3f}, {0.4f, 0.3f}, {0.4f, 0.5f}, {0.2f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("!POL20,30,40,30,40,50,20,50\r"));
+}
+
+TEST_F(TestTek4027Draw, definesCompatibleCellPatternNatively)
+{
+    Gpoint points[]{{0.2f, 0.3f}, {0.4f, 0.3f}, {0.4f, 0.5f}, {0.2f, 0.5f}};
+    Gint indices[]{1, 2};
+    const Gptbundl tile{{2, 1}, indices};
+    Gpoint size{0.08f, 0.14f};
+    Gpoint reference{0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetpatrep(wsId, 2, 2, &tile));
+    ASSERT_EQ(GERROR_NONE, gsetpatsize(&size));
+    ASSERT_EQ(GERROR_NONE, gsetpatrefpt(&reference));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GPATTERN));
+    ASSERT_EQ(GERROR_NONE, gsetfillstyleind(2));
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("!PAT P0 C0 C1 15,15"));
+}
+
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
 {
     constexpr Gint workId = 17;

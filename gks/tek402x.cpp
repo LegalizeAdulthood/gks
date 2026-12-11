@@ -2,6 +2,7 @@
 #include <gks/tek402x.h>
 #include <gks/tek402x_coordinates.h>
 #include <gks/plotter_raster.h>
+#include <gks/raster_pattern.h>
 
 #include <array>
 #include <bitset>
@@ -64,6 +65,7 @@ public:
         beam.outputCompleted(false);
         occupied.reset();
         lastLabel.reset();
+        patterns.clear();
     }
 
     void close(std::string &output) override { output += "!MON H K\r"; }
@@ -73,6 +75,10 @@ public:
         if (!monochrome)
         {
             restorePalette(output);
+            for (std::size_t index = 0; index < patterns.size(); ++index)
+            {
+                writePattern(index, output);
+            }
         }
     }
 
@@ -83,6 +89,7 @@ public:
             entry.outputCompleted(written);
         }
         selectedColor.outputCompleted(written);
+        boundaryColor.outputCompleted(written);
         line.outputCompleted(written);
         beam.outputCompleted(written);
         if (!written)
@@ -263,6 +270,58 @@ public:
         return true;
     }
 
+    bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
+        std::string &output) override
+    {
+        if (monochrome || area.curve || area.points.size() < 3 ||
+            (area.interior != GSOLID && area.interior != GPATTERN))
+        {
+            return false;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0))
+        {
+            return false;
+        }
+        std::vector<Gipoint> vertices;
+        vertices.reserve(area.points.size());
+        for (Gpoint point : area.points)
+        {
+            const Gpoint position = gks::mapWorkstationPoint(point, transform, scale);
+            if (!inside(transform.w, point) || (area.clip && !inside(*area.clip, point)) ||
+                !inside({0, raster().x - 1.0f, 0, raster().y - 1.0f}, position))
+            {
+                return false;
+            }
+            vertices.push_back(wirePoint(position));
+        }
+
+        std::optional<std::string> command = gks::encodeTek402xVectors(vertices, '!', beamPosition(), 0);
+        if (!command || command->size() > vectorLineBytes)
+        {
+            return false;
+        }
+        const char *keyword = (*command)[1] == 'V' ? "POL" : "RPO";
+        command->replace(1, 3, keyword);
+
+        std::string color = colorCode(area.colorIndex);
+        if (area.interior == GPATTERN)
+        {
+            const std::optional<std::size_t> pattern = nativePattern(area, transform, scale, output);
+            if (!pattern)
+            {
+                return false;
+            }
+            color = "P" + std::to_string(*pattern);
+        }
+        selectFill(color, output);
+        selectLine('1', output);
+        output += *command;
+        markPolygon(vertices);
+        return true;
+    }
+
     void setColor(Gint index, const Gcobundl &color, std::string &output) override
     {
         if (!monochrome && index >= 0 && static_cast<std::size_t>(index) < palette.size())
@@ -401,6 +460,108 @@ private:
         }
     }
 
+    static bool inside(const Glimit &bounds, Gpoint point)
+    {
+        return point.x >= bounds.xmin && point.x <= bounds.xmax &&
+            point.y >= bounds.ymin && point.y <= bounds.ymax;
+    }
+
+    std::optional<Gipoint> beamPosition() const
+    {
+        if (!beam.current())
+        {
+            return std::nullopt;
+        }
+        return Gipoint{(*beam.current())[0], (*beam.current())[1]};
+    }
+
+    void markPolygon(const std::vector<Gipoint> &vertices)
+    {
+        Gipoint lower = vertices.front();
+        Gipoint upper = lower;
+        for (Gipoint vertex : vertices)
+        {
+            lower.x = std::min(lower.x, vertex.x);
+            lower.y = std::min(lower.y, vertex.y);
+            upper.x = std::max(upper.x, vertex.x);
+            upper.y = std::max(upper.y, vertex.y);
+        }
+        markCells(lower, upper);
+        lastLabel.reset();
+        beam.outputCompleted(false);
+    }
+
+    void selectFill(const std::string &color, std::string &output)
+    {
+        const bool changed = selectedColor.select(color);
+        const bool boundaryChanged = boundaryColor.select(color);
+        if (changed || boundaryChanged)
+        {
+            output += "!COL " + color + " " + color + "\r";
+        }
+    }
+
+    void writePattern(std::size_t number, std::string &output) const
+    {
+        output += "!PAT P" + std::to_string(number) + patterns[number] + "\r";
+    }
+
+    std::optional<std::size_t> nativePattern(const gks::FillArea &area,
+        const Gtran &transform, Gfloat scale, std::string &output)
+    {
+        if (!area.indexedPattern || gks::needsAffinePattern(area))
+        {
+            return std::nullopt;
+        }
+        const gks::RasterPattern tile = gks::realizeIndexedPattern(area, transform, scale, 0);
+        if (tile.width != gks::tek402xCellWidth || tile.height != gks::tek402xCellHeight)
+        {
+            return std::nullopt;
+        }
+        const Gint background = gks::indexedPatternColor(*area.indexedPattern, tile, 0, 0);
+        Gint foreground = background;
+        std::array<unsigned, gks::tek402xCellHeight> rows{};
+        for (Gint row = 0; row < gks::tek402xCellHeight; ++row)
+        {
+            const Gint displayY = gks::tek402xCellHeight - 1 - row;
+            for (Gint column = 0; column < gks::tek402xCellWidth; ++column)
+            {
+                const Gint x = (column - tile.xOrigin % tile.width + tile.width) % tile.width;
+                const Gint y = (-displayY - tile.yOrigin % tile.height + 2 * tile.height) % tile.height;
+                const Gint index = gks::indexedPatternColor(*area.indexedPattern, tile, x, y);
+                if (index != background)
+                {
+                    if (foreground != background && foreground != index)
+                    {
+                        return std::nullopt;
+                    }
+                    foreground = index;
+                    rows[row] |= 1u << (gks::tek402xCellWidth - 1 - column);
+                }
+            }
+        }
+        std::string body = " " + colorCode(background) + " " + colorCode(foreground) + " ";
+        for (unsigned bits : rows)
+        {
+            body += std::to_string(bits) + ",";
+        }
+        body.pop_back();
+        const auto found = std::find(patterns.begin(), patterns.end(), body);
+        if (found != patterns.end())
+        {
+            return static_cast<std::size_t>(found - patterns.begin());
+        }
+        constexpr std::size_t patternCapacity = 120;
+        if (patterns.size() == patternCapacity)
+        {
+            return std::nullopt;
+        }
+        const std::size_t number = patterns.size();
+        patterns.push_back(std::move(body));
+        writePattern(number, output);
+        return number;
+    }
+
     void selectColor(Gint index, std::string &output) const
     {
         if (!monochrome && selectedColor.select(colorCode(index)))
@@ -412,13 +573,8 @@ private:
     void writeVectors(const std::vector<Gipoint> &points, char lineType, Gint color,
         std::string &output) const
     {
-        std::optional<Gipoint> previous;
-        if (beam.current())
-        {
-            previous = Gipoint{(*beam.current())[0], (*beam.current())[1]};
-        }
         const std::optional<std::string> command = gks::encodeTek402xVectors(
-            points, '!', previous, vectorLineBytes);
+            points, '!', beamPosition(), vectorLineBytes);
         if (command)
         {
             if (lineType != 'E')
@@ -445,6 +601,8 @@ private:
     mutable std::bitset<maximumWorkspaceRows * gks::tek402xColumns> occupied;
     mutable std::optional<CellLabel> lastLabel;
     mutable gks::TerminalAttribute<std::string> selectedColor;
+    gks::TerminalAttribute<std::string> boundaryColor;
+    std::vector<std::string> patterns;
     mutable gks::TerminalAttribute<char> line;
     mutable gks::TerminalAttribute<std::array<Gint, 2>> beam;
 };
