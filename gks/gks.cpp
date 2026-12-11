@@ -603,7 +603,8 @@ WorkstationType tek402xWorkstationType(Gwstype id, Gint height, gks::Workstation
     describeFill(type, {numOf(interiors), interiors, vectorFill.hatches, 5});
     type.predefinedPatterns = 1;
     type.predefinedPattern = gks::postScriptPredefinedPattern;
-    type.inputDevices = {0, 0, 1, 1, 0, 1};
+    type.inputDevices = id == GWSTYPE_TEK4027 ? Gnumdev{1, 1, 1, 1, 1, 1}
+        : Gnumdev{0, 0, 1, 1, 0, 1};
     return type;
 }
 

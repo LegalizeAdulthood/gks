@@ -187,9 +187,10 @@ protected:
             std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
             stream = sink.get();
             stream->duplex = true;
-            return gks::openTek4025WithSink(std::move(sink));
+            return workstationType() == GWSTYPE_TEK4027 ? gks::openTek4027WithSink(std::move(sink))
+                : gks::openTek4025WithSink(std::move(sink));
         });
-        const Gint opened = gopenws(wsId, nullptr, GWSTYPE_TEK4025);
+        const Gint opened = gopenws(wsId, nullptr, workstationType());
         gks::setWorkstationFactoryForTest({});
         ASSERT_EQ(GERROR_NONE, opened);
     }
@@ -202,6 +203,8 @@ protected:
         }
         TestGKSOpen::TearDown();
     }
+
+    virtual Gwstype workstationType() const { return GWSTYPE_TEK4025; }
 
     static constexpr Gint wsId = 17;
     Hp2393aStream *stream = nullptr;
@@ -455,6 +458,69 @@ TEST_F(TestTek4027Draw, positionsNativeColoredTextWithoutPlottingADot)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1d | P\x1f!STR /RED/\r"));
+}
+
+
+class TestTek4027Gin : public TestTek4025Keyboard
+{
+protected:
+    Gwstype workstationType() const override { return GWSTYPE_TEK4027; }
+
+    void SetUp() override
+    {
+        TestTek4025Keyboard::SetUp();
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    }
+};
+
+TEST_F(TestTek4027Gin, requestsPositionFromFragmentedCrosshairReport)
+{
+    stream->replies = {"!DA", "T 03,013,025", ",030,001;"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.25f, result.loc.position.x);
+    EXPECT_FLOAT_EQ(0.30f, result.loc.position.y);
+}
+
+TEST_F(TestTek4027Gin, samplesWithoutWaitingForCrosshairTrigger)
+{
+    stream->replies = {"!ANS 03,001,040,050;"};
+    Gloc result{};
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GSAMPLE, GECHO));
+
+    ASSERT_EQ(GERROR_NONE, gsampleloc(wsId, 1, &result));
+
+    EXPECT_FLOAT_EQ(0.40f, result.position.x);
+    EXPECT_FLOAT_EQ(0.50f, result.position.y);
+}
+
+TEST_F(TestTek4027Gin, reportsLocatorEventOnCrosshairTrigger)
+{
+    stream->replies = {"!DAT 03,032,055,033,001;"};
+    Gloc result{};
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(wsId, 1, GEVENT, GECHO));
+
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.01f, &event));
+    ASSERT_EQ(GERROR_NONE, ggetloc(&result));
+
+    EXPECT_FLOAT_EQ(0.55f, result.position.x);
+    EXPECT_FLOAT_EQ(0.33f, result.position.y);
+}
+
+TEST_F(TestTek4027Gin, disarmsCrosshairOnCancel)
+{
+    stream->replies = {"\x1b"};
+    stream->output.clear();
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    EXPECT_NE(std::string::npos, stream->output.find("!DISA\r"));
 }
 
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)

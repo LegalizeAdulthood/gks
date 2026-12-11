@@ -25,6 +25,39 @@ struct CellLabel
 constexpr std::size_t vectorLineBytes = 72;
 constexpr Gint maximumStrokeWidth = 32;
 
+struct CrosshairInput
+{
+    GFunction function;
+    Gimode mode;
+    bool trigger = false;
+    bool reported = false;
+    bool ended = false;
+};
+
+template<std::size_t Count>
+std::optional<std::array<Gint, Count>> reportFields(std::string_view text)
+{
+    std::array<Gint, Count> fields{};
+    for (Gint &field : fields)
+    {
+        const std::size_t first = text.find_first_not_of(" ,");
+        if (first == std::string_view::npos || text.size() - first < 3)
+        {
+            return std::nullopt;
+        }
+        text.remove_prefix(first);
+        const char *const end = text.data() + 3;
+        const std::from_chars_result digits = std::from_chars(text.data(), end, field);
+        if (digits.ec != std::errc{} || digits.ptr != end || field < 0 || text.front() == '-')
+        {
+            return std::nullopt;
+        }
+        text.remove_prefix(3);
+    }
+    return text.find_first_not_of(' ') == std::string_view::npos
+        ? std::optional<std::array<Gint, Count>>(fields) : std::nullopt;
+}
+
 char lineCode(Gint lineType)
 {
     switch (lineType)
@@ -188,12 +221,27 @@ public:
     bool supportsContinuousRequest(GFunction request) const override
     {
         return request == GFN_REQUEST_STRING || request == GFN_REQUEST_CHOICE ||
-            request == GFN_REQUEST_VALUATOR;
+            request == GFN_REQUEST_VALUATOR || (!monochrome && gks::usesGraphicsCursor(request));
     }
 
     void beginInput(const gks::InputPrompt &prompt, std::string &output) override
     {
         output += "!MON H K\r!BUF N\r!ECH R\r!EOL 13\r";
+        if (!monochrome && gks::usesGraphicsCursor(prompt.function))
+        {
+            crosshair = CrosshairInput{prompt.function, prompt.mode};
+            if (prompt.initialPosition)
+            {
+                const Gipoint origin = wirePoint(*prompt.initialPosition);
+                if ((origin.y & 31) != 31)
+                {
+                    moveBeam(origin, output);
+                }
+            }
+            beam.outputCompleted(false);
+            output += "!INK N\r!ENA\r";
+            return;
+        }
         if (prompt.echo != GECHO)
         {
             return;
@@ -205,6 +253,69 @@ public:
         default: output += "String> "; break;
         }
         echoInput(prompt.initialText, prompt.initialText.size(), output);
+    }
+
+    void pollInput(std::string &output) override
+    {
+        if (crosshair && crosshair->mode == GSAMPLE)
+        {
+            output += "!REP 03\r";
+        }
+    }
+
+    std::optional<gks::InputEvent> decodeInput(std::string &bytes, std::string &output) override
+    {
+        using gks::InputEvent;
+        using gks::InputEventKind;
+        if (crosshair && std::exchange(crosshair->trigger, false))
+        {
+            return InputEvent{InputEventKind::Trigger, {}};
+        }
+        if (bytes.empty())
+        {
+            return std::nullopt;
+        }
+        if (std::exchange(dropGinEndOfLine, false) && bytes.front() == '\r')
+        {
+            bytes.erase(0, 1);
+            return InputEvent{InputEventKind::Idle, {}};
+        }
+        if (!crosshair)
+        {
+            return gks::TerminalProtocol::decodeInput(bytes, output);
+        }
+        if (bytes.front() != '!')
+        {
+            const std::optional<InputEvent> key = gks::decodeTerminalKey(bytes);
+            return key && key->kind == InputEventKind::Break ? *key
+                : InputEvent{InputEventKind::Idle, {}};
+        }
+
+        const std::size_t end = bytes.find_first_of(";\r");
+        if (end == std::string::npos)
+        {
+            if (bytes.size() <= 48)
+            {
+                return std::nullopt;
+            }
+            bytes.erase(0, 1);
+            return InputEvent{InputEventKind::Idle, {}};
+        }
+
+        const std::string record = bytes.substr(0, end);
+        const bool complete = bytes[end] == ';';
+        bytes.erase(0, end + 1);
+        if (!complete)
+        {
+            return InputEvent{InputEventKind::Idle, {}};
+        }
+        const std::optional<InputEvent> event = decodeCrosshair(record);
+        if (crosshair->reported && !bytes.empty() && bytes.front() == '\r')
+        {
+            crosshair->ended = true;
+            bytes.erase(0, 1);
+        }
+        return event.value_or(InputEvent{InputEventKind::Idle, {}});
     }
 
     void echoInput(std::string_view text, std::size_t cursor, std::string &output) override
@@ -225,6 +336,13 @@ public:
 
     void endInput(std::string &output) override
     {
+        if (crosshair)
+        {
+            dropGinEndOfLine = crosshair->reported && !crosshair->ended;
+            output += "!DISA\r";
+            crosshair.reset();
+            beam.outputCompleted(false);
+        }
         output += "\r!ECH L\r";
         monitorCursor = 0;
         monitorLength = 0;
@@ -500,10 +618,48 @@ private:
         }
     }
 
+    std::optional<gks::InputEvent> decodeCrosshair(std::string_view record)
+    {
+        const auto position = [&](Gint x, Gint y) -> std::optional<gks::InputEvent> {
+            if (x >= raster().x || y >= raster().y)
+            {
+                return std::nullopt;
+            }
+            return gks::InputEvent{gks::InputEventKind::Position,
+                {static_cast<Gfloat>(x), static_cast<Gfloat>(y)}};
+        };
+        if (record.substr(0, 7) == "!ANS 03")
+        {
+            const std::optional<std::array<Gint, 3>> fields = reportFields<3>(record.substr(7));
+            return fields && (*fields)[0] == 1 ? position((*fields)[1], (*fields)[2]) : std::nullopt;
+        }
+        if (record.substr(0, 7) != "!DAT 03")
+        {
+            return std::nullopt;
+        }
+        const std::optional<std::array<Gint, 4>> fields = reportFields<4>(record.substr(7));
+        if (!fields || (*fields)[0] > 127)
+        {
+            return std::nullopt;
+        }
+
+        crosshair->reported = true;
+        beam.outputCompleted(false);
+        const Gint key = (*fields)[0];
+        if (key == 3 || key == 27)
+        {
+            return gks::InputEvent{gks::InputEventKind::Break, {}};
+        }
+        const std::optional<gks::InputEvent> result = position((*fields)[1], (*fields)[2]);
+        crosshair->trigger = result && crosshair->mode != GSAMPLE &&
+            (crosshair->function != GFN_REQUEST_STROKE || key == '\r');
+        return result;
+    }
+
     bool drawNativeCircle(const gks::GdpPath &curve, const Gtran &transform,
         const Glimit *clip, Gint color, bool filled, std::string &output)
     {
-        if (monochrome || color == 0 || !gks::gdpBoundsWithin(curve, transform.w) ||
+        if (monochrome || crosshair || color == 0 || !gks::gdpBoundsWithin(curve, transform.w) ||
             (clip && !gks::gdpBoundsWithin(curve, *clip)))
         {
             return false;
@@ -716,6 +872,8 @@ private:
     bool monochrome;
     std::array<ColorLevels, gks::tek4027Colors.size()> palette;
     std::array<gks::TerminalAttribute<ColorLevels>, gks::tek4027Colors.size()> devicePalette;
+    std::optional<CrosshairInput> crosshair;
+    bool dropGinEndOfLine = false;
     std::size_t monitorCursor = 0;
     std::size_t monitorLength = 0;
     mutable std::bitset<maximumWorkspaceRows * gks::tek402xColumns> occupied;
