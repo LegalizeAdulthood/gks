@@ -65,12 +65,36 @@ struct MotionPath
     Gpoint first;
     Gpoint last;
     Glimit footprint;
+    Gint pen = 0;
 };
 
 inline double motionDistance(const Gpoint &first, const Gpoint &last)
 {
     return std::hypot(static_cast<double>(last.x) - first.x,
         static_cast<double>(last.y) - first.y);
+}
+
+struct MotionCost
+{
+    double distance;
+    unsigned penChanges;
+
+    bool improves(const MotionCost &other) const
+    {
+        return distance <= other.distance && penChanges <= other.penChanges
+            && (distance < other.distance || penChanges < other.penChanges);
+    }
+};
+
+inline MotionCost motionCost(const MotionPath &previous, const MotionPath &first,
+    const MotionPath &second, const MotionPath &next)
+{
+    return {
+        motionDistance(previous.last, first.first) + motionDistance(first.last, second.first)
+            + motionDistance(second.last, next.first),
+        static_cast<unsigned>(previous.pen != first.pen) + (first.pen != second.pen)
+            + (second.pen != next.pen)
+    };
 }
 
 inline std::vector<std::size_t> shorterMotionOrder(const std::vector<MotionPath> &paths)
@@ -95,11 +119,8 @@ inline std::vector<std::size_t> shorterMotionOrder(const std::vector<MotionPath>
                 continue;
             }
 
-            const double current = motionDistance(previous.last, first.first)
-                + motionDistance(first.last, second.first) + motionDistance(second.last, next.first);
-            const double candidate = motionDistance(previous.last, second.first)
-                + motionDistance(second.last, first.first) + motionDistance(first.last, next.first);
-            if (candidate < current)
+            const MotionCost current = motionCost(previous, first, second, next);
+            if (motionCost(previous, second, first, next).improves(current))
             {
                 std::swap(order[index], order[index + 1]);
                 changed = true;

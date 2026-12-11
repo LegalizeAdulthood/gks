@@ -45,9 +45,9 @@ namespace
 class TestMotionOrder : public testing::Test
 {
 protected:
-    static gks::MotionPath mark(Gfloat x, Gfloat y = 0)
+    static gks::MotionPath mark(Gfloat x, Gfloat y = 0, Gint pen = 0)
     {
-        return {{x, y}, {x, y}, {x, x, y, y}};
+        return {{x, y}, {x, y}, {x, x, y, y}, pen};
     }
 };
 
@@ -58,6 +58,26 @@ TEST_F(TestMotionOrder, shortensTravelBetweenFixedBoundaryMarks)
     const std::vector<std::size_t> order = gks::shorterMotionOrder(marks);
 
     EXPECT_EQ((std::vector<std::size_t>{0, 2, 1, 3}), order);
+}
+
+TEST_F(TestMotionOrder, reducesPhysicalPenChangesOnAnEquallyShortRoute)
+{
+    const std::vector<gks::MotionPath> marks{
+        mark(0, 0, 1), mark(3, 4, 2), mark(3, -4, 1), mark(0, 0, 2)};
+
+    const std::vector<std::size_t> order = gks::shorterMotionOrder(marks);
+
+    EXPECT_EQ((std::vector<std::size_t>{0, 2, 1, 3}), order);
+}
+
+TEST_F(TestMotionOrder, keepsAnEqualRouteWhenTheInkUsesOnePhysicalPen)
+{
+    const std::vector<gks::MotionPath> marks{
+        mark(0, 0, 1), mark(3, 4, 1), mark(3, -4, 1), mark(0, 0, 1)};
+
+    const std::vector<std::size_t> order = gks::shorterMotionOrder(marks);
+
+    EXPECT_EQ((std::vector<std::size_t>{0, 1, 2, 3}), order);
 }
 
 TEST_F(TestMotionOrder, keepsDependentMarksInSourceOrder)
