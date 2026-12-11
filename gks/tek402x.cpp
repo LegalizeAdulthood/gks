@@ -54,6 +54,7 @@ public:
         beam.outputCompleted(written);
     }
 
+    bool supportsVectorFill() const override { return true; }
     bool usesSoftwareLineWidths() const override { return true; }
 
     bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform, Gint lineType,

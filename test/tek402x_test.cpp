@@ -97,6 +97,24 @@ TEST_F(TestTek4025Vectors, plotsDotsInNativePointMode)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("!LIN P\r!VEC20,30,20,30,21,31\r"));
 }
 
+
+class TestTek4025Fill : public TestTek4025Vectors, public testing::WithParamInterface<Gflinter>
+{
+};
+
+TEST_P(TestTek4025Fill, drawsFillWithVectors)
+{
+    Gpoint outline[]{{0.2f, 0.3f}, {0.40f, 0.3f}, {0.40f, 0.5f}, {0.2f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GetParam()));
+
+    ASSERT_EQ(GERROR_NONE, gfillarea(4, outline));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("!VEC"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Interiors, TestTek4025Fill, testing::Values(GHOLLOW, GSOLID, GHATCH, GPATTERN));
+
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
 {
     constexpr Gint workId = 17;

@@ -589,6 +589,11 @@ WorkstationType tek4025WorkstationType()
     type.description.lineFacilities.types = {numOf(styles), styles};
     type.description.lineFacilities.widths = 32;
     type.description.lineFacilities.max_width = 32.0f;
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
+    const gks::FillFacilities vectorFill = gks::tek4014FillFacilities();
+    describeFill(type, {numOf(interiors), interiors, vectorFill.hatches, 5});
+    type.predefinedPatterns = 1;
+    type.predefinedPattern = gks::postScriptPredefinedPattern;
     type.category = GOUTPUT;
     type.inputDevices = {};
     return type;
