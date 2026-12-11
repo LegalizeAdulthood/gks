@@ -24,6 +24,7 @@
 #include <gks/tek4207.h>
 #include <gks/tek_color_open.h>
 #include <hp_test_stream.h>
+#include <hp_vector_capture.h>
 #include <request_byte_stream.h>
 #include <terminal_capture.h>
 #include <tek_graph_capture.h>
@@ -2156,10 +2157,10 @@ using terminal_test::openPreserving;
 using terminal_test::TerminalBytes;
 using terminal_test::TestTerminalCapture;
 
-class TestHp2623aCapture : public TestTerminalCapture
+class TestHp2623aCapture : public terminal_test::TestHpVectorCapture
 {
 protected:
-    TestHp2623aCapture() : TestTerminalCapture(GWSTYPE_HP2623A) {}
+    TestHp2623aCapture() : TestHpVectorCapture(GWSTYPE_HP2623A) {}
 };
 
 TEST_F(TestHp2623aCapture, writesGraphicsLifecycleCommandsToAFileConnection)

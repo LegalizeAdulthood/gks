@@ -1245,7 +1245,7 @@ public:
         prepareDrawing(output);
         forgetPath(raster, devicePoints);
         selectDrawing(colorIndex, gks::hp::nativeLinePattern(lineType), output);
-        gks::hp::appendVector(devicePoints, output);
+        gks::hp::appendCompactVector(devicePoints, output);
     }
 
     bool usesSoftwareLineWidths() const override { return true; }
@@ -1416,7 +1416,7 @@ private:
         {
             pointBatch.reset();
             selectDrawing(color, 1, output);
-            gks::hp::appendVector({lower, upperRight(pixels)}, output);
+            gks::hp::appendCompactVector({lower, upperRight(pixels)}, output);
         }
         else
         {
@@ -1478,7 +1478,7 @@ private:
         pointBatch.reset();
         forgetPath(raster, points);
         selectDrawing(color, pattern, output);
-        gks::hp::appendVector(points, output);
+        gks::hp::appendCompactVector(points, output);
     }
 
     void drawDashCell(const gks::CellPixelRect &cell, Gint color, std::string &output) override

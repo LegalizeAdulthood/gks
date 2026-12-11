@@ -1,9 +1,11 @@
+#include <gks/hp2623a.h>
 #include <gks/hp2627a.h>
 #include <gks/hp262x.h>
 
 #include <TestGKSOpen.h>
 #include <error.h>
 #include <hp_test_stream.h>
+#include <hp_vector_capture.h>
 #include <input_event_test.h>
 #include <terminal_capture.h>
 
@@ -20,6 +22,55 @@
 
 namespace
 {
+class TestHp262xPackedVector : public testing::TestWithParam<Gwstype>
+{
+protected:
+    void SetUp() override
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        workstation = GetParam() == GWSTYPE_HP2623A
+            ? gks::openHp2623aWithSink(std::move(sink)) : gks::openHp2627aWithSink(std::move(sink));
+        ASSERT_NE(nullptr, workstation);
+        stream->output.clear();
+    }
+
+    void draw()
+    {
+        workstation->polyline(points, transform, GLN_SOLID, 1, 1, nullptr);
+    }
+
+    Hp2393aStream *stream = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+    const Gtran transform{{0, 400, 0, 350}, {0, 400, 0, 350}};
+    const std::vector<Gpoint> points{{360, 180}, {348, 186}};
+};
+
+TEST_P(TestHp262xPackedVector, transmitsThePackedVectorStream)
+{
+    draw();
+
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pia+(%4j4&Z"));
+}
+
+TEST_P(TestHp262xPackedVector, restartsFromAnAbsolutePointAfterAnInterruptedWrite)
+{
+    stream->failNextWrite = true;
+    draw();
+    ASSERT_FALSE(workstation->update());
+    stream->output.clear();
+
+    draw();
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pia+(%4j4&Z"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Monochrome, TestHp262xPackedVector, testing::Values(GWSTYPE_HP2623A));
+
+
 class TestHp262xRasterOperation : public terminal_test::TestTerminalCapture,
     public testing::WithParamInterface<Gwstype>
 {
@@ -795,13 +846,13 @@ TEST_P(TestHp262xGks, selectsAndReusesTheFirmwareLineStyle)
 {
     ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_HP262X_PRESET_7));
     ASSERT_NO_FATAL_FAILURE(line(0.2f));
-    const std::string first = stream->output;
+    const std::string first = terminal_test::expandHpVectors(stream->output).bytes;
     stream->output.clear();
 
     ASSERT_NO_FATAL_FAILURE(line(0.3f));
 
     EXPECT_NE(std::string::npos, first.find("10B\x1b*pfa10,20 80,20Z"));
-    EXPECT_EQ("\x1b*pfa10,30 80,30Z", stream->output);
+    EXPECT_EQ("\x1b*pfa10,30 80,30Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_P(TestHp262xGks, choosesTheFirmwareLineStyleFromABundle)
@@ -816,7 +867,7 @@ TEST_P(TestHp262xGks, choosesTheFirmwareLineStyleFromABundle)
 
     ASSERT_NO_FATAL_FAILURE(line(0.2f));
 
-    EXPECT_NE(std::string::npos, stream->output.find("6B\x1b*pfa10,20 80,20Z"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("6B\x1b*pfa10,20 80,20Z"));
 }
 
 TEST_P(TestHp262xGks, programsTheDashMaskOnlyOnceForConsecutiveLines)
@@ -855,7 +906,7 @@ TEST_P(TestHp262xGks, preservesProgrammablePhaseWhenTheLineIsClipped)
 
     ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa9,20 17,20Z"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa9,20 17,20Z"));
 }
 
 
@@ -880,7 +931,7 @@ TEST_P(TestHp262xGks, usesTheMatchingAreaRowInsteadOfProgrammingItAgain)
     const char *expected = GetParam() == GWSTYPE_HP2623A
         ? "\x1b*m2A\x1b*pfa10,20 80,20Z"
         : "\x1b*m2a3B\x1b*pfa10,20 80,20Z";
-    EXPECT_EQ(expected, stream->output);
+    EXPECT_EQ(expected, terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_P(TestHp262xGks, usesTheProgrammedLineWhenTheAreaRowPhaseDiffers)

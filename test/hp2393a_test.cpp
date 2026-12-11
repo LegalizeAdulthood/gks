@@ -8,6 +8,7 @@
 #include <error.h>
 #include <terminal_capture.h>
 #include <hp_test_stream.h>
+#include <hp_vector_capture.h>
 
 #include <gtest/gtest.h>
 
@@ -180,7 +181,7 @@ TEST_F(TestHp2623aVectors, encodesAConnectedClippedDashedLine)
     drawLine();
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*m2a4B\x1b*pfa0,50 25,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*m2a4B\x1b*pfa0,50 25,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2623aVectors, selectsTheBackgroundDrawingMode)
@@ -190,7 +191,7 @@ TEST_F(TestHp2623aVectors, selectsTheBackgroundDrawingMode)
     drawLine(GLN_SOLID, 0);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*m1a1B\x1b*pfa0,50 25,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*m1a1B\x1b*pfa0,50 25,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2623aVectors, suppressesUnchangedDrawingSettings)
@@ -202,7 +203,7 @@ TEST_F(TestHp2623aVectors, suppressesUnchangedDrawingSettings)
     drawLine();
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*pfa0,50 25,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*pfa0,50 25,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2623aVectors, recoversTheDrawingSettingsAfterAFailedWrite)
@@ -217,7 +218,7 @@ TEST_F(TestHp2623aVectors, recoversTheDrawingSettingsAfterAFailedWrite)
     drawLine();
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*dC\x1b*m2a4B\x1b*pfa0,50 25,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*dC\x1b*m2a4B\x1b*pfa0,50 25,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2623aVectors, keepsDrawingSettingsAcrossGraphicsClear)
@@ -230,7 +231,7 @@ TEST_F(TestHp2623aVectors, keepsDrawingSettingsAcrossGraphicsClear)
     drawLine();
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*dA\x1b*pfa0,50 25,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*dA\x1b*pfa0,50 25,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2623aVectors, plotsANativeDot)
@@ -301,8 +302,8 @@ TEST_F(TestHp2623aText, fallsBackForRecordsBeyondTheNativeLimit)
     workstation->drawText(label, transform);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
-    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*l"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa"));
+    EXPECT_EQ(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*l"));
 }
 
 class TestHp2623aFill : public TestHp2623a
@@ -346,8 +347,8 @@ TEST_F(TestHp2623aFill, drawsNonrectangularSolidFillsWithSpans)
 
     ASSERT_NO_FATAL_FAILURE(drawArea());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
-    EXPECT_EQ(std::string::npos, stream->output.find('E'));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa"));
+    EXPECT_EQ(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find('E'));
 }
 
 class TestHp2623aPattern : public TestHp2623aFill
@@ -498,9 +499,9 @@ TEST_F(TestHp2623aVectors, drawsWideVectorsUsingClippedSoftwareSpans)
     workstation->polyline({{0, 0.5f}, {1, 0.5f}}, transform, GLN_SOLID, 1, 3, &clip);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa0,50 100,50Z"));
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa0,51 100,51Z"));
-    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfa0,49 100,49Z"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa0,50 100,50Z"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa0,51 100,51Z"));
+    EXPECT_EQ(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa0,49 100,49Z"));
 }
 
 TEST_F(TestHp2623aVectors, keepsKnownPixelsOutsideAnUncertainVector)
@@ -530,7 +531,7 @@ TEST_F(TestHp2623aVectors, keepsActiveStateIndependentAcrossWorkstations)
     second->polyline({{0, 0.5f}, {1, 0.5f}}, transform, GLN_DASHED, 1, 1, nullptr);
     ASSERT_TRUE(second->update());
 
-    EXPECT_EQ("\x1b*m2a4B\x1b*pfa0,50 100,50Z", secondStream->output);
+    EXPECT_EQ("\x1b*m2a4B\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(secondStream->output).bytes);
 }
 
 class TestHp2623aOpen : public TestGKSOpen
@@ -586,7 +587,7 @@ TEST_F(TestHp2623aOpen, replaysMixedNativePrimitivesInRetainedOrder)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ("\x1b*dA\x1b*m2a4B\x1b*pfa0,25 50,25Z"
-        "\x1b*m1a1b13,13 37,37E", stream->output);
+        "\x1b*m1a1b13,13 37,37E", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2623aOpen, reportsTheRealizedPatternFillBundle)
