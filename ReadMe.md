@@ -540,7 +540,9 @@ Connection options are parsed in this order. Use `address=A:` through
 `vertical:` when selected on the plotter. C and A2 portrait profiles
 need physical qualification of their clipped bounds. `format=2:`
 uses addressed ASCII vectors and ASCII replies. `format=3:` uses
-packed Graph vectors and the compatible reply format.
+packed Graph vectors and the compatible reply format. `format=4:`
+uses the same Graph encoding with the restricted 4662 reply format.
+Verification and locator input still use Format 2.
 
 Configure the two loaded inks with `pens=RRGGBB,RRGGBB:`. `option31:`
 enables the 4663's circular interpolator. With Format 2, add

@@ -125,7 +125,7 @@ struct Connection
 {
     char address = 'A';
     Gipoint raster = gks::tek4663Raster;
-    bool native = false;
+    Gint format = 3;
     std::array<Gcobundl, 3> inks = gks::tek4663Inks;
     bool circles = false;
     bool option32 = false;
@@ -190,8 +190,15 @@ std::optional<Connection> parseConnection(std::string_view &path)
         return std::nullopt;
     }
     settings.raster = *raster;
-    settings.native = consumePrefix(path, "format=2:");
-    if (!settings.native)
+    if (consumePrefix(path, "format=2:"))
+    {
+        settings.format = 2;
+    }
+    else if (consumePrefix(path, "format=4:"))
+    {
+        settings.format = 4;
+    }
+    else
     {
         consumePrefix(path, "format=3:");
     }
@@ -208,7 +215,7 @@ std::optional<Connection> parseConnection(std::string_view &path)
     }
     settings.circles = consumePrefix(path, "option31:");
     settings.option32 = consumePrefix(path, "option32:");
-    if (settings.option32 && !settings.native)
+    if (settings.option32 && settings.format != 2)
     {
         return std::nullopt;
     }
@@ -239,7 +246,7 @@ std::optional<Connection> parseConnection(std::string_view &path)
     }
     settings.duplex = path.substr(0, 7) == "duplex:";
     if (((settings.flagging || settings.verify || settings.locator || settings.blockSize || settings.signature || settings.prompt) && !settings.duplex)
-        || ((settings.verify || settings.locator || (settings.duplex && settings.change.roll)) && !settings.native)
+        || ((settings.verify || settings.locator || (settings.duplex && settings.change.roll)) && settings.format != 2)
         || (settings.locator && settings.blockSize))
     {
         return std::nullopt;
@@ -344,14 +351,14 @@ class Tek4663Protocol : public gks::TerminalProtocol
 {
 public:
     explicit Tek4663Protocol(const Connection &settings)
-        : address(settings.address), raster(settings.raster), native(settings.native),
+        : address(settings.address), raster(settings.raster), native(settings.format == 2),
           inks(settings.inks), circles(settings.circles), change(settings.change),
           serial(settings) {}
 
     void open(std::string &output) override
     {
         control("E", output);
-        control(native ? "CC2\r" : "CC3\r", output);
+        control("CC" + std::to_string(serial.format) + "\r", output);
         if (native || circles)
         {
             control("BW1,1\r", output);
@@ -551,6 +558,10 @@ public:
         alphaRatio.outputCompleted(written);
         glyphLoaded.outputCompleted(written);
         sheet.outputCompleted(written);
+        if (!written)
+        {
+            coordinates.reset();
+        }
     }
 
     void setColor(Gint index, const Gcobundl &color, [[maybe_unused]] std::string &output) override
@@ -578,6 +589,7 @@ public:
     void resynchronize(std::string &output) override
     {
         position = {};
+        coordinates.reset();
         pen = {};
         lineMode = {};
         dashType = {};
@@ -666,6 +678,7 @@ public:
         control("AA" + std::to_string(through[0]) + "," + std::to_string(through[1])
             + "," + std::to_string(end[0]) + "," + std::to_string(end[1]) + "\r", output);
         position.select(end);
+        coordinates.reset();
         sheet.mark();
         return true;
     }
@@ -845,6 +858,7 @@ public:
             output.clear();
             sheet.discard();
             position.discardQueued();
+            coordinates.reset();
             pen.discardQueued();
             lineMode.discardQueued();
             dashType.discardQueued();
@@ -1136,6 +1150,7 @@ private:
         emitMove(center, output);
         sheet.mark();
         control("AC" + std::to_string(radius) + "\r", output);
+        coordinates.reset();
         // The interpolator returns to its center; reestablish pen-up before drawing.
         position = {};
     }
@@ -1248,7 +1263,9 @@ private:
         }
         else
         {
-            gks::appendTekPlotterMove(point[0], point[1], output);
+            output.push_back('\x1d');
+            coordinates.reset();
+            coordinates.append(point[0], point[1], output);
         }
     }
 
@@ -1260,7 +1277,7 @@ private:
         }
         else
         {
-            gks::appendTekCoordinate(point[0], point[1], true, false, output);
+            coordinates.append(point[0], point[1], output);
         }
     }
 
@@ -1287,6 +1304,7 @@ private:
     const char address;
     const Gipoint raster;
     const bool native;
+    mutable gks::TekCoordinateEncoder coordinates{true, true, true};
     const std::array<Gcobundl, 3> inks;
     const bool circles;
     const MediaChange change;

@@ -135,17 +135,43 @@ TEST_F(TestTek4663Capture, rejectsAnUnqualifiedHardClippedPage)
 
 constexpr std::string_view format3Startup = "\x1b" "AE\x1b" "ACC3\x01";
 
-TEST_F(TestTek4663Capture, writesAConnectedFormat3Path)
+class TestTek4663BinaryPath : public TestTek4663Capture, public testing::WithParamInterface<Gint> {};
+
+TEST_P(TestTek4663BinaryPath, writesTheFullFirstAddressAndShorterDraws)
 {
-    ASSERT_NO_FATAL_FAILURE(openPlotter());
+    const std::string format = std::to_string(GetParam());
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=" + format + ":"));
     ASSERT_NO_FATAL_FAILURE(beginDrawing());
     Gpoint line[]{{0, 0}, {0.04f, 0.04f}, {0.08f, 0.08f}};
 
     ASSERT_EQ(GERROR_NONE, gpolyline(3, line));
     closePlotter();
 
-    EXPECT_EQ(std::string(format3Startup) + "\x1b" "ABP1\x01\x1b" "ABL0\x01\x1d" " \x60\x60 @ \x60""a A \x60""b B\x1d" " \x60""b B\x1b" "AF", capture());
+    const std::string startup = "\x1b" "AE\x1b" "ACC" + format + '\x01';
+    EXPECT_EQ(startup + "\x1b" "ABP1\x01\x1b" "ABL0\x01\x1d"
+        " \x60\x60\x60\x60 @aAbB\x1d" " \x60\x60\x60" "b B\x1b" "AF", capture());
 }
+
+TEST_P(TestTek4663BinaryPath, reseedsTheAddressAfterACircle)
+{
+    const std::string format = std::to_string(GetParam());
+    ASSERT_NO_FATAL_FAILURE(openPlotter("format=" + format + ":option31:"));
+    ASSERT_NO_FATAL_FAILURE(beginDrawing());
+    ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_CIRCLE));
+    Gpoint position{0.48f, 0.48f};
+    Gpoint line[]{{0.48f, 0.48f}, {0.52f, 0.52f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &position));
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+    closePlotter();
+
+    const std::string wire = capture();
+    const std::size_t circle = wire.find("\x1b" "AAC");
+    ASSERT_NE(std::string::npos, circle);
+    EXPECT_NE(std::string::npos, wire.find("\x1d \x60\x60\x60" "l LmM", circle));
+}
+
+INSTANTIATE_TEST_SUITE_P(Formats, TestTek4663BinaryPath, testing::Values(3, 4));
 
 TEST_F(TestTek4663Capture, startsDisconnectedPathsWithPenUp)
 {

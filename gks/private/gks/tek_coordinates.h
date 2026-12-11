@@ -29,13 +29,20 @@ inline TekCoordinateFields tekCoordinateFields(int x, int y, bool enhanced)
 }
 
 inline void appendTekCoordinateFields(const TekCoordinateFields &fields,
-    const TekCoordinateFields *previous, bool enhanced, bool escapeDel, std::string &output)
+    const TekCoordinateFields *previous, bool enhanced, bool escapeDel, std::string &output,
+    bool clearFractionOnSeed = false)
 {
     const bool highX = !previous || previous->highX != fields.highX;
     const bool extra = enhanced && (!previous || previous->extra != fields.extra);
     if (!previous || previous->highY != fields.highY)
     {
         output.push_back(fields.highY);
+    }
+    if (!previous && clearFractionOnSeed)
+    {
+        // Two additional low groups carry the four fractional bits
+        // of each 4663 coordinate. Whole ADUs clear both groups.
+        output.append(2, '`');
     }
     if (extra)
     {
@@ -69,14 +76,15 @@ inline void appendTekCoordinate(int x, int y, bool enhanced, bool escapeDel, std
 class TekCoordinateEncoder
 {
 public:
-    explicit TekCoordinateEncoder(bool enhanced, bool escapeDel = false)
-        : enhanced(enhanced), escapeDel(escapeDel) {}
+    explicit TekCoordinateEncoder(bool enhanced, bool escapeDel = false,
+        bool clearFractionOnSeed = false)
+        : enhanced(enhanced), escapeDel(escapeDel), clearFractionOnSeed(clearFractionOnSeed) {}
 
     void append(int x, int y, std::string &output)
     {
         const TekCoordinateFields fields = tekCoordinateFields(x, y, enhanced);
         appendTekCoordinateFields(fields, previous ? &*previous : nullptr, enhanced,
-            escapeDel, output);
+            escapeDel, output, clearFractionOnSeed);
         previous = fields;
     }
 
@@ -85,14 +93,10 @@ public:
 private:
     bool enhanced;
     bool escapeDel;
+    bool clearFractionOnSeed;
     std::optional<TekCoordinateFields> previous;
 };
 
-inline void appendTekPlotterMove(int x, int y, std::string &output)
-{
-    output.push_back('\x1d');
-    appendTekCoordinate(x, y, true, false, output);
-}
 
 inline void appendTekPlotterAddress(char address, std::string &output)
 {
