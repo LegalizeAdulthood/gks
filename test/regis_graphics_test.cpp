@@ -115,7 +115,7 @@ protected:
 
 TEST_P(TestRegisPositionCompression, shortensClippedVectorsInLogicalCoordinates)
 {
-    Gpoint path[]{{0.98f, 0.50f}, {0.99f, 0.50f}, {1.01f, 0.52f}};
+    Gpoint path[]{{0.98f, 0.50f}, {0.99f, 0.50f}, {1.01f, 0.54f}};
     const std::size_t before = readOutput().bytes.size();
 
     ASSERT_EQ(GERROR_NONE, gpolyline(3, path));
@@ -124,14 +124,41 @@ TEST_P(TestRegisPositionCompression, shortensClippedVectorsInLogicalCoordinates)
     EXPECT_NE(std::string::npos, readOutput().bytes.find(GetParam().commands, before));
 }
 
+TEST_P(TestRegisPositionCompression, usesOnePixelVectorPerHorizontalDashSegment)
+{
+    Gpoint path[]{{0.20f, 0.20f}, {0.40f, 0.20f}, {0.60f, 0.20f},
+        {0.40f, 0.20f}, {0.20f, 0.20f}};
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(5, path));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("V(W(M20))0044", before));
+}
+
+TEST_P(TestRegisPositionCompression, measuresPixelVectorsInTheProfilesVerticalUnits)
+{
+    const Gwstype type = GetParam().type;
+    const Gfloat top = type == GWSTYPE_VT240 || type == GWSTYPE_VT241 ? 0.30f : 0.40f;
+    Gpoint path[]{{0.20f, 0.20f}, {0.40f, 0.20f}, {0.40f, top},
+        {0.20f, top}, {0.20f, 0.20f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(5, path));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("V(W(M20))0246", before));
+}
+
 INSTANTIATE_TEST_SUITE_P(Profiles, TestRegisPositionCompression, testing::Values(
-    RegisPositionCase{GWSTYPE_VT125, "P[98,378]V[99][+1,-2]"},
-    RegisPositionCase{GWSTYPE_VT125_COLOR, "P[98,378]V[99][+1,-2]"},
-    RegisPositionCase{GWSTYPE_VT240, "P[98,378]V[99][+1,-2]"},
-    RegisPositionCase{GWSTYPE_VT241, "P[98,378]V[99][+1,-2]"},
-    RegisPositionCase{GWSTYPE_VT330, "P[98,429]V[99][+1,-1]"},
-    RegisPositionCase{GWSTYPE_VT340, "P[98,429]V[99][+1,-1]"},
-    RegisPositionCase{GWSTYPE_GIGI, "P[98,378]V[99][+1,-2]"}));
+    RegisPositionCase{GWSTYPE_VT125, "P[98,378]V[99][+1,-4]"},
+    RegisPositionCase{GWSTYPE_VT125_COLOR, "P[98,378]V[99][+1,-4]"},
+    RegisPositionCase{GWSTYPE_VT240, "P[98,378]V[99][+1,-4]"},
+    RegisPositionCase{GWSTYPE_VT241, "P[98,378]V[99][+1,-4]"},
+    RegisPositionCase{GWSTYPE_VT330, "P[98,429]V[99][+1,-2]"},
+    RegisPositionCase{GWSTYPE_VT340, "P[98,429]V[99][+1,-2]"},
+    RegisPositionCase{GWSTYPE_GIGI, "P[98,378]V[99][+1,-4]"}));
 
 class TestVt125NativeView : public RegisGraphicsCapture,
     public testing::WithParamInterface<Gwstype>

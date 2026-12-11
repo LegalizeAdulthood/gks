@@ -101,6 +101,7 @@ struct RegisProfile
     std::size_t mapSize = 4;
     Gcobundl (*realizeColor)(const Gcobundl &color) = nullptr;
     Gint scanLinePitch = 2;
+    bool pixelVectorsUseAddressUnits = false;
     std::string_view frame = enterRegis;
     std::string_view textOptions = "T(S1,D0,I0)";
     std::string_view initialWriteOptions = "W(R)";
@@ -339,6 +340,7 @@ constexpr RegisProfile vt240 = [] {
     profile.curvedFills = true;
     profile.arcFills = true;
     profile.polygonVertexLimit = 256;
+    profile.pixelVectorsUseAddressUnits = true;
     profile.sixelColors = 4;
     profile.graphicsTextCells = true;
     profile.verticalStipple = true;
@@ -998,9 +1000,7 @@ public:
         beginVector(points.front(), lineType, colorIndex, output);
         const bool cacheCandidate = profile.macrographs && !preserving
             && points.size() >= 4 && points.size() <= 40;
-        std::string body;
-        std::string &vector = cacheCandidate ? body : output;
-        vector += 'V';
+        std::string vector{"V"};
         if (profile.nativePointAndCircleMarkers && points.size() == 2
             && std::lround(points.front().x) == std::lround(points.back().x)
             && std::lround(points.front().y) == std::lround(points.back().y))
@@ -1013,10 +1013,19 @@ public:
             {
                 appendVectorPosition(points[index - 1], points[index], vector);
             }
+            const std::string pixels = pixelVectorPath(points);
+            if (!pixels.empty() && pixels.size() < vector.size())
+            {
+                vector = pixels;
+            }
         }
         if (cacheCandidate)
         {
-            appendVectorMacrograph(body, output);
+            appendVectorMacrograph(vector, output);
+        }
+        else
+        {
+            output.append(vector);
         }
         output.append(leaveRegis);
     }
@@ -2096,6 +2105,63 @@ private:
         output += ']';
     }
 
+    struct PixelVector
+    {
+        Gint length;
+        char direction;
+    };
+
+    std::optional<PixelVector> pixelVector(const Gpoint &from, const Gpoint &to) const
+    {
+        const Gipoint start = displayPosition(from);
+        const Gipoint end = displayPosition(to);
+        const Gint dx = end.x - start.x;
+        const Gint dy = start.y - end.y;
+        const Gint rowPitch = profile.pixelVectorsUseAddressUnits ? 1 : profile.scanLinePitch;
+        const Gint length = std::max(std::abs(dx), std::abs(dy) / rowPitch);
+        if (length == 0 || length > 255)
+        {
+            return std::nullopt;
+        }
+        if (dy == 0)
+        {
+            return PixelVector{length, dx > 0 ? '0' : '4'};
+        }
+        if (dx == 0)
+        {
+            return PixelVector{length, dy > 0 ? '2' : '6'};
+        }
+        if (!profile.pixelVectorsUseAddressUnits || std::abs(dx) != std::abs(dy))
+        {
+            return std::nullopt;
+        }
+        const char direction = dx > 0 ? (dy > 0 ? '1' : '7') : (dy > 0 ? '3' : '5');
+        return PixelVector{length, direction};
+    }
+
+    std::string pixelVectorPath(const std::vector<Gpoint> &points) const
+    {
+        const std::optional<PixelVector> first = pixelVector(points[0], points[1]);
+        if (!first)
+        {
+            return {};
+        }
+        std::string result = "V(W(M" + std::to_string(first->length) + "))";
+        result += first->direction;
+        for (std::size_t index = 2; index < points.size(); ++index)
+        {
+            const std::optional<PixelVector> step = pixelVector(points[index - 1], points[index]);
+            // Keep exactly one vector per original edge so the write pattern
+            // and complement mode see the same vertex boundaries.
+            if (!step || step->length != first->length)
+            {
+                return {};
+            }
+            result += step->direction;
+        }
+        return result;
+    }
+
     std::string makeLocatorEcho(const gks::EchoPath &path, const Glimit &area) const
     {
         if (path.points.size() != 2 && path.points.size() != 5)
@@ -2146,15 +2212,24 @@ private:
                 }
                 commands += 'P';
                 appendPosition(a, commands);
-                commands += writing + "))";
                 if (samePixel(a, b))
                 {
-                    commands += "[]";
+                    commands += writing + "))[]";
+                    return;
                 }
-                else
+                std::string position;
+                appendVectorPosition(a, b, position);
+                const std::optional<PixelVector> step = pixelVector(a, b);
+                if (step)
                 {
-                    appendVectorPosition(a, b, commands);
+                    const std::string multiplier = ",M" + std::to_string(step->length);
+                    if (multiplier.size() + 1 < position.size())
+                    {
+                        commands += writing + multiplier + "))" + step->direction;
+                        return;
+                    }
                 }
+                commands += writing + "))" + position;
             });
         };
 
