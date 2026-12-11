@@ -581,10 +581,10 @@ WorkstationType direct2dWorkstationType()
 }
 #endif
 
-WorkstationType tek4025WorkstationType()
+WorkstationType tek402xWorkstationType(Gwstype id, Gint height, gks::WorkstationFactory open)
 {
-    WorkstationType type = polylineWorkstation(GWSTYPE_TEK4025, gks::tek402xWidth,
-        gks::tek4025Height, gks::openTek4025);
+    WorkstationType type = polylineWorkstation(id, gks::tek402xWidth,
+        height, std::move(open));
     static Gint styles[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
     type.description.lineFacilities.types = {numOf(styles), styles};
     type.description.lineFacilities.widths = 32;
@@ -1383,7 +1383,8 @@ static const WorkstationType g_workstationTypes[] =
     metafileWorkstationType(GWSTYPE_CGM_CLEAR_TEXT_INPUT, GMI, gks::openCgmClearTextInput),
     metafileWorkstationType(GWSTYPE_DXF_INPUT, GMI, gks::openDxfInput),
     metafileWorkstationType(GWSTYPE_SVG_INPUT, GMI, gks::openSvgInput),
-    tek4025WorkstationType(),
+    tek402xWorkstationType(GWSTYPE_TEK4025, gks::tek4025Height, gks::openTek4025),
+    tek402xWorkstationType(GWSTYPE_TEK4027, gks::tek4027Height, gks::openTek4027),
 };
 
 using gks::RetainedPolyline;

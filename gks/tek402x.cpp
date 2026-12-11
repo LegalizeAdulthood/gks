@@ -359,9 +359,19 @@ bool readOption(std::string_view &address, std::string_view prefix, Gint &value)
     address.remove_prefix(end + 1);
     return parsed.ec == std::errc{} && parsed.ptr == last;
 }
+std::unique_ptr<gks::Workstation> openTek402xWithSink(
+    std::unique_ptr<gks::TerminalByteSink> sink, Gint rows)
+{
+    if (rows < 2 || rows > maximumWorkspaceRows)
+    {
+        return nullptr;
+    }
+
+    return gks::openCharacterTerminal(std::move(sink), std::make_unique<Tek402xProtocol>(rows),
+        Gipoint{gks::tek402xWidth, rows * gks::tek402xCellHeight});
 }
 
-std::unique_ptr<gks::Workstation> gks::openTek4025(const Gconn *connection)
+std::unique_ptr<gks::Workstation> openTek402x(const Gconn *connection, Gint rows, bool monochrome)
 {
     if (!connection)
     {
@@ -369,38 +379,47 @@ std::unique_ptr<gks::Workstation> gks::openTek4025(const Gconn *connection)
     }
 
     std::string_view address{connection};
-    Gint rows = tek4025DefaultRows;
-    // Graphics require installed memory option 23, 24, 25, or 26. These
-    // options affect available glyph storage, not the size of a cell.
+    // The 4025 needs graphics memory option 23, 24, 25, or 26. These
+    // options affect available glyph storage. Cell dimensions are fixed.
     if (address.substr(0, 7) == "memory=")
     {
         Gint option = 0;
-        if (!readOption(address, "memory=", option) || option < 23 || option > 26)
+        if (!monochrome || !readOption(address, "memory=", option) || option < 23 || option > 26)
         {
             return nullptr;
         }
     }
-    if (address.substr(0, 5) == "rows=" && (!readOption(address, "rows=", rows) ||
-        rows < 2 || rows > maximumWorkspaceRows))
-    {
-        return nullptr;
-    }
-    if (address.empty())
+    if (address.substr(0, 5) == "rows=" && !readOption(address, "rows=", rows))
     {
         return nullptr;
     }
 
-    return openTek4025WithSink(openTerminalByteStream(address.data()), rows);
+    if (address.empty() || rows < 2 || rows > maximumWorkspaceRows)
+    {
+        return nullptr;
+    }
+    return openTek402xWithSink(gks::openTerminalByteStream(address.data()), rows);
+}
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4025(const Gconn *connection)
+{
+    return openTek402x(connection, tek4025DefaultRows, true);
+}
+
+std::unique_ptr<gks::Workstation> gks::openTek4027(const Gconn *connection)
+{
+    return openTek402x(connection, tek4027DefaultRows, false);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4025WithSink(
     std::unique_ptr<TerminalByteSink> sink, Gint rows)
 {
-    if (rows < 2 || rows > maximumWorkspaceRows)
-    {
-        return nullptr;
-    }
+    return openTek402xWithSink(std::move(sink), rows);
+}
 
-    return openCharacterTerminal(std::move(sink), std::make_unique<Tek402xProtocol>(rows),
-        Gipoint{tek402xWidth, rows * tek402xCellHeight});
+std::unique_ptr<gks::Workstation> gks::openTek4027WithSink(
+    std::unique_ptr<TerminalByteSink> sink, Gint rows)
+{
+    return openTek402xWithSink(std::move(sink), rows);
 }

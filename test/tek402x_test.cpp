@@ -267,6 +267,41 @@ TEST_F(TestTek4025Keyboard, disarmingSampleRestoresMonitorEcho)
     EXPECT_NE(std::string::npos, stream->output.rfind("!ECH L\r"));
 }
 
+
+class TestTek4027 : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestTek4027() : TestTerminalCapture(GWSTYPE_TEK4027) {}
+};
+
+TEST_F(TestTek4027, opensGraphicsWorkspaceWithOneMonitorRow)
+{
+    const terminal_test::TerminalBytes expected{"!WOR 33\r!MON H K\r!GRA 1,33,1,80\r!SHR N\r"};
+
+    const terminal_test::TerminalBytes output = readOutput();
+
+    EXPECT_EQ(expected, output);
+}
+
+TEST_F(TestTek4027, reportsVisibleGraphicsBounds)
+{
+    Gdspsize size{};
+
+    ASSERT_EQ(GERROR_NONE, ginqdisplaysize(GWSTYPE_TEK4027, &size));
+
+    EXPECT_EQ(462, size.raster.y);
+}
+
+TEST_F(TestTek4027, clearsGraphicsWithoutResizingWorkspace)
+{
+    const std::size_t initial = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"!ERA G\r"}),
+        (terminal_test::TerminalBytes{readOutput().bytes.substr(initial)}));
+}
+
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
 {
     constexpr Gint workId = 17;
