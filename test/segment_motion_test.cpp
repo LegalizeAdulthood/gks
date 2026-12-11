@@ -1,6 +1,7 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 
+#include <gks/calcomp1043gt.h>
 #include <gks/calcomp81.h>
 #include <gks/calcomp_drum.h>
 #include <gks/gdp_extensions.h>
@@ -8,6 +9,7 @@
 #include <gks/workstation.h>
 
 #include <hp_test_stream.h>
+#include <terminal_capture.h>
 
 #include <charconv>
 #include <regex>
@@ -415,4 +417,60 @@ TEST_P(TestCalcomp81SegmentMotion, shortensTheRouteInTheReceiverStream)
 }
 
 INSTANTIATE_TEST_SUITE_P(Calcomp81, TestCalcomp81SegmentMotion, testing::Bool());
+}
+namespace
+{
+class TestCalcomp1043SegmentMotion : public TestMotionCapture,
+    public testing::WithParamInterface<bool>
+{
+protected:
+    gks::Calcomp1043gtSheet sheet = gks::calcomp1043gtDefaultSheet;
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGKSOpen::SetUp());
+        sheet.landscape = GetParam();
+        ASSERT_NO_FATAL_FAILURE(openProfile(GWSTYPE_CALCOMP1043GT,
+            [this](std::unique_ptr<gks::TerminalByteSink> sink) {
+            return gks::openCalcomp1043gtWithSink(std::move(sink), sheet);
+        }));
+    }
+
+    terminal_test::TerminalBytes shortRoute() const
+    {
+        std::string bytes;
+        gks::CalcompPciRecords records;
+        records.append("\x04\x01", bytes);
+        const Gipoint first = sheet.pciPoint({100, 100});
+        const Gipoint firstEnd = sheet.pciPoint({110, 100});
+        const Gipoint near = sheet.pciPoint({250, 100});
+        const Gipoint far = sheet.pciPoint({750, 100});
+        const Gipoint last = sheet.pciPoint({900, 100});
+        records.move({0, 0}, first, bytes);
+        records.append("\x02", bytes);
+        records.move(first, firstEnd, bytes);
+        records.append("\x03", bytes);
+        records.move(firstEnd, near, bytes);
+        records.append("\x02\x03", bytes);
+        records.move(near, far, bytes);
+        records.append("\x02\x03", bytes);
+        records.move(far, last, bytes);
+        records.append("\x02", bytes);
+        records.move(last, sheet.pciPoint({910, 100}), bytes);
+        records.append("\x03", bytes);
+        records.flush(bytes);
+        return {std::move(bytes)};
+    }
+};
+
+TEST_P(TestCalcomp1043SegmentMotion, shortensTravelOnTheMappedSheet)
+{
+    ASSERT_NO_FATAL_FAILURE(submitMotionExample());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ(shortRoute(), (terminal_test::TerminalBytes{stream->output}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Sheet, TestCalcomp1043SegmentMotion, testing::Bool());
 }

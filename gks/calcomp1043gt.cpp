@@ -1,4 +1,5 @@
 #include <gks/calcomp1043gt.h>
+#include <gks/segment_motion.h>
 #include <gks/plotter_capture.h>
 #include <gks/plotter_pen.h>
 #include <gks/plotter_raster.h>
@@ -98,7 +99,7 @@ void appendDelta(gks::CalcompPciRecords &records, Gint x, Gint y, std::string &o
     records.append({command.data(), static_cast<std::size_t>(end - command.data())}, output);
 }
 
-class Calcomp1043gtProtocol : public gks::TerminalProtocol
+class Calcomp1043gtProtocol : public gks::TerminalProtocol, public gks::SegmentMotionDevice
 {
 public:
     explicit Calcomp1043gtProtocol(gks::Calcomp1043gtSheet sheet) : sheet(sheet) {}
@@ -199,6 +200,39 @@ public:
     }
 
     bool canWrite() const override { return job.canWrite(); }
+
+    bool motionAvailable() const override { return canWrite(); }
+
+    std::optional<Gint> motionPen(Gint color) const override
+    {
+        if (color <= 0 || static_cast<std::size_t>(color) >= slots.size())
+        {
+            return std::nullopt;
+        }
+        return slots[color];
+    }
+
+    std::optional<Gpoint> motionAddress(const Gpoint &point) const override
+    {
+        const Gipoint size = sheet.raster();
+        if (!(point.x >= 0 && point.x <= size.x - 1.0f
+            && point.y >= 0 && point.y <= size.y - 1.0f))
+        {
+            return std::nullopt;
+        }
+        const Gipoint address = sheet.pciPoint(point);
+        // Remove the sheet origin before converting to float to retain
+        // single-step precision even with a large absolute origin.
+        return Gpoint{static_cast<Gfloat>(address.x - sheet.origin.x),
+            static_cast<Gfloat>(address.y - sheet.origin.y)};
+    }
+
+    Gfloat motionPadding() const override { return static_cast<Gfloat>(nib()); }
+
+    gks::MotionMarker motionMarker(Gint type) const override
+    {
+        return type == GMK_DOT ? gks::MotionMarker::Dot : gks::MotionMarker::Strokes;
+    }
     bool canClear() const override { return canWrite() && !job.marked(); }
 
     void clear(std::string &output) override
