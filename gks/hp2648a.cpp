@@ -274,12 +274,12 @@ public:
                     output.append(std::to_string(definition.second)).push_back('C');
                 }
                 selectVectorSettings(color, 2, output);
-                gks::hp::appendVector(device, output);
+                gks::hp::appendCompactVector(device, output);
             },
             [&](const std::vector<Gpoint> &device)
             {
                 selectVectorSettings(color, 1, output);
-                gks::hp::appendVector(device, output);
+                gks::hp::appendCompactVector(device, output);
             },
             [&](const gks::CellPixelRect &cell) { appendCell(cell, color, output); });
         return true;
@@ -521,7 +521,7 @@ public:
     {
         selectVectorSettings(colorIndex, gks::hp::nativeLinePattern(lineType), output);
 
-        gks::hp::appendVector(devicePoints, output);
+        gks::hp::appendCompactVector(devicePoints, output);
     }
 
     bool drawMarker(const Gpoint &deviceCenter, Gint type, Gint colorIndex,

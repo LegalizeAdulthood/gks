@@ -76,6 +76,84 @@ inline void appendVector(const std::vector<Gpoint> &devicePoints, std::string &o
     output.push_back('Z');
 }
 
+inline char packedPlotByte(int value)
+{
+    return static_cast<char>(0x20 | (value & 31));
+}
+
+inline void appendPackedAbsolute(Gipoint point, std::string &output)
+{
+    output.push_back(packedPlotByte(point.x >> 5));
+    output.push_back(packedPlotByte(point.x));
+    output.push_back(packedPlotByte(point.y >> 5));
+    output.push_back(packedPlotByte(point.y));
+}
+
+inline Gipoint plotDelta(Gipoint from, Gipoint to)
+{
+    return {to.x - from.x, to.y - from.y};
+}
+
+inline bool fitsShortPlotDelta(Gipoint delta)
+{
+    return delta.x >= -16 && delta.x <= 15 && delta.y >= -16 && delta.y <= 15;
+}
+
+inline void appendCompactVector(const std::vector<Gpoint> &devicePoints, std::string &output)
+{
+    std::vector<Gipoint> points;
+    points.reserve(devicePoints.size());
+    for (const Gpoint &point : devicePoints)
+    {
+        const long x = std::lround(point.x);
+        const long y = std::lround(point.y);
+        if (x < 0 || x > 1023 || y < 0 || y > 1023)
+        {
+            appendVector(devicePoints, output);
+            return;
+        }
+        points.push_back({static_cast<Gint>(x), static_cast<Gint>(y)});
+    }
+    if (points.empty())
+    {
+        return;
+    }
+
+    // Packed absolute mode moves the raised pen to a known start before
+    // any short incremental operands are sent.
+    std::string packed{"\x1b*pia"};
+    appendPackedAbsolute(points.front(), packed);
+    bool shortMode = false;
+    for (std::size_t i = 1; i < points.size(); ++i)
+    {
+        const Gipoint delta = plotDelta(points[i - 1], points[i]);
+        // Switching into and back out of short mode costs two bytes.
+        const bool useShort = fitsShortPlotDelta(delta)
+            && (shortMode || i + 1 == points.size()
+                || fitsShortPlotDelta(plotDelta(points[i], points[i + 1])));
+        if (useShort != shortMode)
+        {
+            packed.push_back(useShort ? 'j' : 'i');
+            shortMode = useShort;
+        }
+        if (shortMode)
+        {
+            packed.push_back(packedPlotByte(delta.x));
+            packed.push_back(packedPlotByte(delta.y));
+        }
+        else
+        {
+            appendPackedAbsolute(points[i], packed);
+        }
+    }
+    packed.push_back('Z');
+
+    std::string ascii;
+    appendVector(devicePoints, ascii);
+    output.append(packed.size() < ascii.size() ? packed : ascii);
+}
+
+
 std::optional<std::array<unsigned, 8>> areaPresetRows(Gint selector);
 
 bool areaLineMatches(const std::array<unsigned, 8> &rows, const std::vector<Gpoint> &points,

@@ -1,9 +1,12 @@
 #include <gks/gks.h>
 #include <gks/hp2648.h>
 #include <gks/hp2648a.h>
+#include <gks/hp_graphics.h>
 #include <gks/request_input.h>
 
 #include <hp_test_stream.h>
+#include <hp_vector_capture.h>
+#include <request_byte_stream.h>
 #include <terminal_capture.h>
 
 #include <iterator>
@@ -18,10 +21,63 @@ namespace
 using terminal_test::TerminalBytes;
 using terminal_test::TestTerminalCapture;
 
-class TestHp2648a : public TestTerminalCapture
+struct HpPackedVectorCase
+{
+    const char *name;
+    std::vector<Gpoint> path;
+    const char *expected;
+};
+
+void PrintTo(const HpPackedVectorCase &test, std::ostream *output)
+{
+    *output << test.name;
+}
+
+class TestHpPackedVector : public testing::TestWithParam<HpPackedVectorCase> {};
+
+TEST_P(TestHpPackedVector, choosesTheShorterCompleteVectorSequence)
+{
+    std::string output;
+
+    gks::hp::appendCompactVector(GetParam().path, output);
+
+    EXPECT_EQ((TerminalBytes{GetParam().expected}), (TerminalBytes{output}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Coordinates, TestHpPackedVector, testing::Values(
+    HpPackedVectorCase{"manual short incremental example", {{360, 180}, {348, 186}},
+        "\x1b*pia+(%4j4&Z"},
+    HpPackedVectorCase{"signed short incremental limits", {{360, 180}, {344, 195}},
+        "\x1b*pia+(%4j0/Z"},
+    HpPackedVectorCase{"long jump uses packed absolute", {{360, 180}, {400, 220}},
+        "\x1b*pia+(%4,0&<Z"},
+    HpPackedVectorCase{"short ASCII command wins the tie", {{0, 0}, {1, 0}},
+        "\x1b*pfa0,0 1,0Z"}));
+
+TEST(TestHp2648aPackedVector, reseedsThePackedVectorAfterAnInterruptedWrite)
+{
+    std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+    RequestByteStream *terminal = sink.get();
+    std::unique_ptr<gks::Workstation> workstation = gks::openHp2648aWithSink(std::move(sink));
+    ASSERT_NE(nullptr, workstation);
+    const Gtran transform{{0, 719, 0, 359}, {0, 719, 0, 359}};
+    const std::vector<Gpoint> points{{360, 180}, {348, 186}};
+    terminal->failNextWrite = true;
+    workstation->polyline(points, transform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_FALSE(workstation->update());
+    terminal->output.clear();
+
+    workstation->polyline(points, transform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1b*pia+(%4j4&Z"));
+}
+
+
+class TestHp2648a : public terminal_test::TestHpVectorCapture
 {
 public:
-    TestHp2648a() : TestTerminalCapture(GWSTYPE_HP2648A) {}
+    TestHp2648a() : TestHpVectorCapture(GWSTYPE_HP2648A) {}
 
 protected:
     void activateWithViewport()
@@ -422,7 +478,7 @@ TEST_F(TestHp2648a, reportsMonochromeFacilities)
     EXPECT_EQ(GMONOCHROME, facilities.coavail);
 }
 
-TEST_F(TestHp2648a, flushesClippedAsciiAbsoluteVectorsOnUpdate)
+TEST_F(TestHp2648a, flushesClippedVectorsOnUpdate)
 {
     ASSERT_NO_FATAL_FAILURE(activateWithViewport());
     ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
