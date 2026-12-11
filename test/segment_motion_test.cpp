@@ -1,6 +1,7 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 
+#include <gks/calcomp81.h>
 #include <gks/calcomp_drum.h>
 #include <gks/gdp_extensions.h>
 #include <gks/hpgl.h>
@@ -9,6 +10,7 @@
 #include <hp_test_stream.h>
 
 #include <charconv>
+#include <regex>
 
 namespace
 {
@@ -370,4 +372,47 @@ INSTANTIATE_TEST_SUITE_P(Calcomp, TestDrumSegmentMotion, testing::Values(
     DrumMotionProfile{GWSTYPE_CALCOMP564, gks::calcomp564Standard},
     DrumMotionProfile{GWSTYPE_CALCOMP565, gks::calcomp565Amsterdam},
     DrumMotionProfile{GWSTYPE_CALCOMP566, gks::calcomp566Standard}));
+}
+namespace
+{
+class TestCalcomp81SegmentMotion : public TestMotionCapture,
+    public testing::WithParamInterface<bool>
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGKSOpen::SetUp());
+        ASSERT_NO_FATAL_FAILURE(openProfile(GWSTYPE_CALCOMP81,
+            [this](std::unique_ptr<gks::TerminalByteSink> sink)
+        {
+            if (GetParam())
+            {
+                stream->replies.assign(12, "A\r");
+            }
+            return gks::openCalcomp81WithSink(std::move(sink),
+                gks::Calcomp81Media::SheetA4, GetParam());
+        }));
+    }
+};
+
+TEST_P(TestCalcomp81SegmentMotion, shortensTheRouteInTheReceiverStream)
+{
+    stream->output.clear();
+    ASSERT_NO_FATAL_FAILURE(submitMotionExample());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    const std::regex frame("\x01P |\x11\r\x03");
+    const std::string payload = std::regex_replace(stream->output, frame, "");
+    const std::regex lowerPen(R"(([0-9]+)/[0-9]*K I )");
+    std::vector<Gint> positions;
+    for (std::sregex_iterator match(payload.begin(), payload.end(), lowerPen);
+        match != std::sregex_iterator{}; ++match)
+    {
+        positions.push_back(std::stoi((*match)[1].str()));
+    }
+    EXPECT_EQ((std::vector<Gint>{100, 250, 750, 900}), positions);
+}
+
+INSTANTIATE_TEST_SUITE_P(Calcomp81, TestCalcomp81SegmentMotion, testing::Bool());
 }

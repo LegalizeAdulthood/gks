@@ -1,4 +1,5 @@
 #include <gks/calcomp81.h>
+#include <gks/segment_motion.h>
 #include <gks/calcomp81_text.h>
 #include <gks/plotter_pen.h>
 #include <gks/plotter_raster.h>
@@ -250,7 +251,7 @@ private:
     bool first = true;
 };
 
-class Calcomp81Protocol : public gks::TerminalProtocol
+class Calcomp81Protocol : public gks::TerminalProtocol, public gks::SegmentMotionDevice
 {
 public:
     Calcomp81Protocol(Gipoint grid, gks::Calcomp81Media media, bool framed, bool fonts)
@@ -400,6 +401,34 @@ public:
     }
 
     bool canWrite() const override { return sheet.canWrite(); }
+
+    bool motionAvailable() const override { return canWrite(); }
+
+    std::optional<Gint> motionPen(Gint color) const override
+    {
+        if (color <= 0 || static_cast<std::size_t>(color) >= slots.size())
+        {
+            return std::nullopt;
+        }
+        return slots[color];
+    }
+
+    std::optional<Gpoint> motionAddress(const Gpoint &point) const override
+    {
+        if (!(point.x >= 0 && point.x <= grid.x - 1.0f
+            && point.y >= 0 && point.y <= grid.y - 1.0f))
+        {
+            return std::nullopt;
+        }
+        return Gpoint{std::trunc(point.x), std::trunc(point.y)};
+    }
+
+    Gfloat motionPadding() const override { return gks::calcomp81NibUnits; }
+
+    gks::MotionMarker motionMarker(Gint type) const override
+    {
+        return type == GMK_DOT ? gks::MotionMarker::Dot : gks::MotionMarker::Strokes;
+    }
     bool canClear() const override { return canWrite() && (!sheet.marked() || feedDistance() > 0); }
 
     void clear(std::string &output) override
