@@ -596,7 +596,7 @@ public:
 
     bool clearForRegeneration() override
     {
-        pending.clear();
+        clearPending();
         queued = {};
         queued.highestWord = committed.highestWord;
         fileStart.reset();
@@ -610,7 +610,7 @@ public:
     {
         if (overflow)
         {
-            pending.clear();
+            clearPending();
             queued = committed;
             fileStart.reset();
             residentId.reset();
@@ -631,7 +631,7 @@ public:
         displayedCommands += pending;
         committed = queued;
         committedPictureBlanked = pictureBlanked;
-        pending.clear();
+        clearPending();
         replacing = false;
         deviceStateLost = false;
         return true;
@@ -1023,6 +1023,12 @@ private:
         }
     }
 
+    void clearPending()
+    {
+        pending.clear();
+        drawCommandEnd = 0;
+    }
+
     void appendEndpoint(const Gipoint &point)
     {
         pending += std::to_string(point.x);
@@ -1119,12 +1125,22 @@ private:
             moveBeam(start);
         }
         selectBeam(true);
-        pending += "PA";
+        if (drawCommandEnd && pending.size() == drawCommandEnd)
+        {
+            // With no intervening command, retain the preceding PA list.
+            // The semicolons still write one display word per endpoint.
+            pending.pop_back();
+        }
+        else
+        {
+            pending += "PA";
+        }
         for (std::size_t i = 1; i < points.size(); ++i)
         {
             appendEndpoint(nearestEndpoint(points[i]));
         }
         pending += ':';
+        drawCommandEnd = pending.size();
     }
 
     void encodeText(const Gipoint &origin, Gint size, std::string_view text, Gint level)
@@ -1166,6 +1182,7 @@ private:
     // Sequential writes enable the 1351A's optional refresh pages as needed.
     const std::size_t memoryWords;
     std::string pending;
+    std::size_t drawCommandEnd = 0;
     std::string displayedCommands;
     DisplayState committed;
     DisplayState queued;

@@ -537,7 +537,7 @@ TEST_F(TestHp1350aVectors, keepsTheBeamSettingForAnEquivalentForeground)
 
     ASSERT_TRUE(display->update());
 
-    EXPECT_EQ("PE0,:PA1,2;:PE1,:PA3,4;:PA5,6;:", bytes);
+    EXPECT_EQ("PE0,:PA1,2;:PE1,:PA3,4;5,6;:", bytes);
 }
 
 TEST_F(TestHp1350aVectors, suppressesAnUnlitLine)
@@ -1971,7 +1971,7 @@ TEST_F(TestHp1351aVectors, retainsTheBeamSettingAtAConnectedEndpoint)
 
     ASSERT_TRUE(display->update());
 
-    EXPECT_EQ("PE0,:PA1,2;:PE1,:PA3,4;:PA5,6;:", bytes);
+    EXPECT_EQ("PE0,:PA1,2;:PE1,:PA3,4;5,6;:", bytes);
 }
 
 TEST_F(TestHp1351aVectors, clipsTheWideStrokeToThe1351aRaster)
@@ -2342,7 +2342,7 @@ TEST_F(TestHp1351aBinaryZ, cachesTheAuxiliaryCodeAcrossEquivalentColors)
     display->polyline({{3, 4}, {5, 6}}, coordinates, GLN_SOLID, 2, 1, nullptr);
     ASSERT_TRUE(display->update());
 
-    EXPECT_EQ("WX3,:PE0,:PA1,2;:PE1,:PA3,4;:PA5,6;:", bytes);
+    EXPECT_EQ("WX3,:PE0,:PA1,2;:PE1,:PA3,4;5,6;:", bytes);
 }
 
 TEST_F(TestHp1351aBinaryZ, changesAuxiliaryIntensityForNativeText)
@@ -2415,7 +2415,7 @@ TEST_F(TestHp1351aAuxiliarySpeed, cachesTheSelectedSpeedAcrossPrimitives)
     display->polyline({{3, 4}, {5, 6}}, coordinates, GLN_SOLID, 2, 1, nullptr);
     ASSERT_TRUE(display->update());
 
-    EXPECT_EQ("WX4,:PE0,:PA1,2;:PE1,:PA3,4;:PA5,6;:", bytes);
+    EXPECT_EQ("WX4,:PE0,:PA1,2;:PE1,:PA3,4;5,6;:", bytes);
 }
 
 TEST_F(TestHp1351aAuxiliarySpeed, reportsTheMiddleSteadyLevel)
