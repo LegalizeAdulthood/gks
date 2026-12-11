@@ -65,7 +65,7 @@ char lineCode(Gint lineType)
     case GLN_DOTTED: return '2';
     case GLN_DASHED: return '3';
     case GLN_DASHDOT: return '4';
-    case GLN_LONG_DASHED: return '5';
+    case GLN_LONG_DASHED: return '7';
     default: return '1';
     }
 }
@@ -155,13 +155,23 @@ public:
     void polyline(const std::vector<Gpoint> &points, Gint type, Gint color, std::string &output,
         [[maybe_unused]] Gfloat width) override
     {
+        if (monochrome && color == 0 && type != GLN_SOLID)
+        {
+            // Erase vectors have no dash mode. Erase the realized dash runs.
+            gks::forEachDashedPolyline(points, type, [&](const std::vector<Gpoint> &run) {
+                polyline(run, GLN_SOLID, color, output, 1);
+            });
+            return;
+        }
+
         std::vector<Gipoint> coordinates;
         coordinates.reserve(points.size());
         for (Gpoint point : points)
         {
             coordinates.push_back(wirePoint(point));
         }
-        writeVectors(coordinates, color == 0 ? 'E' : lineCode(type), color, output);
+        const char mode = color == 0 && type == GLN_SOLID ? 'E' : lineCode(type);
+        writeVectors(coordinates, mode, color, output);
     }
 
     bool drawMarker(const Gpoint &center, Gint type, Gint color, std::string &output) override

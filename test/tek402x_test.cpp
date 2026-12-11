@@ -523,6 +523,30 @@ TEST_F(TestTek4027Gin, disarmsCrosshairOnCancel)
     EXPECT_NE(std::string::npos, stream->output.find("!DISA\r"));
 }
 
+
+TEST_F(TestTek4025Vectors, choosesRegularLongDashes)
+{
+    Gpoint points[]{{0.2f, 0.3f}, {0.5f, 0.3f}};
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_LONG_DASHED));
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("!LIN 7\r"));
+}
+
+TEST_F(TestTek4027Draw, drawsBackgroundDashesWithoutErasingTheirGaps)
+{
+    Gpoint points[]{{0.2f, 0.3f}, {0.5f, 0.3f}};
+    ASSERT_EQ(GERROR_NONE, gsetlinetype(GLN_DASHED));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(0));
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("!COL C7\r!LIN 3\r"));
+}
+
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
 {
     constexpr Gint workId = 17;
