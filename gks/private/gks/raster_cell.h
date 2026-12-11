@@ -41,7 +41,8 @@ struct CellPixelRect
 
 inline bool validRasterCopy(const Gpixelcopy &copy, Gipoint raster)
 {
-    const auto &[width, height] = copy.dimensions;
+    const Gint width = copy.dimensions.x;
+    const Gint height = copy.dimensions.y;
     const auto fits = [&](Gipoint upperLeft) {
         return upperLeft.x >= 0 && upperLeft.x < raster.x && upperLeft.y < raster.y
             && width <= raster.x - upperLeft.x && upperLeft.y >= height - 1;
