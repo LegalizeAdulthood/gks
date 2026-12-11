@@ -139,6 +139,27 @@ void appendAddress(std::string &output, Position next, const std::optional<Posit
     }
 }
 
+void flushVectorDeltas(std::string &operands, std::string &output)
+{
+    // DMV spends three bytes on the opcode and terminator. It wins
+    // over individual DVR opcodes starting with four coordinates.
+    if (operands.size() >= 8)
+    {
+        output.push_back('m');
+        output.append(operands);
+        output.append(2, '\0');
+    }
+    else
+    {
+        for (std::size_t offset = 0; offset < operands.size(); offset += 2)
+        {
+            output.push_back('l');
+            output.append(operands, offset, 2);
+        }
+    }
+    operands.clear();
+}
+
 bool appendPixelStep(std::string &output, Position first, Position last)
 {
     // Use signed deltas common to the documented WMP range and the wire byte.
@@ -1991,37 +2012,20 @@ private:
         const Position start = point(path.front());
         move(start, output);
         std::string relative;
-        if (path.size() >= 3)
+        Position previous = start;
+        for (std::size_t index = 1; index < path.size(); ++index)
         {
-            Position previous = start;
-            for (std::size_t index = 1; index < path.size(); ++index)
+            const Position next = point(path[index]);
+            if (!appendDelta(relative, previous, next))
             {
-                const Position next = point(path[index]);
-                if (!appendDelta(relative, previous, next))
-                {
-                    relative.clear();
-                    break;
-                }
-                previous = next;
+                flushVectorDeltas(relative, output);
+                output.push_back('A');
+                gks::aed::appendPoint(output, {next[0], next[1]});
             }
+            previous = next;
         }
-        if (relative.empty())
-        {
-            Position previous = start;
-            for (std::size_t index = 1; index < path.size(); ++index)
-            {
-                const Position next = point(path[index]);
-                appendAddress(output, next, previous, 'A', 'l');
-                previous = next;
-            }
-        }
-        else
-        {
-            output.push_back('m');
-            output += relative;
-            output.append(2, '\0');
-        }
-        cap.select(point(path.back()));
+        flushVectorDeltas(relative, output);
+        cap.select(previous);
         const auto horizontal = std::minmax_element(path.begin(), path.end(),
             [](Gpoint a, Gpoint b) { return a.x < b.x; });
         const auto vertical = std::minmax_element(path.begin(), path.end(),

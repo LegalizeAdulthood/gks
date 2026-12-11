@@ -166,6 +166,30 @@ TEST_P(TestAedRelativeCoordinates, reseedsTheAccessPositionAfterAPartialWrite)
         << testing::PrintToString(terminal_test::TerminalBytes{stream->output});
 }
 
+TEST_P(TestAedRelativeCoordinates, restartsARelativeRunAfterAnAbsoluteJump)
+{
+    const std::string vectors{"Q\0\0\x08m\x08\0\x04\0\x04\0\x04\0\0\0"
+        "A\0\xdc\x08m\x04\0\x04\0\x04\0\x04\0\0\0", 30};
+
+    draw({{-4, 8}, {8, 8}, {12, 8}, {16, 8}, {20, 8},
+        {220, 8}, {224, 8}, {228, 8}, {232, 8}, {236, 8}});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find(vectors))
+        << testing::PrintToString(terminal_test::TerminalBytes{stream->output});
+}
+
+TEST_P(TestAedRelativeCoordinates, usesIndividualVectorsWhenABatchCostsMore)
+{
+    const std::string vectors{"Q\0\x04\x08l\x04\0l\x04\0", 10};
+
+    draw({{4, 8}, {8, 8}, {12, 8}});
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find(vectors))
+        << testing::PrintToString(terminal_test::TerminalBytes{stream->output});
+}
+
 INSTANTIATE_TEST_SUITE_P(Devices, TestAedRelativeCoordinates,
     testing::Values(GWSTYPE_AED512, GWSTYPE_AED512_SUPEROAM, GWSTYPE_AED767, GWSTYPE_AED1024));
 
