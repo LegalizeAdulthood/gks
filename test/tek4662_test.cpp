@@ -10,6 +10,7 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 #include <hp_test_stream.h>
+#include <tek_graph_capture.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -160,7 +161,18 @@ TEST_F(TestTek4662, keepsAConnectedPathInGraphMode)
     line({4, 4}, {8, 8});
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(std::string(1, graphMode) + " `` @ `a A `b B", stream->output);
+    EXPECT_EQ(std::string(1, graphMode) + " `` @aAbB", stream->output);
+}
+
+TEST_F(TestTek4662, escapesDeleteInAnAbbreviatedLowY)
+{
+    open();
+    const Gtran pixels{{0, 200, 0, 200}, {0, 200, 0, 200}};
+
+    workstation->polyline({{0, 120}, {4, 124}}, pixels, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ(std::string(1, graphMode) + " `~ @\x1b?A", stream->output);
 }
 
 TEST_F(TestTek4662, startsADisconnectedPathWithAMove)
@@ -239,7 +251,7 @@ TEST_F(TestTek4662, drawsADotWithAShortStrokeByDefault)
     ASSERT_TRUE(workstation->drawMarker({4, 4}, coordinates, nullptr, GMK_DOT, 1, 1, 3));
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ(std::string(1, graphMode) + " ca @ aa A", stream->output);
+    EXPECT_EQ(std::string(1, graphMode) + " ca @aaA", stream->output);
 }
 
 TEST_F(TestTek4662, emitsDrawFirstForAQualifiedStationaryDot)
@@ -507,7 +519,7 @@ TEST_F(TestTek4662, turnsOffWithThePenRaisedAtClose)
 
     ASSERT_TRUE(workstation->close());
 
-    EXPECT_EQ(std::string(1, graphMode) + " `` @ `a A" + graphMode + " `a A\x1b" "AF",
+    EXPECT_EQ(std::string(1, graphMode) + " `` @aA" + graphMode + " `a A\x1b" "AF",
         stream->output);
 }
 
@@ -650,6 +662,19 @@ TEST(TestTek4662Blocks, splitsOnlyCompleteCoordinatesAtTheBlockLimit)
 }
 
 
+TEST(TestTek4662Blocks, keepsAnEscapedLowYWithItsLowXAtTheBlockLimit)
+{
+    const std::string first = std::string(1, graphMode) + " `` @" + std::string(106, '@');
+    const std::string address = "\x1b?A";
+    bool graph = false;
+
+    const std::optional<std::vector<std::string>> payloads =
+        gks::splitTek4662Blocks(first + address, graph);
+
+    ASSERT_TRUE(payloads);
+    EXPECT_EQ((std::vector<std::string>{first, address}), *payloads);
+}
+
 TEST_F(TestTek4662, retransmitsTheSameBlockAfterAnExplicitRejection)
 {
     gks::Tek4662Setup setup;
@@ -660,7 +685,7 @@ TEST_F(TestTek4662, retransmitsTheSameBlockAfterAnExplicitRejection)
     line({0, 0}, {4, 4});
     ASSERT_TRUE(workstation->update());
 
-    const std::string frame = "\x1b" "A(\x1d `` @ `a A\x1b" "A)844\r";
+    const std::string frame = "\x1b" "A(\x1d `` @aA\x1b" "A)684\r";
     EXPECT_EQ(frame + frame, stream->output);
 }
 
@@ -1119,27 +1144,24 @@ std::optional<std::vector<Tek4662Mark>> decodeGraphCapture(std::string_view capt
 {
     std::vector<Tek4662Mark> strokes;
     Gipoint pen{};
-    while (!capture.empty())
+    terminal_test::TekAddressCapture addresses;
+    std::size_t offset = 0;
+    while (offset < capture.size())
     {
-        const bool move = capture.front() == graphMode;
-        if (move)
-        {
-            capture.remove_prefix(1);
-        }
-        if (capture.size() < 5 || capture[0] < ' ' || capture[0] > '?'
-            || capture[1] < '`' || capture[1] > 'o' || capture[2] < '`'
-            || capture[3] < ' ' || capture[3] > '?' || capture[4] < '@' || capture[4] > '_')
+        const bool move = capture[offset] == graphMode;
+        offset += move ? 1 : 0;
+        std::string address;
+        if (!addresses.append(capture, offset, true, address, move))
         {
             return std::nullopt;
         }
-        const Gipoint target{(capture[3] - ' ') * 128 + (capture[4] - '@') * 4 + (capture[1] & 3),
-            (capture[0] - ' ') * 128 + (capture[2] - '`') * 4 + ((capture[1] >> 2) & 3)};
+        const Gipoint target{(address[3] - ' ') * 128 + (address[4] - '@') * 4 + (address[1] & 3),
+            (address[0] - ' ') * 128 + (address[2] - '`') * 4 + ((address[1] >> 2) & 3)};
         if (!move)
         {
             strokes.push_back({pen, target});
         }
         pen = target;
-        capture.remove_prefix(5);
     }
     return strokes;
 }

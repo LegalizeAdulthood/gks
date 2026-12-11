@@ -4,11 +4,42 @@ namespace
 {
 constexpr std::size_t maxPayload = 113;
 
+std::size_t graphicAddressSize(std::string_view bytes)
+{
+    for (std::size_t index = 0; index < bytes.size(); ++index)
+    {
+        const char value = bytes[index];
+        if (value == '\x1b' && bytes.substr(index, 2) == "\x1b?")
+        {
+            ++index;
+        }
+        else if (value >= '@' && value <= '_')
+        {
+            return index + 1;
+        }
+        else if (value < ' ')
+        {
+            break;
+        }
+    }
+    return 0;
+}
+
+std::size_t graphicCommandSize(std::string_view bytes, std::size_t prefix)
+{
+    const std::size_t address = graphicAddressSize(bytes.substr(prefix));
+    return address ? prefix + address : 0;
+}
+
 std::size_t commandSize(std::string_view bytes, bool &graph, char argumentEnd)
 {
     switch (bytes.front())
     {
     case '\x1b':
+        if (graph && bytes.substr(0, 2) == "\x1b?")
+        {
+            return graphicAddressSize(bytes);
+        }
         if (bytes.size() < 3)
         {
             return 0;
@@ -28,12 +59,12 @@ std::size_t commandSize(std::string_view bytes, bool &graph, char argumentEnd)
         return 0;
     case '\x1d':
         graph = true;
-        return bytes.size() > 1 && bytes[1] == '\x07' ? 7 : 6;
+        return graphicCommandSize(bytes, bytes.size() > 1 && bytes[1] == '\x07' ? 2 : 1);
     case '\x1f':
         graph = false;
         return 1;
     default:
-        return graph ? 5 : 1;
+        return graph ? graphicAddressSize(bytes) : 1;
     }
 }
 } // namespace

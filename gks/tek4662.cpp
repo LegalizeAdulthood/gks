@@ -393,6 +393,7 @@ public:
             const Position target = quantize(point);
             moveTo(target, output);
             output.append("\x1d\x07");
+            coordinates.reset();
             address(target, output);
             sheet.mark();
         }
@@ -492,6 +493,10 @@ public:
         alphaRotation.outputCompleted(written);
         selectedPen.outputCompleted(written);
         sheet.outputCompleted(written);
+        if (!written)
+        {
+            coordinates.reset();
+        }
     }
 
     bool canWrite() const override { return sheet.canWrite(); }
@@ -504,6 +509,7 @@ public:
             output.clear();
             sheet.discard();
             position.discardQueued();
+            coordinates.reset();
             selectedPen.discardQueued();
             alphaSize.discardQueued();
             alphaFont.discardQueued();
@@ -604,7 +610,7 @@ private:
 
     void address(const Position &point, std::string &output) const
     {
-        gks::appendTekCoordinate(point[0], point[1], true, false, output);
+        coordinates.append(point[0], point[1], output);
     }
 
     Gint activeColors() const { return setup.option31 ? 9 : 2; }
@@ -666,8 +672,7 @@ private:
 
     void writeLabel(const gks::Text &text, const gks::TekPlotterAlpha &label, std::string &output) const
     {
-        output.push_back('\x1d');
-        address(label.origin, output);
+        emitMove(label.origin, output);
         output.push_back('\x1f');
         if (alphaSize.select({label.characters, label.lines}))
         {
@@ -716,7 +721,9 @@ private:
         }
         else
         {
-            gks::appendTekPlotterMove(point[0], point[1], output);
+            output.push_back('\x1d');
+            coordinates.reset();
+            address(point, output);
         }
     }
 
@@ -744,6 +751,7 @@ private:
 
     const gks::Tek4662Setup setup;
     const bool gpib;
+    mutable gks::TekCoordinateEncoder coordinates{true, true};
     std::string replies;
     bool opened = false;
     bool graphOnWire = false;
