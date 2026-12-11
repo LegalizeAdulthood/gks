@@ -535,12 +535,16 @@ Gint tekAddressX(std::string_view address, bool enhanced)
         : ((address[2] & 31) << 5) + (address[3] & 31);
 }
 
-std::vector<Gint> tekGraphMoves(std::string_view bytes, bool enhanced, bool fractional = false)
+std::vector<Gint> tekGraphMoves(std::string_view bytes, bool enhanced,
+    bool fractional = false, bool pointPlot = false)
 {
     std::vector<Gint> moves;
-    for (std::size_t start = bytes.find('\x1d'); start != std::string_view::npos;
-        start = bytes.find('\x1d', start + 1))
+    for (std::size_t start = 0; start < bytes.size(); ++start)
     {
+        if (bytes[start] != '\x1d' && (!pointPlot || bytes[start] != '\x1c'))
+        {
+            continue;
+        }
         std::size_t cursor = start + 1;
         if (fractional)
         {
@@ -708,4 +712,29 @@ TEST_P(TestTekStorageSegmentMotion, shortensDarkGraphMovesBetweenStoredMarks)
 
 INSTANTIATE_TEST_SUITE_P(Storage, TestTekStorageSegmentMotion,
     testing::Values(GWSTYPE_TEK4010, GWSTYPE_TEK4014));
+}
+namespace
+{
+class TestTekEnhancedSegmentMotion : public TestMotionCapture
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGKSOpen::SetUp());
+        ASSERT_NO_FATAL_FAILURE(openProfile(GWSTYPE_TEK4014_ENHANCED,
+            [](std::unique_ptr<gks::TerminalByteSink> sink) {
+                return gks::openTek4014WithSink(std::move(sink), GWSTYPE_TEK4014_ENHANCED);
+            }, 2000));
+    }
+};
+
+TEST_F(TestTekEnhancedSegmentMotion, shortensDeflectionAcrossGraphAndPointPlot)
+{
+    ASSERT_NO_FATAL_FAILURE(submitMotionExample());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ((std::vector<Gint>{200, 500, 1500, 1800}),
+        tekGraphMoves(stream->output, true, false, true));
+}
 }

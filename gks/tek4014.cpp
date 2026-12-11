@@ -209,7 +209,8 @@ public:
 
     bool motionAvailable() const override
     {
-        return (storageType == GWSTYPE_TEK4010 || storageType == GWSTYPE_TEK4014)
+        return (storageType == GWSTYPE_TEK4010 || storageType == GWSTYPE_TEK4014
+                || storageType == GWSTYPE_TEK4014_ENHANCED)
             && vectorMode.current() != transientSolidVectors;
     }
 
@@ -230,7 +231,7 @@ public:
         return Gpoint{static_cast<Gfloat>(address.x), static_cast<Gfloat>(address.y)};
     }
 
-    Gfloat motionPadding() const override { return 4.0f; }
+    Gfloat motionPadding() const override { return isEnhanced() ? 16.0f : 4.0f; }
 
     gks::MotionMarker motionMarker(Gint type) const override
     {
