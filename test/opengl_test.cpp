@@ -101,4 +101,19 @@ TEST_F(TestOpenGl, closingOneWorkstationPreservesOtherContexts)
 
     EXPECT_EQ(GERROR_NONE, gclosews(second));
 }
+
+TEST_F(TestOpenGl, preservesTheResolvedBackgroundAcrossSwaps)
+{
+    std::unique_ptr<gks::Workstation> target = gks::openGl("hidden");
+    ASSERT_TRUE(target);
+    target->setColor(0, {1, 0, 1});
+
+    ASSERT_TRUE(target->clear(GALWAYS));
+    ASSERT_TRUE(target->update());
+    ASSERT_TRUE(target->update());
+
+    EXPECT_EQ((std::array<unsigned char, 4>{255, 0, 255, 255}),
+        gks::openGlPixel(*target, {10, 10}));
+}
+
 #endif

@@ -588,7 +588,8 @@ WorkstationType direct2dWorkstationType()
 WorkstationType openGlWorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_OPENGL, gks::openGlWidth,
-        gks::openGlHeight, gks::openGl);
+        gks::openGlHeight, gks::openGl,
+        {gks::openGlColorCount, GCOLOR, static_cast<Gint>(gks::openGlColors.size())}, gks::openGlColors.data());
     type.category = GOUTPUT;
     type.inputDevices = {};
     return type;
