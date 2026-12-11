@@ -24,6 +24,7 @@ TEST_F(TestGKSOpen, openGlRegistryFollowsTheManifestFeature)
 #include <GLFW/glfw3.h>
 #include <gks/opengl_workstation.h>
 #include <gks/gdp.h>
+#include <gks/request_input.h>
 #include <gks/stroke_text.h>
 
 namespace
@@ -335,6 +336,77 @@ TEST_F(TestOpenGlDraw, resolvesAWorkstationPixelToItsPaletteIndex)
     ASSERT_TRUE(target->readPixels({14, 34}, {1, 1}, &color, 1));
 
     EXPECT_EQ(0, color);
+}
+
+
+class TestOpenGlInput : public TestOpenGlDraw
+{
+protected:
+    void SetUp() override
+    {
+        TestOpenGlDraw::SetUp();
+        if (!IsSkipped() && target)
+        {
+            input = target->requestInput();
+            ASSERT_NE(nullptr, input);
+            window = gks::openGlWindow(*target);
+            ASSERT_NE(nullptr, window);
+        }
+    }
+
+    gks::RequestInput *input = nullptr;
+    GLFWwindow *window = nullptr;
+};
+
+TEST_F(TestOpenGlInput, mapsPointerEventsToTheFramebufferOrigin)
+{
+    ASSERT_TRUE(input->begin({GNOECHO, {}, {}, GFN_REQUEST_LOCATOR}));
+    const GLFWcursorposfun motion = glfwSetCursorPosCallback(window, nullptr);
+    ASSERT_NE(nullptr, motion);
+    glfwSetCursorPosCallback(window, motion);
+    int width = 0;
+    int height = 0;
+    glfwGetWindowSize(window, &width, &height);
+    const Gipoint raster = *target->rasterSize();
+
+    motion(window, width * 0.5, height * 0.5);
+    const gks::InputEvent event = input->read();
+
+    ASSERT_EQ(gks::InputEventKind::Position, event.kind);
+    EXPECT_FLOAT_EQ(raster.x * 0.5f, event.position.x);
+    EXPECT_FLOAT_EQ(raster.y * 0.5f - 1, event.position.y);
+
+    input->end();
+}
+
+TEST_F(TestOpenGlInput, encodesUnicodeCharacterEventsInStringInput)
+{
+    ASSERT_TRUE(input->begin({GNOECHO, {}, {}, GFN_REQUEST_STRING}));
+    const GLFWcharfun character = glfwSetCharCallback(window, nullptr);
+    ASSERT_NE(nullptr, character);
+    glfwSetCharCallback(window, character);
+    gks::StringMeasure measure{"", 0, 8};
+
+    character(window, 0x03a9);
+    measure.update(input->read());
+
+    EXPECT_EQ("\xce\xa9", measure.text());
+
+    input->end();
+}
+
+TEST_F(TestOpenGlInput, cancelsARequestOnEscape)
+{
+    ASSERT_TRUE(input->begin({GNOECHO, {}, {}, GFN_REQUEST_CHOICE}));
+    const GLFWkeyfun key = glfwSetKeyCallback(window, nullptr);
+    ASSERT_NE(nullptr, key);
+    glfwSetKeyCallback(window, key);
+
+    key(window, GLFW_KEY_ESCAPE, 0, GLFW_PRESS, 0);
+
+    EXPECT_EQ(gks::InputEventKind::Break, input->read().kind);
+
+    input->end();
 }
 
 #endif

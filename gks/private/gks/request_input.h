@@ -53,6 +53,7 @@ struct InputEvent
     unsigned targets{};
     std::optional<ResidentPick> residentPick;
     std::optional<Gfloat> pressure;
+    char32_t unicode = 0;
 };
 
 class StringMeasure

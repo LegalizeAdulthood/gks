@@ -600,8 +600,13 @@ WorkstationType openGlWorkstationType()
     type.predefinedPatterns = 1;
     type.predefinedPattern = gks::postScriptPredefinedPattern;
     type.description.textFacilities = gks::terminalTextFacilities();
-    type.category = GOUTPUT;
-    type.inputDevices = {};
+    type.category = GOUTIN;
+    type.inputDevices = {1, 1, 1, 1, 1, 1};
+    type.promptEchoTypes[0] = 0x3fu;
+    type.promptEchoTypes[1] = 0x0fu;
+    type.promptEchoTypes[2] = 0x07u;
+    type.promptEchoTypes[3] = 0x1fu;
+    type.promptEchoTypes[4] = 0x07u;
     return type;
 }
 #endif
@@ -9940,26 +9945,64 @@ Gint greqchoice(Gint wsId, Gint device, Gchoice *value)
     return error;
 }
 
+static bool utf8Continuation(char value)
+{
+    return (static_cast<unsigned char>(value) & 0xc0u) == 0x80u;
+}
+
+static std::string utf8Character(char32_t codepoint)
+{
+    if (codepoint < 0x80 || (codepoint >= 0xd800 && codepoint <= 0xdfff) || codepoint > 0x10ffff)
+    {
+        return {};
+    }
+    const std::size_t length = codepoint < 0x800 ? 2 : codepoint < 0x10000 ? 3 : 4;
+    const unsigned char prefixes[]{0, 0, 0xc0, 0xe0, 0xf0};
+    std::string result(length, '\0');
+    for (std::size_t position = length - 1; position != 0; --position)
+    {
+        result[position] = static_cast<char>(0x80u | (codepoint & 0x3fu));
+        codepoint >>= 6;
+    }
+    result.front() = static_cast<char>(prefixes[length] | codepoint);
+    return result;
+}
+
 void gks::StringMeasure::update(const InputEvent &event)
 {
+    const auto moveLeft = [&] {
+        while (cursorPosition > 0 && utf8Continuation(value[--cursorPosition]))
+        {
+        }
+    };
     switch (event.kind)
     {
     case InputEventKind::CursorLeft:
-        if (cursorPosition)
-        {
-            --cursorPosition;
-        }
+        moveLeft();
         break;
     case InputEventKind::CursorRight:
         if (cursorPosition < value.size())
         {
-            ++cursorPosition;
+            while (++cursorPosition < value.size() && utf8Continuation(value[cursorPosition]))
+            {
+            }
         }
         break;
     case InputEventKind::Key:
         if (event.key == '\b' && cursorPosition)
         {
-            value.erase(--cursorPosition, 1);
+            const std::size_t previous = cursorPosition;
+            moveLeft();
+            value.erase(cursorPosition, previous - cursorPosition);
+        }
+        else if (event.unicode)
+        {
+            const std::string bytes = utf8Character(event.unicode);
+            if (value.size() <= capacity && bytes.size() <= capacity - value.size())
+            {
+                value.insert(cursorPosition, bytes);
+                cursorPosition += bytes.size();
+            }
         }
         else if (event.key >= ' ' && event.key <= '~' && value.size() < capacity)
         {

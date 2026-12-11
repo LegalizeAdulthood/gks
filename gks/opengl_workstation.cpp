@@ -5,6 +5,7 @@
 #include <gks/raster_cell.h>
 #include <gks/raster_pattern.h>
 #include <gks/outline_path.h>
+#include <gks/request_input.h>
 #include <gks/stroke_text.h>
 
 #ifndef NOMINMAX
@@ -17,6 +18,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <deque>
+#include <string>
 #include <limits>
 #include <string_view>
 #include <unordered_map>
@@ -137,7 +140,7 @@ struct RenderTarget
     GLuint color = 0;
 };
 
-class OpenGlWorkstation : public gks::Workstation
+class OpenGlWorkstation : public gks::Workstation, public gks::RequestInput
 {
 public:
     explicit OpenGlWorkstation(Window window) : window(std::move(window))
@@ -192,6 +195,7 @@ public:
             return false;
         }
         glfwSetWindowUserPointer(window.get(), this);
+        bindInputCallbacks();
         glfwSetWindowRefreshCallback(window.get(), [](GLFWwindow *refreshed) {
             OpenGlWorkstation *target = static_cast<OpenGlWorkstation *>(glfwGetWindowUserPointer(refreshed));
             target->present();
@@ -450,9 +454,91 @@ public:
             gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
             gl.BlitFramebuffer(0, 0, size.x, size.y, 0, 0, display.x, display.y,
                 GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            if (display.x == size.x && display.y == size.y)
+            {
+                drawEchoes();
+            }
             glfwSwapBuffers(window.get());
         }
         return gl.GetError() == GL_NO_ERROR;
+    }
+
+    bool supportsInteractiveInput() const override { return true; }
+    gks::RequestInput *requestInput() override { return this; }
+
+    bool begin(const gks::InputPrompt &prompt) override
+    {
+        if (glfwWindowShouldClose(window.get()))
+        {
+            return false;
+        }
+        request = prompt.function;
+        requestEcho = prompt.echo == GECHO;
+        previousPointer.reset();
+        inputEvents.clear();
+        if (requestEcho)
+        {
+            echoText(prompt.initialText, prompt.initialText.size());
+        }
+        return true;
+    }
+
+    gks::InputEvent read() override
+    {
+        while (inputEvents.empty() && !glfwWindowShouldClose(window.get()))
+        {
+            glfwWaitEvents();
+        }
+        return readQueuedInput();
+    }
+
+    void end() override
+    {
+        if (request)
+        {
+            const GFunction function = *request;
+            request.reset();
+            inputEvents.clear();
+            setEcho(function, std::nullopt);
+        }
+        requestEcho = false;
+        glfwSetWindowTitle(window.get(), "GKS OpenGL");
+    }
+
+    void setEcho(GFunction function, std::optional<gks::InputEcho> echo) override
+    {
+        if (echoFrames.set(function, std::move(echo)))
+        {
+            present();
+        }
+    }
+
+    void echoText(std::string_view text, std::size_t cursor) override
+    {
+        if (!requestEcho)
+        {
+            return;
+        }
+        const char *label = "GKS OpenGL";
+        switch (*request)
+        {
+        case GFN_REQUEST_STRING: label = "String"; break;
+        case GFN_REQUEST_CHOICE: label = "Choice"; break;
+        case GFN_REQUEST_VALUATOR: label = "Value"; break;
+        case GFN_REQUEST_LOCATOR: label = "Locator"; break;
+        case GFN_REQUEST_STROKE: label = "Stroke"; break;
+        case GFN_REQUEST_PICK: label = "Pick"; break;
+        default: break;
+        }
+        std::string title = label;
+        if (!text.empty() || *request == GFN_REQUEST_STRING)
+        {
+            const std::size_t position = std::min(cursor, text.size());
+            title += "  ";
+            title.append(text.substr(0, position)).push_back('|');
+            title.append(text.substr(position));
+        }
+        glfwSetWindowTitle(window.get(), title.c_str());
     }
 
     bool supportsPixelReadback() const override { return true; }
@@ -629,7 +715,7 @@ void main()
         {
             return false;
         }
-        gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, drawingTarget());
+        gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, paintingEcho ? 0 : drawingTarget());
         gl.Viewport(0, 0, size.x, size.y);
         gl.Enable(GL_SCISSOR_TEST);
         gl.Scissor(left, bottom, right - left + 1, top - bottom + 1);
@@ -768,6 +854,169 @@ void main()
             0, GL_RGB, GL_FLOAT, colors.data());
         gl.Uniform2i(cellOrigin, bounds.left, bottom);
         submitTriangles(quad);
+    }
+
+    static OpenGlWorkstation &fromWindow(GLFWwindow *window)
+    {
+        return *static_cast<OpenGlWorkstation *>(glfwGetWindowUserPointer(window));
+    }
+
+    void bindInputCallbacks()
+    {
+        glfwSetCursorPosCallback(window.get(), [](GLFWwindow *source, double x, double y) {
+            fromWindow(source).pointerMoved(x, y);
+        });
+        glfwSetMouseButtonCallback(window.get(), [](GLFWwindow *source, int button, int action, int modifiers) {
+            if (action == GLFW_PRESS)
+            {
+                fromWindow(source).pointerButton(button, modifiers);
+            }
+        });
+        glfwSetKeyCallback(window.get(), [](GLFWwindow *source, int key, [[maybe_unused]] int scanCode, int action, int modifiers) {
+            if (action == GLFW_PRESS || action == GLFW_REPEAT)
+            {
+                fromWindow(source).keyPressed(key, modifiers);
+            }
+        });
+        glfwSetCharCallback(window.get(), [](GLFWwindow *source, unsigned int codepoint) {
+            gks::InputEvent event{gks::InputEventKind::Key, {}};
+            if (codepoint < 128)
+            {
+                event.key = static_cast<Gchar>(codepoint);
+            }
+            else
+            {
+                event.unicode = codepoint;
+            }
+            fromWindow(source).queueInput(event);
+        });
+    }
+
+    void pointerMoved(double x, double y)
+    {
+        int width = 0;
+        int height = 0;
+        glfwGetWindowSize(window.get(), &width, &height);
+        if (width > 0 && height > 0)
+        {
+            previousPointer = Gpoint{static_cast<Gfloat>(x * size.x / width),
+                static_cast<Gfloat>(size.y - 1 - y * size.y / height)};
+            queueInput({gks::InputEventKind::Position, *previousPointer});
+        }
+    }
+
+    void pointerButton(int button, int modifiers)
+    {
+        using gks::InputEventKind;
+        if (button == GLFW_MOUSE_BUTTON_LEFT)
+        {
+            if (!previousPointer)
+            {
+                double x = 0;
+                double y = 0;
+                glfwGetCursorPos(window.get(), &x, &y);
+                pointerMoved(x, y);
+            }
+            queueInput({InputEventKind::Trigger, {}});
+        }
+        else if (button == GLFW_MOUSE_BUTTON_RIGHT || (modifiers & GLFW_MOD_CONTROL))
+        {
+            queueInput({InputEventKind::Break, {}});
+        }
+    }
+
+    void keyPressed(int key, int modifiers)
+    {
+        using gks::InputEventKind;
+        if (key == GLFW_KEY_C && (modifiers & GLFW_MOD_CONTROL))
+        {
+            queueInput({InputEventKind::Break, {}});
+            return;
+        }
+        switch (key)
+        {
+        case GLFW_KEY_ENTER:
+        case GLFW_KEY_KP_ENTER: queueInput({InputEventKind::Trigger, {}}); break;
+        case GLFW_KEY_ESCAPE: queueInput({InputEventKind::Break, {}}); break;
+        case GLFW_KEY_BACKSPACE: queueInput({InputEventKind::Key, {}, '\b'}); break;
+        case GLFW_KEY_LEFT: queueInput({InputEventKind::CursorLeft, {}}); break;
+        case GLFW_KEY_RIGHT: queueInput({InputEventKind::CursorRight, {}}); break;
+        default: break;
+        }
+    }
+
+    void queueInput(gks::InputEvent event)
+    {
+        if (request)
+        {
+            inputEvents.push_back(event);
+        }
+    }
+
+    gks::InputEvent readQueuedInput()
+    {
+        using gks::InputEventKind;
+        if (glfwWindowShouldClose(window.get()))
+        {
+            return {InputEventKind::Closed, {}};
+        }
+        if (inputEvents.empty())
+        {
+            return {InputEventKind::Idle, {}};
+        }
+        const gks::InputEvent event = inputEvents.front();
+        inputEvents.pop_front();
+        return event;
+    }
+
+    void drawEchoes()
+    {
+        paintingEcho = true;
+        const Glimit viewport{0, size.x - 1.0f, 0, size.y - 1.0f};
+        const Gtran projection{viewport, viewport};
+        for (const std::optional<gks::InputEcho> &frame : echoFrames.values())
+        {
+            if (frame)
+            {
+                drawEchoFrame(*frame, projection);
+            }
+        }
+        paintingEcho = false;
+    }
+
+    void drawEchoFrame(const gks::InputEcho &frame, const Gtran &projection)
+    {
+        for (const gks::EchoPath &path : frame.paths)
+        {
+            if (path.filled)
+            {
+                fillArea({path.points, frame.area, GSOLID, 1, path.line.color}, projection);
+            }
+            else
+            {
+                polyline(path.points, projection, path.line.type, path.line.color, path.line.width, &frame.area);
+            }
+        }
+        for (const gks::EchoRectangle &rectangle : frame.rectangles)
+        {
+            const Gpoint upper = rectangle.rectangle.ul;
+            const Gpoint lower = rectangle.rectangle.lr;
+            gks::FillArea area{{upper, {lower.x, upper.y}, lower, {upper.x, lower.y}},
+                frame.area, rectangle.fill.interior, rectangle.fill.style, rectangle.fill.color};
+            area.indexedPattern = rectangle.pattern;
+            if (area.indexedPattern)
+            {
+                area.patternWidth = {static_cast<Gfloat>(area.indexedPattern->dimensions.x_dim), 0};
+                area.patternHeight = {0, static_cast<Gfloat>(area.indexedPattern->dimensions.y_dim)};
+            }
+            fillArea(area, projection);
+        }
+        for (const gks::EchoLabel &label : frame.labels)
+        {
+            const gks::Text text{label.anchor, {7, 0}, {0, 11}, label.text, frame.area,
+                {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STROKE}, 1, 1, 0};
+            drawText(text, projection);
+        }
     }
 
     Gint nearestIndex(unsigned char red, unsigned char green, unsigned char blue) const
@@ -921,6 +1170,12 @@ void main()
     }
 
     Window window;
+    gks::InputEchoes echoFrames;
+    std::optional<GFunction> request;
+    std::optional<Gpoint> previousPointer;
+    std::deque<gks::InputEvent> inputEvents;
+    bool requestEcho = false;
+    bool paintingEcho = false;
     OpenGlFunctions gl;
     GLuint program = 0;
     GLuint cellProgram = 0;
