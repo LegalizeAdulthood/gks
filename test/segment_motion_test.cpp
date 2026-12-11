@@ -1,6 +1,7 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 
+#include <gks/calcomp_drum.h>
 #include <gks/gdp_extensions.h>
 #include <gks/hpgl.h>
 #include <gks/workstation.h>
@@ -218,6 +219,18 @@ protected:
         TestGKSOpen::TearDown();
     }
 
+    void submitMotionExample()
+    {
+        Gpoint farDot{0.75f, 0.1f};
+        Gpoint nearDot{0.25f, 0.1f};
+        ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+        ASSERT_NO_FATAL_FAILURE(lineAt(0.1f, 0.1f));
+        ASSERT_EQ(GERROR_NONE, gpolymarker(1, &farDot));
+        ASSERT_EQ(GERROR_NONE, gpolymarker(1, &nearDot));
+        ASSERT_NO_FATAL_FAILURE(lineAt(0.9f, 0.1f));
+        ASSERT_EQ(GERROR_NONE, gcloseseg());
+    }
+
     static void lineAt(Gfloat x, Gfloat y)
     {
         Gpoint points[]{{x, y}, {x + 0.01f, y}};
@@ -256,14 +269,7 @@ protected:
 
 TEST_P(TestHpglSegmentMotion, movesBetweenIndependentLinesAndDotsInTravelOrder)
 {
-    Gpoint farDot{0.75f, 0.1f};
-    Gpoint nearDot{0.25f, 0.1f};
-    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
-    ASSERT_NO_FATAL_FAILURE(lineAt(0.1f, 0.1f));
-    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &farDot));
-    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &nearDot));
-    ASSERT_NO_FATAL_FAILURE(lineAt(0.9f, 0.1f));
-    ASSERT_EQ(GERROR_NONE, gcloseseg());
+    ASSERT_NO_FATAL_FAILURE(submitMotionExample());
 
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
 
@@ -296,4 +302,72 @@ INSTANTIATE_TEST_SUITE_P(Hpgl, TestHpglSegmentMotion, testing::Values(
 INSTANTIATE_TEST_SUITE_P(Ibm, TestHpglSegmentMotion, testing::Values(
     std::pair<Gwstype, bool>{GWSTYPE_IBM7371, false},
     std::pair<Gwstype, bool>{GWSTYPE_IBM7372, false}));
+}
+namespace
+{
+std::vector<Gint> drumPenDownPositions(std::string_view bytes)
+{
+    std::vector<Gint> positions;
+    Gint x = 0;
+    for (std::size_t offset = bytes.find("OUT "); offset != std::string_view::npos;
+        offset = bytes.find("OUT ", offset + 4))
+    {
+        const char *first = bytes.data() + offset + 4;
+        unsigned signals = 0;
+        const std::from_chars_result decoded = std::from_chars(first,
+            bytes.data() + bytes.size(), signals);
+        if (decoded.ec != std::errc{})
+        {
+            ADD_FAILURE() << "Invalid drum output mask";
+            return {};
+        }
+        x += static_cast<Gint>((signals & 1u) != 0) - static_cast<Gint>((signals & 2u) != 0);
+        if (signals == 32u)
+        {
+            positions.push_back(x);
+        }
+    }
+    return positions;
+}
+
+struct DrumMotionProfile
+{
+    Gwstype type;
+    gks::CalcompDrumModel model;
+};
+
+void PrintTo(const DrumMotionProfile &profile, std::ostream *out)
+{
+    *out << "CalComp " << profile.model.number;
+}
+
+class TestDrumSegmentMotion : public TestMotionCapture,
+    public testing::WithParamInterface<DrumMotionProfile>
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGKSOpen::SetUp());
+        const DrumMotionProfile profile = GetParam();
+        ASSERT_NO_FATAL_FAILURE(openProfile(profile.type,
+            [model = profile.model](std::unique_ptr<gks::TerminalByteSink> sink) {
+                return gks::openCalcompDrumWithSink(std::move(sink), model);
+            }));
+    }
+};
+
+TEST_P(TestDrumSegmentMotion, shortensTheRouteInProviderSteps)
+{
+    ASSERT_NO_FATAL_FAILURE(submitMotionExample());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ((std::vector<Gint>{100, 250, 750, 900}), drumPenDownPositions(stream->output));
+}
+
+INSTANTIATE_TEST_SUITE_P(Calcomp, TestDrumSegmentMotion, testing::Values(
+    DrumMotionProfile{GWSTYPE_CALCOMP563, gks::calcomp563Standard},
+    DrumMotionProfile{GWSTYPE_CALCOMP564, gks::calcomp564Standard},
+    DrumMotionProfile{GWSTYPE_CALCOMP565, gks::calcomp565Amsterdam},
+    DrumMotionProfile{GWSTYPE_CALCOMP566, gks::calcomp566Standard}));
 }

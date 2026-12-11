@@ -68,6 +68,12 @@ struct MotionPath
     Gint pen = 0;
 };
 
+inline double motionDistance(const Gpoint &first, const Gpoint &last)
+{
+    return std::hypot(static_cast<double>(last.x) - first.x,
+        static_cast<double>(last.y) - first.y);
+}
+
 enum class MotionMarker { Unknown, Strokes, Dot, Glyph };
 
 class SegmentMotionDevice
@@ -79,16 +85,16 @@ public:
     virtual std::optional<Gpoint> motionAddress(const Gpoint &point) const = 0;
     virtual Gfloat motionPadding() const = 0;
     virtual MotionMarker motionMarker(Gint type) const = 0;
+    virtual double repositionDistance(const Gpoint &from, const Gpoint &to) const
+    {
+        return motionDistance(from, to);
+    }
 };
 
 bool queueTerminalSegmentMotion(Workstation &workstation, SegmentMotionDraw draw);
 void flushTerminalSegmentMotion(Workstation &workstation);
 
-inline double motionDistance(const Gpoint &first, const Gpoint &last)
-{
-    return std::hypot(static_cast<double>(last.x) - first.x,
-        static_cast<double>(last.y) - first.y);
-}
+
 
 struct MotionCost
 {
@@ -103,17 +109,22 @@ struct MotionCost
 };
 
 inline MotionCost motionCost(const MotionPath &previous, const MotionPath &first,
-    const MotionPath &second, const MotionPath &next)
+    const MotionPath &second, const MotionPath &next, const SegmentMotionDevice *device)
 {
+    const auto reposition = [device](const Gpoint &from, const Gpoint &to)
+    {
+        return device ? device->repositionDistance(from, to) : motionDistance(from, to);
+    };
     return {
-        motionDistance(previous.last, first.first) + motionDistance(first.last, second.first)
-            + motionDistance(second.last, next.first),
+        reposition(previous.last, first.first) + reposition(first.last, second.first)
+            + reposition(second.last, next.first),
         static_cast<unsigned>(previous.pen != first.pen) + (first.pen != second.pen)
             + (second.pen != next.pen)
     };
 }
 
-inline std::vector<std::size_t> shorterMotionOrder(const std::vector<MotionPath> &paths)
+inline std::vector<std::size_t> shorterMotionOrder(const std::vector<MotionPath> &paths,
+    const SegmentMotionDevice *device = nullptr)
 {
     std::vector<std::size_t> order(paths.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
@@ -135,8 +146,8 @@ inline std::vector<std::size_t> shorterMotionOrder(const std::vector<MotionPath>
                 continue;
             }
 
-            const MotionCost current = motionCost(previous, first, second, next);
-            if (motionCost(previous, second, first, next).improves(current))
+            const MotionCost current = motionCost(previous, first, second, next, device);
+            if (motionCost(previous, second, first, next, device).improves(current))
             {
                 std::swap(order[index], order[index + 1]);
                 changed = true;

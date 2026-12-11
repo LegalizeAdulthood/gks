@@ -542,7 +542,7 @@ public:
             const std::optional<gks::MotionPath> path = probe.result();
             if (!path || run.size() == motionBatchSize)
             {
-                drawMotionRun(draws, start, run);
+                drawMotionRun(draws, start, run, device);
                 run.clear();
                 start = index;
             }
@@ -556,7 +556,7 @@ public:
                 start = index + 1;
             }
         }
-        drawMotionRun(draws, start, run);
+        drawMotionRun(draws, start, run, device);
     }
 
     bool queueSegmentMotion(gks::SegmentMotionDraw draw)
@@ -1318,9 +1318,9 @@ private:
     }
 
     void drawMotionRun(const std::vector<gks::SegmentMotionDraw> &draws, std::size_t begin,
-        const std::vector<gks::MotionPath> &run)
+        const std::vector<gks::MotionPath> &run, const gks::SegmentMotionDevice &device)
     {
-        for (std::size_t index : gks::shorterMotionOrder(run))
+        for (std::size_t index : gks::shorterMotionOrder(run, &device))
         {
             draws[begin + index](*this);
         }

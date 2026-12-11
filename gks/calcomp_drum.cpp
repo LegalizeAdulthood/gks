@@ -1,4 +1,5 @@
 #include <gks/calcomp_drum.h>
+#include <gks/segment_motion.h>
 #include <gks/plotter_capture.h>
 #include <gks/plotter_raster.h>
 #include <gks/plotter_sheet.h>
@@ -90,7 +91,7 @@ private:
     gks::CalcompDrumAmsterdamAdapter adapter;
 };
 
-class CalcompDrumProtocol : public gks::TerminalProtocol
+class CalcompDrumProtocol : public gks::TerminalProtocol, public gks::SegmentMotionDevice
 {
 public:
     explicit CalcompDrumProtocol(gks::CalcompDrumModel model) : model(model) {}
@@ -180,6 +181,38 @@ public:
     }
 
     bool canWrite() const override { return job.canWrite(); }
+
+    bool motionAvailable() const override { return canWrite(); }
+
+    std::optional<Gint> motionPen(Gint color) const override
+    {
+        return color == 1 ? std::optional<Gint>{1} : std::nullopt;
+    }
+
+    std::optional<Gpoint> motionAddress(const Gpoint &point) const override
+    {
+        if (!(point.x >= 0 && point.x <= model.travel.x
+            && point.y >= 0 && point.y <= model.travel.y))
+        {
+            return std::nullopt;
+        }
+        const Gipoint address = quantize(point);
+        return Gpoint{static_cast<Gfloat>(address.x), static_cast<Gfloat>(address.y)};
+    }
+
+    Gfloat motionPadding() const override { return static_cast<Gfloat>(nib()); }
+
+    gks::MotionMarker motionMarker(Gint type) const override
+    {
+        return type == GMK_DOT ? gks::MotionMarker::Dot : gks::MotionMarker::Strokes;
+    }
+
+    double repositionDistance(const Gpoint &from, const Gpoint &to) const override
+    {
+        // The step encoder moves the two axes simultaneously when it can.
+        return std::max(std::abs(static_cast<double>(to.x) - from.x),
+            std::abs(static_cast<double>(to.y) - from.y));
+    }
     bool canClear() const override { return canWrite() && !job.marked(); }
 
     void clear(std::string &output) override
