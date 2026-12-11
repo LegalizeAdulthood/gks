@@ -492,6 +492,63 @@ public:
         return readQueuedInput();
     }
 
+    gks::InputEvent poll() override
+    {
+        glfwPollEvents();
+        return readQueuedInput();
+    }
+
+    GError changeMode(GFunction function, [[maybe_unused]] Gint device,
+        Gimode mode, Gesw echo) override
+    {
+        const int index = function - GFN_SET_LOCATOR_MODE;
+        if (index < 0 || index >= static_cast<int>(subscriptions.size()))
+        {
+            return GERROR_EVENT_SAMPLE_MODE_NOT_AVAILABLE;
+        }
+        const unsigned bit = 1u << index;
+        if (mode != subscriptions[index].mode)
+        {
+            // Keep portions of shared input events addressed to other devices.
+            for (gks::InputEvent &event : inputEvents)
+            {
+                event.targets &= ~bit;
+            }
+            inputEvents.erase(std::remove_if(inputEvents.begin(), inputEvents.end(),
+                [](const gks::InputEvent &event) { return !event.targets && !event.target; }),
+                inputEvents.end());
+        }
+        subscriptions[index] = {mode, echo};
+        if (mode == GREQUEST || echo == GNOECHO)
+        {
+            setEcho(gks::inputRequests[index], std::nullopt);
+            if (!request && !echoedKeyboardDevice())
+            {
+                glfwSetWindowTitle(window.get(), "GKS OpenGL");
+            }
+        }
+        return GERROR_NONE;
+    }
+
+    void stopContinuousInput() override
+    {
+        subscriptions = {};
+        bool changed = false;
+        for (GFunction function : gks::inputRequests)
+        {
+            changed = echoFrames.set(function, std::nullopt) || changed;
+        }
+        if (!request)
+        {
+            inputEvents.clear();
+            glfwSetWindowTitle(window.get(), "GKS OpenGL");
+        }
+        if (changed)
+        {
+            present();
+        }
+    }
+
     void end() override
     {
         if (request)
@@ -515,12 +572,13 @@ public:
 
     void echoText(std::string_view text, std::size_t cursor) override
     {
-        if (!requestEcho)
+        const std::optional<GFunction> function = request ? request : echoedKeyboardDevice();
+        if (!function || (request && !requestEcho))
         {
             return;
         }
         const char *label = "GKS OpenGL";
-        switch (*request)
+        switch (*function)
         {
         case GFN_REQUEST_STRING: label = "String"; break;
         case GFN_REQUEST_CHOICE: label = "Choice"; break;
@@ -531,7 +589,7 @@ public:
         default: break;
         }
         std::string title = label;
-        if (!text.empty() || *request == GFN_REQUEST_STRING)
+        if (!text.empty() || *function == GFN_REQUEST_STRING)
         {
             const std::size_t position = std::min(cursor, text.size());
             title += "  ";
@@ -917,7 +975,7 @@ void main()
                 glfwGetCursorPos(window.get(), &x, &y);
                 pointerMoved(x, y);
             }
-            queueInput({InputEventKind::Trigger, {}});
+            queueInput({InputEventKind::Trigger, {}}, true);
         }
         else if (button == GLFW_MOUSE_BUTTON_RIGHT || (modifiers & GLFW_MOD_CONTROL))
         {
@@ -945,9 +1003,53 @@ void main()
         }
     }
 
-    void queueInput(gks::InputEvent event)
+    struct Subscription
     {
+        Gimode mode = GREQUEST;
+        Gesw echo = GNOECHO;
+    };
+
+    static bool keyboardDevice(GFunction function)
+    {
+        return function == GFN_REQUEST_VALUATOR || function == GFN_REQUEST_CHOICE
+            || function == GFN_REQUEST_STRING;
+    }
+
+    std::optional<GFunction> echoedKeyboardDevice() const
+    {
+        for (std::size_t index = 0; index < subscriptions.size(); ++index)
+        {
+            if (subscriptions[index].mode != GREQUEST && subscriptions[index].echo == GECHO
+                && keyboardDevice(gks::inputRequests[index]))
+            {
+                return gks::inputRequests[index];
+            }
+        }
+        return std::nullopt;
+    }
+
+    void queueInput(gks::InputEvent event, bool pointerTrigger = false)
+    {
+        using gks::InputEventKind;
         if (request)
+        {
+            event.target = request;
+            inputEvents.push_back(event);
+            return;
+        }
+        for (std::size_t index = 0; index < subscriptions.size(); ++index)
+        {
+            const GFunction function = gks::inputRequests[index];
+            if (subscriptions[index].mode == GREQUEST ||
+                ((pointerTrigger || event.kind == InputEventKind::Position) && function == GFN_REQUEST_STRING) ||
+                (event.kind == InputEventKind::Key && !keyboardDevice(function) &&
+                    (function != GFN_REQUEST_STROKE || event.key != '\b')))
+            {
+                continue;
+            }
+            event.targets |= 1u << index;
+        }
+        if (event.targets)
         {
             inputEvents.push_back(event);
         }
@@ -1174,6 +1276,7 @@ void main()
     std::optional<GFunction> request;
     std::optional<Gpoint> previousPointer;
     std::deque<gks::InputEvent> inputEvents;
+    std::array<Subscription, gks::inputRequests.size()> subscriptions{};
     bool requestEcho = false;
     bool paintingEcho = false;
     OpenGlFunctions gl;

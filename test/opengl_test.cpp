@@ -409,4 +409,132 @@ TEST_F(TestOpenGlInput, cancelsARequestOnEscape)
     input->end();
 }
 
+
+TEST_F(TestOpenGlInput, deliversSamplePositionsFromTheSelectedWindow)
+{
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GSAMPLE, GNOECHO));
+    const GLFWcursorposfun motion = glfwSetCursorPosCallback(window, nullptr);
+    ASSERT_NE(nullptr, motion);
+    glfwSetCursorPosCallback(window, motion);
+    std::unique_ptr<gks::Workstation> other = gks::openGl("hidden");
+    ASSERT_TRUE(other);
+    gks::RequestInput *otherInput = other->requestInput();
+    ASSERT_EQ(GERROR_NONE, otherInput->changeMode(GFN_SET_LOCATOR_MODE, 1, GSAMPLE, GNOECHO));
+
+    motion(window, 20, 30);
+
+    ASSERT_EQ(gks::InputEventKind::Position, input->poll().kind);
+    EXPECT_EQ(gks::InputEventKind::Idle, otherInput->poll().kind);
+}
+
+TEST_F(TestOpenGlInput, preservesThePointerTriggerForAnArmedLocator)
+{
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_STRING_MODE, 1, GEVENT, GNOECHO));
+    const GLFWmousebuttonfun click = glfwSetMouseButtonCallback(window, nullptr);
+    ASSERT_NE(nullptr, click);
+    glfwSetMouseButtonCallback(window, click);
+
+    click(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+    const gks::InputEvent position = input->poll();
+    const gks::InputEvent trigger = input->poll();
+
+    ASSERT_EQ(gks::InputEventKind::Position, position.kind);
+    ASSERT_EQ(gks::InputEventKind::Trigger, trigger.kind);
+    EXPECT_EQ(1u, trigger.targets);
+}
+
+TEST_F(TestOpenGlInput, reportingAClosedWindowDoesNotBlockContinuousInput)
+{
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GSAMPLE, GNOECHO));
+    glfwSetWindowShouldClose(window, GLFW_TRUE);
+
+    const gks::InputEvent event = input->poll();
+
+    EXPECT_EQ(gks::InputEventKind::Closed, event.kind);
+}
+
+TEST_F(TestOpenGlInput, disablingOneDeviceRemovesItsQueuedEvent)
+{
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_STROKE_MODE, 1, GEVENT, GNOECHO));
+    const GLFWcursorposfun move = glfwSetCursorPosCallback(window, nullptr);
+    ASSERT_NE(nullptr, move);
+    glfwSetCursorPosCallback(window, move);
+    move(window, 20, 30);
+
+    ASSERT_EQ(GERROR_NONE, input->changeMode(GFN_SET_LOCATOR_MODE, 1, GREQUEST, GNOECHO));
+    const gks::InputEvent event = input->poll();
+
+    EXPECT_EQ(2u, event.targets);
+}
+
+
+class TestOpenGlGksInput : public TestOpenGl
+{
+protected:
+    void SetUp() override
+    {
+        TestOpenGl::SetUp();
+        if (IsSkipped())
+        {
+            return;
+        }
+        gks::setWorkstationFactoryForTest([this](const Gconn *connection) {
+            std::unique_ptr<gks::Workstation> backend = gks::openGl(connection);
+            window = backend ? gks::openGlWindow(*backend) : nullptr;
+            return backend;
+        });
+        const Gint result = gopenws(first, "hidden", GWSTYPE_OPENGL);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, result);
+        ASSERT_NE(nullptr, window);
+    }
+
+    void TearDown() override
+    {
+        if (window)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(first));
+        }
+        TestOpenGl::TearDown();
+    }
+
+    void movePointer(double x, double y)
+    {
+        const GLFWcursorposfun move = glfwSetCursorPosCallback(window, nullptr);
+        ASSERT_NE(nullptr, move);
+        glfwSetCursorPosCallback(window, move);
+        move(window, x, y);
+    }
+
+    GLFWwindow *window = nullptr;
+};
+
+TEST_F(TestOpenGlGksInput, samplesTheLocatorThroughTheGksEntryPoint)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(first, 1, GSAMPLE, GNOECHO));
+    Gloc result{};
+
+    movePointer(25, 30);
+    ASSERT_EQ(GERROR_NONE, gsampleloc(first, 1, &result));
+
+    EXPECT_GT(result.position.x, 0);
+}
+
+TEST_F(TestOpenGlGksInput, queuesAWindowTriggerThroughTheGksEntryPoint)
+{
+    ASSERT_EQ(GERROR_NONE, gsetlocmode(first, 1, GEVENT, GNOECHO));
+    const GLFWmousebuttonfun click = glfwSetMouseButtonCallback(window, nullptr);
+    ASSERT_NE(nullptr, click);
+    glfwSetMouseButtonCallback(window, click);
+    Gevent event{};
+
+    movePointer(25, 30);
+    click(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0.05f, &event));
+
+    EXPECT_EQ(first, event.wsId);
+}
+
 #endif
