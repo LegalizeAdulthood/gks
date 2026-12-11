@@ -4,12 +4,21 @@
 #include <gks/plotter_raster.h>
 
 #include <array>
+#include <bitset>
 #include <charconv>
 #include <string>
 
 namespace
 {
 constexpr Gint maximumWorkspaceRows = 33;
+constexpr Gint characterGlyphHeight = 9;
+
+struct CellLabel
+{
+    Gipoint origin;
+    std::string text;
+};
+
 constexpr std::size_t vectorLineBytes = 72;
 constexpr Gint maximumStrokeWidth = 32;
 
@@ -43,6 +52,8 @@ public:
     {
         output += "!ERA G\r";
         beam.outputCompleted(false);
+        occupied.reset();
+        lastLabel.reset();
     }
 
     void close(std::string &output) override { output += "!MON H K\r"; }
@@ -52,6 +63,11 @@ public:
     {
         line.outputCompleted(written);
         beam.outputCompleted(written);
+        if (!written)
+        {
+            occupied.set();
+            lastLabel.reset();
+        }
     }
 
     bool supportsVectorFill() const override { return true; }
@@ -124,6 +140,59 @@ public:
             [](Gint index) { return index == 0 ? 1 : 2; });
     }
 
+    bool supportsStrokeText() const override { return true; }
+
+    bool graphicText(const gks::Text &text, const Gtran &transform,
+        Gextent &extent, std::string *output) const override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || text.font.font != 1 || text.font.prec != GP_STRING ||
+            text.path != GTP_RIGHT || text.alignment.ver != GAV_BOTTOM ||
+            (text.alignment.hor != GAH_LEFT && text.alignment.hor != GAH_NORMAL) ||
+            text.up.x != 0 || text.base.y != 0 || text.base.x <= 0 ||
+            std::abs(text.up.y * scale - characterGlyphHeight) > 0.001f ||
+            text.expansion != 1 || text.spacing != 0 || text.colorIndex != 1 ||
+            text.string.empty() || text.string.size() > 60 ||
+            !std::all_of(text.string.begin(), text.string.end(),
+                [](char value) { return value >= ' ' && value <= '~' && value != '!'; }))
+        {
+            return false;
+        }
+
+        const Gpoint position = gks::mapWorkstationPoint(text.anchor, transform, scale);
+        const Gipoint origin = wirePoint(position);
+        const Gint width = static_cast<Gint>(text.string.size()) * gks::tek402xCellWidth;
+        if (!canPlaceLabel(text, transform, origin, position, width, scale))
+        {
+            return false;
+        }
+        const std::string_view delimiters{"/|#~^:?"};
+        const std::size_t delimiterIndex = delimiters.find_first_not_of(text.string);
+        if (delimiterIndex == std::string_view::npos)
+        {
+            return false;
+        }
+
+        const Gpoint from = text.anchor;
+        const Gpoint right{from.x + width / scale, from.y};
+        const Gfloat top = from.y + gks::tek402xCellHeight / scale;
+        extent = {right, from, right, {right.x, top}, {from.x, top}};
+        if (output)
+        {
+            writeVectors({origin, origin}, 'P', *output);
+            const char delimiter = delimiters[delimiterIndex];
+            *output += "!STR ";
+            output->push_back(delimiter);
+            *output += text.string;
+            output->push_back(delimiter);
+            output->push_back('\r');
+            markCells(origin, {origin.x + width - 1, origin.y});
+            lastLabel = CellLabel{origin, text.string};
+            beam.outputCompleted(false);
+        }
+        return true;
+    }
+
 private:
     Gipoint raster() const { return {gks::tek402xWidth, rows * gks::tek402xCellHeight}; }
 
@@ -134,7 +203,61 @@ private:
             static_cast<Gint>(std::round(std::clamp(point.y, 0.0f, dimensions.y - 1.0f)))};
     }
 
-    void selectLine(char type, std::string &output)
+    static std::size_t cellIndex(Gint column, Gint row)
+    {
+        return static_cast<std::size_t>(row * gks::tek402xColumns + column);
+    }
+
+    void markCells(Gipoint first, Gipoint last) const
+    {
+        const Gint left = std::min(first.x, last.x) / gks::tek402xCellWidth;
+        const Gint right = std::max(first.x, last.x) / gks::tek402xCellWidth;
+        const Gint bottom = std::min(first.y, last.y) / gks::tek402xCellHeight;
+        const Gint top = std::max(first.y, last.y) / gks::tek402xCellHeight;
+        for (Gint row = bottom; row <= top; ++row)
+        {
+            for (Gint column = left; column <= right; ++column)
+            {
+                occupied.set(cellIndex(column, row));
+            }
+        }
+    }
+
+    bool canPlaceLabel(const gks::Text &text, const Gtran &transform,
+        Gipoint origin, Gpoint position, Gint width, Gfloat scale) const
+    {
+        if (std::abs(position.x - origin.x) > 0.001f || std::abs(position.y - origin.y) > 0.001f ||
+            origin.x % gks::tek402xCellWidth || origin.y % gks::tek402xCellHeight ||
+            origin.x + width > raster().x || origin.y + gks::tek402xCellHeight > raster().y)
+        {
+            return false;
+        }
+        const Gpoint upper{text.anchor.x + width / scale, text.anchor.y + gks::tek402xCellHeight / scale};
+        const auto inside = [&](const Glimit &bounds) {
+            return text.anchor.x >= bounds.xmin && text.anchor.y >= bounds.ymin
+                && upper.x <= bounds.xmax && upper.y <= bounds.ymax;
+        };
+        if (!inside(transform.w) || (text.clip && !inside(*text.clip)))
+        {
+            return false;
+        }
+        if (lastLabel && lastLabel->origin.x == origin.x && lastLabel->origin.y == origin.y
+            && lastLabel->text == text.string)
+        {
+            return true;
+        }
+        const Gint row = origin.y / gks::tek402xCellHeight;
+        for (Gint x = origin.x; x < origin.x + width; x += gks::tek402xCellWidth)
+        {
+            if (occupied.test(cellIndex(x / gks::tek402xCellWidth, row)))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void selectLine(char type, std::string &output) const
     {
         if (line.select(type))
         {
@@ -144,7 +267,7 @@ private:
         }
     }
 
-    void writeVectors(const std::vector<Gipoint> &points, char lineType, std::string &output)
+    void writeVectors(const std::vector<Gipoint> &points, char lineType, std::string &output) const
     {
         std::optional<Gipoint> previous;
         if (beam.current())
@@ -157,13 +280,20 @@ private:
         {
             selectLine(lineType, output);
             output += *command;
+            lastLabel.reset();
+            for (std::size_t i = 1; i < points.size(); ++i)
+            {
+                markCells(lineType == 'P' ? points[i] : points[i - 1], points[i]);
+            }
             beam.select({points.back().x, points.back().y});
         }
     }
 
     Gint rows;
-    gks::TerminalAttribute<char> line;
-    gks::TerminalAttribute<std::array<Gint, 2>> beam;
+    mutable std::bitset<maximumWorkspaceRows * gks::tek402xColumns> occupied;
+    mutable std::optional<CellLabel> lastLabel;
+    mutable gks::TerminalAttribute<char> line;
+    mutable gks::TerminalAttribute<std::array<Gint, 2>> beam;
 };
 
 bool readOption(std::string_view &address, std::string_view prefix, Gint &value)

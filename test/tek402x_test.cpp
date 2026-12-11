@@ -129,6 +129,51 @@ TEST_F(TestTek4025Vectors, drawsAndErasesIndexedCellRuns)
     EXPECT_LT(output.find("!LIN 1\r!VEC20,34,23,34\r"), output.find("!LIN E\r")) << testing::PrintToString(output);
 }
 
+
+class TestTek4025Text : public TestTek4025Vectors
+{
+protected:
+    void SetUp() override
+    {
+        TestTek4025Vectors::SetUp();
+        Gtxfp font{1, GP_STRING};
+        Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+        ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+        ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+        ASSERT_EQ(GERROR_NONE, gsetcharheight(0.09f));
+    }
+
+    Gpoint origin{0.16f, 0.28f};
+};
+
+TEST_F(TestTek4025Text, delimitsCellAlignedNativeText)
+{
+    ASSERT_EQ(GERROR_NONE, gtext(&origin, "A/|B"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("!STR #A/|B#\r"));
+}
+
+TEST_F(TestTek4025Text, measuresCellAdvancesForNativeText)
+{
+    Gextent extent{};
+
+    ASSERT_EQ(GERROR_NONE, ginqtextextent(wsId, &origin, "AB", &extent));
+
+    EXPECT_FLOAT_EQ(origin.x + 0.16f, extent.concat.x);
+}
+
+TEST_F(TestTek4025Text, usesStrokesToPreserveGraphicsInTextCells)
+{
+    Gpoint line[]{{0.16f, 0.3f}, {0.30f, 0.3f}};
+    ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&origin, "AB"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_EQ(std::string::npos, readOutput().bytes.find("!STR"));
+}
+
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
 {
     constexpr Gint workId = 17;
