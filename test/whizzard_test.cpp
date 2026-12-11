@@ -1132,7 +1132,7 @@ TEST_P(TestWhizzardTek, opensTheOperatorSelectedEmulationInAlphaMode)
     EXPECT_EQ("\x1f", stream->output);
 }
 
-TEST_P(TestWhizzardTek, encodesTheSelectedCompatibilityAddressSize)
+TEST_P(TestWhizzardTek, shortensTheSelectedCompatibilityAddressFormat)
 {
     stream->output.clear();
     const std::vector<Gpoint> points{{0.25f, 0.25f}, {0.75f, 0.25f}};
@@ -1141,7 +1141,8 @@ TEST_P(TestWhizzardTek, encodesTheSelectedCompatibilityAddressSize)
     ASSERT_TRUE(workstation->update());
 
     const bool enhanced = GetParam() == GWSTYPE_WHIZZARD1645_TEK4014_ENHANCED;
-    EXPECT_EQ(enhanced ? "\x1d ef F gf R" : "\x1d y Y y\"K", stream->output);
+    EXPECT_EQ((terminal_test::TerminalBytes{enhanced ? "\x1d ef FgfR" : "\x1d y Yy\"K"}),
+        (terminal_test::TerminalBytes{stream->output}));
 }
 
 TEST_P(TestWhizzardTek, leavesUnsupportedBackgroundVectorsOutOfTheStream)

@@ -633,9 +633,8 @@ public:
         {
             // The first address moves the dark beam. The second writes the dot.
             gks::TekCoordinateEncoder encoder(isEnhanced());
-            gks::TekCoordinateEncoder *state = profile.shortAddresses ? &encoder : nullptr;
-            beginGraph(deviceCenter, output, state);
-            appendAddress(deviceCenter, output, state);
+            beginGraph(deviceCenter, output, &encoder);
+            appendAddress(deviceCenter, output, &encoder);
         }
         return true;
     }
@@ -1026,14 +1025,13 @@ private:
         // incremental point is one step beyond that already-drawn vector.
         constexpr char directions[3][3]{{'J', 'H', 'I'}, {'B', 0, 'A'}, {'F', 'D', 'E'}};
         gks::TekCoordinateEncoder encoder(isEnhanced(), wyse && wyse->escapeDel);
-        gks::TekCoordinateEncoder *state = profile.shortAddresses ? &encoder : nullptr;
         std::string graph;
-        beginGraph(points[0], graph, state);
-        appendAddress(points[1], graph, state);
+        beginGraph(points[0], graph, &encoder);
+        appendAddress(points[1], graph, &encoder);
         const std::size_t prefixBytes = graph.size();
         for (std::size_t i = 2; i < points.size(); ++i)
         {
-            appendAddress(points[i], graph, state);
+            appendAddress(points[i], graph, &encoder);
         }
         const std::size_t absoluteBytes = graph.size() - prefixBytes;
         std::string steps{incrementalPlotMode, 'P'};
@@ -1067,11 +1065,10 @@ private:
     void appendGraph(const std::vector<Gpoint> &points, std::string &output) const
     {
         gks::TekCoordinateEncoder encoder(isEnhanced(), wyse && wyse->escapeDel);
-        gks::TekCoordinateEncoder *state = profile.shortAddresses ? &encoder : nullptr;
-        beginGraph(points.front(), output, state);
+        beginGraph(points.front(), output, &encoder);
         for (std::size_t i = 1; i < points.size(); ++i)
         {
-            appendAddress(points[i], output, state);
+            appendAddress(points[i], output, &encoder);
         }
     }
 
