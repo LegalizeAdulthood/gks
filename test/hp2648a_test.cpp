@@ -51,8 +51,23 @@ INSTANTIATE_TEST_SUITE_P(Coordinates, TestHpPackedVector, testing::Values(
         "\x1b*pia+(%4j0/Z"},
     HpPackedVectorCase{"long jump uses packed absolute", {{360, 180}, {400, 220}},
         "\x1b*pia+(%4,0&<Z"},
+    HpPackedVectorCase{"signed long relative", {{10000, 11000}, {13000, 8000}},
+        "\x1b*pfa10000,11000k\"=8=\"(Z"},
+    HpPackedVectorCase{"overflowing signed delta uses ASCII", {{-16384, 10000}, {16383, 11000}},
+        "\x1b*pfa-16384,10000 16383,11000Z"},
     HpPackedVectorCase{"short ASCII command wins the tie", {{0, 0}, {1, 0}},
         "\x1b*pfa0,0 1,0Z"}));
+
+TEST(TestHp2648aPackedVector, leavesTheProgrammedRelocatableOriginInPlace)
+{
+    const std::string origin{"\x1b*m50,100J"};
+    std::string output = origin;
+
+    gks::hp::appendCompactVector({{10000, 11000}, {13000, 8000}}, output);
+
+    EXPECT_EQ((TerminalBytes{origin + "\x1b*pfa10000,11000k\"=8=\"(Z"}),
+        (TerminalBytes{output}));
+}
 
 TEST(TestHp2648aPackedVector, reseedsThePackedVectorAfterAnInterruptedWrite)
 {

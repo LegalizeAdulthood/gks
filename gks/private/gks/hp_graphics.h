@@ -99,23 +99,86 @@ inline bool fitsShortPlotDelta(Gipoint delta)
     return delta.x >= -16 && delta.x <= 15 && delta.y >= -16 && delta.y <= 15;
 }
 
+inline bool fitsSignedPlotCoordinate(long value)
+{
+    return value >= -16384 && value <= 16383;
+}
+
+inline void appendLongPlotDelta(Gipoint delta, std::string &output)
+{
+    for (Gint component : {delta.x, delta.y})
+    {
+        const unsigned bits = static_cast<unsigned>(component) & 0x7fff;
+        output.push_back(packedPlotByte(bits >> 10));
+        output.push_back(packedPlotByte(bits >> 5));
+        output.push_back(packedPlotByte(bits));
+    }
+}
+
+inline std::string relativePlot(const std::vector<Gpoint> &devicePoints,
+    const std::vector<Gipoint> &points)
+{
+    // Seed the signed absolute position independently of the programmable
+    // origin. Relocatable operands cost as much as long deltas before
+    // accounting for any changes to the origin.
+    std::string relative{"\x1b*pfa"};
+    appendPosition(devicePoints.front(), relative);
+    char mode = 'f';
+    for (std::size_t i = 1; i < points.size(); ++i)
+    {
+        const Gipoint delta = plotDelta(points[i - 1], points[i]);
+        if (!fitsSignedPlotCoordinate(delta.x) || !fitsSignedPlotCoordinate(delta.y))
+        {
+            return {};
+        }
+        const char nextMode = fitsShortPlotDelta(delta) ? 'j' : 'k';
+        if (mode != nextMode)
+        {
+            relative.push_back(nextMode);
+            mode = nextMode;
+        }
+        if (mode == 'j')
+        {
+            relative.push_back(packedPlotByte(delta.x));
+            relative.push_back(packedPlotByte(delta.y));
+        }
+        else
+        {
+            appendLongPlotDelta(delta, relative);
+        }
+    }
+    relative.push_back('Z');
+    return relative;
+}
+
 inline void appendCompactVector(const std::vector<Gpoint> &devicePoints, std::string &output)
 {
     std::vector<Gipoint> points;
     points.reserve(devicePoints.size());
+    bool fitsPackedAbsolute = true;
     for (const Gpoint &point : devicePoints)
     {
         const long x = std::lround(point.x);
         const long y = std::lround(point.y);
-        if (x < 0 || x > 1023 || y < 0 || y > 1023)
+        if (!fitsSignedPlotCoordinate(x) || !fitsSignedPlotCoordinate(y))
         {
             appendVector(devicePoints, output);
             return;
         }
+        fitsPackedAbsolute = fitsPackedAbsolute && x >= 0 && x <= 1023 && y >= 0 && y <= 1023;
         points.push_back({static_cast<Gint>(x), static_cast<Gint>(y)});
     }
     if (points.empty())
     {
+        return;
+    }
+
+    std::string ascii;
+    appendVector(devicePoints, ascii);
+    if (!fitsPackedAbsolute)
+    {
+        const std::string relative = relativePlot(devicePoints, points);
+        output.append(!relative.empty() && relative.size() < ascii.size() ? relative : ascii);
         return;
     }
 
@@ -147,9 +210,6 @@ inline void appendCompactVector(const std::vector<Gpoint> &devicePoints, std::st
         }
     }
     packed.push_back('Z');
-
-    std::string ascii;
-    appendVector(devicePoints, ascii);
     output.append(packed.size() < ascii.size() ? packed : ascii);
 }
 
