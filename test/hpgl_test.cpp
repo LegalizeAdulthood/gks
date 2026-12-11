@@ -252,6 +252,50 @@ protected:
     }
 };
 
+class TestHpglCoordinateMode : public TestHpgl, public testing::WithParamInterface<bool>
+{
+protected:
+    void SetUp() override
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        stream->duplex = GetParam();
+        workstation = gks::openHpglWithSink(std::move(sink), gks::HpglPaper::A,
+            false, false, GetParam());
+        ASSERT_NE(nullptr, workstation);
+        stream->output.clear();
+    }
+};
+
+TEST_P(TestHpglCoordinateMode, usesRelativeCoordinatesWhenTheFullRunIsShorter)
+{
+    const Gtran pixels{{0, 2000, 0, 2000}, {0, 2000, 0, 2000}};
+    const std::vector<Gpoint> path{{1000, 1000}, {1001, 1000}, {1001, 1002}, {1000, 1002}};
+
+    workstation->polyline(path, pixels, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;PA1000,1000;PR;PD1,0,0,2,-1,0;PU;PA;", stream->output);
+}
+
+TEST_P(TestHpglCoordinateMode, splitsLongRelativeRunsWithoutLiftingThePen)
+{
+    const Gtran pixels{{0, 2000, 0, 2000}, {0, 2000, 0, 2000}};
+    std::vector<Gpoint> path;
+    for (Gint index = 0; index <= 18; ++index)
+    {
+        path.push_back({1000.0f + index, 1000.0f});
+    }
+
+    workstation->polyline(path, pixels, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;PA1000,1000;PR;PD1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,"
+        "1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0;PR1,0,1,0;PU;PA;", stream->output);
+}
+
+INSTANTIATE_TEST_SUITE_P(Profiles, TestHpglCoordinateMode, testing::Bool());
+
 TEST_F(TestHpgl, parksThePenWhenClosingAnEmptyJob)
 {
     open();
@@ -310,7 +354,7 @@ TEST(TestHpglConnection, rejectsAnUnrecognizedPaperSetting)
     EXPECT_FALSE(gks::openHpgl("paper=invalid:NUL"));
 }
 
-TEST_F(TestHpgl, clipsAndRoundsInAbsolutePlotterCoordinates)
+TEST_F(TestHpgl, clipsAndRoundsBeforeEncodingPlotterCoordinates)
 {
     open();
     stream->output.clear();
@@ -321,7 +365,7 @@ TEST_F(TestHpgl, clipsAndRoundsInAbsolutePlotterCoordinates)
         GLN_SOLID, 1, 1, &clip);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("SP1;PA101,203;PD105,203,109,203;PU;", stream->output);
+    EXPECT_EQ("SP1;PA101,203;PR;PD4,0,4,0;PU;PA;", stream->output);
 }
 
 TEST_F(TestHpgl, keepsDisconnectedPathsPenUpBetweenRuns)

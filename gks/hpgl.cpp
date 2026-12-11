@@ -789,6 +789,29 @@ private:
     Gint wantedVelocity = 0;
     gks::TerminalAttribute<Gint> activeVelocity;
 
+    static std::string plotPolyline(const std::vector<Gpoint> &points, bool relative)
+    {
+        constexpr std::size_t pairsPerCommand = 16;
+        std::string commands = relative ? "PR;PD" : "PD";
+        std::array<Gint, 2> previous = encodedPoint(points.front());
+        for (std::size_t index = 1; index < points.size(); ++index)
+        {
+            if (index > 1)
+            {
+                // Keep the pen down and respect the coordinate-list limit.
+                commands.append((index - 1) % pairsPerCommand == 0
+                    ? (relative ? ";PR" : ";PA") : ",");
+            }
+            const std::array<Gint, 2> next = encodedPoint(points[index]);
+            const std::array<Gint, 2> value = relative
+                ? std::array<Gint, 2>{next[0] - previous[0], next[1] - previous[1]} : next;
+            appendPair(value, commands);
+            previous = next;
+        }
+        commands.append(relative ? ";PU;PA;" : ";PU;");
+        return commands;
+    }
+
     void emitPolyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
         Gint colorIndex, std::string &output)
     {
@@ -798,15 +821,10 @@ private:
         }
         selectPattern(lineType, output);
         movePen(devicePoints.front(), output);
-        output.append("PD");
-        appendPoint(devicePoints[1], output);
-        for (std::size_t index = 2; index < devicePoints.size(); ++index)
-        {
-            // Keep coordinate lists short without lifting the pen between them.
-            output.append((index - 1) % 16 == 0 ? ";PA" : ",");
-            appendPoint(devicePoints[index], output);
-        }
-        output.append(";PU;");
+        const std::string absolute = plotPolyline(devicePoints, false);
+        const std::string relative = model == HpglModel::Classic
+            ? plotPolyline(devicePoints, true) : std::string{};
+        output.append(!relative.empty() && relative.size() < absolute.size() ? relative : absolute);
         penPosition.select(encodedPoint(devicePoints.back()));
     }
 
@@ -1060,12 +1078,16 @@ private:
         return {static_cast<Gint>(std::lround(point.x)), static_cast<Gint>(std::lround(point.y))};
     }
 
-    static void appendPoint(Gpoint point, std::string &output)
+    static void appendPair(const std::array<Gint, 2> &coordinates, std::string &output)
     {
-        const std::array<Gint, 2> coordinates = encodedPoint(point);
         output.append(std::to_string(coordinates[0]));
         output.push_back(',');
         output.append(std::to_string(coordinates[1]));
+    }
+
+    static void appendPoint(Gpoint point, std::string &output)
+    {
+        appendPair(encodedPoint(point), output);
     }
 
     void movePen(Gpoint point, std::string &output) const
