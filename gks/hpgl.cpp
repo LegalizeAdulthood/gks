@@ -293,6 +293,7 @@ struct HpglOptions
     bool penExchange = false;
     std::array<Gcobundl, gks::hpglColors.size()> inks = gks::hpglColors;
     bool circularGdps = false;
+    bool packedPolylines = false;
 };
 
 std::optional<Gpoint> parseHpglLocatorPoint(std::string_view reply, Gipoint size)
@@ -327,7 +328,8 @@ public:
         const HpglOptions &options = {})
         : size(size), automaticFeed(automaticFeed), model(model), locatorEnabled(options.locator),
           locatorTimeout(options.locatorTimeout), penExchangeEnabled(options.penExchange),
-          installedInks(options.inks), requestedInks(options.inks), circularGdps(options.circularGdps)
+          installedInks(options.inks), requestedInks(options.inks), circularGdps(options.circularGdps),
+          packedPolylines(options.packedPolylines)
     {
     }
 
@@ -789,9 +791,43 @@ private:
     Gint wantedVelocity = 0;
     gks::TerminalAttribute<Gint> activeVelocity;
 
+    static constexpr std::size_t pairsPerCommand = 16;
+
+    static void appendPackedOperand(Gint coordinate, std::string &command)
+    {
+        // Low-order base-32 groups come first. The final group
+        // carries the operand terminator.
+        const long long signedValue = coordinate;
+        unsigned long long digits = signedValue < 0 ? -signedValue * 2 + 1 : signedValue * 2;
+        while (digits >= 32)
+        {
+            command.push_back(static_cast<char>(63 + digits % 32));
+            digits /= 32;
+        }
+        command.push_back(static_cast<char>(95 + digits));
+    }
+
+    static std::string packedPolyline(const std::vector<Gpoint> &points)
+    {
+        std::string commands{"PE7"};
+        std::array<Gint, 2> previous = encodedPoint(points.front());
+        for (std::size_t index = 1; index < points.size(); ++index)
+        {
+            if (index > 1 && (index - 1) % pairsPerCommand == 0)
+            {
+                commands.append(";PE7");
+            }
+            const std::array<Gint, 2> next = encodedPoint(points[index]);
+            appendPackedOperand(next[0] - previous[0], commands);
+            appendPackedOperand(next[1] - previous[1], commands);
+            previous = next;
+        }
+        commands.append(";PU;");
+        return commands;
+    }
+
     static std::string plotPolyline(const std::vector<Gpoint> &points, bool relative)
     {
-        constexpr std::size_t pairsPerCommand = 16;
         std::string commands = relative ? "PR;PD" : "PD";
         std::array<Gint, 2> previous = encodedPoint(points.front());
         for (std::size_t index = 1; index < points.size(); ++index)
@@ -824,7 +860,13 @@ private:
         const std::string absolute = plotPolyline(devicePoints, false);
         const std::string relative = model == HpglModel::Classic
             ? plotPolyline(devicePoints, true) : std::string{};
-        output.append(!relative.empty() && relative.size() < absolute.size() ? relative : absolute);
+        std::string_view shortest = !relative.empty() && relative.size() < absolute.size() ? relative : absolute;
+        const std::string packed = packedPolylines ? packedPolyline(devicePoints) : std::string{};
+        if (!packed.empty() && packed.size() < shortest.size())
+        {
+            shortest = packed;
+        }
+        output.append(shortest);
         penPosition.select(encodedPoint(devicePoints.back()));
     }
 
@@ -1060,6 +1102,7 @@ private:
     std::array<Gcobundl, gks::hpglColors.size()> installedInks;
     std::array<Gcobundl, gks::hpglColors.size()> requestedInks;
     const bool circularGdps;
+    const bool packedPolylines;
     LocatorPhase locatorPhase = LocatorPhase::Idle;
     HpglClock::time_point locatorDeadline;
     bool locatorReplyOutstanding = false;
@@ -1143,6 +1186,7 @@ static std::unique_ptr<gks::Workstation> openClassicHpgl(const Gconn *connection
         return nullptr;
     }
     std::string_view selection(connection);
+    const bool packedPolylines = consumePrefix(selection, "hpgl2:");
     const bool curves7475 = consumePrefix(selection, "curves=7475a:");
     connection = selection.data();
     constexpr std::string_view feed = "feed=af:";
@@ -1170,7 +1214,7 @@ static std::unique_ptr<gks::Workstation> openClassicHpgl(const Gconn *connection
         }
     }
     return gks::openHpglWithSink(gks::openTerminalByteStream(connection), *paper,
-        automaticFeed, checkBuffer, locator, curves7475);
+        automaticFeed, checkBuffer, locator, curves7475, packedPolylines);
 }
 
 std::unique_ptr<gks::Workstation> gks::openHpgl(const Gconn *connection)
@@ -1185,7 +1229,7 @@ std::unique_ptr<gks::Workstation> gks::openHpglLocator(const Gconn *connection)
 
 std::unique_ptr<gks::Workstation> gks::openHpglWithSink(
     std::unique_ptr<TerminalByteSink> sink, HpglPaper paper, bool automaticFeed, bool checkBuffer,
-    bool locator, bool curves7475)
+    bool locator, bool curves7475, bool packedPolylines)
 {
     if ((checkBuffer || locator) && (!sink || !sink->supportsRead()))
     {
@@ -1199,6 +1243,7 @@ std::unique_ptr<gks::Workstation> gks::openHpglWithSink(
     HpglOptions options;
     options.locator = locator;
     options.circularGdps = curves7475;
+    options.packedPolylines = packedPolylines;
     return openCharacterTerminal(std::move(sink),
         std::make_unique<HpglProtocol>(size, automaticFeed, HpglModel::Classic, options), size);
 }

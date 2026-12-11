@@ -331,6 +331,42 @@ TEST_P(TestIbmPlotterCoordinateMode, usesOnlyQualifiedAbsoluteCommandsAcrossTheL
 INSTANTIATE_TEST_SUITE_P(Ibm, TestIbmPlotterCoordinateMode,
     testing::Values(GWSTYPE_IBM7371, GWSTYPE_IBM7372));
 
+TEST_F(TestHpgl, packsSignedCoordinatesWhenTheEndpointSupportsHpgl2)
+{
+    std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+    stream = sink.get();
+    workstation = gks::openHpglWithSink(std::move(sink), gks::HpglPaper::A,
+        false, false, false, false, true);
+    ASSERT_NE(nullptr, workstation);
+    stream->output.clear();
+    const Gtran pixels{{0, 2000, 0, 2000}, {0, 2000, 0, 2000}};
+    const std::vector<Gpoint> path{{1000, 1000}, {1001, 1000}, {1017, 983}};
+
+    workstation->polyline(path, pixels, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;PA1000,1000;PE7a_?`B`;PU;", stream->output);
+}
+
+class TestHpgl2Connection : public terminal_test::TestTerminalCapture
+{
+protected:
+    TestHpgl2Connection() : TestTerminalCapture(GWSTYPE_HPGL, false, "hpgl2:") {}
+};
+
+TEST_F(TestHpgl2Connection, enablesPackedOutputThroughTheWorkstationConnection)
+{
+    Glimit viewport{0, 100, 0, 100};
+    ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+    ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    Gpoint path[]{{0.5f, 0.5f}, {0.51f, 0.5f}, {0.52f, 0.5f}};
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(3, path));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("PA50,50;PE7a_a_;PU;"));
+}
+
 TEST_F(TestHpgl, parksThePenWhenClosingAnEmptyJob)
 {
     open();

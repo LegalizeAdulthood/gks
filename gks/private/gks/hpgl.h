@@ -40,7 +40,7 @@ std::unique_ptr<Workstation> openHpgl(const Gconn *connection);
 std::unique_ptr<Workstation> openHpglLocator(const Gconn *connection);
 std::unique_ptr<Workstation> openHpglWithSink(std::unique_ptr<TerminalByteSink> sink,
     HpglPaper paper = HpglPaper::A, bool automaticFeed = false, bool checkBuffer = false,
-    bool locator = false, bool curves7475 = false);
+    bool locator = false, bool curves7475 = false, bool packedPolylines = false);
 constexpr Gipoint ibm7371Raster(HpglPaper paper)
 {
     return {paper == HpglPaper::A4 ? 10901 : 10301, 7651};

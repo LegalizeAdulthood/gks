@@ -783,6 +783,9 @@ Open `GWSTYPE_HPGL` with a filename to capture raw HP-GL, or
 and plotter to matching baud rate, framing, and flow control. Use the
 optional `buffer:` prefix before `duplex:` for HP 7475A-compatible
 software buffer checking with the standard CR reply terminator.
+For an endpoint that already accepts HP-GL/2, put `hpgl2:` first
+in the connection string to allow seven-bit PE polylines when
+they save bytes. The connection carries raw plotter commands.
 
 A paper is the default. Select A4, B, or A3 by adding `paper=A4:`,
 `paper=B:`, or `paper=A3:` before the endpoint or buffer prefix.
