@@ -4,6 +4,7 @@
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
 #include <gks/tek4014.h>
+#include <gks/segment_motion.h>
 #include <gks/tek_profile.h>
 #include <gks/terminal_control.h>
 #include <gks/terminal_stroke.h>
@@ -197,13 +198,44 @@ char wyseSpecialPointCode(Gint percent)
 }
 
 class TekStorageProtocol : public gks::TerminalProtocol, public gks::TerminalNativePolyline,
-    public gks::TerminalHardcopy
+    public gks::TerminalHardcopy, public gks::SegmentMotionDevice
 {
 public:
     TekStorageProtocol(gks::tek::Profile profile, gks::TekGinTerminator terminator,
-        std::optional<gks::Wy370Options> wyse = std::nullopt, StorageCopier copier = StorageCopier::Absent)
-        : gin(terminator, wyse.has_value()), profile(profile), wyse(wyse),
+        std::optional<gks::Wy370Options> wyse = std::nullopt, StorageCopier copier = StorageCopier::Absent,
+        std::optional<Gwstype> storageType = std::nullopt)
+        : gin(terminator, wyse.has_value()), profile(profile), storageType(storageType), wyse(wyse),
           statusTerminator(terminator), copier(copier) {}
+
+    bool motionAvailable() const override
+    {
+        return (storageType == GWSTYPE_TEK4010 || storageType == GWSTYPE_TEK4014)
+            && vectorMode.current() != transientSolidVectors;
+    }
+
+    std::optional<Gint> motionPen(Gint color) const override
+    {
+        // Measure stored marks only. Color zero can select write-through.
+        return color == 1 ? std::optional<Gint>{1} : std::nullopt;
+    }
+
+    std::optional<Gpoint> motionAddress(const Gpoint &point) const override
+    {
+        if (!(point.x >= 0 && point.x <= profile.raster.x - 1.0f
+            && point.y >= 0 && point.y <= profile.raster.y - 1.0f))
+        {
+            return std::nullopt;
+        }
+        const Gipoint address = wirePoint(point);
+        return Gpoint{static_cast<Gfloat>(address.x), static_cast<Gfloat>(address.y)};
+    }
+
+    Gfloat motionPadding() const override { return 4.0f; }
+
+    gks::MotionMarker motionMarker(Gint type) const override
+    {
+        return type == GMK_DOT ? gks::MotionMarker::Dot : gks::MotionMarker::Strokes;
+    }
 
     GError setPointIntensity(const Gwy370pointintensity &request)
     {
@@ -1074,6 +1106,7 @@ private:
 
     gks::TekGin gin;
     const gks::tek::Profile profile;
+    const std::optional<Gwstype> storageType;
     std::optional<gks::Wy370Options> wyse;
     char wysePointIntensity = '\0';
     gks::TerminalAttribute<char> vectorMode;
@@ -1185,7 +1218,8 @@ static std::unique_ptr<gks::Workstation> openTekStorageWithMode(
     const StorageCopier route = !copier ? StorageCopier::Absent
         : type == GWSTYPE_TEK4010 ? StorageCopier::Submission : StorageCopier::Completion;
     return gks::openCharacterTerminal(std::move(sink),
-        std::make_unique<TekStorageProtocol>(gks::tek::storageProfile(type), terminator, std::nullopt, route),
+        std::make_unique<TekStorageProtocol>(gks::tek::storageProfile(type), terminator,
+            std::nullopt, route, type),
         std::nullopt, mode);
 }
 

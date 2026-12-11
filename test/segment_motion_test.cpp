@@ -6,6 +6,7 @@
 #include <gks/calcomp_drum.h>
 #include <gks/gdp_extensions.h>
 #include <gks/hpgl.h>
+#include <gks/tek4014.h>
 #include <gks/tek4661.h>
 #include <gks/tek4662_gpib.h>
 #include <gks/tek4663.h>
@@ -193,7 +194,7 @@ protected:
     using OpenProfile = std::function<std::unique_ptr<gks::Workstation>(
         std::unique_ptr<gks::TerminalByteSink> sink)>;
 
-    void openProfile(Gwstype type, const OpenProfile &open)
+    void openProfile(Gwstype type, const OpenProfile &open, Gfloat extent = 1000)
     {
         openTestProfile(type, [&]([[maybe_unused]] const Gconn *connection)
         {
@@ -201,17 +202,17 @@ protected:
             stream = sink.get();
             stream->duplex = true;
             return open(std::move(sink));
-        });
+        }, extent);
     }
 
-    void openTestProfile(Gwstype type, const gks::WorkstationFactory &make)
+    void openTestProfile(Gwstype type, const gks::WorkstationFactory &make, Gfloat extent = 1000)
     {
         gks::setWorkstationFactoryForTest(make);
         const Gint opened = gopenws(wsId, nullptr, type);
         gks::setWorkstationFactoryForTest({});
         ASSERT_EQ(GERROR_NONE, opened);
         ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
-        Glimit viewport{0, 1000, 0, 1000};
+        Glimit viewport{0, extent, 0, extent};
         ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
         ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
         ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
@@ -679,4 +680,32 @@ TEST_P(TestTek4663SegmentMotion, shortensTheRouteInTheSelectedCoordinateFormat)
 }
 
 INSTANTIATE_TEST_SUITE_P(Formats, TestTek4663SegmentMotion, testing::Values(2, 3, 4));
+}
+namespace
+{
+class TestTekStorageSegmentMotion : public TestMotionCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGKSOpen::SetUp());
+        ASSERT_NO_FATAL_FAILURE(openProfile(GetParam(),
+            [](std::unique_ptr<gks::TerminalByteSink> sink) {
+                return gks::openTek4014WithSink(std::move(sink), GetParam());
+            }, 700));
+    }
+};
+
+TEST_P(TestTekStorageSegmentMotion, shortensDarkGraphMovesBetweenStoredMarks)
+{
+    ASSERT_NO_FATAL_FAILURE(submitMotionExample());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ((std::vector<Gint>{70, 175, 525, 630}), tekGraphMoves(stream->output, false));
+}
+
+INSTANTIATE_TEST_SUITE_P(Storage, TestTekStorageSegmentMotion,
+    testing::Values(GWSTYPE_TEK4010, GWSTYPE_TEK4014));
 }
