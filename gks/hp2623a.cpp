@@ -264,7 +264,7 @@ public:
                 {
                     gks::forEachClippedPolyline(path.points, bounds, [&](const std::vector<Gpoint> &span)
                     {
-                        gks::hp::appendVector(span, geometry);
+                        gks::hp::appendCompactVector(span, geometry);
                     });
                 }
             }
@@ -1128,7 +1128,7 @@ private:
         prepareDrawing(output);
         pointBatch.reset();
         selectDrawing(pen, pattern, output);
-        gks::hp::appendVector(points, output);
+        gks::hp::appendCompactVector(points, output);
     }
 
     bool tracksCursorWithoutTrigger(const gks::InputPrompt &prompt) const override

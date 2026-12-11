@@ -37,7 +37,8 @@ protected:
 
     void draw()
     {
-        workstation->polyline(points, transform, GLN_SOLID, 1, 1, nullptr);
+        const Gint color = GetParam() == GWSTYPE_HP2627A ? 3 : 1;
+        workstation->polyline(points, transform, GLN_SOLID, color, 1, nullptr);
     }
 
     Hp2393aStream *stream = nullptr;
@@ -69,6 +70,7 @@ TEST_P(TestHp262xPackedVector, restartsFromAnAbsolutePointAfterAnInterruptedWrit
 }
 
 INSTANTIATE_TEST_SUITE_P(Monochrome, TestHp262xPackedVector, testing::Values(GWSTYPE_HP2623A));
+INSTANTIATE_TEST_SUITE_P(Color, TestHp262xPackedVector, testing::Values(GWSTYPE_HP2627A));
 
 
 class TestHp262xRasterOperation : public terminal_test::TestTerminalCapture,
@@ -617,9 +619,9 @@ TEST_P(TestHp262xHostEcho, clipsAndReversesTheLine)
     input->end();
 
     const std::string vector = "\x1b*pfa12,34 24,34Z";
-    const std::size_t first = stream->output.find(vector);
+    const std::size_t first = terminal_test::expandHpVectors(stream->output).bytes.find(vector);
     ASSERT_NE(std::string::npos, first);
-    EXPECT_NE(std::string::npos, stream->output.find(vector, first + vector.size()));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find(vector, first + vector.size()));
 }
 
 TEST_P(TestHp262xHostEcho, ignoresHostGeometryWithoutEcho)
@@ -1265,7 +1267,7 @@ TEST_F(TestHp2627aVectors, drawsClippedVectorsWithThePrimaryPen)
 
     ASSERT_NO_FATAL_FAILURE(drawLine());
 
-    EXPECT_EQ("\x1b*m2a4x4B\x1b*pfa0,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*m2a4x4B\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2627aVectors, retainsTheRealizedPenAcrossAliasedLogicalColors)
@@ -1276,7 +1278,7 @@ TEST_F(TestHp2627aVectors, retainsTheRealizedPenAcrossAliasedLogicalColors)
 
     ASSERT_NO_FATAL_FAILURE(drawLine(2));
 
-    EXPECT_EQ("\x1b*pfa0,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2627aVectors, usesTheSharedClippedWideLineSpans)
@@ -1287,7 +1289,7 @@ TEST_F(TestHp2627aVectors, usesTheSharedClippedWideLineSpans)
     workstation->polyline({{0, 0.5f}, {1, 0.5f}}, transform, GLN_SOLID, 4, 3, &clip);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*m2a4x1B\x1b*pfa0,50 100,50Z\x1b*pfa0,51 100,51Z", stream->output);
+    EXPECT_EQ("\x1b*m2a4x1B\x1b*pfa0,50 100,50Z\x1b*pfa0,51 100,51Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2627aVectors, reselectsNativeDrawingStateAfterAShortWrite)
@@ -1300,7 +1302,7 @@ TEST_F(TestHp2627aVectors, reselectsNativeDrawingStateAfterAShortWrite)
 
     ASSERT_NO_FATAL_FAILURE(drawLine());
 
-    EXPECT_EQ("\x1b*dC\x1b*m2a4x4B\x1b*pfa0,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*dC\x1b*m2a4x4B\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2627a, plotsANativeColorDotAtTheRasterEdge)
@@ -1369,8 +1371,8 @@ TEST_F(TestHp2627aText, strokesLabelsBeyondTheNativeRecordLimit)
 
     ASSERT_NO_FATAL_FAILURE(drawLabel());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
-    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*l"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa"));
+    EXPECT_EQ(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*l"));
 }
 
 class TestHp2627aFill : public TestHp2627a
@@ -1424,8 +1426,8 @@ TEST_F(TestHp2627aFill, fallsBackWhenAPolygonCrossesTheClip)
 
     ASSERT_NO_FATAL_FAILURE(drawArea());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa50,"));
-    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa50,"));
+    EXPECT_EQ(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfas"));
 }
 
 class TestHp2627aContourFill : public TestHp2627aFill
@@ -1726,7 +1728,7 @@ TEST_F(TestHp2627aVectors, keepsTheColoredPenStateIndependentOnOpenWorkstations)
     second->polyline({{0, 0.5f}, {1, 0.5f}}, transform, GLN_DASHED, 4, 1, nullptr);
     ASSERT_TRUE(second->update());
 
-    EXPECT_EQ("\x1b*m2a4x4B\x1b*pfa0,50 100,50Z", secondStream->output);
+    EXPECT_EQ("\x1b*m2a4x4B\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(secondStream->output).bytes);
 }
 
 TEST_F(TestHp2627aOpen, replaysMixedColorPrimitivesInRetainedOrder)
@@ -1752,8 +1754,8 @@ TEST_F(TestHp2627aOpen, replaysMixedColorPrimitivesInRetainedOrder)
     const Gint result = gupdatews(wsId, GPERFORM);
 
     ASSERT_EQ(GERROR_NONE, result);
-    const std::size_t vector = stream->output.find("\x1b*pfa0,25 50,25Z");
-    const std::size_t fill = stream->output.find("2x13,13 37,37E");
+    const std::size_t vector = terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa0,25 50,25Z");
+    const std::size_t fill = terminal_test::expandHpVectors(stream->output).bytes.find("2x13,13 37,37E");
     ASSERT_NE(std::string::npos, fill);
     EXPECT_LT(vector, fill);
 }
@@ -1780,8 +1782,8 @@ TEST_F(TestHp2627aRetainedColor, replaysWhenTheRealizedPenChanges)
     ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 4, &orange));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    EXPECT_NE(std::string::npos, stream->output.find("3X"));
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("3X"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa"));
 }
 
 TEST_F(TestHp2627aRetainedColor, keepsThePictureWhenThePenIsUnchanged)
