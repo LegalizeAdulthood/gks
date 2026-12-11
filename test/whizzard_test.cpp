@@ -100,6 +100,49 @@ protected:
     }
 };
 
+class TestWhizzardNativeVectors : public TestWhizzard,
+    public testing::WithParamInterface<gks::WhizzardGeometry>
+{
+protected:
+    TestWhizzardNativeVectors() : TestWhizzard(GetParam()) {}
+
+    const Gfloat centerX = static_cast<Gfloat>(geometry.width / 2);
+    const Gfloat centerY = static_cast<Gfloat>(geometry.height / 2);
+    const Gtran deviceTransform{{0, 1000, 0, 950}, {0, 1000, 0, 950}};
+};
+
+TEST_P(TestWhizzardNativeVectors, packsSignedDeltasWithAnExactSharedMultiplier)
+{
+    stream->output.clear();
+    const std::vector<Gpoint> points{{centerX, centerY}, {centerX + 35, centerY}, {centerX, centerY - 1}};
+
+    workstation->polyline(points, deviceTransform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    const terminal_test::TerminalBytes expected{geometry.pitch == 4
+        ? "\x1dKAKhP@@@@YCHc@N]?\x1d\x1f"
+        : "\x1dKAKhP@@@@YAHc@N]?\x1d\x1f"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{stream->output}));
+}
+
+TEST_P(TestWhizzardNativeVectors, usesFixedXWhenShortDeltasCannotRepresentY)
+{
+    stream->output.clear();
+    const std::vector<Gpoint> points{{centerX, centerY},
+        {centerX + 15, centerY + 151}, {centerX + 30, centerY - 2}, {centerX + 45, centerY + 150}};
+
+    workstation->polyline(points, deviceTransform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    const terminal_test::TerminalBytes expected{geometry.pitch == 4
+        ? "\x1dKAKhP@@@@[@@|AI\\A?xAIX\x1d\x1f"
+        : "\x1dKAKhP@@@@[@@^ADnA?|ADl\x1d\x1f"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{stream->output}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Native, TestWhizzardNativeVectors,
+    testing::Values(gks::whizzard1024, gks::whizzard1280));
+
 class TestWhizzardResident : public terminal_test::TestTerminalCapture
 {
 protected:

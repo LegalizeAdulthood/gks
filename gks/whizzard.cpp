@@ -36,6 +36,61 @@ void appendGroups(std::string &payload, std::initializer_list<unsigned> groups)
     }
 }
 
+std::string shortRelativeVectors(const std::vector<Gipoint> &points)
+{
+    // The size group scales each signed seven-bit component by 1 to 8.
+    std::string payload;
+    for (Gint multiplier = 1; multiplier <= 8; ++multiplier)
+    {
+        payload.clear();
+        appendGroups(payload, {0x19, static_cast<unsigned>(multiplier - 1)});
+        for (std::size_t index = 1; index < points.size(); ++index)
+        {
+            const Gint dx = points[index].x - points[index - 1].x;
+            const Gint dy = points[index].y - points[index - 1].y;
+            const Gint x = dx / multiplier;
+            const Gint y = dy / multiplier;
+            if (dx % multiplier || dy % multiplier || x < -64 || x > 63 || y < -64 || y > 63)
+            {
+                break;
+            }
+            const unsigned draw = 8u | (x < 0 ? 4u : 0u) | (y < 0 ? 2u : 0u);
+            appendGroups(payload, {draw, static_cast<unsigned>(x), static_cast<unsigned>(y)});
+        }
+        if (payload.size() == 2 + 3 * (points.size() - 1))
+        {
+            payload += graphicsMode;
+            return payload;
+        }
+    }
+    return {};
+}
+
+std::string fixedXVectors(const std::vector<Gipoint> &points)
+{
+    const Gint increment = points[1].x - points[0].x;
+    if (increment <= 0 || increment > 2047)
+    {
+        return {};
+    }
+
+    // Plot as vectors, with a fixed X displacement and an absolute Y per point.
+    std::string payload;
+    appendGroups(payload, {0x1b, 0});
+    appendCoordinate(payload, static_cast<unsigned>(increment));
+    for (std::size_t index = 1; index < points.size(); ++index)
+    {
+        if (points[index].x - points[index - 1].x != increment)
+        {
+            return {};
+        }
+        appendGroup(payload, 1);
+        appendCoordinate(payload, static_cast<unsigned>(points[index].y));
+    }
+    payload += graphicsMode;
+    return payload;
+}
+
 std::uint16_t dashPattern(Gint lineType)
 {
     switch (lineType)
@@ -697,6 +752,7 @@ public:
         if (!residentOutputOffset)
         {
             residentOutputOffset = output.size();
+            residentVectorBytesSaved = 0;
         }
         if (interactive && residentDetectability.select(attributes.det))
         {
@@ -719,11 +775,12 @@ public:
         {
             return false;
         }
-        // Bound the candidate below stock display-list capacity. Count each
-        // transmitted byte as a word and leave room for firmware headers.
+        // Keep the absolute-vector estimate for display-list capacity, since
+        // short strings use fewer wire bytes for the same number of vertices.
         constexpr std::size_t residentWordBudget = 16 * 1024;
         constexpr std::size_t headerWords = 32;
-        if (output.size() + (residentIds.size() + 1) * headerWords > residentWordBudget)
+        if (output.size() + residentVectorBytesSaved + (residentIds.size() + 1) * headerWords
+            > residentWordBudget)
         {
             return false;
         }
@@ -897,9 +954,12 @@ public:
         raster.invalidate();
         selectAttributes(payload, lineType, colorIndex);
         appendVectorPoint(payload, 0x10, points.front());
-        for (std::size_t i = 1; i < points.size(); ++i)
+        if (!appendPackedVectors(payload, points, lineType))
         {
-            appendVectorPoint(payload, 0x11, points[i]);
+            for (std::size_t i = 1; i < points.size(); ++i)
+            {
+                appendVectorPoint(payload, 0x11, points[i]);
+            }
         }
         appendCommand(output, payload);
     }
@@ -1474,6 +1534,38 @@ private:
             && point.y >= bounds.ymin && point.y <= bounds.ymax;
     }
 
+    bool appendPackedVectors(std::string &payload, const std::vector<Gpoint> &points, Gint lineType)
+    {
+        if (lineType != GLN_SOLID || points.size() < 3)
+        {
+            return false;
+        }
+
+        std::vector<Gipoint> addresses;
+        addresses.reserve(points.size());
+        for (const Gpoint &point : points)
+        {
+            addresses.push_back(geometry.vectorAddress(point));
+        }
+        // Both strings use three groups per vertex. The relative header
+        // is smaller, so only try fixed X when short relative cannot fit.
+        std::string packed = shortRelativeVectors(addresses);
+        if (packed.empty() && points.size() >= 4)
+        {
+            packed = fixedXVectors(addresses);
+        }
+        if (packed.empty())
+        {
+            return false;
+        }
+        if (activeResidentId)
+        {
+            residentVectorBytesSaved += 5 * (points.size() - 1) - packed.size();
+        }
+        payload.append(packed);
+        return true;
+    }
+
     void appendVectorPoint(std::string &payload, unsigned opcode, Gpoint point) const
     {
         appendGroup(payload, opcode);
@@ -1541,6 +1633,7 @@ private:
     gks::TerminalAttribute<Gsegdet> residentDetectability;
     Gint residentPickId = 0;
     std::optional<std::size_t> residentOutputOffset;
+    std::size_t residentVectorBytesSaved = 0;
     Gint activeResidentId = 0;
     bool activeResidentVisible = false;
     bool hasImmediatePixels = false;
