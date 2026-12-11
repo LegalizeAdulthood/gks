@@ -137,7 +137,8 @@ Gipoint plotterRaster(const gks::Tek4662Setup &setup, bool gpib = false)
 class Tek4662Protocol : public gks::TerminalProtocol
 {
 public:
-    explicit Tek4662Protocol(gks::Tek4662Setup setup, bool gpib = false) : setup(setup), gpib(gpib) {}
+    explicit Tek4662Protocol(gks::Tek4662Setup setup, bool gpib = false, bool batchDraws = false)
+        : setup(setup), gpib(gpib), batchDraws(batchDraws) {}
 
     void open(std::string &output) override
     {
@@ -660,13 +661,28 @@ private:
         selectPen(color, output);
         moveTo(start, output);
         sheet.mark();
+        bool drawing = false;
         for (auto point = firstDraw; point != path.end(); ++point)
         {
             const Position next = quantize(*point);
-            if (position.select(next))
+            if (!position.select(next))
+            {
+                continue;
+            }
+            if (batchDraws)
+            {
+                output.push_back(drawing ? ',' : 'D');
+                appendGpibPoint(next, output);
+                drawing = true;
+            }
+            else
             {
                 emitDraw(next, output);
             }
+        }
+        if (drawing)
+        {
+            output.push_back('\r');
         }
     }
 
@@ -706,11 +722,17 @@ private:
         return number;
     }
 
+    static void appendGpibPoint(const Position &point, std::string &output)
+    {
+        output.append(gdu(point[0])).push_back(',');
+        output.append(gdu(point[1]));
+    }
+
     static void gpibVector(char command, const Position &point, std::string &output)
     {
         output.push_back(command);
-        output.append(gdu(point[0])).push_back(',');
-        output.append(gdu(point[1])).push_back('\r');
+        appendGpibPoint(point, output);
+        output.push_back('\r');
     }
 
     void emitMove(const Position &point, std::string &output) const
@@ -751,6 +773,7 @@ private:
 
     const gks::Tek4662Setup setup;
     const bool gpib;
+    const bool batchDraws;
     mutable gks::TekCoordinateEncoder coordinates{true, true};
     std::string replies;
     bool opened = false;
@@ -824,5 +847,5 @@ std::unique_ptr<gks::Workstation> gks::openTek4662WithController(
         return nullptr;
     }
     return openCharacterTerminal(openTek4662GpibStream(std::move(controller), address, msa),
-        std::make_unique<Tek4662Protocol>(setup, true), plotterRaster(setup, true));
+        std::make_unique<Tek4662Protocol>(setup, true, !msa), plotterRaster(setup, true));
 }

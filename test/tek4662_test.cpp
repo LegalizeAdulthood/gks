@@ -885,6 +885,29 @@ TEST_P(TestTek4662GpibOutput, writesTheMoveWithItsCommandAddressAndEoi)
     EXPECT_EQ(expected, trace->events);
 }
 
+TEST_P(TestTek4662GpibOutput, batchesDrawPairsOnlyForDataByteCommands)
+{
+    const bool msa = GetParam();
+    std::unique_ptr<TestTek4662Controller> controller = std::make_unique<TestTek4662Controller>();
+    TestTek4662Controller *trace = controller.get();
+    std::unique_ptr<gks::Workstation> workstation =
+        gks::openTek4662WithController(std::move(controller), 1, msa);
+    ASSERT_NE(nullptr, workstation);
+    const Gtran coordinates{{0, 3000, 0, 2000}, {0, 3000, 0, 2000}};
+
+    workstation->polyline({{1000, 1000}, {1010, 1020}, {1020, 1010}, {1030, 1040}},
+        coordinates, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    const std::vector<std::string> expected = msa
+        ? std::vector<std::string>{"L1/21", "50,50 [EOI]", "UNT/UNL",
+            "L1/20", "50.5,51 [EOI]", "UNT/UNL", "L1/20", "51,50.5 [EOI]", "UNT/UNL",
+            "L1/20", "51.5,52 [EOI]", "UNT/UNL"}
+        : std::vector<std::string>{"L1", "M50,50 [EOI]", "UNT/UNL",
+            "L1", "D50.5,51,51,50.5,51.5,52 [EOI]", "UNT/UNL"};
+    EXPECT_EQ(expected, trace->events);
+}
+
 INSTANTIATE_TEST_SUITE_P(CommandForms, TestTek4662GpibOutput, testing::Bool());
 
 
