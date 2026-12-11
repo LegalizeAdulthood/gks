@@ -40,3 +40,33 @@ TEST(TestMotionFootprint, checksTheMarkerGlyphInsteadOfItsCenter)
     ASSERT_TRUE(glyph);
     EXPECT_FALSE(gks::motionFootprintsAreDisjoint(*stroke, *glyph));
 }
+namespace
+{
+class TestMotionOrder : public testing::Test
+{
+protected:
+    static gks::MotionPath mark(Gfloat x, Gfloat y = 0)
+    {
+        return {{x, y}, {x, y}, {x, x, y, y}};
+    }
+};
+
+TEST_F(TestMotionOrder, shortensTravelBetweenFixedBoundaryMarks)
+{
+    const std::vector<gks::MotionPath> marks{mark(0), mark(80), mark(20), mark(100)};
+
+    const std::vector<std::size_t> order = gks::shorterMotionOrder(marks);
+
+    EXPECT_EQ((std::vector<std::size_t>{0, 2, 1, 3}), order);
+}
+
+TEST_F(TestMotionOrder, keepsDependentMarksInSourceOrder)
+{
+    std::vector<gks::MotionPath> marks{mark(0), mark(80), mark(20), mark(100)};
+    marks[1].footprint.xmin = 20;
+
+    const std::vector<std::size_t> order = gks::shorterMotionOrder(marks);
+
+    EXPECT_EQ((std::vector<std::size_t>{0, 1, 2, 3}), order);
+}
+}

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <optional>
 #include <vector>
 
@@ -57,5 +58,54 @@ inline bool motionFootprintsAreDisjoint(const Glimit &first, const Glimit &secon
 {
     return first.xmax < second.xmin || second.xmax < first.xmin
         || first.ymax < second.ymin || second.ymax < first.ymin;
+}
+
+struct MotionPath
+{
+    Gpoint first;
+    Gpoint last;
+    Glimit footprint;
+};
+
+inline double motionDistance(const Gpoint &first, const Gpoint &last)
+{
+    return std::hypot(static_cast<double>(last.x) - first.x,
+        static_cast<double>(last.y) - first.y);
+}
+
+inline std::vector<std::size_t> shorterMotionOrder(const std::vector<MotionPath> &paths)
+{
+    std::vector<std::size_t> order(paths.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    // Keep both anchors, including their original incoming and outgoing
+    // moves, and limit the search even for very large segments.
+    constexpr std::size_t passLimit = 4;
+    bool changed = true;
+    for (std::size_t pass = 0; pass < passLimit && changed; ++pass)
+    {
+        changed = false;
+        for (std::size_t index = 1; index + 2 < order.size(); ++index)
+        {
+            const MotionPath &previous = paths[order[index - 1]];
+            const MotionPath &first = paths[order[index]];
+            const MotionPath &second = paths[order[index + 1]];
+            const MotionPath &next = paths[order[index + 2]];
+            if (!motionFootprintsAreDisjoint(first.footprint, second.footprint))
+            {
+                continue;
+            }
+
+            const double current = motionDistance(previous.last, first.first)
+                + motionDistance(first.last, second.first) + motionDistance(second.last, next.first);
+            const double candidate = motionDistance(previous.last, second.first)
+                + motionDistance(second.last, first.first) + motionDistance(first.last, next.first);
+            if (candidate < current)
+            {
+                std::swap(order[index], order[index + 1]);
+                changed = true;
+            }
+        }
+    }
+    return order;
 }
 }
