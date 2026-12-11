@@ -755,7 +755,7 @@ public:
 
     bool canWrite() const override { return sheet.canWrite(); }
 
-    bool motionAvailable() const override { return model == HpglModel::Classic && canWrite(); }
+    bool motionAvailable() const override { return canWrite(); }
 
     std::optional<Gint> motionPen(Gint color) const override
     {
@@ -783,6 +783,12 @@ public:
         if (type == GMK_DOT)
         {
             return gks::MotionMarker::Dot;
+        }
+        if (model != HpglModel::Classic && (type == GMK_PLUS || type == GMK_CIRCLE))
+        {
+            // A symbol at a paper edge can fall back to strokes with a
+            // different endpoint from the native symbol command.
+            return gks::MotionMarker::Unknown;
         }
         return type == GMK_CIRCLE ? gks::MotionMarker::Glyph : gks::MotionMarker::Strokes;
     }

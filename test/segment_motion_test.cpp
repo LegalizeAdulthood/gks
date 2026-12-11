@@ -236,6 +236,18 @@ protected:
         ASSERT_NO_FATAL_FAILURE(openProfile(profile.first,
             [profile](std::unique_ptr<gks::TerminalByteSink> sink)
         {
+            if (profile.first == GWSTYPE_IBM7371)
+            {
+                gks::Ibm7371Options options;
+                options.locator = true;
+                return gks::openIbm7371WithSink(std::move(sink), gks::HpglPaper::A, options);
+            }
+            if (profile.first == GWSTYPE_IBM7372)
+            {
+                gks::Ibm7372Options options;
+                options.locator = true;
+                return gks::openIbm7372WithSink(std::move(sink), gks::HpglPaper::A, options);
+            }
             return gks::openHpglWithSink(std::move(sink), gks::HpglPaper::A,
                 false, false, profile.first == GWSTYPE_HPGL_LOCATOR, false, profile.second);
         }));
@@ -280,4 +292,8 @@ INSTANTIATE_TEST_SUITE_P(Hpgl, TestHpglSegmentMotion, testing::Values(
     std::pair<Gwstype, bool>{GWSTYPE_HPGL, false},
     std::pair<Gwstype, bool>{GWSTYPE_HPGL, true},
     std::pair<Gwstype, bool>{GWSTYPE_HPGL_LOCATOR, false}));
+
+INSTANTIATE_TEST_SUITE_P(Ibm, TestHpglSegmentMotion, testing::Values(
+    std::pair<Gwstype, bool>{GWSTYPE_IBM7371, false},
+    std::pair<Gwstype, bool>{GWSTYPE_IBM7372, false}));
 }
