@@ -11,6 +11,7 @@
 #include <gks/tek_coordinates.h>
 #include <gks/tek_parameters.h>
 
+#include <hp_vector_capture.h>
 #include <request_byte_stream.h>
 #include <terminal_capture.h>
 #include <tek_graph_capture.h>
@@ -2519,7 +2520,8 @@ TEST_P(TestHpPreserve, addressesTheFirstVectorInTheEnabledGraphicsPlane)
 {
     ASSERT_NO_FATAL_FAILURE(drawFirstVector(wsId));
 
-    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1b*pfa24,24 72,72Z"));
+    const terminal_test::TerminalBytes expanded = terminal_test::expandHpVectors(readOutput().bytes);
+    EXPECT_NE(std::string::npos, expanded.bytes.find("\x1b*pfa24,24 72,72Z"));
 }
 
 class TestAedPreserve : public terminal_test::TestTerminalCapture,
