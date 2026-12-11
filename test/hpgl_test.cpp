@@ -296,6 +296,41 @@ TEST_P(TestHpglCoordinateMode, splitsLongRelativeRunsWithoutLiftingThePen)
 
 INSTANTIATE_TEST_SUITE_P(Profiles, TestHpglCoordinateMode, testing::Bool());
 
+class TestIbmPlotterCoordinateMode : public TestHpgl, public testing::WithParamInterface<Gwstype>
+{
+protected:
+    void SetUp() override
+    {
+        std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+        stream = sink.get();
+        workstation = GetParam() == GWSTYPE_IBM7371
+            ? gks::openIbm7371WithSink(std::move(sink), gks::HpglPaper::A)
+            : gks::openIbm7372WithSink(std::move(sink), gks::HpglPaper::A);
+        ASSERT_NE(nullptr, workstation);
+        stream->output.clear();
+    }
+};
+
+TEST_P(TestIbmPlotterCoordinateMode, usesOnlyQualifiedAbsoluteCommandsAcrossTheListBoundary)
+{
+    const Gtran pixels{{0, 2000, 0, 2000}, {0, 2000, 0, 2000}};
+    std::vector<Gpoint> path;
+    for (Gint index = 0; index <= 18; ++index)
+    {
+        path.push_back({1000.0f + index, 1000.0f});
+    }
+
+    workstation->polyline(path, pixels, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_EQ("SP1;PA1000,1000;PD1001,1000,1002,1000,1003,1000,1004,1000,1005,1000,"
+        "1006,1000,1007,1000,1008,1000,1009,1000,1010,1000,1011,1000,1012,1000,1013,1000,"
+        "1014,1000,1015,1000,1016,1000;PA1017,1000,1018,1000;PU;", stream->output);
+}
+
+INSTANTIATE_TEST_SUITE_P(Ibm, TestIbmPlotterCoordinateMode,
+    testing::Values(GWSTYPE_IBM7371, GWSTYPE_IBM7372));
+
 TEST_F(TestHpgl, parksThePenWhenClosingAnEmptyJob)
 {
     open();
