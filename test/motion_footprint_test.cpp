@@ -80,6 +80,22 @@ TEST_F(TestMotionOrder, keepsAnEqualRouteWhenTheInkUsesOnePhysicalPen)
     EXPECT_EQ((std::vector<std::size_t>{0, 1, 2, 3}), order);
 }
 
+TEST_F(TestMotionOrder, countsBlankedTravelBetweenStrokesInTheSameMark)
+{
+    const gks::MotionPath previous = mark(0);
+    gks::MotionPath first = mark(5);
+    first.last = {6, 0};
+    first.nonDrawingTravel = 3;
+    gks::MotionPath second = mark(12);
+    second.last = {13, 0};
+    second.nonDrawingTravel = 2;
+    const gks::MotionPath following = mark(20);
+
+    const gks::MotionCost cost = gks::motionCost(previous, first, second, following, nullptr);
+
+    EXPECT_DOUBLE_EQ(23, cost.distance);
+}
+
 TEST_F(TestMotionOrder, keepsDependentMarksInSourceOrder)
 {
     std::vector<gks::MotionPath> marks{mark(0), mark(80), mark(20), mark(100)};

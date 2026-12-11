@@ -417,6 +417,9 @@ private:
             path = gks::MotionPath{first, last, bounds, *pen};
             return;
         }
+        // Positioning between separate ink strokes still deflects the
+        // beam on a storage display, even when it leaves no mark.
+        path->nonDrawingTravel += device.repositionDistance(path->last, first);
         path->last = last;
         Glimit &ink = path->footprint;
         ink = {std::min(ink.xmin, bounds.xmin), std::max(ink.xmax, bounds.xmax),

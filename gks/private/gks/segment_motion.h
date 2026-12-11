@@ -67,6 +67,7 @@ struct MotionPath
     Gpoint last;
     Glimit footprint;
     Gint pen = 0;
+    double nonDrawingTravel = 0;
 };
 
 inline double motionDistance(const Gpoint &first, const Gpoint &last)
@@ -119,7 +120,7 @@ inline MotionCost motionCost(const MotionPath &previous, const MotionPath &first
     };
     return {
         reposition(previous.last, first.first) + reposition(first.last, second.first)
-            + reposition(second.last, next.first),
+            + reposition(second.last, next.first) + (first.nonDrawingTravel + second.nonDrawingTravel),
         static_cast<unsigned>(previous.pen != first.pen) + (first.pen != second.pen)
             + (second.pen != next.pen)
     };
