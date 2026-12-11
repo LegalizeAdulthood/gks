@@ -4796,9 +4796,13 @@ void drawPlacedPictureEntry(gks::Workstation &backend, const GWSState &state,
 
 bool canScheduleMotion(const PictureEntry &entry)
 {
-    return entry.segment && entry.segment->attributes.vis == GVISIBLE
-        && (std::holds_alternative<RetainedPolyline>(entry.primitive)
-            || std::holds_alternative<RetainedPolymarker>(entry.primitive));
+    if (!entry.segment || entry.segment->attributes.vis != GVISIBLE
+        || !entry.fileStroke.isDefault() || entry.hpPresentation)
+    {
+        return false;
+    }
+    const RetainedPolyline *line = std::get_if<RetainedPolyline>(&entry.primitive);
+    return (line && !line->curve) || std::holds_alternative<RetainedPolymarker>(entry.primitive);
 }
 
 void drawHostSegments(GWSState &state, const std::vector<const PictureEntry *> &ordered,

@@ -35,7 +35,6 @@ add_executable(test-gks
     gdp_test.cpp
     hardcopy_test.cpp
     resident_segment_id_test.cpp
-    segment_motion_test.cpp
     config_compile_test.cpp
     aed1024_test.cpp
     wy370_test.cpp
@@ -126,6 +125,12 @@ if(GKS_ENABLE_DIRECT2D)
 endif()
 
 gtest_discover_tests(test-gks)
+
+add_executable(test-gks-motion segment_motion_test.cpp TestGKSOpen.cpp error.cpp)
+target_include_directories(test-gks-motion PRIVATE . ../gks/private)
+target_link_libraries(test-gks-motion PRIVATE gks GTest::gtest_main)
+target_folder(test-gks-motion "Tests")
+gtest_discover_tests(test-gks-motion)
 
 add_executable(test-gks-outline-fonts outline_font_test.cpp TestGKSOpen.cpp error.cpp)
 target_include_directories(test-gks-outline-fonts PRIVATE . ../gks/private)
