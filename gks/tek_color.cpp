@@ -336,7 +336,6 @@ struct TekColorProfile
     Gint nativeViewCount = 0;
     bool advancedGin = false;
     bool compositeGinSpeed = false;
-    bool shortenedXY = false;
 };
 
 constexpr TekColorProfile tek4105 = [] {
@@ -346,7 +345,6 @@ constexpr TekColorProfile tek4105 = [] {
     };
     profile.rasterPresets = true;
     profile.rasterCopierLimit = 4;
-    profile.shortenedXY = true;
     return profile;
 }();
 
@@ -359,7 +357,6 @@ constexpr TekColorProfile tek4107 = [] {
     profile.rasterPresets = true;
     profile.rasterCopierLimit = 2;
     profile.advancedGin = true;
-    profile.shortenedXY = true;
     return profile;
 }();
 
@@ -414,7 +411,6 @@ constexpr TekColorProfile tek4112 = [] {
     profile.graphicTextSetup = "\x1bMQ2\x1bMF0";
     profile.sizedGraphicText = true;
     profile.panelSetup = "\x1bMS013";
-    profile.shortenedXY = true;
     return profile;
 }();
 
@@ -462,7 +458,6 @@ constexpr TekColorProfile makeTek4110StorageProfile(Gint width, Gint height,
     profile.printableAsciiGraphtext = true;
     profile.escapeCoordinateDel = true;
     profile.recoveryPrefix = "\x1bKC";
-    profile.shortenedXY = true;
     return profile;
 }
 
@@ -529,7 +524,6 @@ constexpr TekColorProfile tek4205 = [] {
     profile.nativeCellRuns = true;
     profile.advancedGin = true;
     profile.compositeGinSpeed = true;
-    profile.shortenedXY = true;
     return profile;
 }();
 
@@ -555,7 +549,6 @@ constexpr TekColorProfile tek4209 = withSegmentMemory(tek4207, 256 * 1024);
 constexpr TekColorProfile tek4224 = [] {
     // The 4220 catalog allocates 3 MiB to the standard display list.
     TekColorProfile profile = withSegmentMemory(tek4207, 3 * 1024 * 1024);
-    profile.shortenedXY = false;
     profile.nativeRubberBand = false;
     profile.segmentHighlighting = false;
     profile.segmentCopy = false;
@@ -3043,7 +3036,7 @@ private:
         {
             gks::appendTek4115Coordinate(address, output);
         }
-        else if (profile.shortenedXY && addresses && activeResidentId == 0)
+        else if (addresses && activeResidentId == 0)
         {
             addresses->append(address.x, address.y, output);
         }
