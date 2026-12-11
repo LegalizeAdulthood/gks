@@ -581,6 +581,19 @@ WorkstationType direct2dWorkstationType()
 }
 #endif
 
+#ifdef GKS_OPENGL
+WorkstationType openGlWorkstationType()
+{
+    WorkstationType type = polylineWorkstation(GWSTYPE_OPENGL, 640, 480,
+        []([[maybe_unused]] const Gconn *connection) -> std::unique_ptr<gks::Workstation> {
+            return nullptr;
+        });
+    type.category = GOUTPUT;
+    type.inputDevices = {};
+    return type;
+}
+#endif
+
 WorkstationType tek402xWorkstationType(Gwstype id, Gint height, gks::WorkstationFactory open)
 {
     WorkstationType type = polylineWorkstation(id, gks::tek402xWidth,
@@ -1394,6 +1407,9 @@ static const WorkstationType g_workstationTypes[] =
     metafileWorkstationType(GWSTYPE_SVG_INPUT, GMI, gks::openSvgInput),
     tek402xWorkstationType(GWSTYPE_TEK4025, gks::tek4025Height, gks::openTek4025),
     tek402xWorkstationType(GWSTYPE_TEK4027, gks::tek4027Height, gks::openTek4027),
+#ifdef GKS_OPENGL
+    openGlWorkstationType(),
+#endif
 };
 
 using gks::RetainedPolyline;

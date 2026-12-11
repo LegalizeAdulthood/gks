@@ -36,6 +36,11 @@
       "description": "Build the Windows Direct2D workstation",
       "supports": "windows & !uwp"
     },
+    "opengl": {
+      "description": "Build the GLFW OpenGL workstation",
+      "supports": "(windows & !uwp) | linux",
+      "dependencies": ["glfw3", "opengl-registry"]
+    },
     "pdf-flate": {
       "description": "Enable optional Flate compression for PDF output",
       "dependencies": ["zlib"]

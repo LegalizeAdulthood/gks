@@ -139,6 +139,15 @@ target_link_libraries(test-gks-tek402x PRIVATE gks GTest::gtest_main)
 target_folder(test-gks-tek402x "Tests")
 gtest_discover_tests(test-gks-tek402x)
 
+add_executable(test-gks-opengl opengl_test.cpp TestGKSOpen.cpp error.cpp)
+target_include_directories(test-gks-opengl PRIVATE . ../gks/private)
+target_link_libraries(test-gks-opengl PRIVATE gks GTest::gtest_main)
+target_folder(test-gks-opengl "Tests")
+if("opengl" IN_LIST VCPKG_MANIFEST_FEATURES)
+    target_compile_definitions(test-gks-opengl PRIVATE GKS_TEST_OPENGL)
+endif()
+gtest_discover_tests(test-gks-opengl)
+
 add_executable(test-gks-outline-fonts outline_font_test.cpp TestGKSOpen.cpp error.cpp)
 target_include_directories(test-gks-outline-fonts PRIVATE . ../gks/private)
 target_compile_definitions(test-gks-outline-fonts PRIVATE

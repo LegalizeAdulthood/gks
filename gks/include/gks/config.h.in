@@ -4,6 +4,7 @@
 #cmakedefine GKS_X11
 #cmakedefine GKS_WIN32
 #cmakedefine GKS_DIRECT2D
+#cmakedefine GKS_OPENGL
 #cmakedefine GKS_HERSHEY_FONTS
 #cmakedefine GKS_OUTLINE_FONTS
 

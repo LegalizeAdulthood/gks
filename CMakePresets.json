@@ -58,6 +58,35 @@
     },
 
     {
+      "name": "opengl-windows",
+      "displayName": "Configure with OpenGL on Windows",
+      "inherits": "default",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "VCPKG_MANIFEST_FEATURES": "opengl"
+      }
+    },
+
+    {
+      "name": "opengl-linux",
+      "displayName": "Configure with OpenGL on Linux",
+      "inherits": "default",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "VCPKG_MANIFEST_FEATURES": "opengl",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+
+    {
       "name": "cgm",
       "displayName": "Configure CGM workstations",
       "inherits": "default",
@@ -87,6 +116,22 @@
       "displayName": "Build with X11 Xlib",
       "inherits": "default",
       "configurePreset": "x11"
+    },
+
+    {
+      "name": "opengl-windows",
+      "displayName": "Build with OpenGL on Windows",
+      "inherits": "default",
+      "configuration": "Release",
+      "configurePreset": "opengl-windows"
+    },
+
+    {
+      "name": "opengl-linux",
+      "displayName": "Build with OpenGL on Linux",
+      "inherits": "default",
+      "configuration": "Release",
+      "configurePreset": "opengl-linux"
     },
 
     {
@@ -128,6 +173,22 @@
       "displayName": "Test with X11 Xlib",
       "inherits": "default",
       "configurePreset": "x11"
+    },
+
+    {
+      "name": "opengl-windows",
+      "displayName": "Test with OpenGL on Windows",
+      "inherits": "default",
+      "configuration": "Release",
+      "configurePreset": "opengl-windows"
+    },
+
+    {
+      "name": "opengl-linux",
+      "displayName": "Test with OpenGL on Linux",
+      "inherits": "default",
+      "configuration": "Release",
+      "configurePreset": "opengl-linux"
     },
 
     {
@@ -193,6 +254,44 @@
         {
           "type": "test",
           "name": "x11"
+        }
+      ]
+    },
+
+    {
+      "name": "opengl-windows",
+      "displayName": "Configure, build and test OpenGL on Windows",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "opengl-windows"
+        },
+        {
+          "type": "build",
+          "name": "opengl-windows"
+        },
+        {
+          "type": "test",
+          "name": "opengl-windows"
+        }
+      ]
+    },
+
+    {
+      "name": "opengl-linux",
+      "displayName": "Configure, build and test OpenGL on Linux",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "opengl-linux"
+        },
+        {
+          "type": "build",
+          "name": "opengl-linux"
+        },
+        {
+          "type": "test",
+          "name": "opengl-linux"
         }
       ]
     },
