@@ -38,7 +38,13 @@ char lineCode(Gint lineType)
 class Tek402xProtocol : public gks::TerminalProtocol
 {
 public:
-    explicit Tek402xProtocol(Gint rows) : rows(rows) {}
+    Tek402xProtocol(Gint rows, bool monochrome) : rows(rows), monochrome(monochrome)
+    {
+        for (std::size_t index = 0; index < palette.size(); ++index)
+        {
+            palette[index] = quantize(gks::tek4027Colors[index]);
+        }
+    }
 
     void open(std::string &output) override
     {
@@ -46,21 +52,36 @@ public:
         output += "!MON H K\r";
         output += "!GRA 1," + std::to_string(rows) + ",1,80\r";
         output += "!SHR N\r";
+        if (!monochrome)
+        {
+            restorePalette(output);
+        }
     }
 
     void clear(std::string &output) override
     {
-        output += "!ERA G\r";
+        output += monochrome ? "!ERA G\r" : "!ERA G C7\r";
         beam.outputCompleted(false);
         occupied.reset();
         lastLabel.reset();
     }
 
     void close(std::string &output) override { output += "!MON H K\r"; }
-    void resynchronize(std::string &output) override { output += "\r!MON H K\r!SHR N\r"; }
+    void resynchronize(std::string &output) override
+    {
+        output += "\r!MON H K\r!SHR N\r";
+        if (!monochrome)
+        {
+            restorePalette(output);
+        }
+    }
 
     void outputCompleted(bool written) override
     {
+        for (gks::TerminalAttribute<ColorLevels> &entry : devicePalette)
+        {
+            entry.outputCompleted(written);
+        }
         line.outputCompleted(written);
         beam.outputCompleted(written);
         if (!written)
@@ -241,7 +262,71 @@ public:
         return true;
     }
 
+    void setColor(Gint index, const Gcobundl &color, std::string &output) override
+    {
+        if (!monochrome && index >= 0 && static_cast<std::size_t>(index) < palette.size())
+        {
+            palette[index] = quantize(color);
+            writePaletteEntry(index, output);
+        }
+    }
+
+    gks::ColorRead realizedColors(Gint first, std::size_t count, Gcobundl *colors) const override
+    {
+        if (monochrome || first < 0 || static_cast<std::size_t>(first) > palette.size() ||
+            count > palette.size() - static_cast<std::size_t>(first))
+        {
+            return gks::ColorRead::Unavailable;
+        }
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const ColorLevels &color = palette[first + index];
+            colors[index] = {color[0] / 3.0f, color[1] / 3.0f, color[2] / 3.0f};
+        }
+        return gks::ColorRead::Complete;
+    }
+
 private:
+    using ColorLevels = std::array<Gint, 3>;
+
+    static ColorLevels quantize(const Gcobundl &color)
+    {
+        const auto level = [](Gfloat value) {
+            return static_cast<Gint>(std::lround(std::clamp(value, 0.0f, 1.0f) * 3));
+        };
+        return {level(color.red), level(color.green), level(color.blue)};
+    }
+
+    static Gint terminalColor(Gint index)
+    {
+        return index == 0 ? 7 : index - 1;
+    }
+
+    static std::string colorCode(Gint index)
+    {
+        return "C" + std::to_string(terminalColor(index));
+    }
+
+    void writePaletteEntry(Gint index, std::string &output)
+    {
+        const ColorLevels &requested = palette[index];
+        if (devicePalette[index].select(requested))
+        {
+            output += "!MIX " + colorCode(index) + " "
+                + std::to_string((100 * requested[0] + 1) / 3) + ","
+                + std::to_string((100 * requested[1] + 1) / 3) + ","
+                + std::to_string((100 * requested[2] + 1) / 3) + "\r";
+        }
+    }
+
+    void restorePalette(std::string &output)
+    {
+        for (Gint index = 0; index < static_cast<Gint>(palette.size()); ++index)
+        {
+            writePaletteEntry(index, output);
+        }
+    }
+
     Gipoint raster() const { return {gks::tek402xWidth, rows * gks::tek402xCellHeight}; }
 
     Gipoint wirePoint(Gpoint point) const
@@ -338,6 +423,9 @@ private:
     }
 
     Gint rows;
+    bool monochrome;
+    std::array<ColorLevels, gks::tek4027Colors.size()> palette;
+    std::array<gks::TerminalAttribute<ColorLevels>, gks::tek4027Colors.size()> devicePalette;
     std::size_t monitorCursor = 0;
     std::size_t monitorLength = 0;
     mutable std::bitset<maximumWorkspaceRows * gks::tek402xColumns> occupied;
@@ -360,14 +448,14 @@ bool readOption(std::string_view &address, std::string_view prefix, Gint &value)
     return parsed.ec == std::errc{} && parsed.ptr == last;
 }
 std::unique_ptr<gks::Workstation> openTek402xWithSink(
-    std::unique_ptr<gks::TerminalByteSink> sink, Gint rows)
+    std::unique_ptr<gks::TerminalByteSink> sink, Gint rows, bool monochrome)
 {
     if (rows < 2 || rows > maximumWorkspaceRows)
     {
         return nullptr;
     }
 
-    return gks::openCharacterTerminal(std::move(sink), std::make_unique<Tek402xProtocol>(rows),
+    return gks::openCharacterTerminal(std::move(sink), std::make_unique<Tek402xProtocol>(rows, monochrome),
         Gipoint{gks::tek402xWidth, rows * gks::tek402xCellHeight});
 }
 
@@ -398,7 +486,7 @@ std::unique_ptr<gks::Workstation> openTek402x(const Gconn *connection, Gint rows
     {
         return nullptr;
     }
-    return openTek402xWithSink(gks::openTerminalByteStream(address.data()), rows);
+    return openTek402xWithSink(gks::openTerminalByteStream(address.data()), rows, monochrome);
 }
 }
 
@@ -415,11 +503,11 @@ std::unique_ptr<gks::Workstation> gks::openTek4027(const Gconn *connection)
 std::unique_ptr<gks::Workstation> gks::openTek4025WithSink(
     std::unique_ptr<TerminalByteSink> sink, Gint rows)
 {
-    return openTek402xWithSink(std::move(sink), rows);
+    return openTek402xWithSink(std::move(sink), rows, true);
 }
 
 std::unique_ptr<gks::Workstation> gks::openTek4027WithSink(
     std::unique_ptr<TerminalByteSink> sink, Gint rows)
 {
-    return openTek402xWithSink(std::move(sink), rows);
+    return openTek402xWithSink(std::move(sink), rows, false);
 }

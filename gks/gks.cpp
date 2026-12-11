@@ -591,6 +591,14 @@ WorkstationType tek402xWorkstationType(Gwstype id, Gint height, gks::Workstation
     type.description.lineFacilities.max_width = 32.0f;
     static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
     type.description.textFacilities = gks::terminalTextFacilities();
+    if (id == GWSTYPE_TEK4027)
+    {
+        constexpr Gint colors = static_cast<Gint>(gks::tek4027Colors.size());
+        type.description.colorFacilities = {colors, GCOLOR, colors};
+        type.description.tableSizes.color = colors;
+        type.defaultColors = gks::tek4027Colors.data();
+        type.presentsColorChanges = true;
+    }
     const gks::FillFacilities vectorFill = gks::tek4014FillFacilities();
     describeFill(type, {numOf(interiors), interiors, vectorFill.hatches, 5});
     type.predefinedPatterns = 1;

@@ -276,11 +276,12 @@ protected:
 
 TEST_F(TestTek4027, opensGraphicsWorkspaceWithOneMonitorRow)
 {
-    const terminal_test::TerminalBytes expected{"!WOR 33\r!MON H K\r!GRA 1,33,1,80\r!SHR N\r"};
+    const std::string workspace = "!WOR 33\r!MON H K\r!GRA 1,33,1,80\r!SHR N\r";
 
     const terminal_test::TerminalBytes output = readOutput();
 
-    EXPECT_EQ(expected, output);
+    EXPECT_EQ((terminal_test::TerminalBytes{workspace}),
+        (terminal_test::TerminalBytes{output.bytes.substr(0, workspace.size())}));
 }
 
 TEST_F(TestTek4027, reportsVisibleGraphicsBounds)
@@ -298,8 +299,39 @@ TEST_F(TestTek4027, clearsGraphicsWithoutResizingWorkspace)
 
     ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
 
-    EXPECT_EQ((terminal_test::TerminalBytes{"!ERA G\r"}),
+    EXPECT_EQ((terminal_test::TerminalBytes{"!ERA G C7\r"}),
         (terminal_test::TerminalBytes{readOutput().bytes.substr(initial)}));
+}
+
+
+TEST_F(TestTek4027, quantizesRgbToFourLevelsPerChannel)
+{
+    Gcobundl requested{0.40f, 0.7f, 0.95f};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &requested));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("!MIX C2 33,67,100\r"));
+}
+
+TEST_F(TestTek4027, skipsUnchangedRealizedPaletteEntries)
+{
+    Gcobundl first{0.40f, 0.70f, 0.95f};
+    Gcobundl second{0.42f, 0.72f, 0.97f};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &first));
+    const terminal_test::TerminalBytes before = readOutput();
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 3, &second));
+
+    EXPECT_EQ(before, readOutput());
+}
+
+TEST_F(TestTek4027, mapsBackgroundToTerminalIndexSeven)
+{
+    Gcobundl requested{0, 0, 1};
+
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 0, &requested));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("!MIX C7 0,0,100\r"));
 }
 
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
