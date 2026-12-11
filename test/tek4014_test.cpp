@@ -3622,10 +3622,10 @@ public:
     TestTek4014() : TestTekStorageCapture(GWSTYPE_TEK4014) {}
 };
 
-class TestTek4105 : public TestTerminalCapture
+class TestTek4105 : public terminal_test::TestTekColorCapture
 {
 public:
-    TestTek4105() : TestTerminalCapture(GWSTYPE_TEK4105) {}
+    TestTek4105() : TestTekColorCapture(GWSTYPE_TEK4105) {}
 };
 
 TEST_F(TestTek4105, reportsTheEncodedGrayLevelAsRealized)
@@ -4103,11 +4103,11 @@ TEST_F(TestTek4105, drawsWithExplicitColorIndexAndFullAddresses)
         readOutput());
 }
 
-class TekColorLineCapture : public TestTerminalCapture
+class TekColorLineCapture : public terminal_test::TestTekColorCapture
 {
 protected:
     explicit TekColorLineCapture(Gwstype type)
-        : TestTerminalCapture(type), setup(type == GWSTYPE_TEK4205 ? tek4205Setup : tek4105Setup),
+        : TestTekColorCapture(type), setup(type == GWSTYPE_TEK4205 ? tek4205Setup : tek4105Setup),
           colorIndex(type == GWSTYPE_TEK4205 ? 15 : 1) {}
 
     void SetUp() override
@@ -4665,11 +4665,11 @@ TEST_F(TestTek4014Enhanced, drawsTextAfterLeavingPointPlot)
         readOutput());
 }
 
-class TestTekColorText : public TestTerminalCapture,
+class TestTekColorText : public terminal_test::TestTekColorCapture,
     public testing::WithParamInterface<ColorTerminalCase>
 {
 public:
-    TestTekColorText() : TestTerminalCapture(GetParam().type) {}
+    TestTekColorText() : TestTekColorCapture(GetParam().type) {}
 protected:
     Gpoint anchor{0.25f, 0.25f};
 
@@ -5382,10 +5382,10 @@ TEST_F(TestTek4014Enhanced, drawsFillAfterLeavingPointPlot)
         + solidFillVectorsEnhanced}), readOutput());
 }
 
-class TekColorFillCapture : public TestTerminalCapture
+class TekColorFillCapture : public terminal_test::TestTekColorCapture
 {
 protected:
-    explicit TekColorFillCapture(Gwstype type) : TestTerminalCapture(type),
+    explicit TekColorFillCapture(Gwstype type) : TestTekColorCapture(type),
         fillColor(type == GWSTYPE_TEK4205 ? 15 : 5) {}
 
     const Gint fillColor;

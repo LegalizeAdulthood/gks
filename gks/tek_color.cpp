@@ -334,6 +334,7 @@ struct TekColorProfile
     Gint nativeViewCount = 0;
     bool advancedGin = false;
     bool compositeGinSpeed = false;
+    bool shortenedXY = false;
 };
 
 constexpr TekColorProfile tek4105 = [] {
@@ -343,6 +344,7 @@ constexpr TekColorProfile tek4105 = [] {
     };
     profile.rasterPresets = true;
     profile.rasterCopierLimit = 4;
+    profile.shortenedXY = true;
     return profile;
 }();
 
@@ -355,11 +357,13 @@ constexpr TekColorProfile tek4107 = [] {
     profile.rasterPresets = true;
     profile.rasterCopierLimit = 2;
     profile.advancedGin = true;
+    profile.shortenedXY = true;
     return profile;
 }();
 
 constexpr TekColorProfile tek4111 = [] {
     TekColorProfile profile = tek4107;
+    profile.shortenedXY = false;
     profile.advancedGin = false;
     profile.rasterCopierLimit = -1;
     profile.videoHardcopy = true;
@@ -1511,10 +1515,7 @@ public:
         appendLineWidth(widthScale, output);
         appendLineStyle(tekLineStyle(lineType, profile), output);
         appendLineColor(colorIndex, output);
-        output.append("\x1bLF");
-        appendAddress(devicePoints.front(), output);
-        appendDrawCommands(devicePoints, output);
-
+        appendVectorPath(devicePoints, output);
     }
 
     bool nativeGdpStroke(const gks::GdpPath &curve, const Gtran &transform,
@@ -2741,9 +2742,7 @@ private:
             {GAH_LEFT, GAV_BASE}, GTP_RIGHT, {1, GP_STROKE}, 1, 1, 0};
         gks::forEachTextStroke(glyph, [&](const std::vector<Gpoint> &points)
         {
-            output.append("\x1bLF");
-            appendAddress(points.front(), output);
-            appendDrawCommands(points, output);
+            appendVectorPath(points, output);
         });
         output.append("\x1bSU");
     }
@@ -2982,15 +2981,17 @@ private:
             // A nonpositive fill pattern selects a solid surface color.
             appendTekInteger(pattern, output);
         }
+        gks::TekCoordinateEncoder addresses(true, profile.escapeCoordinateDel);
         output.append("\x1bLP");
-        appendAddress(devicePoints.front(), output);
+        appendAddress(devicePoints.front(), output, &addresses);
         appendTekInteger(0, output);
-        appendDrawCommands(devicePoints, output);
+        appendDrawCommands(devicePoints, output, addresses);
         output.append("\x1bLE");
         usedPanel = true;
     }
 
-    void appendAddress(const Gpoint &point, std::string &output) const
+    void appendAddress(const Gpoint &point, std::string &output,
+        gks::TekCoordinateEncoder *addresses = nullptr) const
     {
         const int x = static_cast<int>(std::lround(point.x));
         const int y = static_cast<int>(std::lround(point.y));
@@ -2998,18 +2999,33 @@ private:
         {
             gks::appendTek4115Coordinate({x, y}, output);
         }
+        else if (profile.shortenedXY && addresses)
+        {
+            addresses->append(x, y, output);
+        }
         else
         {
             gks::appendTekCoordinate(x, y, true, profile.escapeCoordinateDel, output);
         }
     }
 
-    void appendDrawCommands(const std::vector<Gpoint> &devicePoints, std::string &output) const
+    void appendVectorPath(const std::vector<Gpoint> &devicePoints, std::string &output) const
+    {
+        // A new path seeds the address fields after any intervening commands
+        // and never relies on fields from an earlier transport write.
+        gks::TekCoordinateEncoder addresses(true, profile.escapeCoordinateDel);
+        output.append("\x1bLF");
+        appendAddress(devicePoints.front(), output, &addresses);
+        appendDrawCommands(devicePoints, output, addresses);
+    }
+
+    void appendDrawCommands(const std::vector<Gpoint> &devicePoints, std::string &output,
+        gks::TekCoordinateEncoder &addresses) const
     {
         for (std::size_t i = 1; i < devicePoints.size(); ++i)
         {
             output.append("\x1bLG");
-            appendAddress(devicePoints[i], output);
+            appendAddress(devicePoints[i], output, &addresses);
         }
     }
 

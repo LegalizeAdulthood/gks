@@ -1,5 +1,7 @@
 #include <gks/tek4014.h>
+#include <gks/tek4105.h>
 #include <gks/tek_coordinates.h>
+#include <gks/tek_color_open.h>
 #include <request_byte_stream.h>
 #include <terminal_capture.h>
 
@@ -195,5 +197,69 @@ INSTANTIATE_TEST_SUITE_P(Storage, TestShortTekGraph, testing::Values(
     TekGraphProfile{GWSTYPE_TEK4014, "Tek4014", "\x1d!`!@HhH", "\x1d!`!@"},
     TekGraphProfile{GWSTYPE_TEK4014_ENHANCED, "Tek4014Enhanced",
         "\x1d `h HJjJ", "\x1d `h H"}));
+
+
+class TestShortTekXY : public testing::TestWithParam<Gwstype>
+{
+protected:
+    void SetUp() override
+    {
+        std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+        terminal = sink.get();
+        workstation = GetParam() == GWSTYPE_TEK4105
+            ? gks::openTek4105WithSink(std::move(sink))
+            : gks::openTekColorWithGinDevice(std::move(sink), GetParam(),
+                gks::TekGinDevice::Keyboard);
+        ASSERT_NE(nullptr, workstation);
+        terminal->output.clear();
+    }
+
+    const Gtran transform{{0, 1, 0, 1}, {0, 128, 0, 128}};
+    const std::vector<Gpoint> points{{0.25f, 0.25f}, {0.3125f, 0.25f}, {0.3125f, 0.3125f}};
+    std::unique_ptr<gks::Workstation> workstation;
+    RequestByteStream *terminal = nullptr;
+};
+
+TEST_P(TestShortTekXY, shortensDrawArgumentsWithinOneVectorPath)
+{
+    workstation->polyline(points, transform, GLN_SOLID, 1, 1, nullptr);
+
+    ASSERT_TRUE(workstation->update());
+
+    const std::size_t start = terminal->output.find("\x1bLF");
+    ASSERT_NE(std::string::npos, start);
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1bLF `h H\x1bLGJ\x1bLGjJ"}),
+        (terminal_test::TerminalBytes{terminal->output.substr(start)}));
+}
+
+TEST_P(TestShortTekXY, shortensDrawArgumentsWithinOnePanel)
+{
+    gks::FillArea area{};
+    area.points = points;
+    area.interior = GSOLID;
+    area.colorIndex = 1;
+
+    workstation->fillArea(area, transform);
+    ASSERT_TRUE(workstation->update());
+
+    const std::size_t start = terminal->output.find("\x1bLP");
+    ASSERT_NE(std::string::npos, start);
+    EXPECT_EQ(start, terminal->output.find("\x1bLP `h H0\x1bLGJ\x1bLGjJ"));
+}
+
+TEST_P(TestShortTekXY, seedsTheFirstVectorAfterAnotherPrimitive)
+{
+    workstation->polyline(points, transform, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+    terminal->output.clear();
+
+    workstation->polyline(points, transform, GLN_DASHED, 2, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, terminal->output.find("\x1bLF `h H"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Native4100, TestShortTekXY,
+    testing::Values(GWSTYPE_TEK4105, GWSTYPE_TEK4107));
 
 } // namespace
