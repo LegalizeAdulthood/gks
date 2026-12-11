@@ -46,6 +46,45 @@ TEST_F(TestTek4025, closesWithoutResizingWorkspace)
     EXPECT_EQ((terminal_test::TerminalBytes{before.bytes + "!MON H K\r"}), readOutput());
 }
 
+class TestTek4025Vectors : public TestTek4025
+{
+protected:
+    void SetUp() override
+    {
+        TestTek4025::SetUp();
+        Glimit viewport{0, 100, 0, 100};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+    }
+
+    std::string drawTwoPaths()
+    {
+        const terminal_test::TerminalBytes before = readOutput();
+        Gpoint largeCoordinates[]{{0.7f, 0.7f}, {0.71f, 0.71f}};
+        Gpoint adjacentCoordinates[]{{0.72f, 0.72f}, {0.73f, 0.72f}};
+        EXPECT_EQ(GERROR_NONE, gpolyline(2, largeCoordinates));
+        EXPECT_EQ(GERROR_NONE, gpolyline(2, adjacentCoordinates));
+        EXPECT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+        return readOutput().bytes.substr(before.bytes.size());
+    }
+};
+
+TEST_F(TestTek4025Vectors, choosesRelativeCoordinatesAfterAbsoluteVector)
+{
+    const std::string rendered = drawTwoPaths();
+
+    EXPECT_NE(std::string::npos, rendered.find("!VEC70,70,71,71\r!RVE1,1,1,0\r"));
+}
+
+TEST_F(TestTek4025Vectors, leavesUnchangedLineStateSelected)
+{
+    const std::string rendered = drawTwoPaths();
+
+    const std::size_t first = rendered.find("!LIN 1\r");
+    ASSERT_NE(std::string::npos, first);
+    EXPECT_EQ(first, rendered.rfind("!LIN 1\r"));
+}
+
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
 {
     constexpr Gint workId = 17;

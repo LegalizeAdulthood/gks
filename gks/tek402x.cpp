@@ -1,12 +1,30 @@
 #include <gks/character_terminal.h>
 #include <gks/tek402x.h>
+#include <gks/tek402x_coordinates.h>
+#include <gks/terminal_stroke.h>
 
+#include <array>
 #include <charconv>
 #include <string>
 
 namespace
 {
 constexpr Gint maximumWorkspaceRows = 33;
+constexpr std::size_t vectorLineBytes = 72;
+constexpr Gint maximumStrokeWidth = 32;
+
+char lineCode(Gint lineType)
+{
+    switch (lineType)
+    {
+    case GLN_DOTTED: return '2';
+    case GLN_DASHED: return '3';
+    case GLN_DASHDOT: return '4';
+    case GLN_LONG_DASHED: return '5';
+    default: return '1';
+    }
+}
+
 
 class Tek402xProtocol : public gks::TerminalProtocol
 {
@@ -21,16 +39,86 @@ public:
         output += "!SHR N\r";
     }
 
-    void clear(std::string &output) override { output += "!ERA G\r"; }
+    void clear(std::string &output) override
+    {
+        output += "!ERA G\r";
+        beam.outputCompleted(false);
+    }
+
     void close(std::string &output) override { output += "!MON H K\r"; }
     void resynchronize(std::string &output) override { output += "\r!MON H K\r!SHR N\r"; }
 
-    void polyline([[maybe_unused]] const std::vector<Gpoint> &points, [[maybe_unused]] Gint type,
-        [[maybe_unused]] Gint color, [[maybe_unused]] std::string &output,
-        [[maybe_unused]] Gfloat width) override {}
+    void outputCompleted(bool written) override
+    {
+        line.outputCompleted(written);
+        beam.outputCompleted(written);
+    }
+
+    bool usesSoftwareLineWidths() const override { return true; }
+
+    bool strokePolyline(const std::vector<Gpoint> &points, const Gtran &transform, Gint lineType,
+        Gint color, Gfloat width, const Glimit *clip, std::string &output) override
+    {
+        return gks::strokeTerminalPolyline(points, transform, lineType, width, clip,
+            raster(), maximumStrokeWidth, [&](const gks::CellPixelRect &span) {
+                const Gfloat y = static_cast<Gfloat>(raster().y - 1 - span.top);
+                polyline({{static_cast<Gfloat>(span.left), y},
+                    {static_cast<Gfloat>(span.right - 1), y}}, GLN_SOLID, color, output, 1);
+            });
+    }
+
+    void polyline(const std::vector<Gpoint> &points, Gint type, Gint color, std::string &output,
+        [[maybe_unused]] Gfloat width) override
+    {
+        std::vector<Gipoint> coordinates;
+        coordinates.reserve(points.size());
+        for (Gpoint point : points)
+        {
+            coordinates.push_back(wirePoint(point));
+        }
+        writeVectors(coordinates, color == 0 ? 'E' : lineCode(type), output);
+    }
 
 private:
+    Gipoint raster() const { return {gks::tek402xWidth, rows * gks::tek402xCellHeight}; }
+
+    Gipoint wirePoint(Gpoint point) const
+    {
+        const Gipoint dimensions = raster();
+        return {static_cast<Gint>(std::round(std::clamp(point.x, 0.0f, dimensions.x - 1.0f))),
+            static_cast<Gint>(std::round(std::clamp(point.y, 0.0f, dimensions.y - 1.0f)))};
+    }
+
+    void selectLine(char type, std::string &output)
+    {
+        if (line.select(type))
+        {
+            output += "!LIN ";
+            output.push_back(type);
+            output.push_back('\r');
+        }
+    }
+
+    void writeVectors(const std::vector<Gipoint> &points, char lineType, std::string &output)
+    {
+        std::optional<Gipoint> previous;
+        if (beam.current())
+        {
+            previous = Gipoint{(*beam.current())[0], (*beam.current())[1]};
+        }
+        const std::optional<std::string> command = gks::encodeTek402xVectors(
+            points, '!', previous, vectorLineBytes);
+        if (command)
+        {
+            selectLine(lineType, output);
+            output += *command;
+            beam.select({points.back().x, points.back().y});
+        }
+    }
+
     Gint rows;
+    gks::TerminalAttribute<char> line;
+    gks::TerminalAttribute<std::array<Gint, 2>> beam;
 };
 
 bool readOption(std::string_view &address, std::string_view prefix, Gint &value)

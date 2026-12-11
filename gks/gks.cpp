@@ -585,6 +585,10 @@ WorkstationType tek4025WorkstationType()
 {
     WorkstationType type = polylineWorkstation(GWSTYPE_TEK4025, gks::tek402xWidth,
         gks::tek4025Height, gks::openTek4025);
+    static Gint styles[]{GLN_SOLID, GLN_DASHED, GLN_DOTTED, GLN_DASHDOT, GLN_LONG_DASHED};
+    type.description.lineFacilities.types = {numOf(styles), styles};
+    type.description.lineFacilities.widths = 32;
+    type.description.lineFacilities.max_width = 32.0f;
     type.category = GOUTPUT;
     type.inputDevices = {};
     return type;
