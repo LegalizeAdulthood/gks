@@ -7,6 +7,8 @@
 #include <gks/gdp_extensions.h>
 #include <gks/hpgl.h>
 #include <gks/tek4014.h>
+#include <gks/tek4114.h>
+#include <gks/tek4116.h>
 #include <gks/tek4661.h>
 #include <gks/tek4662_gpib.h>
 #include <gks/tek4663.h>
@@ -737,4 +739,66 @@ TEST_F(TestTekEnhancedSegmentMotion, shortensDeflectionAcrossGraphAndPointPlot)
     EXPECT_EQ((std::vector<Gint>{200, 500, 1500, 1800}),
         tekGraphMoves(stream->output, true, false, true));
 }
+}
+namespace
+{
+std::vector<Gint> tekStorageMoves(std::string_view bytes)
+{
+    std::vector<Gint> moves;
+    for (std::size_t offset = 0; offset + 3 < bytes.size(); ++offset)
+    {
+        const std::string_view command = bytes.substr(offset, 3);
+        if (command != "\x1bLF" && command != "\x1bLH")
+        {
+            continue;
+        }
+        std::size_t addressOffset = offset + 3;
+        std::string address;
+        terminal_test::TekAddressCapture decoder;
+        if (decoder.append(bytes, addressOffset, true, address, true))
+        {
+            moves.push_back(tekAddressX(address, true));
+        }
+    }
+    return moves;
+}
+
+class TestTek411xSegmentMotion : public TestMotionCapture,
+    public testing::WithParamInterface<Gwstype>
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGKSOpen::SetUp());
+        ASSERT_NO_FATAL_FAILURE(openProfile(GetParam(),
+            [this](std::unique_ptr<gks::TerminalByteSink> sink) {
+                stream->duplex = false;
+                return GetParam() == GWSTYPE_TEK4114 ? gks::openTek4114WithSink(std::move(sink))
+                                                    : gks::openTek4116WithSink(std::move(sink));
+            }));
+    }
+};
+
+TEST_P(TestTek411xSegmentMotion, shortensTheRouteForStoredVectorsAndDots)
+{
+    ASSERT_NO_FATAL_FAILURE(submitMotionExample());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ((std::vector<Gint>{100, 250, 750, 900}), tekStorageMoves(stream->output));
+}
+
+TEST_P(TestTek411xSegmentMotion, preservesTheOrderInAResidentRefreshDefinition)
+{
+    ASSERT_NO_FATAL_FAILURE(submitMotionExample());
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+    stream->output.clear();
+
+    ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
+
+    EXPECT_EQ((std::vector<Gint>{100, 750, 250, 900}), tekStorageMoves(stream->output));
+}
+
+INSTANTIATE_TEST_SUITE_P(Storage, TestTek411xSegmentMotion,
+    testing::Values(GWSTYPE_TEK4114, GWSTYPE_TEK4116));
 }

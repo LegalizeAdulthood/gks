@@ -1,4 +1,5 @@
 #include <gks/character_terminal.h>
+#include <gks/segment_motion.h>
 #include <gks/hardcopy.h>
 #include <gks/gdp.h>
 #include <gks/resident_segment_edit.h>
@@ -914,7 +915,8 @@ bool validViewBounds(Gipoint lower, Gipoint upper, Gipoint limit)
         && upper.x <= limit.x && upper.y <= limit.y;
 }
 
-class TekColorProtocol : public gks::TerminalProtocol, public gks::TerminalHardcopy
+class TekColorProtocol : public gks::TerminalProtocol, public gks::TerminalHardcopy,
+    public gks::SegmentMotionDevice
 {
 public:
     TekColorProtocol(const TekColorProfile &profile, bool interactive, bool extendedCoordinates,
@@ -1500,6 +1502,37 @@ public:
             restoreNativeViews(output);
             appendGinControls(ginControls, {}, output);
         }
+    }
+
+    bool motionAvailable() const override
+    {
+        // Resident definitions use refresh writing. The host schedules only
+        // directly stored marks whose deflection follows the command stream.
+        return profile.storageDisplay && activeResidentId == 0 && !graphicsInputArmed
+            && !extendedCoordinates;
+    }
+
+    std::optional<Gint> motionPen(Gint color) const override
+    {
+        return color == 1 ? std::optional<Gint>{1} : std::nullopt;
+    }
+
+    std::optional<Gpoint> motionAddress(const Gpoint &point) const override
+    {
+        if (!(point.x >= 0 && point.x <= profile.width - 1.0f
+            && point.y >= 0 && point.y <= profile.height - 1.0f))
+        {
+            return std::nullopt;
+        }
+        const Gipoint address = roundedAddress(point);
+        return Gpoint{static_cast<Gfloat>(address.x), static_cast<Gfloat>(address.y)};
+    }
+
+    Gfloat motionPadding() const override { return 16.0f; }
+
+    gks::MotionMarker motionMarker(Gint type) const override
+    {
+        return type == GMK_DOT ? gks::MotionMarker::Dot : gks::MotionMarker::Unknown;
     }
 
     void polyline(const std::vector<Gpoint> &devicePoints, Gint lineType,
