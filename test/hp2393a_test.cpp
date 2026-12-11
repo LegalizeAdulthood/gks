@@ -838,6 +838,19 @@ protected:
     }
 };
 
+TEST_F(TestHp2393aVectors, usesThePackedNativeVectorCoordinates)
+{
+    stream->output.clear();
+    const Gtran device{{0, 400, 0, 350}, {0, 400, 0, 350}};
+    const std::vector<Gpoint> points{{360, 180}, {348, 186}};
+
+    workstation->polyline(points, device, GLN_SOLID, 1, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pia+(%4j4&Z"));
+}
+
+
 TEST_F(TestHp2393aVectors, drawsClippedDashedVectors)
 {
     stream->output.clear();
@@ -845,7 +858,7 @@ TEST_F(TestHp2393aVectors, drawsClippedDashedVectors)
     drawLine();
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*m2a4B\x1b*pfa0,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*m2a4B\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2393aVectors, retainsSelectedModeAndPatternAcrossLines)
@@ -857,7 +870,7 @@ TEST_F(TestHp2393aVectors, retainsSelectedModeAndPatternAcrossLines)
     drawLine();
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*pfa0,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2393aVectors, changesOnlyTheDrawingModeWhenErasing)
@@ -869,7 +882,7 @@ TEST_F(TestHp2393aVectors, changesOnlyTheDrawingModeWhenErasing)
     drawLine(GLN_DASHED, 0);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*m1A\x1b*pfa0,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*m1A\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2393aVectors, reselectsAttributesAfterAPartialWrite)
@@ -882,7 +895,7 @@ TEST_F(TestHp2393aVectors, reselectsAttributesAfterAPartialWrite)
     drawLine();
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*dC\x1b*m2a4B\x1b*pfa0,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*dC\x1b*m2a4B\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2393aVectors, keepsAttributesAcrossGraphicsMemoryClear)
@@ -895,7 +908,7 @@ TEST_F(TestHp2393aVectors, keepsAttributesAcrossGraphicsMemoryClear)
     drawLine();
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*dA\x1b*pfa0,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*dA\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 }
 
@@ -924,7 +937,7 @@ TEST_F(TestHp2393aVectors, restoresTheLinePatternAfterAPoint)
     drawLine();
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*m4B\x1b*pfa0,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*m4B\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2393aVectors, leavesScaledCrossesForTheSharedRenderer)
@@ -992,8 +1005,8 @@ TEST_F(TestHp2393aText, rendersClippedLabelsAsStrokes)
     workstation->drawText(label, transform);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
-    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*l"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa"));
+    EXPECT_EQ(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*l"));
 }
 }
 
@@ -1029,8 +1042,8 @@ TEST_F(TestHp2393aFill, rendersClippedFillsWithHostSpans)
 
     ASSERT_NO_FATAL_FAILURE(drawArea());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa50,"));
-    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa50,"));
+    EXPECT_EQ(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfas"));
 }
 
 TEST_F(TestHp2393aFill, drawsAHollowBoundaryWithoutFilling)
@@ -1040,7 +1053,7 @@ TEST_F(TestHp2393aFill, drawsAHollowBoundaryWithoutFilling)
 
     ASSERT_NO_FATAL_FAILURE(drawArea());
 
-    EXPECT_EQ("\x1b*m2a1B\x1b*pfa25,25 75,25 75,75 25,25Z", stream->output);
+    EXPECT_EQ("\x1b*m2a1B\x1b*pfa25,25 75,25 75,75 25,25Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 }
 
@@ -1091,8 +1104,8 @@ TEST_F(TestHp2393aPattern, usesHostSpansForNonNativeTileSizes)
 
     ASSERT_NO_FATAL_FAILURE(drawArea());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
-    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa"));
+    EXPECT_EQ(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfas"));
 }
 
 TEST_F(TestHp2393aType, reportsTheDocumentedCheckerboard)
@@ -1273,7 +1286,7 @@ TEST_P(TestHp239xLocatorEcho, clipsAndReversesTheHostLine)
     input->setEcho(GFN_REQUEST_LOCATOR, std::nullopt);
 
     EXPECT_EQ("\x1b*m3a1B\x1b*pfa12,34 24,34Z\x1b*pA\x1b*m2A"
-        "\x1b*m3A\x1b*pfa12,34 24,34Z\x1b*pA\x1b*m2A", stream->output);
+        "\x1b*m3A\x1b*pfa12,34 24,34Z\x1b*pA\x1b*m2A", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_P(TestHp239xLocatorEcho, reportsHostEchoMotionBeforeASelectionKey)
@@ -1303,8 +1316,8 @@ TEST_P(TestHp239xLocatorEcho, removesTheHostLineBeforeDrawingAnotherPrimitive)
     workstation->polyline({{30, 50}, {44, 50}}, transform, GLN_SOLID, 1, 1, nullptr);
     ASSERT_TRUE(workstation->update());
 
-    const std::size_t undo = stream->output.find("\x1b*pfa12,34 20,34Z");
-    const std::size_t line = stream->output.find("\x1b*pfa30,50 44,50Z");
+    const std::size_t undo = terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa12,34 20,34Z");
+    const std::size_t line = terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa30,50 44,50Z");
     ASSERT_NE(std::string::npos, line);
     EXPECT_LT(undo, line);
 }
@@ -1460,7 +1473,7 @@ TEST_P(TestHp239xGks, selectsTheIndividualFirmwareLineMask)
 
     ASSERT_NO_FATAL_FAILURE(line(0.2f));
 
-    EXPECT_NE(std::string::npos, stream->output.find("10B\x1b*pfa10,20 80,20Z"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("10B\x1b*pfa10,20 80,20Z"));
 }
 
 TEST_P(TestHp239xGks, reusesTheSameFirmwareLineMask)
@@ -1471,7 +1484,7 @@ TEST_P(TestHp239xGks, reusesTheSameFirmwareLineMask)
 
     ASSERT_NO_FATAL_FAILURE(line(0.3f));
 
-    EXPECT_EQ("\x1b*pfa10,30 80,30Z", stream->output);
+    EXPECT_EQ("\x1b*pfa10,30 80,30Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_P(TestHp239xGks, selectsTheBundledFirmwareLineMask)
@@ -1486,7 +1499,7 @@ TEST_P(TestHp239xGks, selectsTheBundledFirmwareLineMask)
 
     ASSERT_NO_FATAL_FAILURE(line(0.2f));
 
-    EXPECT_NE(std::string::npos, stream->output.find("6B\x1b*pfa10,20 80,20Z"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("6B\x1b*pfa10,20 80,20Z"));
 }
 
 TEST_P(TestHp239xGks, programsTheMaskOnlyOnceForConsecutiveLines)
@@ -1525,7 +1538,7 @@ TEST_P(TestHp239xGks, preservesProgrammableDashPhaseWhenTheLineIsClipped)
 
     ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa9,20 17,20Z"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa9,20 17,20Z"));
 }
 
 TEST_P(TestHp239xGks, usesTheMatchingAreaRowInsteadOfProgrammingItAgain)
@@ -1536,7 +1549,7 @@ TEST_P(TestHp239xGks, usesTheMatchingAreaRowInsteadOfProgrammingItAgain)
 
     ASSERT_NO_FATAL_FAILURE(line(0.2f));
 
-    EXPECT_NE(std::string::npos, stream->output.find("3B\x1b*pfa10,20 80,20Z"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("3B\x1b*pfa10,20 80,20Z"));
 }
 
 TEST_P(TestHp239xGks, usesTheProgrammedLineWhenTheAreaRowPhaseDiffers)

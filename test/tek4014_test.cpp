@@ -2172,10 +2172,10 @@ TEST_F(TestHp2623aCapture, writesGraphicsLifecycleCommandsToAFileConnection)
     EXPECT_EQ((TerminalBytes{"\x1b*dC\x1b*dA\x1b*dD"}), readOutput());
 }
 
-class TestHp2393aCapture : public TestTerminalCapture
+class TestHp2393aCapture : public terminal_test::TestHpVectorCapture
 {
 protected:
-    TestHp2393aCapture() : TestTerminalCapture(GWSTYPE_HP2393A) {}
+    TestHp2393aCapture() : TestHpVectorCapture(GWSTYPE_HP2393A) {}
 };
 
 TEST_F(TestHp2393aCapture, replaysMixedPrimitivesInRetainedOrder)
