@@ -1,32 +1,92 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
 namespace gks
 {
-inline void appendTekCoordinate(int x, int y, bool enhanced, bool escapeDel, std::string &output)
+struct TekCoordinateFields
+{
+    char highY;
+    char extra;
+    char lowY;
+    char highX;
+    char lowX;
+};
+
+inline TekCoordinateFields tekCoordinateFields(int x, int y, bool enhanced)
 {
     const int coarseX = enhanced ? x >> 2 : x;
     const int coarseY = enhanced ? y >> 2 : y;
-    output.push_back(static_cast<char>(0x20 | (coarseY >> 5)));
-    if (enhanced)
-    {
-        // Extra precedes Low Y and holds the two least significant bits of each axis.
-        output.push_back(static_cast<char>(0x60 | ((y & 3) << 2) | (x & 3)));
-    }
-    const char lowY = static_cast<char>(0x60 | (coarseY & 0x1f));
-    if (escapeDel && lowY == '\x7f')
-    {
-        output.append("\x1b?");
-    }
-    else
-    {
-        output.push_back(lowY);
-    }
-    output.push_back(static_cast<char>(0x20 | (coarseX >> 5)));
-    output.push_back(static_cast<char>(0x40 | (coarseX & 0x1f)));
+    return {
+        static_cast<char>(0x20 | (coarseY >> 5)),
+        static_cast<char>(0x60 | ((y & 3) << 2) | (x & 3)),
+        static_cast<char>(0x60 | (coarseY & 0x1f)),
+        static_cast<char>(0x20 | (coarseX >> 5)),
+        static_cast<char>(0x40 | (coarseX & 0x1f)),
+    };
 }
+
+inline void appendTekCoordinateFields(const TekCoordinateFields &fields,
+    const TekCoordinateFields *previous, bool enhanced, bool escapeDel, std::string &output)
+{
+    const bool highX = !previous || previous->highX != fields.highX;
+    const bool extra = enhanced && (!previous || previous->extra != fields.extra);
+    if (!previous || previous->highY != fields.highY)
+    {
+        output.push_back(fields.highY);
+    }
+    if (extra)
+    {
+        output.push_back(fields.extra);
+    }
+    // Low Y distinguishes High X from High Y and Extra from Low Y.
+    if (highX || extra || previous->lowY != fields.lowY)
+    {
+        if (escapeDel && fields.lowY == '\x7f')
+        {
+            output.append("\x1b?");
+        }
+        else
+        {
+            output.push_back(fields.lowY);
+        }
+    }
+    if (highX)
+    {
+        output.push_back(fields.highX);
+    }
+    output.push_back(fields.lowX);
+}
+
+inline void appendTekCoordinate(int x, int y, bool enhanced, bool escapeDel, std::string &output)
+{
+    appendTekCoordinateFields(tekCoordinateFields(x, y, enhanced), nullptr, enhanced,
+        escapeDel, output);
+}
+
+class TekCoordinateEncoder
+{
+public:
+    explicit TekCoordinateEncoder(bool enhanced, bool escapeDel = false)
+        : enhanced(enhanced), escapeDel(escapeDel) {}
+
+    void append(int x, int y, std::string &output)
+    {
+        const TekCoordinateFields fields = tekCoordinateFields(x, y, enhanced);
+        appendTekCoordinateFields(fields, previous ? &*previous : nullptr, enhanced,
+            escapeDel, output);
+        previous = fields;
+    }
+
+    void reset() { previous.reset(); }
+
+private:
+    bool enhanced;
+    bool escapeDel;
+    std::optional<TekCoordinateFields> previous;
+};
 
 inline void appendTekPlotterMove(int x, int y, std::string &output)
 {

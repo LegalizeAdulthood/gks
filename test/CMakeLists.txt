@@ -67,6 +67,7 @@ add_executable(test-gks
     tek_native_input_test.cpp
     tek4014_echo_test.cpp
     tek4014_test.cpp
+    tek_coordinates_test.cpp
     tek4115_test.cpp
     tek4116_test.cpp
     terminal_capture.h
