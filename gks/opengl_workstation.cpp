@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <limits>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 
 namespace
@@ -454,6 +455,24 @@ public:
         return gl.GetError() == GL_NO_ERROR;
     }
 
+    bool supportsPixelReadback() const override { return true; }
+
+    bool supportsDevicePixelReadback(Gpixelformat format) const override
+    {
+        return format == GPIXEL_RGB;
+    }
+
+    bool readDevicePixels(const Gpixelread &request, Gint *pixels) override
+    {
+        return request.format == GPIXEL_RGB &&
+            readBacking(request.upperLeft, request.dimensions, pixels, request.dimensions.x, true);
+    }
+
+    bool readPixels(Gipoint upperLeft, Gipoint dimensions, Gint *pixels, std::size_t stride) const override
+    {
+        return readBacking(upperLeft, dimensions, pixels, stride, false);
+    }
+
     std::optional<std::array<unsigned char, 4>> pixel(Gipoint position) const
     {
         const ScopedContext context{window.get()};
@@ -749,6 +768,79 @@ void main()
             0, GL_RGB, GL_FLOAT, colors.data());
         gl.Uniform2i(cellOrigin, bounds.left, bottom);
         submitTriangles(quad);
+    }
+
+    Gint nearestIndex(unsigned char red, unsigned char green, unsigned char blue) const
+    {
+        Gfloat bestDistance = std::numeric_limits<Gfloat>::max();
+        Gint result = 0;
+        for (Gint index = 0; index < gks::openGlColorCount; ++index)
+        {
+            const Gcobundl &color = colors[index];
+            const Gfloat dr = red / 255.0f - color.red;
+            const Gfloat dg = green / 255.0f - color.green;
+            const Gfloat db = blue / 255.0f - color.blue;
+            const Gfloat distance = dr * dr + dg * dg + db * db;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                result = index;
+            }
+        }
+        return result;
+    }
+
+    bool readBacking(Gipoint upperLeft, Gipoint dimensions, Gint *output, std::size_t stride,
+        bool packedRgb) const
+    {
+        if (!output || upperLeft.x < 0 || upperLeft.x >= size.x || upperLeft.y >= size.y ||
+            dimensions.x <= 0 || dimensions.y <= 0 || dimensions.x > size.x - upperLeft.x ||
+            upperLeft.y < dimensions.y - 1 || stride < static_cast<std::size_t>(dimensions.x))
+        {
+            return false;
+        }
+        const ScopedContext context{window.get()};
+        if (!context)
+        {
+            return false;
+        }
+
+        resolve();
+        gl.BindFramebuffer(GL_READ_FRAMEBUFFER, resolved.framebuffer);
+        using Sample = std::array<unsigned char, 4>;
+        std::vector<Sample> pixels(static_cast<std::size_t>(dimensions.x) * dimensions.y);
+        gl.ReadPixels(upperLeft.x, upperLeft.y - dimensions.y + 1, dimensions.x, dimensions.y,
+            GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        if (gl.GetError() != GL_NO_ERROR)
+        {
+            return false;
+        }
+
+        std::unordered_map<Gint, Gint> indices;
+        for (Gint row = 0; row < dimensions.y; ++row)
+        {
+            const Sample *line = pixels.data() +
+                static_cast<std::size_t>(dimensions.y - 1 - row) * dimensions.x;
+            for (Gint column = 0; column < dimensions.x; ++column)
+            {
+                const Sample &sample = line[column];
+                const Gint rgb = sample[0] << 16 | sample[1] << 8 | sample[2];
+                if (packedRgb)
+                {
+                    output[row * stride + column] = rgb;
+                }
+                else
+                {
+                    std::pair<std::unordered_map<Gint, Gint>::iterator, bool> index = indices.try_emplace(rgb, 0);
+                    if (index.second)
+                    {
+                        index.first->second = nearestIndex(sample[0], sample[1], sample[2]);
+                    }
+                    output[row * stride + column] = index.first->second;
+                }
+            }
+        }
+        return true;
     }
 
     bool resize(Gipoint dimensions)

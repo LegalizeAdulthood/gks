@@ -313,4 +313,28 @@ TEST_F(TestOpenGlDraw, rendersAnOpenGdpWithItsLineAttributes)
         gks::openGlPixel(*target, {50, 65}));
 }
 
+
+TEST_F(TestOpenGlDraw, readsOffsetRgbRowsFromTheTopOfTheRegion)
+{
+    const gks::CellArray cells{{{0.2f, 0.8f}, {0.8f, 0.4f}}, {1, 2}, 1, {2, 4}, {}};
+    target->cellArray(cells, transform);
+    std::array<Gint, 2> colors{};
+    const Gpixelread request{{50, 61}, {1, 2}, GPIXEL_RGB};
+
+    ASSERT_TRUE(target->readDevicePixels(request, colors.data()));
+
+    EXPECT_EQ((std::array<Gint, 2>{0xff0000, 0x0000ff}), colors);
+}
+
+TEST_F(TestOpenGlDraw, resolvesAWorkstationPixelToItsPaletteIndex)
+{
+    target->setColor(0, {1, 0, 1});
+    ASSERT_TRUE(target->clear(GALWAYS));
+    Gint color = -1;
+
+    ASSERT_TRUE(target->readPixels({14, 34}, {1, 1}, &color, 1));
+
+    EXPECT_EQ(0, color);
+}
+
 #endif
