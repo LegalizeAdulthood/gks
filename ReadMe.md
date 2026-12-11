@@ -2,6 +2,10 @@ Basic GKS implementation
 
 [ANSI Standard Functional Description](https://bitsavers.org/pdf/ansi/X3/X3.124-1985_Graphical_Kernel_System_GKS_Functional_Description.pdf)
 
+The default build includes SVG input and output, PNG output, and Hershey
+stroke fonts. To opt out of the default vcpkg features, configure with
+`-DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON`.
+
 ## Optional X11 workstation
 
 With vcpkg, select the `x11` feature to install `libx11`, `libxrender`,
@@ -99,8 +103,8 @@ session. The recording uses the text attributes resolved at capture.
 
 ## Hershey stroke fonts
 
-Select the vcpkg `hershey-fonts` feature and use `gsettextfontprec` with a
-font index from `<gks/hershey_fonts.h>` and precision `GP_STROKE`.
+Use `gsettextfontprec` with a font index from `<gks/hershey_fonts.h>` and
+precision `GP_STROKE` to select a Hershey face.
 `ginqtextfacil` lists the available Hershey faces on stroke-capable
 workstations. The existing font indices and defaults still apply.
 The faces use the printable ASCII positions in the JHF files.
@@ -124,8 +128,8 @@ data has its own notices in `share/hershey-fonts/copyright`.
 
 ## PNG file workstation
 
-Enable the vcpkg `svg-png` feature and open `GWSTYPE_PNG` with an output
-path. The default image is 1024 by 768 pixels. Prefix the path with
+Open `GWSTYPE_PNG` with an output path. The default image is 1024 by 768
+pixels. Prefix the path with
 `size=WIDTHxHEIGHT:` to select a different size, up to 16,777,216 pixels.
 Cairo antialiases strokes, polygon edges, and loaded outline glyphs.
 The picture is opaque RGB with its background set by color index zero.
@@ -502,10 +506,9 @@ Use `gray:` for grayscale. Paths, markers, fills, and tiles use SVG
 geometry. Qualified Courier strings remain text. Other text uses GKS
 strokes, and hatch fills use the shared GKS spans.
 
-Cell arrays use grouped vector runs by default. Add `svg-png` to
-`VCPKG_MANIFEST_FEATURES` to enable embedded PNG images. In an enabled
-build, use `png:drawing.svg` or `gray:png:drawing.svg` to request them.
-The renderer uses vector runs if PNG encoding fails.
+Cell arrays use grouped vector runs by default. Use `png:drawing.svg`
+or `gray:png:drawing.svg` to request embedded PNG images. The renderer
+uses vector runs if PNG encoding fails.
 
 ## Windows Metafile workstation
 

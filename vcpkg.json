@@ -7,6 +7,7 @@
     "libtess2",
     "tinyxml2"
   ],
+  "default-features": ["svg-png", "hershey-fonts"],
   "features": {
     "x11": {
       "description": "Build the X11 Xlib workstation",
