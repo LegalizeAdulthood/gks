@@ -2652,6 +2652,19 @@ protected:
     }
 };
 
+TEST_F(TestHp2397aVectors, usesThePackedVectorCoordinatesWithAnIndexedPen)
+{
+    stream->output.clear();
+    const Gtran device{{0, 400, 0, 350}, {0, 400, 0, 350}};
+    const std::vector<Gpoint> points{{360, 180}, {348, 186}};
+
+    workstation->polyline(points, device, GLN_SOLID, 4, 1, nullptr);
+    ASSERT_TRUE(workstation->update());
+
+    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pia+(%4j4&Z"));
+}
+
+
 class TestHp2397aPrimaryPen : public TestHp2397aVectors,
     public testing::WithParamInterface<Gint> {};
 
@@ -2664,7 +2677,7 @@ TEST_P(TestHp2397aPrimaryPen, selectsTheIndexedPenForAClippedLine)
     ASSERT_TRUE(workstation->update());
 
     EXPECT_EQ("\x1b*m2a" + std::to_string(index) + "x4B\x1b*pfa0,50 100,50Z",
-        stream->output);
+        terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 INSTANTIATE_TEST_SUITE_P(PaletteIndices, TestHp2397aPrimaryPen, testing::Range(0, 8));
@@ -2678,7 +2691,7 @@ TEST_F(TestHp2397aVectors, changesOnlyThePenWhenTheMixChanges)
     drawLine(4);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*m4X\x1b*pfa0,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*m4X\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2397aVectors, retainsThePenAndPatternForAnotherLine)
@@ -2690,7 +2703,7 @@ TEST_F(TestHp2397aVectors, retainsThePenAndPatternForAnotherLine)
     drawLine(3);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*pfa0,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2397aVectors, reselectsThePenAndPatternAfterAPartialWrite)
@@ -2703,7 +2716,7 @@ TEST_F(TestHp2397aVectors, reselectsThePenAndPatternAfterAPartialWrite)
     drawLine(3);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*m2a3x4B\x1b*pfa0,50 100,50Z"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*m2a3x4B\x1b*pfa0,50 100,50Z"));
 }
 }
 
@@ -2731,7 +2744,7 @@ TEST_F(TestHp2397aVectors, restoresOnlyTheLinePatternAfterAPoint)
     drawLine(6);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*m4B\x1b*pfa0,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*m4B\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2397aVectors, omitsAPointOutsideTheClipRectangle)
@@ -2776,7 +2789,7 @@ TEST_F(TestHp2397aText, preservesThePrimaryMixAcrossALabel)
     drawLine(3);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_EQ("\x1b*m4B\x1b*pfa0,50 100,50Z", stream->output);
+    EXPECT_EQ("\x1b*m4B\x1b*pfa0,50 100,50Z", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2397aText, reportsTheRotatedNativeExtent)
@@ -2836,8 +2849,8 @@ TEST_F(TestHp2397aFill, usesHostSpansWhenAColorPolygonCrossesTheClip)
 
     ASSERT_NO_FATAL_FAILURE(drawArea());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa50,"));
-    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa50,"));
+    EXPECT_EQ(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfas"));
 }
 
 TEST_F(TestHp2397aFill, clearsWithTheBackgroundMix)
@@ -2923,8 +2936,8 @@ TEST_F(TestHp2397aPattern, fallsBackForAThreeColorEightByEightTile)
 
     ASSERT_NO_FATAL_FAILURE(drawArea());
 
-    EXPECT_NE(std::string::npos, stream->output.find("\x1b*pfa"));
-    EXPECT_EQ(std::string::npos, stream->output.find("\x1b*pfas"));
+    EXPECT_NE(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfa"));
+    EXPECT_EQ(std::string::npos, terminal_test::expandHpVectors(stream->output).bytes.find("\x1b*pfas"));
 }
 
 TEST_F(TestHp2397aType, exposesThePredefinedCheckerboard)
@@ -3342,7 +3355,7 @@ TEST_F(TestHp2397aOpen, replaysMixedColorPrimitivesInRetainedOrder)
 
     ASSERT_EQ(GERROR_NONE, status);
     EXPECT_EQ("\x1b*e0B\x1b*dA\x1b*m4X\x1b*pfa0,25 50,25Z"
-        "\x1b*m6X\x1b*pfas13,13 38,13 38,38T", stream->output);
+        "\x1b*m6X\x1b*pfas13,13 38,13 38,38T", terminal_test::expandHpVectors(stream->output).bytes);
 }
 
 TEST_F(TestHp2397aOpen, reportsTheRealizedPatternFillBundle)

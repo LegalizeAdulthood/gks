@@ -15,7 +15,6 @@
 #include <chrono>
 #include <map>
 #include <set>
-#include <type_traits>
 #include <utility>
 
 namespace
@@ -555,9 +554,9 @@ class Hp239xProtocol : public gks::hp::CursorProtocol, public gks::TerminalNativ
 {
 public:
     Hp239xProtocol(Gipoint dimensions, gks::hp2393a::StatusFormat statusFormat,
-        bool hasPositioningDevice, GraphicsCharset charset, bool useAccessory, bool packedVectors)
+        bool hasPositioningDevice, GraphicsCharset charset, bool useAccessory)
         : CursorProtocol(dimensions, statusFormat), hasPositioningDevice(hasPositioningDevice),
-          charset(charset), packedVectors(packedVectors), raster(dimensions.x, dimensions.y),
+          charset(charset), raster(dimensions.x, dimensions.y),
           accessorySelected(useAccessory) {}
 
     GError validateCopy(const gks::TerminalByteSink &sink, const Ghardcopy &request) const override
@@ -769,7 +768,7 @@ public:
                 {
                     gks::forEachClippedPolyline(path.points, bounds, [&](const std::vector<Gpoint> &span)
                     {
-                        appendModelVector(span, next);
+                        gks::hp::appendCompactVector(span, next);
                     });
                 }
             }
@@ -807,7 +806,7 @@ public:
     {
         invalidateGraphics(output);
         selectVector(colorIndex, gks::hp::nativeLinePattern(lineType), output);
-        appendModelVector(devicePoints, output);
+        gks::hp::appendCompactVector(devicePoints, output);
     }
 
     GError setLinePattern(const Ghp239xlinepattern &pattern, bool &changed)
@@ -1020,7 +1019,7 @@ protected:
         else if (cell.width() > 1 || cell.height() > 1)
         {
             selectVector(color, 1, output);
-            appendModelVector({lower, upper}, output);
+            gks::hp::appendCompactVector({lower, upper}, output);
         }
         else
         {
@@ -1300,7 +1299,7 @@ protected:
             output.append(std::to_string(definition.second)).push_back('C');
         }
         selectVector(color, useArea ? 3 : 2, output);
-        appendModelVector(points, output);
+        gks::hp::appendCompactVector(points, output);
     }
 
     bool drawDefinedLine(const std::vector<Gpoint> &points, const Gtran &transform,
@@ -1319,7 +1318,7 @@ protected:
             {
                 invalidateGraphics(output);
                 selectVector(color, 1, output);
-                appendModelVector(run, output);
+                gks::hp::appendCompactVector(run, output);
             },
             [&](const gks::CellPixelRect &cell) { appendCell(cell, color, output); });
         return true;
@@ -1428,21 +1427,9 @@ protected:
     gks::hp::AlphaMessageLine alphaMessage;
     bool choiceFromTouch = false;
     std::optional<std::chrono::steady_clock::time_point> touchPrefixDeadline;
-    void appendModelVector(const std::vector<Gpoint> &points, std::string &output) const
-    {
-        if (packedVectors)
-        {
-            gks::hp::appendCompactVector(points, output);
-        }
-        else
-        {
-            gks::hp::appendVector(points, output);
-        }
-    }
 
     const bool hasPositioningDevice;
     const GraphicsCharset charset;
-    const bool packedVectors;
     bool hasUsedRubberBand = false;
     mutable gks::TerminalAttribute<bool> rubberBand;
     bool hostLocatorEcho = false;
@@ -2168,8 +2155,7 @@ static std::unique_ptr<gks::Workstation> openHp239xWithMode(
     }
     const bool hasPositioningDevice = sink->supportsRead() && readStatus(*sink, 32, format) == "1";
     return gks::openCharacterTerminal(std::move(sink),
-        std::make_unique<Protocol>(raster, format, hasPositioningDevice, charset, useAccessory,
-            std::is_same_v<Protocol, Hp239xProtocol>),
+        std::make_unique<Protocol>(raster, format, hasPositioningDevice, charset, useAccessory),
         raster, mode);
 }
 
