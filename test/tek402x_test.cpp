@@ -115,6 +115,20 @@ TEST_P(TestTek4025Fill, drawsFillWithVectors)
 
 INSTANTIATE_TEST_SUITE_P(Interiors, TestTek4025Fill, testing::Values(GHOLLOW, GSOLID, GHATCH, GPATTERN));
 
+
+TEST_F(TestTek4025Vectors, drawsAndErasesIndexedCellRuns)
+{
+    Grect rectangle{{0.20f, 0.34f}, {0.26f, 0.30f}};
+    Gidim dimensions{3, 2};
+    Gint colors[]{1, 1, 0, 0, 1, 1};
+
+    ASSERT_EQ(GERROR_NONE, gcellarray(&rectangle, &dimensions, colors));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    const std::string output = readOutput().bytes;
+    EXPECT_LT(output.find("!LIN 1\r!VEC20,34,23,34\r"), output.find("!LIN E\r")) << testing::PrintToString(output);
+}
+
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
 {
     constexpr Gint workId = 17;

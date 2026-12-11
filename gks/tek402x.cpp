@@ -1,7 +1,7 @@
 #include <gks/character_terminal.h>
 #include <gks/tek402x.h>
 #include <gks/tek402x_coordinates.h>
-#include <gks/terminal_stroke.h>
+#include <gks/plotter_raster.h>
 
 #include <array>
 #include <charconv>
@@ -112,6 +112,16 @@ public:
             coordinates.push_back(wirePoint(point));
         }
         writeVectors(coordinates, 'P', output);
+    }
+
+    void drawCellArray(const gks::CellArray &array, const Gtran &transform, std::string &output) override
+    {
+        gks::plotIndexedCells(array, transform, raster(), 1,
+            [&](const std::vector<Gpoint> &span, Gint index) {
+                polyline(span, GLN_SOLID, index - 1, output, 1);
+            },
+            [&](Gpoint point, Gint index) { drawMarker(point, GMK_DOT, index - 1, output); },
+            [](Gint index) { return index == 0 ? 1 : 2; });
     }
 
 private:
