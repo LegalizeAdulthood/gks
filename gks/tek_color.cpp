@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <map>
 #include <optional>
 #include <utility>
@@ -1516,7 +1518,18 @@ public:
         appendLineWidth(widthScale, output);
         appendLineStyle(tekLineStyle(lineType, profile), output);
         appendLineColor(colorIndex, output);
-        appendVectorPath(devicePoints, output);
+        // Resident memory admission counts the full command stream. Keep
+        // that estimate independent of compression during segment definition.
+        if (!extendedCoordinates || activeResidentId != 0)
+        {
+            appendVectorPath(devicePoints, output);
+            return;
+        }
+
+        std::string absolute;
+        appendVectorPath(devicePoints, absolute);
+        const std::optional<std::string> relative = extendedRelativePath(devicePoints);
+        output.append(relative && relative->size() < absolute.size() ? *relative : absolute);
     }
 
     bool nativeGdpStroke(const gks::GdpPath &curve, const Gtran &transform,
@@ -2991,22 +3004,50 @@ private:
         usedPanel = true;
     }
 
+    static Gipoint roundedAddress(const Gpoint &point)
+    {
+        return {static_cast<Gint>(std::lround(point.x)), static_cast<Gint>(std::lround(point.y))};
+    }
+
+    static std::optional<std::string> extendedRelativePath(const std::vector<Gpoint> &points)
+    {
+        // In 4115 coordinate mode 1, GS selects an absolute move followed
+        // by relative draws. US ends the run without changing the XY format.
+        std::string output(1, '\x1d');
+        Gipoint previous = roundedAddress(points.front());
+        gks::appendTek4115Coordinate(previous, output);
+        for (std::size_t i = 1; i < points.size(); ++i)
+        {
+            const Gipoint next = roundedAddress(points[i]);
+            const std::int64_t dx = static_cast<std::int64_t>(next.x) - previous.x;
+            const std::int64_t dy = static_cast<std::int64_t>(next.y) - previous.y;
+            if (std::min(dx, dy) < std::numeric_limits<Gint>::min()
+                || std::max(dx, dy) > std::numeric_limits<Gint>::max())
+            {
+                return std::nullopt;
+            }
+            gks::appendTek4115Coordinate({static_cast<Gint>(dx), static_cast<Gint>(dy)}, output);
+            previous = next;
+        }
+        output.push_back('\x1f');
+        return output;
+    }
+
     void appendAddress(const Gpoint &point, std::string &output,
         gks::TekCoordinateEncoder *addresses = nullptr) const
     {
-        const int x = static_cast<int>(std::lround(point.x));
-        const int y = static_cast<int>(std::lround(point.y));
+        const Gipoint address = roundedAddress(point);
         if (extendedCoordinates)
         {
-            gks::appendTek4115Coordinate({x, y}, output);
+            gks::appendTek4115Coordinate(address, output);
         }
-        else if (profile.shortenedXY && addresses)
+        else if (profile.shortenedXY && addresses && activeResidentId == 0)
         {
-            addresses->append(x, y, output);
+            addresses->append(address.x, address.y, output);
         }
         else
         {
-            gks::appendTekCoordinate(x, y, true, profile.escapeCoordinateDel, output);
+            gks::appendTekCoordinate(address.x, address.y, true, profile.escapeCoordinateDel, output);
         }
     }
 

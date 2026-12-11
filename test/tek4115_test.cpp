@@ -7,6 +7,58 @@
 
 namespace
 {
+class TestTek4115ExtendedVector : public testing::TestWithParam<Gwstype>
+{
+protected:
+    void SetUp() override
+    {
+        std::unique_ptr<RequestByteStream> sink = std::make_unique<RequestByteStream>();
+        terminal = sink.get();
+        workstation = gks::openTek4115WithSink(std::move(sink), GetParam(), true);
+        ASSERT_NE(nullptr, workstation);
+        terminal->output.clear();
+    }
+
+    void draw()
+    {
+        workstation->polyline(points, transform, GLN_SOLID, 1, 1, nullptr);
+    }
+
+    RequestByteStream *terminal = nullptr;
+    std::unique_ptr<gks::Workstation> workstation;
+    const Gtran transform{{0, 128, 0, 128}, {0, 128, 0, 128}};
+    const std::vector<Gpoint> points{{100, 100}, {99, 101}, {102, 98}};
+};
+
+TEST_P(TestTek4115ExtendedVector, usesExactSignedDeltasAfterTheAbsoluteMove)
+{
+    draw();
+
+    ASSERT_TRUE(workstation->update());
+
+    const std::size_t vector = terminal->output.find('\x1d');
+    ASSERT_NE(std::string::npos, vector);
+    // (100,100), then (-1,+1) and (+3,-3).
+    const terminal_test::TerminalBytes expected{"\x1d" "F4F4!13#\x1f"};
+    EXPECT_EQ(expected, (terminal_test::TerminalBytes{terminal->output.substr(vector)}));
+}
+
+TEST_P(TestTek4115ExtendedVector, leavesRelativeVectorModeBeforeAnAbsoluteMarker)
+{
+    draw();
+
+    ASSERT_TRUE(workstation->drawMarker({104, 104}, transform, nullptr, GMK_PLUS, 1, 1, 1));
+    ASSERT_TRUE(workstation->update());
+
+    const std::size_t marker = terminal->output.find("\x1bLH" "F8F8");
+    ASSERT_NE(std::string::npos, marker);
+    EXPECT_LT(terminal->output.find('\x1f'), marker);
+}
+
+INSTANTIATE_TEST_SUITE_P(Options, TestTek4115ExtendedVector, testing::Values(
+    GWSTYPE_TEK4115, GWSTYPE_TEK4115_OPTION22, GWSTYPE_TEK4115_OPTION23));
+
+
 class TestTek4115Pixels : public testing::Test, public testing::WithParamInterface<bool>
 {
 protected:
@@ -310,7 +362,7 @@ TEST_F(TestTek4115Drawing, drawsALineInTheRequestedColor)
     ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
-    const terminal_test::TerminalBytes expected{"\x1bMLL9\x1bLF00\x1bLG\x60" "0\x60" "0"};
+    const terminal_test::TerminalBytes expected{"\x1bMLL9\x1d" "00`0`0\x1f"};
     EXPECT_EQ(expected, (terminal_test::TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
@@ -382,7 +434,7 @@ TEST_F(TestTek4115Resident, replaysAnOverBudgetDefinitionFromTheHost)
     ASSERT_EQ(GERROR_NONE, gredrawsegws(wsId));
 
     const std::string output = readOutput().bytes.substr(before);
-    EXPECT_NE(std::string::npos, output.find("\x1bLG"));
+    EXPECT_NE(std::string::npos, output.find('\x1d'));
     EXPECT_EQ(std::string::npos, output.find("\x1bSO"));
 }
 

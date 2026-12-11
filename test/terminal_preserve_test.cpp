@@ -621,9 +621,9 @@ TEST_P(TestTek4115Coordinates, clipsTheVectorBeforePackingItsCoordinates)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     const std::string output = readOutput().bytes.substr(before);
-    const std::size_t move = output.find("\x1bLF");
+    const std::size_t move = output.find(GetParam() ? "\x1d" : "\x1bLF");
     const terminal_test::TerminalBytes expected{GetParam()
-        ? "\x1bLFP0\x60" "0\x1bLGo?\x60" "0"
+        ? "\x1d" "P0`0_?0\x1f"
         : "\x1bLF\x24\x60\x60\x22\x40\x1bLG\x24\x63\x60\x25\x5f"};
     ASSERT_NE(std::string::npos, move);
     EXPECT_EQ(expected, terminal_test::expandTekNativeVectors(output.substr(move)));
@@ -654,7 +654,7 @@ TEST_P(TestTek4115Coordinates, reusesTheCurrentLineAttributes)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     const std::string output = readOutput().bytes.substr(before);
-    EXPECT_EQ(0u, output.find("\x1bLF"));
+    EXPECT_EQ(0u, output.find(GetParam() ? "\x1d" : "\x1bLF"));
     EXPECT_EQ(std::string::npos, output.find("\x1bML"));
     EXPECT_EQ(std::string::npos, output.find("\x1bMV"));
     EXPECT_EQ(std::string::npos, output.find("\x1bMW"));
@@ -2096,7 +2096,7 @@ TEST_P(TestTek4115Replay, replaysClippedVectorsAndNativeTextInTheSameOrder)
     ASSERT_EQ(GERROR_NONE, gtext(&label, "GKS"));
     ASSERT_NO_FATAL_FAILURE(finishRecording());
     const terminal_test::TerminalBytes direct{readOutput().bytes.substr(directStart)};
-    ASSERT_NE(std::string::npos, direct.bytes.find("\x1bLG"));
+    ASSERT_NE(std::string::npos, direct.bytes.find(GetParam() ? "\x1d" : "\x1bLG"));
     ASSERT_NE(std::string::npos, direct.bytes.find("\x1bLT"));
     ASSERT_EQ(GERROR_NONE, gclearws(wsId, GALWAYS));
     const std::size_t replayStart = readOutput().bytes.size();
