@@ -176,4 +176,57 @@ TEST_F(TestOpenGl, clipsAWideStrokeToTheGraphicsBounds)
         gks::openGlPixel(*target, {40, 28}));
 }
 
+
+class TestOpenGlDraw : public TestOpenGl
+{
+protected:
+    void SetUp() override
+    {
+        TestOpenGl::SetUp();
+        if (!IsSkipped())
+        {
+            target = gks::openGl("hidden");
+            ASSERT_TRUE(target);
+        }
+    }
+
+    std::unique_ptr<gks::Workstation> target;
+    const Gtran transform{{0, 1, 0, 1}, {0, 100, 0, 100}};
+};
+
+TEST_F(TestOpenGlDraw, fillsTheInteriorOfAConcavePolygon)
+{
+    const gks::FillArea area{{{0.1f, 0.1f}, {0.8f, 0.1f}, {0.8f, 0.8f},
+        {0.45f, 0.5f}, {0.1f, 0.8f}}, {}, GSOLID, 1, 2};
+
+    target->fillArea(area, transform);
+
+    EXPECT_EQ((std::array<unsigned char, 4>{255, 0, 0, 255}),
+        gks::openGlPixel(*target, {45, 35}));
+}
+
+TEST_F(TestOpenGlDraw, leavesTheConcaveNotchOutsideTheFill)
+{
+    const gks::FillArea area{{{0.1f, 0.1f}, {0.8f, 0.1f}, {0.8f, 0.8f},
+        {0.45f, 0.5f}, {0.1f, 0.8f}}, {}, GSOLID, 1, 2};
+
+    target->fillArea(area, transform);
+
+    EXPECT_EQ((std::array<unsigned char, 4>{0, 0, 0, 255}),
+        gks::openGlPixel(*target, {45, 70}));
+}
+
+TEST_F(TestOpenGlDraw, samplesTheIndexedPatternFromItsReferencePoint)
+{
+    const std::shared_ptr<const gks::IndexedPattern> tile = std::make_shared<gks::IndexedPattern>(
+        gks::IndexedPattern{{2, 1}, {2, 4}});
+    const gks::FillArea area{{{0.1f, 0.1f}, {0.8f, 0.1f}, {0.8f, 0.8f}, {0.1f, 0.8f}},
+        {}, GPATTERN, 1, 1, {0.04f, 0}, {0, 0.04f}, {0.10f, 0.10f}, tile};
+
+    target->fillArea(area, transform);
+
+    EXPECT_EQ((std::array<unsigned char, 4>{0, 0, 255, 255}),
+        gks::openGlPixel(*target, {13, 23}));
+}
+
 #endif

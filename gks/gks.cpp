@@ -594,6 +594,11 @@ WorkstationType openGlWorkstationType()
     type.description.lineFacilities.widths = 1024;
     type.description.lineFacilities.max_width = 1024;
     type.redrawOnColorChange = true;
+    static constexpr Gflinter interiors[]{GHOLLOW, GSOLID, GPATTERN, GHATCH};
+    const gks::FillFacilities vectorFill = gks::tek4014FillFacilities();
+    describeFill(type, {numOf(interiors), interiors, vectorFill.hatches, 5});
+    type.predefinedPatterns = 1;
+    type.predefinedPattern = gks::postScriptPredefinedPattern;
     type.category = GOUTPUT;
     type.inputDevices = {};
     return type;

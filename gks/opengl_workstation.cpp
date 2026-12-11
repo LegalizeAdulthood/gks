@@ -1,5 +1,7 @@
 #include <gks/opengl_workstation.h>
+#include <gks/contour_fill.h>
 #include <gks/polyline.h>
+#include <gks/raster_pattern.h>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -228,7 +230,45 @@ public:
             }
             previous = current;
         }
-        drawTriangles(vertices, colors[colorIndex], clipPixels);
+        drawTriangles(vertices, colorAt(colorIndex), clipPixels);
+    }
+
+    void fillArea(const gks::FillArea &area, const Gtran &transform) override
+    {
+        if (area.points.size() < 3)
+        {
+            return;
+        }
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        if (area.interior == GHOLLOW)
+        {
+            std::vector<Gpoint> outline = area.points;
+            outline.push_back(outline.front());
+            polyline(outline, transform, GLN_SOLID, area.colorIndex, 1, clip);
+            return;
+        }
+        if (area.interior == GHATCH)
+        {
+            gks::forEachGliHatchSpan(area.points, transform.w, clip, area.styleIndex,
+                [&](const std::vector<Gpoint> &span) {
+                    polyline(span, transform, GLN_SOLID, area.colorIndex, 1, clip);
+                });
+            return;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale))
+        {
+            return;
+        }
+        const Glimit bounds = deviceClip(transform, clip, scale);
+        if (area.interior == GPATTERN && area.indexedPattern)
+        {
+            drawPattern(area, transform, scale, bounds);
+            return;
+        }
+        drawContours({gks::clipFillContour(area.points, transform.w)}, transform, scale,
+            true, area.colorIndex, bounds);
     }
 
     bool prepareRegeneration(Gipoint &newSize) override
@@ -438,6 +478,47 @@ void main()
         gl.BufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Gpoint), vertices.data(), GL_STREAM_DRAW);
         gl.DrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
         gl.Disable(GL_SCISSOR_TEST);
+    }
+
+    const Gcobundl &colorAt(Gint index) const
+    {
+        return colors[index < 0 || index >= gks::openGlColorCount ? 1 : index];
+    }
+
+    void drawContours(const std::vector<std::vector<Gpoint>> &contours, const Gtran &transform,
+        Gfloat scale, bool evenOdd, Gint colorIndex, const Glimit &clip)
+    {
+        std::vector<Gpoint> vertices;
+        if (gks::tessellateContours(contours, evenOdd, [&](const std::vector<Gpoint> &triangle) {
+            for (const Gpoint &point : triangle)
+            {
+                vertices.push_back(gks::mapWorkstationPoint(point, transform, scale));
+            }
+        }) == GERROR_NONE)
+        {
+            drawTriangles(vertices, colorAt(colorIndex), clip);
+        }
+    }
+
+    void drawPattern(const gks::FillArea &area, const Gtran &transform, Gfloat scale,
+        const Glimit &clip)
+    {
+        const gks::MarkerPixelClip bounds = gks::markerPixelClip(transform,
+            area.clip ? &*area.clip : nullptr, scale, size.x, size.y);
+        std::array<std::vector<Gpoint>, gks::openGlColorCount> runs;
+        gks::drawAffinePattern(area, *area.indexedPattern, transform, scale, size.y - 1, bounds,
+            [&](int x, int row, int count, Gint color) {
+                const Gfloat left = x - 0.5f;
+                const Gfloat right = left + count;
+                const Gfloat y = size.y - 1 - row;
+                std::vector<Gpoint> &vertices = runs[color < 0 || color >= gks::openGlColorCount ? 1 : color];
+                appendQuad(vertices, {left, y - 0.5f}, {right, y - 0.5f},
+                    {right, y + 0.5f}, {left, y + 0.5f});
+            });
+        for (std::size_t color = 0; color < runs.size(); ++color)
+        {
+            drawTriangles(runs[color], colors[color], clip);
+        }
     }
 
     bool resize(Gipoint dimensions)
