@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gks/gks.h>
+#include <gks/workstation.h>
 
 #include <algorithm>
 #include <cmath>
@@ -67,6 +67,22 @@ struct MotionPath
     Glimit footprint;
     Gint pen = 0;
 };
+
+enum class MotionMarker { Unknown, Strokes, Dot, Glyph };
+
+class SegmentMotionDevice
+{
+public:
+    virtual ~SegmentMotionDevice() = default;
+    virtual bool motionAvailable() const { return true; }
+    virtual std::optional<Gint> motionPen(Gint color) const = 0;
+    virtual std::optional<Gpoint> motionAddress(const Gpoint &point) const = 0;
+    virtual Gfloat motionPadding() const = 0;
+    virtual MotionMarker motionMarker(Gint type) const = 0;
+};
+
+bool queueTerminalSegmentMotion(Workstation &workstation, SegmentMotionDraw draw);
+void flushTerminalSegmentMotion(Workstation &workstation);
 
 inline double motionDistance(const Gpoint &first, const Gpoint &last)
 {

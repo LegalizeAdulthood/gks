@@ -2,8 +2,12 @@
 #include <error.h>
 
 #include <gks/gdp_extensions.h>
+#include <gks/hpgl.h>
 #include <gks/workstation.h>
 
+#include <hp_test_stream.h>
+
+#include <charconv>
 
 namespace
 {
@@ -143,4 +147,137 @@ TEST_F(TestSegmentMotion, skipsSchedulingOnAnUnsupportedBackend)
 
     EXPECT_TRUE(recording->runs.empty());
 }
+}
+
+namespace
+{
+std::vector<Gint> hpglPositionSequence(const std::string &bytes, std::string_view command)
+{
+    std::vector<Gint> positions;
+    for (std::size_t offset = bytes.find(command); offset != std::string::npos;
+        offset = bytes.find(command, offset + command.size()))
+    {
+        if (offset && bytes[offset - 1] != ';')
+        {
+            continue;
+        }
+        Gint coordinate = 0;
+        const char *first = bytes.data() + offset + command.size();
+        const std::from_chars_result decoded = std::from_chars(first,
+            bytes.data() + bytes.size(), coordinate);
+        if (decoded.ec == std::errc{})
+        {
+            positions.push_back(coordinate);
+        }
+    }
+    return positions;
+}
+
+class TestMotionCapture : public TestGKSOpen
+{
+protected:
+    static constexpr Gint wsId = 17;
+    Hp2393aStream *stream = nullptr;
+
+    using OpenProfile = std::function<std::unique_ptr<gks::Workstation>(
+        std::unique_ptr<gks::TerminalByteSink> sink)>;
+
+    void openProfile(Gwstype type, const OpenProfile &open)
+    {
+        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection)
+        {
+            std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
+            stream = sink.get();
+            stream->duplex = true;
+            return open(std::move(sink));
+        });
+        const Gint opened = gopenws(wsId, nullptr, type);
+        gks::setWorkstationFactoryForTest({});
+        ASSERT_EQ(GERROR_NONE, opened);
+        ASSERT_EQ(GERROR_NONE, gactivatews(wsId));
+        Glimit viewport{0, 1000, 0, 1000};
+        ASSERT_EQ(GERROR_NONE, gsetwsviewport(wsId, &viewport));
+        ASSERT_EQ(GERROR_NONE, gsetdeferst(wsId, GASTI, GSUPPRESSED));
+        ASSERT_EQ(GERROR_NONE, gsetmarkertype(GMK_DOT));
+    }
+
+    void TearDown() override
+    {
+        if (getGksOpState() == GSGOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gcloseseg());
+        }
+        if (getGksOpState() == GWSAC)
+        {
+            EXPECT_EQ(GERROR_NONE, gdeactivatews(wsId));
+        }
+        if (getGksOpState() == GWSOP)
+        {
+            EXPECT_EQ(GERROR_NONE, gclosews(wsId));
+        }
+        TestGKSOpen::TearDown();
+    }
+
+    static void lineAt(Gfloat x, Gfloat y)
+    {
+        Gpoint points[]{{x, y}, {x + 0.01f, y}};
+        ASSERT_EQ(GERROR_NONE, gpolyline(2, points));
+    }
+};
+
+class TestHpglSegmentMotion : public TestMotionCapture,
+    public testing::WithParamInterface<std::pair<Gwstype, bool>>
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGKSOpen::SetUp());
+        const std::pair<Gwstype, bool> profile = GetParam();
+        ASSERT_NO_FATAL_FAILURE(openProfile(profile.first,
+            [profile](std::unique_ptr<gks::TerminalByteSink> sink)
+        {
+            return gks::openHpglWithSink(std::move(sink), gks::HpglPaper::A,
+                false, false, profile.first == GWSTYPE_HPGL_LOCATOR, false, profile.second);
+        }));
+    }
+};
+
+TEST_P(TestHpglSegmentMotion, movesBetweenIndependentLinesAndDotsInTravelOrder)
+{
+    Gpoint farDot{0.75f, 0.1f};
+    Gpoint nearDot{0.25f, 0.1f};
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    ASSERT_NO_FATAL_FAILURE(lineAt(0.1f, 0.1f));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &farDot));
+    ASSERT_EQ(GERROR_NONE, gpolymarker(1, &nearDot));
+    ASSERT_NO_FATAL_FAILURE(lineAt(0.9f, 0.1f));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ((std::vector<Gint>{100, 250, 750, 900}),
+        hpglPositionSequence(stream->output, "PA"));
+}
+
+TEST_P(TestHpglSegmentMotion, groupsPhysicalPensOnAnEquallyShortRoute)
+{
+    ASSERT_EQ(GERROR_NONE, gcreateseg(1));
+    ASSERT_NO_FATAL_FAILURE(lineAt(0.1f, 0.5f));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(lineAt(0.4f, 0.9f));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(1));
+    ASSERT_NO_FATAL_FAILURE(lineAt(0.4f, 0.1f));
+    ASSERT_EQ(GERROR_NONE, gsetlinecolorind(2));
+    ASSERT_NO_FATAL_FAILURE(lineAt(0.1f, 0.5f));
+    ASSERT_EQ(GERROR_NONE, gcloseseg());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_EQ((std::vector<Gint>{1, 2}), hpglPositionSequence(stream->output, "SP"));
+}
+
+INSTANTIATE_TEST_SUITE_P(Hpgl, TestHpglSegmentMotion, testing::Values(
+    std::pair<Gwstype, bool>{GWSTYPE_HPGL, false},
+    std::pair<Gwstype, bool>{GWSTYPE_HPGL, true},
+    std::pair<Gwstype, bool>{GWSTYPE_HPGL_LOCATOR, false}));
 }

@@ -33,6 +33,7 @@
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 #include <gks/workstation.h>
+#include <gks/segment_motion.h>
 #include <gks/resident_segment_edit.h>
 #include <gks/tek4014.h>
 #include <gks/tek4105.h>
@@ -3650,6 +3651,13 @@ Gint gcloseseg(void)
     if (g_opState != GSGOP)
     {
         return reportError(GERROR_NOT_STATE_SGOP, GFN_CLOSE_SEGMENT, g_errFile);
+    }
+    for (Gint wsId : g_openSegment->workstations)
+    {
+        if (GWSState *state = findWorkstation(wsId))
+        {
+            gks::flushTerminalSegmentMotion(*state->backend);
+        }
     }
     recordSegment(*g_openSegment, gks::MetafileItem::CloseSegment);
     g_openSegment.reset();
@@ -8142,6 +8150,22 @@ void drawSegmentHighlights(GWSState &state, const Gtran &transform)
     }
 }
 
+gks::SegmentMotionDraw captureSegmentMotion(const GWSState &state, const PictureEntry &entry,
+    const Gtran &transform)
+{
+    RetainedPrimitive primitive = entry.primitive;
+    realizePictureEntry(primitive, entry, state);
+    const PrimitiveTransform placement = picturePlacement(entry);
+    return [primitive = std::move(primitive), placement, transform, type = state.type]
+        (gks::Workstation &target)
+    {
+        RetainedPrimitive copy = primitive;
+        std::visit([&](auto &value) {
+            drawTransformed(target, type, value, placement.matrix, transform);
+        }, copy);
+    };
+}
+
 void drawSubmittedEntry(GWSState &state)
 {
     if (isWiss(state))
@@ -8173,7 +8197,15 @@ void drawSubmittedEntry(GWSState &state)
             return;
         }
     }
-    drawPictureEntry(state, entry, nativeWorkstationTransform(state, state.transform.current));
+    const Gtran transform = nativeWorkstationTransform(state, state.transform.current);
+    if (state.deferral.defmode != GASAP && canScheduleMotion(entry)
+        && state.backend->schedulesSegmentMotion()
+        && gks::queueTerminalSegmentMotion(*state.backend, captureSegmentMotion(state, entry, transform)))
+    {
+        return;
+    }
+    gks::flushTerminalSegmentMotion(*state.backend);
+    drawPictureEntry(state, entry, transform);
 }
 
 template <typename Primitive>

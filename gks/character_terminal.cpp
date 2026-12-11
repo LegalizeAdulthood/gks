@@ -3,6 +3,7 @@
 #include <gks/terminal_control.h>
 #include <gks/polyline.h>
 #include <gks/raster_pattern.h>
+#include <gks/segment_motion.h>
 #include <gks/stroke_text.h>
 
 #include <algorithm>
@@ -311,6 +312,113 @@ void drawClippedVectors(const std::vector<Gpoint> &points, const Glimit *clip,
     }
 }
 
+class MotionProbe : public gks::Workstation
+{
+public:
+    explicit MotionProbe(const gks::SegmentMotionDevice &device) : device(device) {}
+
+    void polyline(const std::vector<Gpoint> &points, const Gtran &transform,
+        Gint lineType, Gint color, Gfloat width, const Glimit *clip) override
+    {
+        if (lineType != GLN_SOLID || !(width > 0.0f && width < 1.5f))
+        {
+            valid = false;
+            return;
+        }
+        drawClippedVectors(points, clip, transform, [&](const std::vector<Gpoint> &mapped)
+        {
+            std::vector<Gpoint> addresses;
+            addresses.reserve(mapped.size());
+            for (const Gpoint &point : mapped)
+            {
+                const std::optional<Gpoint> address = device.motionAddress(point);
+                if (!address)
+                {
+                    valid = false;
+                    return;
+                }
+                addresses.push_back(*address);
+            }
+            if (addresses.empty() || std::all_of(addresses.begin(), addresses.end(),
+                    [&](const Gpoint &point) {
+                        return point.x == addresses.front().x && point.y == addresses.front().y;
+                    }))
+            {
+                valid = false;
+                return;
+            }
+            const std::optional<Glimit> footprint = gks::motionStrokeFootprint(
+                addresses, device.motionPadding());
+            if (!footprint)
+            {
+                valid = false;
+                return;
+            }
+            include(addresses.front(), addresses.back(), *footprint, color);
+        });
+    }
+
+    bool drawMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
+        Gint type, [[maybe_unused]] Gfloat size, Gint color, Gfloat deviceRadius) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gfloat radius = type == GMK_DOT ? 0.0f : deviceRadius;
+        if (!containsExtent(transform.w, center, radius / scale)
+            || (clip && !containsExtent(*clip, center, radius / scale)))
+        {
+            return false;
+        }
+
+        const gks::MotionMarker marker = device.motionMarker(type);
+        if (marker == gks::MotionMarker::Strokes)
+        {
+            return false;
+        }
+        const Gpoint mapped = gks::mapWorkstationPoint(center, transform, scale);
+        const std::optional<Gpoint> address = device.motionAddress(mapped);
+        if (marker == gks::MotionMarker::Unknown || !address)
+        {
+            valid = false;
+            return true;
+        }
+        const std::optional<Glimit> footprint = gks::motionMarkerFootprint(
+            *address, marker == gks::MotionMarker::Dot ? 0.0f : radius, device.motionPadding());
+        if (!footprint)
+        {
+            valid = false;
+            return true;
+        }
+        include(*address, *address, *footprint, color);
+        return true;
+    }
+
+    std::optional<gks::MotionPath> result() const { return valid ? path : std::nullopt; }
+
+private:
+    void include(const Gpoint &first, const Gpoint &last, const Glimit &bounds, Gint color)
+    {
+        const std::optional<Gint> pen = device.motionPen(color);
+        if (!pen || (path && path->pen != *pen))
+        {
+            valid = false;
+            return;
+        }
+        if (!path)
+        {
+            path = gks::MotionPath{first, last, bounds, *pen};
+            return;
+        }
+        path->last = last;
+        Glimit &ink = path->footprint;
+        ink = {std::min(ink.xmin, bounds.xmin), std::max(ink.xmax, bounds.xmax),
+            std::min(ink.ymin, bounds.ymin), std::max(ink.ymax, bounds.ymax)};
+    }
+
+    const gks::SegmentMotionDevice &device;
+    std::optional<gks::MotionPath> path;
+    bool valid = true;
+};
+
 class CharacterTerminal : public gks::Workstation, public gks::RequestInput,
     public gks::PhysicalHardcopy
 {
@@ -406,6 +514,73 @@ public:
                 protocol->polyline(devicePoints, lineType, colorIndex, pending, widthScale);
                 hasDrawing = true;
             });
+    }
+
+    bool schedulesSegmentMotion() const override
+    {
+        const gks::SegmentMotionDevice *device =
+            dynamic_cast<const gks::SegmentMotionDevice *>(protocol.get());
+        return device && !inputActive && !needsRecovery && device->motionAvailable();
+    }
+
+    void drawSegmentMotion(const std::vector<gks::SegmentMotionDraw> &draws) override
+    {
+        if (draws.size() < 4 || !schedulesSegmentMotion())
+        {
+            Workstation::drawSegmentMotion(draws);
+            return;
+        }
+        const gks::SegmentMotionDevice &device =
+            dynamic_cast<const gks::SegmentMotionDevice &>(*protocol);
+        std::vector<gks::MotionPath> run;
+        run.reserve(std::min(motionBatchSize, draws.size()));
+        std::size_t start = 0;
+        for (std::size_t index = 0; index < draws.size(); ++index)
+        {
+            MotionProbe probe(device);
+            draws[index](probe);
+            const std::optional<gks::MotionPath> path = probe.result();
+            if (!path || run.size() == motionBatchSize)
+            {
+                drawMotionRun(draws, start, run);
+                run.clear();
+                start = index;
+            }
+            if (path)
+            {
+                run.push_back(*path);
+            }
+            else
+            {
+                draws[index](*this);
+                start = index + 1;
+            }
+        }
+        drawMotionRun(draws, start, run);
+    }
+
+    bool queueSegmentMotion(gks::SegmentMotionDraw draw)
+    {
+        if (!schedulesSegmentMotion())
+        {
+            return false;
+        }
+        if (deferredMotion.size() == motionBatchSize)
+        {
+            flushSegmentMotion();
+        }
+        deferredMotion.push_back(std::move(draw));
+        return true;
+    }
+
+    void flushSegmentMotion()
+    {
+        if (!deferredMotion.empty())
+        {
+            std::vector<gks::SegmentMotionDraw> draws;
+            draws.swap(deferredMotion);
+            drawSegmentMotion(draws);
+        }
     }
 
     bool drawMarker(const Gpoint &center, const Gtran &transform, const Glimit *clip,
@@ -714,10 +889,15 @@ public:
         return !inputActive && !needsRecovery && protocol->editResidentSegment(edit, pending);
     }
 
-    void setViewport(const Glimit &viewport) override { protocol->setViewport(viewport); }
+    void setViewport(const Glimit &viewport) override
+    {
+        flushSegmentMotion();
+        protocol->setViewport(viewport);
+    }
 
     bool clear(Gclrflag flag) override
     {
+        flushSegmentMotion();
         if (flag == GCONDITIONALLY && !hasDrawing)
         {
             return true;
@@ -751,6 +931,7 @@ public:
 
     bool update() override
     {
+        flushSegmentMotion();
         if (!protocol->canWrite())
         {
             pending.clear();
@@ -1136,8 +1317,18 @@ private:
         return update();
     }
 
+    void drawMotionRun(const std::vector<gks::SegmentMotionDraw> &draws, std::size_t begin,
+        const std::vector<gks::MotionPath> &run)
+    {
+        for (std::size_t index : gks::shorterMotionOrder(run))
+        {
+            draws[begin + index](*this);
+        }
+    }
+
     void prepareOutput()
     {
+        flushSegmentMotion();
         if (needsRecovery)
         {
             protocol->resynchronize(pending);
@@ -1149,6 +1340,8 @@ private:
     std::unique_ptr<gks::TerminalProtocol> protocol;
     const std::optional<Gipoint> raster;
     gks::TerminalNativePolyline *const nativePolyline;
+    static constexpr std::size_t motionBatchSize = 128;
+    std::vector<gks::SegmentMotionDraw> deferredMotion;
     std::string pending;
     bool hasDrawing = false;
     bool needsRecovery = false;
@@ -1164,6 +1357,20 @@ private:
     bool inputFailed = false;
 };
 } // namespace
+
+bool gks::queueTerminalSegmentMotion(Workstation &workstation, SegmentMotionDraw draw)
+{
+    CharacterTerminal *terminal = dynamic_cast<CharacterTerminal *>(&workstation);
+    return terminal && terminal->queueSegmentMotion(std::move(draw));
+}
+
+void gks::flushTerminalSegmentMotion(Workstation &workstation)
+{
+    if (CharacterTerminal *terminal = dynamic_cast<CharacterTerminal *>(&workstation))
+    {
+        terminal->flushSegmentMotion();
+    }
+}
 
 bool gks::writeTerminalBytes(TerminalByteSink &sink, std::string_view remaining)
 {

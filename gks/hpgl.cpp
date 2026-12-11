@@ -1,4 +1,5 @@
 #include <gks/hpgl.h>
+#include <gks/segment_motion.h>
 #include <gks/terminal_escapes.h>
 #include <gks/terminal_control.h>
 #include <gks/gdp.h>
@@ -321,7 +322,7 @@ std::optional<Gpoint> parseHpglLocatorPoint(std::string_view reply, Gipoint size
 
 enum class LocatorPhase { Idle, Status, Point, Trigger, Done };
 
-class HpglProtocol : public gks::TerminalProtocol
+class HpglProtocol : public gks::TerminalProtocol, public gks::SegmentMotionDevice
 {
 public:
     HpglProtocol(Gipoint size, bool automaticFeed, HpglModel model,
@@ -753,6 +754,38 @@ public:
     }
 
     bool canWrite() const override { return sheet.canWrite(); }
+
+    bool motionAvailable() const override { return model == HpglModel::Classic && canWrite(); }
+
+    std::optional<Gint> motionPen(Gint color) const override
+    {
+        if (color <= 0 || static_cast<std::size_t>(color) >= colorCount())
+        {
+            return std::nullopt;
+        }
+        return inkSlots[color];
+    }
+
+    std::optional<Gpoint> motionAddress(const Gpoint &point) const override
+    {
+        if (!inside(point, {0, size.x - 1.0f, 0, size.y - 1.0f}))
+        {
+            return std::nullopt;
+        }
+        const std::array<Gint, 2> address = encodedPoint(point);
+        return Gpoint{static_cast<Gfloat>(address[0]), static_cast<Gfloat>(address[1])};
+    }
+
+    Gfloat motionPadding() const override { return gks::hpglNibUnits; }
+
+    gks::MotionMarker motionMarker(Gint type) const override
+    {
+        if (type == GMK_DOT)
+        {
+            return gks::MotionMarker::Dot;
+        }
+        return type == GMK_CIRCLE ? gks::MotionMarker::Glyph : gks::MotionMarker::Strokes;
+    }
     bool canClear() const override { return canWrite() && (!sheet.marked() || automaticFeed); }
 
     void clear(std::string &output) override
