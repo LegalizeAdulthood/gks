@@ -35,6 +35,7 @@ add_executable(test-gks
     gdp_test.cpp
     hardcopy_test.cpp
     resident_segment_id_test.cpp
+    segment_motion_test.cpp
     config_compile_test.cpp
     aed1024_test.cpp
     wy370_test.cpp

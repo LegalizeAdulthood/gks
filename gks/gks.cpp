@@ -4791,6 +4791,53 @@ void drawRetainedPrimitive(gks::Workstation &backend, const RetainedPrimitive &p
 
 void drawPictureEntry(GWSState &state, const PictureEntry &entry, const Gtran &transform);
 void drawSegmentHighlights(GWSState &state, const Gtran &transform);
+void drawPlacedPictureEntry(gks::Workstation &backend, const GWSState &state,
+    const PictureEntry &entry, const Gtran &transform);
+
+bool canScheduleMotion(const PictureEntry &entry)
+{
+    return entry.segment && entry.segment->attributes.vis == GVISIBLE
+        && (std::holds_alternative<RetainedPolyline>(entry.primitive)
+            || std::holds_alternative<RetainedPolymarker>(entry.primitive));
+}
+
+void drawHostSegments(GWSState &state, const std::vector<const PictureEntry *> &ordered,
+    const Gtran &transform)
+{
+    const bool scheduling = state.backend->schedulesSegmentMotion();
+    for (std::size_t index = 0; index < ordered.size();)
+    {
+        const PictureEntry &first = *ordered[index++];
+        if (!scheduling || !canScheduleMotion(first))
+        {
+            drawPictureEntry(state, first, transform);
+            continue;
+        }
+
+        const std::size_t begin = index - 1;
+        while (index < ordered.size() && ordered[index]->segment == first.segment
+            && canScheduleMotion(*ordered[index]))
+        {
+            ++index;
+        }
+        if (index - begin == 1)
+        {
+            drawPictureEntry(state, first, transform);
+            continue;
+        }
+
+        std::vector<gks::SegmentMotionDraw> draws;
+        draws.reserve(index - begin);
+        for (std::size_t item = begin; item < index; ++item)
+        {
+            const PictureEntry *entry = ordered[item];
+            draws.emplace_back([&state, entry, &transform](gks::Workstation &target) {
+                drawPlacedPictureEntry(target, state, *entry, transform);
+            });
+        }
+        state.backend->drawSegmentMotion(draws);
+    }
+}
 
 bool reserveResidentSegmentIds(GWSState &state, const std::vector<const PictureEntry *> &ordered)
 {
@@ -4937,10 +4984,7 @@ bool regenerateWorkstation(GWSState &state, bool segmentsOnly, bool &regenerated
     }
     if (!usedResident)
     {
-        for (const PictureEntry *entry : ordered)
-        {
-            drawPictureEntry(state, *entry, transform);
-        }
+        drawHostSegments(state, ordered, transform);
     }
     const bool nativeHighlighting = usedResident && gks::tekSupportsSegmentHighlighting(state.type);
     if (!nativeHighlighting)

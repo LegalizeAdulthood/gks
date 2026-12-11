@@ -78,6 +78,8 @@ struct CellArray
 
 class RequestInput;
 struct ResidentSegmentEdit;
+class Workstation;
+using SegmentMotionDraw = std::function<void(Workstation &target)>;
 
 enum class ColorRead { Unavailable, Complete, Failed };
 
@@ -153,6 +155,14 @@ public:
     virtual bool readPixels([[maybe_unused]] Gipoint upperLeft,
         [[maybe_unused]] Gipoint dimensions, [[maybe_unused]] Gint *colors,
         [[maybe_unused]] std::size_t stride) const { return false; }
+    virtual bool schedulesSegmentMotion() const { return false; }
+    virtual void drawSegmentMotion(const std::vector<SegmentMotionDraw> &draws)
+    {
+        for (const SegmentMotionDraw &draw : draws)
+        {
+            draw(*this);
+        }
+    }
     virtual bool supportsResidentSegments() const { return false; }
     virtual ResidentSegmentIdRange residentSegmentIdRange() const { return {1, 32767}; }
     // The segment name in attributes is a workstation-local ID.
