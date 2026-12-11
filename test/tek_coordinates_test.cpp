@@ -1,4 +1,5 @@
 #include <gks/tek4014.h>
+#include <gks/tek402x_coordinates.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek_color_open.h>
 #include <request_byte_stream.h>
@@ -7,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -286,4 +288,67 @@ constexpr Gwstype laterTekProfiles[]{
 
 INSTANTIATE_TEST_SUITE_P(Native4220And4230, TestShortTekXY, testing::ValuesIn(laterTekProfiles));
 INSTANTIATE_TEST_SUITE_P(Native4220And4230, TestShortTekPanel, testing::ValuesIn(laterTekProfiles));
+
+TEST(TestTek402xCoordinates, usesAbsoluteCoordinatesWithoutAKnownBeamPosition)
+{
+    const std::vector<Gipoint> points{{100, 100}, {101, 100}, {102, 99}};
+
+    const std::optional<std::string> output = gks::encodeTek402xVectors(points, '!', {}, 0);
+
+    ASSERT_TRUE(output);
+    EXPECT_EQ("!VEC100,100,101,100,102,99\r", *output);
+}
+
+TEST(TestTek402xCoordinates, sendsShorterDeltasIncludingTheRelativeMove)
+{
+    const std::vector<Gipoint> points{{100, 100}, {101, 99}, {102, 99}};
+
+    const std::optional<std::string> output =
+        gks::encodeTek402xVectors(points, '!', Gipoint{101, 100}, 0);
+
+    ASSERT_TRUE(output);
+    EXPECT_EQ("!RVE-1,0,1-1,1,0\r", *output);
+}
+
+TEST(TestTek402xCoordinates, keepsAbsoluteCoordinatesForACostlyRelativeMove)
+{
+    const std::vector<Gipoint> points{{1, 1}, {2, 2}};
+
+    const std::optional<std::string> output =
+        gks::encodeTek402xVectors(points, '!', Gipoint{600, 400}, 0);
+
+    ASSERT_TRUE(output);
+    EXPECT_EQ("!VEC1,1,2,2\r", *output);
+}
+
+TEST(TestTek402xCoordinates, continuesOnAnotherLineWithoutStartingAnotherVectorCommand)
+{
+    const std::vector<Gipoint> points{{100, 100}, {101, 101}, {102, 101}};
+
+    const std::optional<std::string> output = gks::encodeTek402xVectors(points, '!', {}, 15);
+
+    ASSERT_TRUE(output);
+    EXPECT_EQ("!VEC100,100,&\r101,101,102,101\r", *output);
+}
+
+TEST(TestTek402xCoordinates, returnsNoStreamWhenTheFirstAddressDoesNotFit)
+{
+    const std::vector<Gipoint> points{{100, 100}, {101, 101}};
+
+    const std::optional<std::string> output = gks::encodeTek402xVectors(points, '!', {}, 10);
+
+    EXPECT_FALSE(output);
+}
+
+TEST(TestTek402xCoordinates, usesTheDocumented4010ShortFormInEmulation)
+{
+    gks::TekCoordinateEncoder encoder(false);
+    std::string output(1, '\x1d');
+    encoder.append(32, 32, output);
+
+    encoder.append(35, 32, output);
+
+    EXPECT_EQ((terminal_test::TerminalBytes{"\x1d!`!@C"}),
+        (terminal_test::TerminalBytes{output}));
+}
 } // namespace
