@@ -4,6 +4,7 @@
 #include <gks/plotter_sheet.h>
 #include <gks/polyline.h>
 #include <gks/tek4661.h>
+#include <gks/segment_motion.h>
 
 #include <algorithm>
 #include <array>
@@ -115,7 +116,7 @@ private:
     bool failed = false;
 };
 
-class Tek4661Protocol : public gks::TerminalProtocol
+class Tek4661Protocol : public gks::TerminalProtocol, public gks::SegmentMotionDevice
 {
 public:
     explicit Tek4661Protocol(gks::Tek4661Setup setup) : setup(setup) {}
@@ -222,6 +223,32 @@ public:
     }
 
     bool canWrite() const override { return sheet.canWrite(); }
+
+    bool motionAvailable() const override { return canWrite(); }
+
+    std::optional<Gint> motionPen(Gint color) const override
+    {
+        return color == 1 ? std::optional<Gint>{1} : std::nullopt;
+    }
+
+    std::optional<Gpoint> motionAddress(const Gpoint &point) const override
+    {
+        const Glimit bounds = drawingBounds();
+        if (!(point.x >= bounds.xmin && point.x <= bounds.xmax
+            && point.y >= bounds.ymin && point.y <= bounds.ymax))
+        {
+            return std::nullopt;
+        }
+        const Position address = stepsAt(point);
+        return Gpoint{static_cast<Gfloat>(address[0]), static_cast<Gfloat>(address[1])};
+    }
+
+    Gfloat motionPadding() const override { return gks::tek4661NibSteps; }
+
+    gks::MotionMarker motionMarker(Gint type) const override
+    {
+        return type == GMK_DOT ? gks::MotionMarker::Dot : gks::MotionMarker::Strokes;
+    }
     bool canClear() const override { return canWrite() && !sheet.marked(); }
 
     void clear(std::string &output) override

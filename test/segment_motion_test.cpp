@@ -6,6 +6,7 @@
 #include <gks/calcomp_drum.h>
 #include <gks/gdp_extensions.h>
 #include <gks/hpgl.h>
+#include <gks/tek4661.h>
 #include <gks/workstation.h>
 
 #include <hp_test_stream.h>
@@ -473,4 +474,44 @@ TEST_P(TestCalcomp1043SegmentMotion, shortensTravelOnTheMappedSheet)
 }
 
 INSTANTIATE_TEST_SUITE_P(Sheet, TestCalcomp1043SegmentMotion, testing::Bool());
+}
+namespace
+{
+class TestTek4661SegmentMotion : public TestMotionCapture,
+    public testing::WithParamInterface<bool>
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGKSOpen::SetUp());
+        ASSERT_NO_FATAL_FAILURE(openProfile(GWSTYPE_TEK4661,
+            [this](std::unique_ptr<gks::TerminalByteSink> sink)
+        {
+            if (GetParam())
+            {
+                stream->replies.assign(40, "OK\n");
+                return gks::openTek4661WithAdapter(std::move(sink));
+            }
+            return gks::openTek4661WithSink(std::move(sink));
+        }));
+    }
+};
+
+TEST_P(TestTek4661SegmentMotion, shortensPenUpTravelInCalculatorRecords)
+{
+    ASSERT_NO_FATAL_FAILURE(submitMotionExample());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    const std::regex lowerPen(R"(REMOTE 31 ([0-9.]+)\nREMOTE 32 [0-9.]+\nREMOTE 33\n)");
+    std::vector<std::string> positions;
+    for (std::sregex_iterator match(stream->output.begin(), stream->output.end(), lowerPen);
+        match != std::sregex_iterator{}; ++match)
+    {
+        positions.push_back((*match)[1].str());
+    }
+    EXPECT_EQ((std::vector<std::string>{"0.5", "1.25", "3.75", "4.5"}), positions);
+}
+
+INSTANTIATE_TEST_SUITE_P(Calculator, TestTek4661SegmentMotion, testing::Bool());
 }
