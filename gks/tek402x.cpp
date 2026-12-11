@@ -1,6 +1,8 @@
 #include <gks/character_terminal.h>
+#include <gks/gdp.h>
 #include <gks/tek402x.h>
 #include <gks/tek402x_coordinates.h>
+#include <gks/tek_coordinates.h>
 #include <gks/plotter_raster.h>
 #include <gks/raster_pattern.h>
 
@@ -71,6 +73,10 @@ public:
     void close(std::string &output) override { output += "!MON H K\r"; }
     void resynchronize(std::string &output) override
     {
+        if (!monochrome)
+        {
+            output.push_back('\x1f');
+        }
         output += "\r!MON H K\r!SHR N\r";
         if (!monochrome)
         {
@@ -270,6 +276,25 @@ public:
         return true;
     }
 
+    bool nativeGdpStroke(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::GdpStroke &stroke, const Glimit *clip, std::string &output) override
+    {
+        return curve.identifier == GGDP_ARC && stroke.width <= 1.0f && stroke.type == GLN_SOLID
+            && drawNativeCircle(curve, transform, clip, stroke.color, false, output);
+    }
+
+    bool nativeGdpFill(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::FillArea &area, std::string &output) override
+    {
+        const Glimit *clip = area.clip ? &*area.clip : nullptr;
+        if (area.interior == GHOLLOW && curve.identifier == GGDP_CIRCLE)
+        {
+            return drawNativeCircle(curve, transform, clip, area.colorIndex, false, output);
+        }
+        return area.interior == GSOLID && (curve.identifier == GGDP_CIRCLE || curve.identifier == GGDP_SECTOR)
+            && drawNativeCircle(curve, transform, clip, area.colorIndex, true, output);
+    }
+
     bool nativeFillArea(const gks::FillArea &area, const Gtran &transform,
         std::string &output) override
     {
@@ -458,6 +483,86 @@ private:
             output.push_back(type);
             output.push_back('\r');
         }
+    }
+
+    bool drawNativeCircle(const gks::GdpPath &curve, const Gtran &transform,
+        const Glimit *clip, Gint color, bool filled, std::string &output)
+    {
+        if (monochrome || color == 0 || !gks::gdpBoundsWithin(curve, transform.w) ||
+            (clip && !gks::gdpBoundsWithin(curve, *clip)))
+        {
+            return false;
+        }
+        const std::optional<gks::AxisAlignedGdp> circle = gks::axisAlignedGdp(curve);
+        if (!circle || std::abs(circle->radiusX - circle->radiusY) > 0.0001)
+        {
+            return false;
+        }
+
+        const Gfloat scale = gks::workstationScale(transform);
+        const Gpoint center = gks::mapWorkstationPoint(curve.center, transform, scale);
+        const double radius = circle->radiusX * scale;
+        const Gipoint dimensions = raster();
+        if (!(radius >= 1 && center.x - radius >= 0 && center.y - radius >= 0 &&
+            center.x + radius < dimensions.x && center.y + radius < dimensions.y))
+        {
+            return false;
+        }
+        const Gipoint origin = wirePoint(center);
+        const Gint roundedRadius = static_cast<Gint>(std::lround(radius));
+        if ((origin.y & 31) == 31 || std::abs(radius - roundedRadius) > 0.001)
+        {
+            return false;
+        }
+
+        const double degrees = 180.0 / std::acos(-1.0);
+        const double start = (circle->sweep >= 0 ? circle->start : circle->start + circle->sweep) * degrees;
+        const double sweep = std::abs(circle->sweep) * degrees;
+        const Gint startAngle = static_cast<Gint>(std::lround(start));
+        const Gint span = static_cast<Gint>(std::lround(sweep));
+        if (span <= 0 || std::abs(span - sweep) > 0.001 || std::abs(startAngle - start) > 0.001)
+        {
+            return false;
+        }
+        if (filled)
+        {
+            selectFill(colorCode(color), output);
+        }
+        else
+        {
+            selectColor(color, output);
+        }
+        selectLine('1', output);
+        moveBeam(origin, output);
+        if (filled)
+        {
+            output += "!INK N\r!ENA\r!PIE ";
+        }
+        else
+        {
+            output += "!CIR ";
+        }
+        output += std::to_string(roundedRadius);
+        if (span != 360)
+        {
+            output += "," + std::to_string(startAngle) + "," + std::to_string(startAngle + span);
+        }
+        output.push_back('\r');
+        if (filled)
+        {
+            output += "!DISA\r";
+        }
+        markPolygon({{origin.x - roundedRadius, origin.y - roundedRadius},
+            {origin.x + roundedRadius, origin.y + roundedRadius}});
+        return true;
+    }
+
+    static void moveBeam(Gipoint point, std::string &output)
+    {
+        // The first position in 4010 graph mode moves the beam with no mark.
+        output.push_back('\x1d');
+        gks::appendTekCoordinate(point.x, point.y, false, false, output);
+        output.push_back('\x1f');
     }
 
     static bool inside(const Glimit &bounds, Gpoint point)

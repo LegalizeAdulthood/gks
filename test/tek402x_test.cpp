@@ -401,6 +401,29 @@ TEST_F(TestTek4027Draw, definesCompatibleCellPatternNatively)
     EXPECT_NE(std::string::npos, readOutput().bytes.find("!PAT P0 C0 C1 15,15"));
 }
 
+
+TEST_F(TestTek4027Draw, drawsHollowCircleWithNativeCommand)
+{
+    Gpoint points[]{{0.5f, 0.5f}, {0.6f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GHOLLOW));
+
+    ASSERT_EQ(GERROR_NONE, ggdp(2, points, GGDP_CIRCLE, nullptr));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1d!r!R\x1f!CIR 10\r"));
+}
+
+TEST_F(TestTek4027Draw, drawsSolidSectorWithNativePieCommand)
+{
+    Gpoint points[]{{0.6f, 0.5f}, {0.5f, 0.6f}, {0.4f, 0.5f}};
+    ASSERT_EQ(GERROR_NONE, gsetfillstyle(GSOLID));
+
+    ASSERT_EQ(GERROR_NONE, ggdp(3, points, GGDP_SECTOR, nullptr));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("!PIE 10,0,180\r"));
+}
+
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
 {
     constexpr Gint workId = 17;
