@@ -110,6 +110,7 @@ add_library(gks
     private/gks/x11_stroke_fonts.inc
     private/gks/gli_fill_font.inc
     tek4014.cpp
+    tek402x.cpp
     tek_color.cpp
     private/gks/character_terminal.h
     whizzard.cpp
@@ -123,6 +124,7 @@ add_library(gks
     private/gks/raster_cell.h
     private/gks/raster_pattern.h
     private/gks/tek4014.h
+    private/gks/tek402x.h
     private/gks/tek_coordinates.h
     private/gks/tek_gin.h
     private/gks/tek4105.h

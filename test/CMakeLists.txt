@@ -133,6 +133,12 @@ target_link_libraries(test-gks-motion PRIVATE gks GTest::gtest_main)
 target_folder(test-gks-motion "Tests")
 gtest_discover_tests(test-gks-motion)
 
+add_executable(test-gks-tek402x tek402x_test.cpp TestGKSOpen.cpp error.cpp)
+target_include_directories(test-gks-tek402x PRIVATE . ../gks/private)
+target_link_libraries(test-gks-tek402x PRIVATE gks GTest::gtest_main)
+target_folder(test-gks-tek402x "Tests")
+gtest_discover_tests(test-gks-tek402x)
+
 add_executable(test-gks-outline-fonts outline_font_test.cpp TestGKSOpen.cpp error.cpp)
 target_include_directories(test-gks-outline-fonts PRIVATE . ../gks/private)
 target_compile_definitions(test-gks-outline-fonts PRIVATE

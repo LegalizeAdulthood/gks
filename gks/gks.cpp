@@ -36,6 +36,7 @@
 #include <gks/segment_motion.h>
 #include <gks/resident_segment_edit.h>
 #include <gks/tek4014.h>
+#include <gks/tek402x.h>
 #include <gks/tek4105.h>
 #include <gks/tek4107.h>
 #include <gks/tek4111.h>
@@ -579,6 +580,15 @@ WorkstationType direct2dWorkstationType()
     return type;
 }
 #endif
+
+WorkstationType tek4025WorkstationType()
+{
+    WorkstationType type = polylineWorkstation(GWSTYPE_TEK4025, gks::tek402xWidth,
+        gks::tek4025Height, gks::openTek4025);
+    type.category = GOUTPUT;
+    type.inputDevices = {};
+    return type;
+}
 
 WorkstationType tekStorageWorkstationType(Gwstype id, Gint width, Gint height,
     gks::WorkstationFactory open)
@@ -1364,6 +1374,7 @@ static const WorkstationType g_workstationTypes[] =
     metafileWorkstationType(GWSTYPE_CGM_CLEAR_TEXT_INPUT, GMI, gks::openCgmClearTextInput),
     metafileWorkstationType(GWSTYPE_DXF_INPUT, GMI, gks::openDxfInput),
     metafileWorkstationType(GWSTYPE_SVG_INPUT, GMI, gks::openSvgInput),
+    tek4025WorkstationType(),
 };
 
 using gks::RetainedPolyline;
