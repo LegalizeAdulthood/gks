@@ -1,6 +1,7 @@
 #include <gks/opengl_workstation.h>
 #include <gks/contour_fill.h>
 #include <gks/polyline.h>
+#include <gks/raster_cell.h>
 #include <gks/raster_pattern.h>
 #include <gks/outline_path.h>
 #include <gks/stroke_text.h>
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <string_view>
 #include <utility>
@@ -96,7 +98,17 @@ using Window = std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)>;
     F(PFNGLENABLEPROC, Enable) \
     F(PFNGLDISABLEPROC, Disable) \
     F(PFNGLSCISSORPROC, Scissor) \
-    F(PFNGLVIEWPORTPROC, Viewport)
+    F(PFNGLVIEWPORTPROC, Viewport) \
+    F(PFNGLGENTEXTURESPROC, GenTextures) \
+    F(PFNGLDELETETEXTURESPROC, DeleteTextures) \
+    F(PFNGLBINDTEXTUREPROC, BindTexture) \
+    F(PFNGLTEXPARAMETERIPROC, TexParameteri) \
+    F(PFNGLTEXIMAGE1DPROC, TexImage1D) \
+    F(PFNGLTEXIMAGE2DPROC, TexImage2D) \
+    F(PFNGLACTIVETEXTUREPROC, ActiveTexture) \
+    F(PFNGLPIXELSTOREIPROC, PixelStorei) \
+    F(PFNGLUNIFORM1IPROC, Uniform1i) \
+    F(PFNGLUNIFORM2IPROC, Uniform2i)
 
 struct OpenGlFunctions
 {
@@ -137,6 +149,11 @@ public:
         const ScopedContext context{window.get()};
         if (context && gl.DeleteFramebuffers)
         {
+            if (cellProgram)
+            {
+                gl.DeleteProgram(cellProgram);
+                gl.DeleteTextures(static_cast<GLsizei>(cellTextures.size()), cellTextures.data());
+            }
             if (program)
             {
                 gl.DeleteProgram(program);
@@ -168,7 +185,7 @@ public:
         {
             framebuffer = {gks::openGlWidth, gks::openGlHeight};
         }
-        if (!resize(framebuffer) || !initializeGeometry() || !clear(GALWAYS))
+        if (!resize(framebuffer) || !initializeGeometry() || !initializeCells() || !clear(GALWAYS))
         {
             return false;
         }
@@ -329,6 +346,39 @@ public:
         return true;
     }
 
+    void cellArray(const gks::CellArray &array, const Gtran &transform) override
+    {
+        struct IndexedCell
+        {
+            gks::CellPixelRect rectangle;
+            std::uint16_t index;
+        };
+        std::vector<IndexedCell> cells;
+        gks::CellPixelRect bounds{size.x, size.y, 0, 0};
+        gks::forEachRasterCell(array, transform, size, [&](gks::CellPixelRect cell, Gint index) {
+            cells.push_back({cell, static_cast<std::uint16_t>(validIndex(index))});
+            bounds = {std::min(bounds.left, cell.left), std::min(bounds.top, cell.top),
+                std::max(bounds.right, cell.right), std::max(bounds.bottom, cell.bottom)};
+        });
+        if (cells.empty())
+        {
+            return;
+        }
+
+        std::vector<std::uint16_t> indices(static_cast<std::size_t>(bounds.width()) * bounds.height(),
+            std::numeric_limits<std::uint16_t>::max());
+        for (const IndexedCell &cell : cells)
+        {
+            for (Gint row = cell.rectangle.top; row < cell.rectangle.bottom; ++row)
+            {
+                const std::size_t offset = static_cast<std::size_t>(bounds.bottom - 1 - row)
+                    * bounds.width() + cell.rectangle.left - bounds.left;
+                std::fill_n(indices.data() + offset, cell.rectangle.width(), cell.index);
+            }
+        }
+        uploadCells(bounds, indices);
+    }
+
     bool prepareRegeneration(Gipoint &newSize) override
     {
         glfwPollEvents();
@@ -451,7 +501,7 @@ private:
         return shader;
     }
 
-    bool initializeGeometry()
+    GLuint linkProgram(const char *fragmentSource)
     {
         const GLuint vertex = compileShader(GL_VERTEX_SHADER, R"GLSL(#version 330 core
 layout(location = 0) in vec2 position;
@@ -461,20 +511,13 @@ void main()
     gl_Position = vec4(2.0 * (position + vec2(0.5)) / extent - 1.0, 0.0, 1.0);
 }
 )GLSL");
-        const GLuint fragment = compileShader(GL_FRAGMENT_SHADER, R"GLSL(#version 330 core
-out vec4 color;
-uniform vec3 ink;
-void main()
-{
-    color = vec4(ink, 1.0);
-}
-)GLSL");
-        if (vertex && fragment)
+        const GLuint fragment = compileShader(GL_FRAGMENT_SHADER, fragmentSource);
+        const GLuint linkedProgram = vertex && fragment ? gl.CreateProgram() : 0;
+        if (linkedProgram)
         {
-            program = gl.CreateProgram();
-            gl.AttachShader(program, vertex);
-            gl.AttachShader(program, fragment);
-            gl.LinkProgram(program);
+            gl.AttachShader(linkedProgram, vertex);
+            gl.AttachShader(linkedProgram, fragment);
+            gl.LinkProgram(linkedProgram);
         }
         if (vertex)
         {
@@ -484,12 +527,31 @@ void main()
         {
             gl.DeleteShader(fragment);
         }
-        GLint linked = GL_FALSE;
-        if (program)
+        if (!linkedProgram)
         {
-            gl.GetProgramiv(program, GL_LINK_STATUS, &linked);
+            return 0;
         }
+        GLint linked = GL_FALSE;
+        gl.GetProgramiv(linkedProgram, GL_LINK_STATUS, &linked);
         if (!linked)
+        {
+            gl.DeleteProgram(linkedProgram);
+            return 0;
+        }
+        return linkedProgram;
+    }
+
+    bool initializeGeometry()
+    {
+        program = linkProgram(R"GLSL(#version 330 core
+out vec4 color;
+uniform vec3 ink;
+void main()
+{
+    color = vec4(ink, 1.0);
+}
+)GLSL");
+        if (!program)
         {
             return false;
         }
@@ -504,17 +566,12 @@ void main()
         return gl.GetError() == GL_NO_ERROR;
     }
 
-    void drawTriangles(const std::vector<Gpoint> &vertices, const Gcobundl &color, const Glimit &clip)
+    bool beginTriangles(std::size_t count, const Glimit &clip, GLuint shader, GLint extent)
     {
-        if (vertices.empty() || vertices.size() > std::numeric_limits<GLsizei>::max() ||
+        if (count == 0 || count > std::numeric_limits<GLsizei>::max() ||
             !(clip.xmin <= clip.xmax && clip.ymin <= clip.ymax))
         {
-            return;
-        }
-        const ScopedContext context{window.get()};
-        if (!context)
-        {
-            return;
+            return false;
         }
         const GLint left = static_cast<GLint>(std::ceil(clip.xmin));
         const GLint right = static_cast<GLint>(std::floor(clip.xmax));
@@ -522,26 +579,42 @@ void main()
         const GLint top = static_cast<GLint>(std::floor(clip.ymax));
         if (left > right || bottom > top)
         {
-            return;
+            return false;
         }
         gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, drawingTarget());
         gl.Viewport(0, 0, size.x, size.y);
         gl.Enable(GL_SCISSOR_TEST);
         gl.Scissor(left, bottom, right - left + 1, top - bottom + 1);
-        gl.UseProgram(program);
-        gl.Uniform2f(extentUniform, static_cast<GLfloat>(size.x), static_cast<GLfloat>(size.y));
-        gl.Uniform3f(inkUniform, color.red, color.green, color.blue);
+        gl.UseProgram(shader);
+        gl.Uniform2f(extent, static_cast<GLfloat>(size.x), static_cast<GLfloat>(size.y));
         gl.BindVertexArray(vertexArray);
         gl.BindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
+        return true;
+    }
+
+    void submitTriangles(const std::vector<Gpoint> &vertices)
+    {
         gl.BufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Gpoint), vertices.data(), GL_STREAM_DRAW);
         gl.DrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
         gl.Disable(GL_SCISSOR_TEST);
     }
 
-    const Gcobundl &colorAt(Gint index) const
+    void drawTriangles(const std::vector<Gpoint> &vertices, const Gcobundl &color, const Glimit &clip)
     {
-        return colors[index < 0 || index >= gks::openGlColorCount ? 1 : index];
+        const ScopedContext context{window.get()};
+        if (context && beginTriangles(vertices.size(), clip, program, extentUniform))
+        {
+            gl.Uniform3f(inkUniform, color.red, color.green, color.blue);
+            submitTriangles(vertices);
+        }
     }
+
+    static Gint validIndex(Gint index)
+    {
+        return index < 0 || index >= gks::openGlColorCount ? 1 : index;
+    }
+
+    const Gcobundl &colorAt(Gint index) const { return colors[validIndex(index)]; }
 
     void drawContours(const std::vector<std::vector<Gpoint>> &contours, const Gtran &transform,
         Gfloat scale, bool evenOdd, Gint colorIndex, const Glimit &clip)
@@ -577,6 +650,76 @@ void main()
         {
             drawTriangles(runs[color], colors[color], clip);
         }
+    }
+
+    bool initializeCells()
+    {
+        cellProgram = linkProgram(R"GLSL(#version 330 core
+out vec4 color;
+uniform usampler2D indexedCells;
+uniform sampler1D colors;
+uniform ivec2 origin;
+void main()
+{
+    uint index = texelFetch(indexedCells, ivec2(gl_FragCoord.xy) - origin, 0).r;
+    if (index >= 256u)
+        discard;
+    color = vec4(texelFetch(colors, int(index), 0).rgb, 1.0);
+}
+)GLSL");
+        if (!cellProgram)
+        {
+            return false;
+        }
+
+        gl.GenTextures(static_cast<GLsizei>(cellTextures.size()), cellTextures.data());
+        gl.UseProgram(cellProgram);
+        gl.Uniform1i(gl.GetUniformLocation(cellProgram, "indexedCells"), 0);
+        gl.Uniform1i(gl.GetUniformLocation(cellProgram, "colors"), 1);
+        cellOrigin = gl.GetUniformLocation(cellProgram, "origin");
+        cellExtent = gl.GetUniformLocation(cellProgram, "extent");
+        configureCellTexture(GL_TEXTURE0, GL_TEXTURE_2D, cellTextures[0]);
+        configureCellTexture(GL_TEXTURE1, GL_TEXTURE_1D, cellTextures[1]);
+        return gl.GetError() == GL_NO_ERROR;
+    }
+
+    void configureCellTexture(GLenum unit, GLenum target, GLuint texture)
+    {
+        gl.ActiveTexture(unit);
+        gl.BindTexture(target, texture);
+        gl.TexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        gl.TexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
+
+    void uploadCells(const gks::CellPixelRect &bounds, const std::vector<std::uint16_t> &indices)
+    {
+        const Gint bottom = size.y - bounds.bottom;
+        const Gint top = size.y - bounds.top - 1;
+        const Glimit clip{static_cast<Gfloat>(bounds.left), bounds.right - 1.0f,
+            static_cast<Gfloat>(bottom), static_cast<Gfloat>(top)};
+        std::vector<Gpoint> quad;
+        appendQuad(quad, {clip.xmin - 0.5f, clip.ymin - 0.5f}, {clip.xmax + 0.5f, clip.ymin - 0.5f},
+            {clip.xmax + 0.5f, clip.ymax + 0.5f}, {clip.xmin - 0.5f, clip.ymax + 0.5f});
+        const ScopedContext context{window.get()};
+        if (!context || !beginTriangles(quad.size(), clip, cellProgram, cellExtent))
+        {
+            return;
+        }
+
+        gl.ActiveTexture(GL_TEXTURE0);
+        gl.BindTexture(GL_TEXTURE_2D, cellTextures[0]);
+        gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        gl.TexImage2D(GL_TEXTURE_2D, 0, GL_R16UI, bounds.width(), bounds.height(),
+            0, GL_RED_INTEGER, GL_UNSIGNED_SHORT, indices.data());
+        gl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+
+        static_assert(sizeof(Gcobundl) == 3 * sizeof(GLfloat), "Packed RGB palette required");
+        gl.ActiveTexture(GL_TEXTURE1);
+        gl.BindTexture(GL_TEXTURE_1D, cellTextures[1]);
+        gl.TexImage1D(GL_TEXTURE_1D, 0, GL_RGB8, static_cast<GLsizei>(colors.size()),
+            0, GL_RGB, GL_FLOAT, colors.data());
+        gl.Uniform2i(cellOrigin, bounds.left, bottom);
+        submitTriangles(quad);
     }
 
     bool resize(Gipoint dimensions)
@@ -659,6 +802,10 @@ void main()
     Window window;
     OpenGlFunctions gl;
     GLuint program = 0;
+    GLuint cellProgram = 0;
+    std::array<GLuint, 2> cellTextures{};
+    GLint cellOrigin = -1;
+    GLint cellExtent = -1;
     GLuint vertexArray = 0;
     GLuint vertexBuffer = 0;
     GLint extentUniform = -1;

@@ -274,4 +274,16 @@ TEST_F(TestOpenGlDraw, drawsStrokeTextInsideItsMeasuredExtent)
     EXPECT_TRUE(ink);
 }
 
+
+TEST_F(TestOpenGlDraw, samplesTheUpperRowOfAClippedIndexedCellArray)
+{
+    const gks::CellArray cells{{{0.2f, 0.8f}, {0.8f, 0.4f}}, {3, 2}, 3,
+        {2, 3, 4, 5, 6, 7}, Glimit{0.3f, 0.7f, 0.45f, 0.75f}};
+
+    target->cellArray(cells, transform);
+
+    EXPECT_EQ((std::array<unsigned char, 4>{0, 255, 0, 255}),
+        gks::openGlPixel(*target, {50, 70}));
+}
+
 #endif
