@@ -23,6 +23,7 @@ TEST_F(TestGKSOpen, openGlRegistryFollowsTheManifestFeature)
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <gks/opengl_workstation.h>
+#include <gks/gdp.h>
 #include <gks/stroke_text.h>
 
 namespace
@@ -284,6 +285,32 @@ TEST_F(TestOpenGlDraw, samplesTheUpperRowOfAClippedIndexedCellArray)
 
     EXPECT_EQ((std::array<unsigned char, 4>{0, 255, 0, 255}),
         gks::openGlPixel(*target, {50, 70}));
+}
+
+
+TEST_F(TestOpenGlDraw, rendersAClosedGdpWithItsFillAttributes)
+{
+    const Gpoint points[]{{0.50f, 0.50f}, {0.65f, 0.50f}};
+    const std::optional<gks::GdpPath> circle = gks::circleGdp(points);
+    ASSERT_TRUE(circle);
+    const gks::FillArea area{{}, {}, GSOLID, 1, 4};
+
+    ASSERT_TRUE(target->fillGdp(*circle, transform, area));
+
+    EXPECT_EQ((std::array<unsigned char, 4>{0, 0, 255, 255}),
+        gks::openGlPixel(*target, {50, 50}));
+}
+
+TEST_F(TestOpenGlDraw, rendersAnOpenGdpWithItsLineAttributes)
+{
+    const Gpoint points[]{{0.35f, 0.5f}, {0.5f, 0.65f}, {0.65f, 0.5f}};
+    const std::optional<gks::GdpPath> arc = gks::circularGdp(GGDP_ARC, points);
+    ASSERT_TRUE(arc);
+
+    ASSERT_TRUE(target->drawGdp(*arc, transform, {GLN_SOLID, 2, 5}, nullptr));
+
+    EXPECT_EQ((std::array<unsigned char, 4>{255, 0, 0, 255}),
+        gks::openGlPixel(*target, {50, 65}));
 }
 
 #endif

@@ -1,5 +1,6 @@
 #include <gks/opengl_workstation.h>
 #include <gks/contour_fill.h>
+#include <gks/gdp.h>
 #include <gks/polyline.h>
 #include <gks/raster_cell.h>
 #include <gks/raster_pattern.h>
@@ -321,6 +322,34 @@ public:
         }
         drawContours({gks::clipFillContour(area.points, transform.w)}, transform, scale,
             true, area.colorIndex, bounds);
+    }
+
+    bool drawGdp(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::GdpStroke &stroke, const Glimit *clip) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale) || !gks::finiteGdp(curve))
+        {
+            return false;
+        }
+        polyline(gks::flattenGdp(curve, scale), transform, stroke.type, stroke.color, stroke.width, clip);
+        return true;
+    }
+
+    bool fillGdp(const gks::GdpPath &curve, const Gtran &transform,
+        const gks::FillArea &area) override
+    {
+        const Gfloat scale = gks::workstationScale(transform);
+        if (!(scale > 0) || !std::isfinite(scale) || !gks::finiteGdp(curve) ||
+            curve.identifier == GGDP_RING || curve.identifier == GGDP_AED_BOUNDARY_FILL)
+        {
+            return false;
+        }
+        gks::FillArea polygon = area;
+        polygon.points = gks::flattenGdp(curve, scale);
+        polygon.curve.reset();
+        fillArea(polygon, transform);
+        return true;
     }
 
     void drawText(const gks::Text &text, const Gtran &transform) override
