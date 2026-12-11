@@ -7,12 +7,15 @@
 #include <gks/gdp_extensions.h>
 #include <gks/hpgl.h>
 #include <gks/tek4661.h>
+#include <gks/tek4662_gpib.h>
 #include <gks/workstation.h>
 
 #include <hp_test_stream.h>
 #include <terminal_capture.h>
+#include <tek_graph_capture.h>
 
 #include <charconv>
+#include <cmath>
 #include <regex>
 
 namespace
@@ -190,13 +193,18 @@ protected:
 
     void openProfile(Gwstype type, const OpenProfile &open)
     {
-        gks::setWorkstationFactoryForTest([&]([[maybe_unused]] const Gconn *connection)
+        openTestProfile(type, [&]([[maybe_unused]] const Gconn *connection)
         {
             std::unique_ptr<Hp2393aStream> sink = std::make_unique<Hp2393aStream>();
             stream = sink.get();
             stream->duplex = true;
             return open(std::move(sink));
         });
+    }
+
+    void openTestProfile(Gwstype type, const gks::WorkstationFactory &make)
+    {
+        gks::setWorkstationFactoryForTest(make);
         const Gint opened = gopenws(wsId, nullptr, type);
         gks::setWorkstationFactoryForTest({});
         ASSERT_EQ(GERROR_NONE, opened);
@@ -514,4 +522,118 @@ TEST_P(TestTek4661SegmentMotion, shortensPenUpTravelInCalculatorRecords)
 }
 
 INSTANTIATE_TEST_SUITE_P(Calculator, TestTek4661SegmentMotion, testing::Bool());
+}
+namespace
+{
+Gint tekAddressX(std::string_view address, bool enhanced)
+{
+    return enhanced ? ((address[3] & 31) << 7) + ((address[4] & 31) << 2)
+            + (address[1] & 3)
+        : ((address[2] & 31) << 5) + (address[3] & 31);
+}
+
+std::vector<Gint> tekGraphMoves(std::string_view bytes, bool enhanced)
+{
+    std::vector<Gint> moves;
+    for (std::size_t start = bytes.find('\x1d'); start != std::string_view::npos;
+        start = bytes.find('\x1d', start + 1))
+    {
+        std::size_t cursor = start + 1;
+        std::string address;
+        terminal_test::TekAddressCapture decoder;
+        if (decoder.append(bytes, cursor, enhanced, address, true))
+        {
+            moves.push_back(tekAddressX(address, enhanced));
+        }
+    }
+    return moves;
+}
+
+class MotionGpibController : public gks::Tek4662GpibController
+{
+public:
+    std::vector<Gint> moves;
+
+    bool listen([[maybe_unused]] Guint address, std::optional<Guint> channel) override
+    {
+        secondary = channel;
+        return true;
+    }
+
+    bool write(std::string_view data, [[maybe_unused]] bool eoi) override
+    {
+        if (secondary == 21 || (!data.empty() && data.front() == 'M'))
+        {
+            if (data.front() == 'M')
+            {
+                data.remove_prefix(1);
+            }
+            moves.push_back(static_cast<Gint>(std::lround(std::stod(std::string(data)) * 20)));
+        }
+        return true;
+    }
+
+    bool unaddress() override { return true; }
+    bool talk([[maybe_unused]] Guint address) override { return true; }
+    gks::TerminalReadResult read([[maybe_unused]] char *bytes,
+        [[maybe_unused]] std::size_t capacity, [[maybe_unused]] bool wait) override
+    {
+        return {gks::TerminalReadStatus::Closed, 0};
+    }
+    bool servicePending([[maybe_unused]] Guint address) override { return false; }
+    bool serialPoll([[maybe_unused]] Guint address) override { return true; }
+
+private:
+    std::optional<Guint> secondary;
+};
+
+enum class Motion4662 { Serial, Dab, Msa };
+
+void PrintTo(Motion4662 link, std::ostream *output)
+{
+    const char *names[]{"serial", "GPIB DAB", "GPIB MSA"};
+    *output << names[static_cast<unsigned>(link)];
+}
+
+class TestTek4662SegmentMotion : public TestMotionCapture,
+    public testing::WithParamInterface<Motion4662>
+{
+protected:
+    MotionGpibController *controller = nullptr;
+
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGKSOpen::SetUp());
+        if (GetParam() == Motion4662::Serial)
+        {
+            ASSERT_NO_FATAL_FAILURE(openProfile(GWSTYPE_TEK4662,
+                [](std::unique_ptr<gks::TerminalByteSink> sink) {
+                    return gks::openTek4662WithSink(std::move(sink));
+                }));
+        }
+        else
+        {
+            ASSERT_NO_FATAL_FAILURE(openTestProfile(GWSTYPE_TEK4662,
+                [this]([[maybe_unused]] const Gconn *connection)
+            {
+                std::unique_ptr<MotionGpibController> trace = std::make_unique<MotionGpibController>();
+                controller = trace.get();
+                return gks::openTek4662WithController(std::move(trace), 1, GetParam() == Motion4662::Msa);
+            }));
+        }
+    }
+};
+
+TEST_P(TestTek4662SegmentMotion, shortensTheRouteBetweenMarks)
+{
+    ASSERT_NO_FATAL_FAILURE(submitMotionExample());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    const std::vector<Gint> moves = controller ? controller->moves : tekGraphMoves(stream->output, true);
+    EXPECT_EQ((std::vector<Gint>{100, 249, 749, 900}), moves);
+}
+
+INSTANTIATE_TEST_SUITE_P(Links, TestTek4662SegmentMotion, testing::Values(
+    Motion4662::Serial, Motion4662::Dab, Motion4662::Msa));
 }

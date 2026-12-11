@@ -374,21 +374,30 @@ public:
         {
             return false;
         }
-        const Gpoint mapped = gks::mapWorkstationPoint(center, transform, scale);
-        const std::optional<Gpoint> address = device.motionAddress(mapped);
-        if (marker == gks::MotionMarker::Unknown || !address)
+        if (marker == gks::MotionMarker::Unknown)
         {
             valid = false;
             return true;
         }
-        const std::optional<Glimit> footprint = gks::motionMarkerFootprint(
-            *address, marker == gks::MotionMarker::Dot ? 0.0f : radius, device.motionPadding());
+        const Gpoint mapped = gks::mapWorkstationPoint(center, transform, scale);
+        const std::array<Gpoint, 2> endpoints = marker == gks::MotionMarker::Dot
+            ? device.motionDot(mapped) : std::array<Gpoint, 2>{mapped, mapped};
+        const std::optional<Gpoint> first = device.motionAddress(endpoints.front());
+        const std::optional<Gpoint> last = device.motionAddress(endpoints.back());
+        if (!first || !last)
+        {
+            valid = false;
+            return true;
+        }
+        const std::optional<Glimit> footprint = marker == gks::MotionMarker::Dot
+            ? gks::motionStrokeFootprint({*first, *last}, device.motionPadding())
+            : gks::motionMarkerFootprint(*first, radius, device.motionPadding());
         if (!footprint)
         {
             valid = false;
             return true;
         }
-        include(*address, *address, *footprint, color);
+        include(*first, *last, *footprint, color);
         return true;
     }
 

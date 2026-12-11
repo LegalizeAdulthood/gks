@@ -3,6 +3,7 @@
 #include <gks/workstation.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numeric>
 #include <optional>
@@ -85,6 +86,7 @@ public:
     virtual std::optional<Gpoint> motionAddress(const Gpoint &point) const = 0;
     virtual Gfloat motionPadding() const = 0;
     virtual MotionMarker motionMarker(Gint type) const = 0;
+    virtual std::array<Gpoint, 2> motionDot(const Gpoint &point) const { return {point, point}; }
     virtual double repositionDistance(const Gpoint &from, const Gpoint &to) const
     {
         return motionDistance(from, to);

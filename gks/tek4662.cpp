@@ -5,6 +5,7 @@
 #include <gks/polyline.h>
 #include <gks/tek_coordinates.h>
 #include <gks/tek4662.h>
+#include <gks/segment_motion.h>
 #include <gks/tek_plotter_alpha.h>
 #include <gks/tek4662_gpib.h>
 #include <gks/tek4662_serial.h>
@@ -134,7 +135,7 @@ Gipoint plotterRaster(const gks::Tek4662Setup &setup, bool gpib = false)
     return setup.modifiedUnits || gpib ? Gipoint{3001, 2001} : gks::tek4662Raster;
 }
 
-class Tek4662Protocol : public gks::TerminalProtocol
+class Tek4662Protocol : public gks::TerminalProtocol, public gks::SegmentMotionDevice
 {
 public:
     explicit Tek4662Protocol(gks::Tek4662Setup setup, bool gpib = false, bool batchDraws = false)
@@ -400,8 +401,8 @@ public:
         }
         else
         {
-            const Gfloat x = std::clamp(point.x - 1.0f, 0.0f, page.xmax - 2.0f);
-            drawPath({{x, point.y}, {x + 2.0f, point.y}}, color, output);
+            const std::array<Gpoint, 2> dot = motionDot(point);
+            drawPath({dot.front(), dot.back()}, color, output);
         }
         return true;
     }
@@ -501,6 +502,41 @@ public:
     }
 
     bool canWrite() const override { return sheet.canWrite(); }
+
+    bool motionAvailable() const override { return canWrite(); }
+
+    std::optional<Gint> motionPen(Gint color) const override
+    {
+        return drawableColor(color) ? std::optional<Gint>{setup.option31 ? slots[color] : 1}
+                                    : std::nullopt;
+    }
+
+    std::optional<Gpoint> motionAddress(const Gpoint &point) const override
+    {
+        if (!contains(bounds(), point))
+        {
+            return std::nullopt;
+        }
+        const Position address = quantize(point);
+        return Gpoint{static_cast<Gfloat>(address[0]), static_cast<Gfloat>(address[1])};
+    }
+
+    Gfloat motionPadding() const override { return static_cast<Gfloat>(nib()); }
+
+    gks::MotionMarker motionMarker(Gint type) const override
+    {
+        return type == GMK_DOT ? gks::MotionMarker::Dot : gks::MotionMarker::Strokes;
+    }
+
+    std::array<Gpoint, 2> motionDot(const Gpoint &point) const override
+    {
+        if (setup.stationaryDot && !gpib)
+        {
+            return {point, point};
+        }
+        const Gfloat x = std::clamp(point.x - 1.0f, 0.0f, bounds().xmax - 2.0f);
+        return {Gpoint{x, point.y}, Gpoint{x + 2.0f, point.y}};
+    }
     bool canClear() const override { return canWrite() && !sheet.marked(); }
 
     void clear(std::string &output) override
