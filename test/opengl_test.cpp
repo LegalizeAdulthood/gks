@@ -116,4 +116,26 @@ TEST_F(TestOpenGl, preservesTheResolvedBackgroundAcrossSwaps)
         gks::openGlPixel(*target, {10, 10}));
 }
 
+
+TEST_F(TestOpenGl, recreatesTheBackingTargetsAtTheNewFramebufferSize)
+{
+    std::unique_ptr<gks::Workstation> target = gks::openGl("hidden");
+    ASSERT_TRUE(target);
+    GLFWwindow *window = gks::openGlWindow(*target);
+    ASSERT_NE(nullptr, window);
+    glfwSetWindowSize(window, 321, 243);
+    Gipoint actual{};
+    glfwGetFramebufferSize(window, &actual.x, &actual.y);
+    if (!actual.x || !actual.y || actual.x == target->rasterSize()->x)
+    {
+        GTEST_SKIP() << "The window system did not resize the hidden framebuffer";
+    }
+    Gipoint changed{};
+
+    ASSERT_TRUE(target->prepareRegeneration(changed));
+
+    EXPECT_EQ(actual.x, changed.x);
+    EXPECT_EQ(actual.y, changed.y);
+}
+
 #endif

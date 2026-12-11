@@ -115,19 +115,22 @@ public:
             return false;
         }
         glfwSwapInterval(0);
-        glfwGetFramebufferSize(window.get(), &size.x, &size.y);
-        if (size.x <= 0 || size.y <= 0 || !createTarget(resolved, size, 1))
+        Gipoint framebuffer{};
+        glfwGetFramebufferSize(window.get(), &framebuffer.x, &framebuffer.y);
+        if (framebuffer.x <= 0 || framebuffer.y <= 0)
+        {
+            framebuffer = {gks::openGlWidth, gks::openGlHeight};
+        }
+        if (!resize(framebuffer) || !clear(GALWAYS))
         {
             return false;
         }
-
-        GLint samples = 0;
-        gl.GetIntegerv(GL_MAX_SAMPLES, &samples);
-        if (samples > 1 && !createTarget(multisampled, size, std::min(4, samples)))
-        {
-            gl.GetError();
-        }
-        return clear(GALWAYS);
+        glfwSetWindowUserPointer(window.get(), this);
+        glfwSetWindowRefreshCallback(window.get(), [](GLFWwindow *refreshed) {
+            OpenGlWorkstation *target = static_cast<OpenGlWorkstation *>(glfwGetWindowUserPointer(refreshed));
+            target->present();
+        });
+        return true;
     }
 
     GLFWwindow *handle() const { return window.get(); }
@@ -155,7 +158,31 @@ public:
         return gl.GetError() == GL_NO_ERROR;
     }
 
+    bool prepareRegeneration(Gipoint &newSize) override
+    {
+        glfwPollEvents();
+        Gipoint requested{};
+        glfwGetFramebufferSize(window.get(), &requested.x, &requested.y);
+        if (requested.x <= 0 || requested.y <= 0 || (requested.x == size.x && requested.y == size.y))
+        {
+            return true;
+        }
+        const ScopedContext context{window.get()};
+        if (!context || !resize(requested))
+        {
+            return false;
+        }
+        newSize = size;
+        return true;
+    }
+
     bool update() override
+    {
+        glfwPollEvents();
+        return present();
+    }
+
+    bool present()
     {
         const ScopedContext context{window.get()};
         if (!context)
@@ -194,6 +221,29 @@ public:
     }
 
 private:
+    bool resize(Gipoint dimensions)
+    {
+        RenderTarget replacement;
+        if (!createTarget(replacement, dimensions, 1))
+        {
+            return false;
+        }
+
+        RenderTarget multisampleReplacement;
+        GLint samples = 0;
+        gl.GetIntegerv(GL_MAX_SAMPLES, &samples);
+        if (samples > 1 && !createTarget(multisampleReplacement, dimensions, std::min(4, samples)))
+        {
+            gl.GetError();
+        }
+        release(multisampled);
+        release(resolved);
+        resolved = replacement;
+        multisampled = multisampleReplacement;
+        size = dimensions;
+        return true;
+    }
+
     bool createTarget(RenderTarget &target, Gipoint dimensions, GLint samples)
     {
         gl.GenFramebuffers(1, &target.framebuffer);
