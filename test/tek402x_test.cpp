@@ -439,6 +439,24 @@ TEST_F(TestTek4027Draw, batchesIndexedColorRunsInCellArrays)
         << testing::PrintToString(output);
 }
 
+
+TEST_F(TestTek4027Draw, positionsNativeColoredTextWithoutPlottingADot)
+{
+    Gpoint position{0.16f, 0.28f};
+    Gtxfp font{1, GP_STRING};
+    Gtxalign alignment{GAH_LEFT, GAV_BOTTOM};
+    Gcobundl red{1, 0, 0};
+    ASSERT_EQ(GERROR_NONE, gsetcolorrep(wsId, 1, &red));
+    ASSERT_EQ(GERROR_NONE, gsettextfontprec(&font));
+    ASSERT_EQ(GERROR_NONE, gsettextalign(&alignment));
+    ASSERT_EQ(GERROR_NONE, gsetcharheight(0.09f));
+
+    ASSERT_EQ(GERROR_NONE, gtext(&position, "RED"));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find("\x1d | P\x1f!STR /RED/\r"));
+}
+
 TEST_F(TestGKSOpen, rejectsUnsupportedTek4025GraphicsOption)
 {
     constexpr Gint workId = 17;

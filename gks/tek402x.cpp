@@ -269,7 +269,15 @@ public:
         extent = {right, from, right, {right.x, top}, {from.x, top}};
         if (output)
         {
-            writeVectors({origin, origin}, 'P', text.colorIndex, *output);
+            if (!monochrome && (origin.y & 31) != 31)
+            {
+                // STRING uses the standard ASCII font colors C0 on C7.
+                moveBeam(origin, *output);
+            }
+            else
+            {
+                writeVectors({origin, origin}, 'P', text.colorIndex, *output);
+            }
             const char delimiter = delimiters[delimiterIndex];
             *output += "!STR ";
             output->push_back(delimiter);
