@@ -1011,7 +1011,7 @@ public:
         {
             for (std::size_t index = 1; index < points.size(); ++index)
             {
-                appendPosition(points[index], vector);
+                appendVectorPosition(points[index - 1], points[index], vector);
             }
         }
         if (cacheCandidate)
@@ -2060,12 +2060,39 @@ private:
         appendPosition(point, output);
     }
 
+    Gipoint displayPosition(const Gpoint &point) const
+    {
+        return {static_cast<Gint>(std::lround(point.x)),
+            profile.scanLinePitch * (profile.height - 1 - static_cast<Gint>(std::lround(point.y)))};
+    }
+
     void appendPosition(const Gpoint &point, std::string &output) const
     {
-        output += '[';
-        output += std::to_string(std::lround(point.x));
-        output += ',';
-        output += std::to_string(profile.scanLinePitch * (profile.height - 1 - std::lround(point.y)));
+        const Gipoint position = displayPosition(point);
+        output += '[' + std::to_string(position.x) + ',' + std::to_string(position.y) + ']';
+    }
+
+    static std::string shortPositionComponent(Gint from, Gint to)
+    {
+        const std::string relative = regisRelativeCoordinate(to - from);
+        const std::string absolute = std::to_string(to);
+        return relative.size() < absolute.size() ? relative : absolute;
+    }
+
+    void appendVectorPosition(const Gpoint &from, const Gpoint &to, std::string &output) const
+    {
+        const Gipoint previous = displayPosition(from);
+        const Gipoint next = displayPosition(to);
+        if (previous.x == next.x && previous.y == next.y)
+        {
+            appendPosition(to, output);
+            return;
+        }
+        output += '[' + shortPositionComponent(previous.x, next.x);
+        if (previous.y != next.y)
+        {
+            output += ',' + shortPositionComponent(previous.y, next.y);
+        }
         output += ']';
     }
 
@@ -2126,7 +2153,7 @@ private:
                 }
                 else
                 {
-                    appendPosition(b, commands);
+                    appendVectorPosition(a, b, commands);
                 }
             });
         };

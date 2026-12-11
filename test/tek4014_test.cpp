@@ -2419,7 +2419,7 @@ TEST_F(TestGigi, reusesVectorAttributesAcrossDraws)
 
     ASSERT_EQ(GERROR_NONE, gpolyline(2, line));
 
-    EXPECT_EQ((TerminalBytes{"\x1bPp;P[0,478]V[239,478]\x1b\\"}),
+    EXPECT_EQ((TerminalBytes{"\x1bPp;P[0,478]V[239]\x1b\\"}),
         (TerminalBytes{readOutput().bytes.substr(before)}));
 }
 
@@ -2828,9 +2828,9 @@ TEST_F(TestPreservingVT330, writesAdjacentCellRowsOneAddressApart)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPERFORM));
 
     const std::string output = readOutput().bytes.substr(startup);
-    EXPECT_NE(std::string::npos, output.find("P[0,477]V[1,477]"))
+    EXPECT_NE(std::string::npos, output.find("P[0,477]V[1]"))
         << testing::PrintToString(output);
-    EXPECT_NE(std::string::npos, output.find("P[0,478]V[1,478]"))
+    EXPECT_NE(std::string::npos, output.find("P[0,478]V[1]"))
         << testing::PrintToString(output);
 }
 

@@ -95,6 +95,44 @@ protected:
     }
 };
 
+struct RegisPositionCase
+{
+    Gwstype type;
+    const char *commands;
+};
+
+void PrintTo(const RegisPositionCase &test, std::ostream *output)
+{
+    *output << "workstation type " << test.type;
+}
+
+class TestRegisPositionCompression : public RegisGraphicsCapture,
+    public testing::WithParamInterface<RegisPositionCase>
+{
+protected:
+    TestRegisPositionCompression() : RegisGraphicsCapture(GetParam().type) {}
+};
+
+TEST_P(TestRegisPositionCompression, shortensClippedVectorsInLogicalCoordinates)
+{
+    Gpoint path[]{{0.98f, 0.50f}, {0.99f, 0.50f}, {1.01f, 0.52f}};
+    const std::size_t before = readOutput().bytes.size();
+
+    ASSERT_EQ(GERROR_NONE, gpolyline(3, path));
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    EXPECT_NE(std::string::npos, readOutput().bytes.find(GetParam().commands, before));
+}
+
+INSTANTIATE_TEST_SUITE_P(Profiles, TestRegisPositionCompression, testing::Values(
+    RegisPositionCase{GWSTYPE_VT125, "P[98,378]V[99][+1,-2]"},
+    RegisPositionCase{GWSTYPE_VT125_COLOR, "P[98,378]V[99][+1,-2]"},
+    RegisPositionCase{GWSTYPE_VT240, "P[98,378]V[99][+1,-2]"},
+    RegisPositionCase{GWSTYPE_VT241, "P[98,378]V[99][+1,-2]"},
+    RegisPositionCase{GWSTYPE_VT330, "P[98,429]V[99][+1,-1]"},
+    RegisPositionCase{GWSTYPE_VT340, "P[98,429]V[99][+1,-1]"},
+    RegisPositionCase{GWSTYPE_GIGI, "P[98,378]V[99][+1,-2]"}));
+
 class TestVt125NativeView : public RegisGraphicsCapture,
     public testing::WithParamInterface<Gwstype>
 {
@@ -657,7 +695,7 @@ TEST_F(TestRegisMacrographWire, usesTheVectorAfterLosingTerminalState)
     draw(path);
     ASSERT_TRUE(workstation->update());
 
-    EXPECT_NE(std::string::npos, sink->bytes.find("V["));
+    EXPECT_NE(std::string::npos, sink->bytes.find("P[10,458]V["));
     EXPECT_EQ(std::string::npos, sink->bytes.find('@'));
 }
 
