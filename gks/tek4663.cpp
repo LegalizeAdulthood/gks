@@ -1,4 +1,5 @@
 #include <gks/tek4663.h>
+#include <gks/segment_motion.h>
 #include <gks/gdp.h>
 #include <gks/tek4663_alpha.h>
 #include <gks/tek4663_serial.h>
@@ -347,7 +348,7 @@ std::optional<AlphaLayout> layoutAlpha(const gks::Text &text, const Gtran &trans
         static_cast<Gint>(ratio), rotation, plottedSlant, font, downloaded};
 }
 
-class Tek4663Protocol : public gks::TerminalProtocol
+class Tek4663Protocol : public gks::TerminalProtocol, public gks::SegmentMotionDevice
 {
 public:
     explicit Tek4663Protocol(const Connection &settings)
@@ -849,6 +850,42 @@ public:
             });
     }
     bool canWrite() const override { return sheet.canWrite(); }
+
+    bool motionAvailable() const override { return canWrite(); }
+
+    std::optional<Gint> motionPen(Gint color) const override
+    {
+        return drawableColor(color) ? std::optional<Gint>{slots[color]} : std::nullopt;
+    }
+
+    std::optional<Gpoint> motionAddress(const Gpoint &point) const override
+    {
+        if (!contains(bounds(), point))
+        {
+            return std::nullopt;
+        }
+        const Position address = quantize(point);
+        return Gpoint{static_cast<Gfloat>(address[0]), static_cast<Gfloat>(address[1])};
+    }
+
+    Gfloat motionPadding() const override { return nib; }
+
+    gks::MotionMarker motionMarker(Gint type) const override
+    {
+        if (type == GMK_DOT)
+        {
+            return gks::MotionMarker::Dot;
+        }
+        return type == GMK_CIRCLE && circles ? gks::MotionMarker::Unknown : gks::MotionMarker::Strokes;
+    }
+
+    std::array<Gpoint, 2> motionDot(const Gpoint &point) const override
+    {
+        const Position target = quantize(point);
+        return {Gpoint{static_cast<Gfloat>(target[0] == 0 ? 1 : target[0] - 1),
+                    static_cast<Gfloat>(target[1])},
+            Gpoint{static_cast<Gfloat>(target[0]), static_cast<Gfloat>(target[1])}};
+    }
     bool canClear() const override { return canWrite() && !sheet.marked(); }
 
     void clear(std::string &output) override
@@ -1182,8 +1219,9 @@ private:
         selectPenSlot(slot, output);
         sheet.mark();
         selectLineMode(3, output);
-        const Position target = quantize(point);
-        emitMove({target[0] == 0 ? 1 : target[0] - 1, target[1]}, output);
+        const std::array<Gpoint, 2> dot = motionDot(point);
+        const Position target = quantize(dot.back());
+        emitMove(quantize(dot.front()), output);
         emitDraw(target, output);
         position.select(target);
     }

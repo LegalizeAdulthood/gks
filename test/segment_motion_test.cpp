@@ -8,6 +8,8 @@
 #include <gks/hpgl.h>
 #include <gks/tek4661.h>
 #include <gks/tek4662_gpib.h>
+#include <gks/tek4663.h>
+#include <gks/tek4663_serial.h>
 #include <gks/workstation.h>
 
 #include <hp_test_stream.h>
@@ -160,13 +162,13 @@ TEST_F(TestSegmentMotion, skipsSchedulingOnAnUnsupportedBackend)
 
 namespace
 {
-std::vector<Gint> hpglPositionSequence(const std::string &bytes, std::string_view command)
+std::vector<Gint> numericCommandSequence(const std::string &bytes, std::string_view command)
 {
     std::vector<Gint> positions;
     for (std::size_t offset = bytes.find(command); offset != std::string::npos;
         offset = bytes.find(command, offset + command.size()))
     {
-        if (offset && bytes[offset - 1] != ';')
+        if (command.front() != '\x1b' && offset && bytes[offset - 1] != ';')
         {
             continue;
         }
@@ -287,7 +289,7 @@ TEST_P(TestHpglSegmentMotion, movesBetweenIndependentLinesAndDotsInTravelOrder)
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
 
     EXPECT_EQ((std::vector<Gint>{100, 250, 750, 900}),
-        hpglPositionSequence(stream->output, "PA"));
+        numericCommandSequence(stream->output, "PA"));
 }
 
 TEST_P(TestHpglSegmentMotion, groupsPhysicalPensOnAnEquallyShortRoute)
@@ -304,7 +306,7 @@ TEST_P(TestHpglSegmentMotion, groupsPhysicalPensOnAnEquallyShortRoute)
 
     ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
 
-    EXPECT_EQ((std::vector<Gint>{1, 2}), hpglPositionSequence(stream->output, "SP"));
+    EXPECT_EQ((std::vector<Gint>{1, 2}), numericCommandSequence(stream->output, "SP"));
 }
 
 INSTANTIATE_TEST_SUITE_P(Hpgl, TestHpglSegmentMotion, testing::Values(
@@ -532,13 +534,23 @@ Gint tekAddressX(std::string_view address, bool enhanced)
         : ((address[2] & 31) << 5) + (address[3] & 31);
 }
 
-std::vector<Gint> tekGraphMoves(std::string_view bytes, bool enhanced)
+std::vector<Gint> tekGraphMoves(std::string_view bytes, bool enhanced, bool fractional = false)
 {
     std::vector<Gint> moves;
     for (std::size_t start = bytes.find('\x1d'); start != std::string_view::npos;
         start = bytes.find('\x1d', start + 1))
     {
         std::size_t cursor = start + 1;
+        if (fractional)
+        {
+            if (bytes.size() - cursor >= 7 && bytes.substr(cursor + 1, 2) == "``")
+            {
+                const std::string address = std::string(bytes.substr(cursor, 1))
+                    + std::string(bytes.substr(cursor + 3, 4));
+                moves.push_back(tekAddressX(address, true));
+            }
+            continue;
+        }
         std::string address;
         terminal_test::TekAddressCapture decoder;
         if (decoder.append(bytes, cursor, enhanced, address, true))
@@ -636,4 +648,35 @@ TEST_P(TestTek4662SegmentMotion, shortensTheRouteBetweenMarks)
 
 INSTANTIATE_TEST_SUITE_P(Links, TestTek4662SegmentMotion, testing::Values(
     Motion4662::Serial, Motion4662::Dab, Motion4662::Msa));
+}
+namespace
+{
+class TestTek4663SegmentMotion : public TestMotionCapture,
+    public testing::WithParamInterface<Gint>
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(TestGKSOpen::SetUp());
+        ASSERT_NO_FATAL_FAILURE(openProfile(GWSTYPE_TEK4663,
+            [](std::unique_ptr<gks::TerminalByteSink> sink) {
+                return gks::openTek4663WithSink(std::move(sink),
+                    "format=" + std::to_string(GetParam()) + ":");
+            }));
+    }
+};
+
+TEST_P(TestTek4663SegmentMotion, shortensTheRouteInTheSelectedCoordinateFormat)
+{
+    ASSERT_NO_FATAL_FAILURE(submitMotionExample());
+
+    ASSERT_EQ(GERROR_NONE, gupdatews(wsId, GPOSTPONE));
+
+    const std::vector<Gint> moves = GetParam() == 2
+        ? numericCommandSequence(stream->output, "\x1b" "AX")
+        : tekGraphMoves(stream->output, true, true);
+    EXPECT_EQ((std::vector<Gint>{100, 249, 749, 900}), moves);
+}
+
+INSTANTIATE_TEST_SUITE_P(Formats, TestTek4663SegmentMotion, testing::Values(2, 3, 4));
 }
