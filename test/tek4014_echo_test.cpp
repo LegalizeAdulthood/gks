@@ -5,6 +5,7 @@
 
 #include <gks/tek4014.h>
 
+#include <ostream>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -133,6 +134,45 @@ protected:
         TestGKSOpen::TearDown();
     }
 };
+
+struct ShortEcho
+{
+    Gwstype profile;
+    Gint pet;
+    std::size_t bytes;
+};
+
+void PrintTo(const ShortEcho &test, std::ostream *output)
+{
+    *output << (test.profile == GWSTYPE_TEK4014_ENHANCED ? "4014 Enhanced" : "4014")
+        << " PET " << test.pet;
+}
+
+class TestTek4014ShortEcho : public TestTek4014Echo,
+    public testing::WithParamInterface<ShortEcho> {};
+
+TEST_P(TestTek4014ShortEcho, sendsShortCoordinatesForThePreview)
+{
+    const ShortEcho &test = GetParam();
+    ASSERT_NO_FATAL_FAILURE(open(test.profile));
+    ASSERT_NO_FATAL_FAILURE(initialize(test.pet, {8.0f / 96, 8.0f / 96}, {0, 95, 0, 95}));
+    const int target = test.profile == GWSTYPE_TEK4014_ENHANCED ? 4 : 16;
+    terminal->reads = {"", ginCoordinates(target, target) + '\r', "\x03"};
+    Gqloc result{};
+
+    ASSERT_EQ(GERROR_NONE, greqloc(wsId, 1, &result));
+
+    const std::size_t start = terminal->output.find('\x1d');
+    ASSERT_NE(std::string::npos, start);
+    const std::size_t end = terminal->output.find_first_of("\x1b\x1d\x1f\r", start + 1);
+    ASSERT_NE(std::string::npos, end);
+    EXPECT_EQ(test.bytes, end - start - 1);
+}
+
+INSTANTIATE_TEST_SUITE_P(Profiles, TestTek4014ShortEcho, testing::Values(
+    ShortEcho{GWSTYPE_TEK4014, 4, 6}, ShortEcho{GWSTYPE_TEK4014, 5, 10},
+    ShortEcho{GWSTYPE_TEK4014_ENHANCED, 4, 7}, ShortEcho{GWSTYPE_TEK4014_ENHANCED, 5, 11}));
+
 
 TEST_F(TestTek4014Echo, refreshesTheSameClippedLineWhileTheCursorIsStationary)
 {

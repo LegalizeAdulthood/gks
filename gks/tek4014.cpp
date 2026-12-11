@@ -552,11 +552,11 @@ public:
             {
                 selectVectorMode(vectorStyle(lineType), output);
             }
-            appendGraph(devicePoints, output, profile.shortAddresses);
+            appendGraph(devicePoints, output);
             return;
         }
         gks::forEachDashedPolyline(devicePoints, lineType,
-            [&](const std::vector<Gpoint> &run) { appendGraph(run, output, profile.shortAddresses); });
+            [&](const std::vector<Gpoint> &run) { appendGraph(run, output); });
     }
 
     bool usesSoftwareLineWidths() const override { return wyse.has_value(); }
@@ -1064,11 +1064,10 @@ private:
         return true;
     }
 
-    void appendGraph(const std::vector<Gpoint> &points, std::string &output,
-        bool shorten = false) const
+    void appendGraph(const std::vector<Gpoint> &points, std::string &output) const
     {
         gks::TekCoordinateEncoder encoder(isEnhanced(), wyse && wyse->escapeDel);
-        gks::TekCoordinateEncoder *state = shorten ? &encoder : nullptr;
+        gks::TekCoordinateEncoder *state = profile.shortAddresses ? &encoder : nullptr;
         beginGraph(points.front(), output, state);
         for (std::size_t i = 1; i < points.size(); ++i)
         {
