@@ -9,6 +9,7 @@ include(set_cxx_standard)
 include(target_folder)
 
 include(CTest)
+option(GKS_BUILD_EXAMPLES "Build the GKS examples" OFF)
 
 set(GKS_ENABLE_X11 OFF)
 if("x11" IN_LIST VCPKG_MANIFEST_FEATURES)
@@ -89,6 +90,9 @@ find_package(unofficial-libtess2 CONFIG REQUIRED)
 set_cxx_standard(17)
 
 add_subdirectory(gks)
+if(GKS_BUILD_EXAMPLES)
+    add_subdirectory(examples)
+endif()
 if(BUILD_TESTING)
     add_subdirectory(test)
 endif()

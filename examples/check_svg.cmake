@@ -1,0 +1,18 @@
+file(REMOVE "${OUTPUT}")
+execute_process(COMMAND "${PROGRAM}" --svg "${OUTPUT}" ${ARGUMENTS}
+    RESULT_VARIABLE result)
+if(NOT result STREQUAL "0")
+    message(FATAL_ERROR "${PROGRAM} failed with result ${result}")
+endif()
+
+file(READ "${OUTPUT}" image)
+if(NOT image MATCHES "<svg" OR NOT image MATCHES "${EXPECTED}")
+    message(FATAL_ERROR "${OUTPUT} does not contain the expected SVG drawing")
+endif()
+if(DEFINED COUNT_PATTERN)
+    string(REGEX MATCHALL "${COUNT_PATTERN}" matches "${image}")
+    list(LENGTH matches count)
+    if(NOT count EQUAL COUNT)
+        message(FATAL_ERROR "Expected ${COUNT} matches of ${COUNT_PATTERN}, got ${count}")
+    endif()
+endif()

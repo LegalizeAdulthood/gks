@@ -1,0 +1,13 @@
+# GKS example programs
+
+Build these examples with `-DGKS_BUILD_EXAMPLES=ON` on your chosen CMake
+configure preset. Use the matching build preset. When testing is enabled,
+CTest runs the examples against the SVG workstation without a display.
+
+Run an example with `--help` for supported arguments. By default, the
+examples use an available windowed workstation. Use `--win32`, `--x11`,
+`--opengl`, or `--direct2d` to select a workstation enabled in the build.
+Use `--svg output.svg` to capture a single frame.
+
+- `bubble_sort` highlights successive swaps of adjacent markers. SVG
+  export shows the sorted positions.
