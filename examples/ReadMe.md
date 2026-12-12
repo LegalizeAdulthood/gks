@@ -39,6 +39,9 @@ Use `--svg output.svg` to capture a single frame.
   in a drawing viewport. SVG export shows a predefined nine-point stroke.
 - `ship_viewports` draws a broadside, bridge, and bow from the same ship
   geometry using three GKS windows and viewports.
+- `ship_segment_priorities` shows two overlapping ships and a horizon.
+  Click to redraw in priority order and remove the unsegmented stars.
+  Use `before` or `after` to select a stage for SVG export.
 
 ## The XHIB exhibit
 
