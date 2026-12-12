@@ -21,3 +21,6 @@ Use `--svg output.svg` to capture a single frame.
   replays the source into a new SVG file.
 - `usa_map` draws the packaged outline from the Xgks coordinate data.
   Each pen-up record starts a separate contour.
+- `hardware_illustrations` switches between the PWG logo, line printer,
+  Ramtek display, and HP 9000 using an on-screen menu. Each menu label is
+  also accepted as a command-line scene selection.
