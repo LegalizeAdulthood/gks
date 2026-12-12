@@ -47,6 +47,8 @@ Use `--svg output.svg` to capture a single frame.
   `pdf`, `ps`, `eps`, or `hpgl`. Builds with Win32 also offer `wmf`.
   For example, `scene_writer pdf crossing.pdf --svg preview.svg`
   writes a PDF and captures the displayed scene without a window.
+- `planar_double_pendulum` integrates the motion of two coupled rods and
+  bobs. Select a frame number when exporting SVG. Click to stop playback.
 
 ## The XHIB exhibit
 
