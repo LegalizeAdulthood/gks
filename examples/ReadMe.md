@@ -29,6 +29,9 @@ Use `--svg output.svg` to capture a single frame.
 - `gks_exhibition` switches between a castle and trees drawn with GKS
   cell arrays, a vector car, and a canvas for capturing strokes.
 
+- `board_picking` uses the GKS pick device to select pieces, then moves
+  their retained segments to free squares selected with the locator.
+
 ## The XHIB exhibit
 
 The Xgks `gksdemo` and `xhib` references share their drawing controls and

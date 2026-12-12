@@ -51,3 +51,4 @@ gks_example_svg_test(gks_exhibition-draw gks_exhibition "stroke-width=\"2\"" "-D
 gks_example_svg_test(gks_exhibition-cell-studies gks_exhibition
     "20 by 20 cells" "-DARGUMENTS=Cells"
     "-DCOUNT_PATTERN=<(image |g shape-rendering=\"crispEdges\")" -DCOUNT=3)
+gks_example(board_picking board_picking.cpp "<path d=\"M250 282[.]5")
