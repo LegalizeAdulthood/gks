@@ -15,3 +15,7 @@ Use `--svg output.svg` to capture a single frame.
   hands. SVG export shows a fixed time so it is reproducible.
 - `towers_of_hanoi` animates four colored disks along the transfer path
   between the pegs. SVG export shows the last transfer and solved stack.
+- `metafile_viewer FORMAT INPUT` replays `dxf`, `svg`, `cgm-binary`,
+  `cgm-text`, or `gksm` files. Try the files in `metafile_viewer/samples`.
+  For example, `metafile_viewer svg chevron.svg --svg preview.svg`
+  replays the source into a new SVG file.

@@ -1,0 +1,9 @@
+BegMF 'M';
+MFVersion 1;
+MFElemList 'DRAWINGPLUS';
+BegPic 'P';
+VDCExt (0,0) (100,100);
+BegPicBody;
+Line (15,20) (50,80) (85,20);
+EndPic;
+EndMF;

@@ -1,6 +1,10 @@
+if(DEFINED INPUT_FORMAT)
+    list(APPEND ARGUMENTS "${INPUT_FORMAT}" "${INPUT_FILE}")
+endif()
 file(REMOVE "${OUTPUT}")
 execute_process(COMMAND "${PROGRAM}" --svg "${OUTPUT}" ${ARGUMENTS}
-    RESULT_VARIABLE result)
+    RESULT_VARIABLE result
+    TIMEOUT 15)
 if(NOT result STREQUAL "0")
     message(FATAL_ERROR "${PROGRAM} failed with result ${result}")
 endif()

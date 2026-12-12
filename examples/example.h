@@ -137,7 +137,26 @@ inline void box(Gfloat left, Gfloat bottom, Gfloat right, Gfloat top, Gint color
 }
 
 template <typename Render>
-int run(int argc, char **argv, const char *usage, Render render)
+void withOutput(const Output &output, Render render)
+{
+    check(gopengks(stderr, 0));
+    check(gopenws(display, output.connection, output.type));
+    check(gactivatews(display));
+
+    Gasfs aspects{GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL,
+        GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL,
+        GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL};
+    check(gsetasf(&aspects));
+    check(gsetfillstyle(GSOLID));
+    render();
+
+    check(gdeactivatews(display));
+    check(gclosews(display));
+    check(gclosegks());
+}
+
+template <typename Start>
+int run(int argc, char **argv, const char *usage, Start start)
 {
     if (argc == 2 && std::string_view(argv[1]) == "--help")
     {
@@ -148,20 +167,7 @@ int run(int argc, char **argv, const char *usage, Render render)
     try
     {
         const auto [output, positional] = arguments(argc, argv);
-        check(gopengks(stderr, 0));
-        check(gopenws(display, output.connection, output.type));
-        check(gactivatews(display));
-
-        Gasfs aspects{GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL,
-            GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL,
-            GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL, GINDIVIDUAL};
-        check(gsetasf(&aspects));
-        check(gsetfillstyle(GSOLID));
-        render(output, positional);
-
-        check(gdeactivatews(display));
-        check(gclosews(display));
-        check(gclosegks());
+        start(output, positional);
         return 0;
     }
     catch (const std::exception &error)
@@ -182,7 +188,7 @@ int run(int argc, char **argv, Render render)
             {
                 throw std::runtime_error("Unexpected positional argument " + std::string(positional.front()));
             }
-            render(output);
+            withOutput(output, [&] { render(output); });
         });
 }
 }
