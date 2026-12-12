@@ -33,6 +33,8 @@ Use `--svg output.svg` to capture a single frame.
 
 - `board_picking` uses the GKS pick device to select pieces, then moves
   their retained segments to free squares selected with the locator.
+- `roman_clock` tilts its Roman numerals around the dial and uses text
+  for the hour and minute hands at 10:08.
 
 ## The XHIB exhibit
 
