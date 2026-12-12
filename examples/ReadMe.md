@@ -37,6 +37,8 @@ Use `--svg output.svg` to capture a single frame.
   for the hour and minute hands at 10:08.
 - `stroke_markers` requests pointer strokes and marks the sampled points
   in a drawing viewport. SVG export shows a predefined nine-point stroke.
+- `ship_viewports` draws a broadside, bridge, and bow from the same ship
+  geometry using three GKS windows and viewports.
 
 ## The XHIB exhibit
 
