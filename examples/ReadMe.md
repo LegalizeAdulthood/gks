@@ -57,6 +57,8 @@ Use `--svg output.svg` to capture a single frame.
   For a headless capture, pass yaw and pitch in degrees with `--svg`.
   Try `rotatable_molecule methane.xyz 42 22 --svg methane.svg` using the
   XYZ file in the sample directory.
+- `planar_damped_pendulum` shows instantaneous velocity and acceleration
+  arrows, with time, angle, speed, and acceleration readouts.
 
 ## The XHIB exhibit
 

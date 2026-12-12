@@ -39,6 +39,16 @@ void advance(std::array<double, Size> &state, double step, Derivative derivative
     }
 }
 
+template <std::size_t Size, typename Derivative>
+void advanceFrame(std::array<double, Size> &state, Derivative derivative)
+{
+    constexpr int substeps = 4;
+    for (int substep = 0; substep < substeps; ++substep)
+    {
+        advance(state, frameSeconds / substeps, derivative);
+    }
+}
+
 class DoublePendulum
 {
 public:
@@ -53,10 +63,7 @@ public:
 
     void nextFrame()
     {
-        for (int substep = 0; substep < 4; ++substep)
-        {
-            advance(state, frameSeconds / 4.0, derivative);
-        }
+        advanceFrame(state, derivative);
     }
 
 private:
