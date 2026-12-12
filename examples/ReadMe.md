@@ -42,6 +42,11 @@ Use `--svg output.svg` to capture a single frame.
 - `ship_segment_priorities` shows two overlapping ships and a horizon.
   Click to redraw in priority order and remove the unsegmented stars.
   Use `before` or `after` to select a stage for SVG export.
+- `scene_writer FORMAT OUTPUT` draws one harbor scene to a display and
+  an active file workstation. Use `cgm-binary`, `cgm-text`, `gksm`, `svg`,
+  `pdf`, `ps`, `eps`, or `hpgl`. Builds with Win32 also offer `wmf`.
+  For example, `scene_writer pdf crossing.pdf --svg preview.svg`
+  writes a PDF and captures the displayed scene without a window.
 
 ## The XHIB exhibit
 
