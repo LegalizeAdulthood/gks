@@ -24,3 +24,5 @@ Use `--svg output.svg` to capture a single frame.
 - `hardware_illustrations` switches between the PWG logo, line printer,
   Ramtek display, and HP 9000 using an on-screen menu. Each menu label is
   also accepted as a command-line scene selection.
+- `sled_picture_editor` uses on-screen tools and a palette to draw,
+  select, recolor, move, rotate, and scale boxes and triangles.

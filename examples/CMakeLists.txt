@@ -44,3 +44,4 @@ gks_example_svg_test(hardware_illustrations-ramtek hardware_illustrations
     ">Ramtek display<" "-DARGUMENTS=Ramtek")
 gks_example_svg_test(hardware_illustrations-hp9000 hardware_illustrations
     ">HP 9000<" "-DARGUMENTS=HP 9000")
+gks_example(sled_picture_editor sled_picture_editor.cpp "SLED picture editor")

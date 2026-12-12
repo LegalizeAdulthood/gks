@@ -63,6 +63,13 @@ private:
     Gfloat top;
 };
 
+inline void selectCanvas(Glimit area)
+{
+    check(gsetwindow(1, &area));
+    check(gsetviewport(1, &area));
+    check(gselntran(1));
+}
+
 inline void menuColors()
 {
     ink(2, {0.18f, 0.27f, 0.36f});
