@@ -28,3 +28,12 @@ Use `--svg output.svg` to capture a single frame.
   select, recolor, move, rotate, and scale boxes and triangles.
 - `gks_exhibition` switches between a castle and trees drawn with GKS
   cell arrays, a vector car, and a canvas for capturing strokes.
+
+## The XHIB exhibit
+
+The Xgks `gksdemo` and `xhib` references share their drawing controls and
+car geometry. Their cell-array exhibits differ. GKSDEM uses 9 by 9 arrays
+for the castle and tree and pauses between studies. XHIB adds a 20 by 20
+array and uses varying rectangle sizes in the exhibit. The `Cells` view
+keeps that distinction in one executable with the shared drawing, castle,
+and car views.

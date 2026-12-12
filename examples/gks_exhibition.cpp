@@ -4,8 +4,8 @@
 
 namespace
 {
-enum class View { Castle, Car, Draw, Quit };
-constexpr example::Menu<4> menu(std::array<const char *, 4>{"Castle", "Car", "Draw", "Quit"});
+enum class View { Castle, Car, Draw, Cells, Quit };
+constexpr example::Menu<5> menu(std::array<const char *, 5>{"Castle", "Car", "Draw", "Cells", "Quit"});
 constexpr Glimit canvas{0.06f, 0.94f, 0.14f, 0.79f};
 using Strokes = std::vector<std::vector<Gpoint>>;
 
@@ -62,6 +62,16 @@ void castle()
 {
     castleCells({{0.10f, 0.78f}, {0.90f, 0.26f}}, {32, 20});
     example::label({0.10f, 0.19f}, "Castle and trees in a GKS cell array", 0.032f);
+}
+
+void cellStudies()
+{
+    castleCells({{0.08f, 0.75f}, {0.45f, 0.40f}}, {9, 9});
+    castleCells({{0.54f, 0.75f}, {0.91f, 0.40f}}, {20, 20});
+    example::label({0.08f, 0.35f}, "9 by 9 cells", 0.029f);
+    example::label({0.54f, 0.35f}, "20 by 20 cells", 0.029f);
+    castleCells({{0.12f, 0.28f}, {0.88f, 0.17f}}, {20, 20});
+    example::label({0.12f, 0.11f}, "Same 20 by 20 array stretched to a wide viewport", 0.024f);
 }
 
 void disk(Gpoint center, Gfloat radius, Gint color)
@@ -146,6 +156,7 @@ void draw(View view, Strokes &strokes)
     case View::Castle: castle(); break;
     case View::Car: car(); break;
     case View::Draw: drawing(strokes); break;
+    case View::Cells: cellStudies(); break;
     case View::Quit: break;
     }
 }
@@ -165,7 +176,7 @@ void palette()
 
 int main(int argc, char **argv)
 {
-    return example::run(argc, argv, "gks_exhibition [Castle|Car|Draw] [output options]",
+    return example::run(argc, argv, "gks_exhibition [Castle|Car|Draw|Cells] [output options]",
         [](const example::Output &output, const std::vector<std::string_view> &positional)
         {
             if (positional.size() > 1)
