@@ -19,3 +19,5 @@ Use `--svg output.svg` to capture a single frame.
   `cgm-text`, or `gksm` files. Try the files in `metafile_viewer/samples`.
   For example, `metafile_viewer svg chevron.svg --svg preview.svg`
   replays the source into a new SVG file.
+- `usa_map` draws the packaged outline from the Xgks coordinate data.
+  Each pen-up record starts a separate contour.

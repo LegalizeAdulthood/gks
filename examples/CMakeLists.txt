@@ -36,3 +36,4 @@ foreach(sample
         "-DINPUT_FORMAT=${format}"
         "-DINPUT_FILE=${CMAKE_CURRENT_SOURCE_DIR}/metafile_viewer/samples/${filename}")
 endforeach()
+gks_example(usa_map usa_map.cpp "<path" "-DCOUNT_PATTERN=<path" -DCOUNT=171)
