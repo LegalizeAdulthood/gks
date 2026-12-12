@@ -13,3 +13,5 @@ Use `--svg output.svg` to capture a single frame.
   export shows the sorted positions.
 - `analog_clock` displays local time with a Roman-numeral dial and gloved
   hands. SVG export shows a fixed time so it is reproducible.
+- `towers_of_hanoi` animates four colored disks along the transfer path
+  between the pegs. SVG export shows the last transfer and solved stack.
