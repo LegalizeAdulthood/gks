@@ -26,3 +26,5 @@ Use `--svg output.svg` to capture a single frame.
   also accepted as a command-line scene selection.
 - `sled_picture_editor` uses on-screen tools and a palette to draw,
   select, recolor, move, rotate, and scale boxes and triangles.
+- `gks_exhibition` switches between a castle and trees drawn with GKS
+  cell arrays, a vector car, and a canvas for capturing strokes.

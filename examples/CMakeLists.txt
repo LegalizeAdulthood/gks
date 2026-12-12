@@ -45,3 +45,6 @@ gks_example_svg_test(hardware_illustrations-ramtek hardware_illustrations
 gks_example_svg_test(hardware_illustrations-hp9000 hardware_illustrations
     ">HP 9000<" "-DARGUMENTS=HP 9000")
 gks_example(sled_picture_editor sled_picture_editor.cpp "SLED picture editor")
+gks_example(gks_exhibition gks_exhibition.cpp "<image|shape-rendering=\"crispEdges\"")
+gks_example_svg_test(gks_exhibition-car gks_exhibition "Car illustration" "-DARGUMENTS=Car")
+gks_example_svg_test(gks_exhibition-draw gks_exhibition "stroke-width=\"2\"" "-DARGUMENTS=Draw")
