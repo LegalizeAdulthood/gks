@@ -14,3 +14,4 @@ function(gks_example name source expected)
 endfunction()
 
 gks_example(bubble_sort bubble_sort.cpp "<circle" "-DCOUNT_PATTERN=<circle" -DCOUNT=12)
+gks_example(analog_clock analog_clock.cpp "<circle")

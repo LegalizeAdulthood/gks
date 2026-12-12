@@ -11,3 +11,5 @@ Use `--svg output.svg` to capture a single frame.
 
 - `bubble_sort` highlights successive swaps of adjacent markers. SVG
   export shows the sorted positions.
+- `analog_clock` displays local time with a Roman-numeral dial and gloved
+  hands. SVG export shows a fixed time so it is reproducible.
