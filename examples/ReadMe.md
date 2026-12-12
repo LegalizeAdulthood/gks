@@ -3,6 +3,8 @@
 Build these examples with `-DGKS_BUILD_EXAMPLES=ON` on your chosen CMake
 configure preset. Use the matching build preset. When testing is enabled,
 CTest runs the examples against the SVG workstation without a display.
+Each sample has its own source directory. The executables are in the
+build tree under examples (examples/Release for a Visual Studio build).
 
 Run an example with `--help` for supported arguments. By default, the
 examples use an available windowed workstation. Use `--win32`, `--x11`,
