@@ -49,6 +49,9 @@ Use `--svg output.svg` to capture a single frame.
   writes a PDF and captures the displayed scene without a window.
 - `planar_double_pendulum` integrates the motion of two coupled rods and
   bobs. Select a frame number when exporting SVG. Click to stop playback.
+- `projected_double_pendulum` uses the planar sample's integration and
+  frame numbers. Export the same frame from each to compare the flat
+  drawing with the perspective view, shaded rods, and shaded bobs.
 
 ## The XHIB exhibit
 
