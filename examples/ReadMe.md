@@ -52,6 +52,11 @@ Use `--svg output.svg` to capture a single frame.
 - `projected_double_pendulum` uses the planar sample's integration and
   frame numbers. Export the same frame from each to compare the flat
   drawing with the perspective view, shaded rods, and shaded bobs.
+- `rotatable_molecule INPUT.xyz` infers bonds from XYZ atom distances.
+  Use the on-screen controls to rotate and export the current SVG view.
+  For a headless capture, pass yaw and pitch in degrees with `--svg`.
+  Try `rotatable_molecule methane.xyz 42 22 --svg methane.svg` using the
+  XYZ file in the sample directory.
 
 ## The XHIB exhibit
 
