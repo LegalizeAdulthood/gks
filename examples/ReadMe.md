@@ -59,6 +59,9 @@ Use `--svg output.svg` to capture a single frame.
   XYZ file in the sample directory.
 - `planar_damped_pendulum` shows instantaneous velocity and acceleration
   arrows, with time, angle, speed, and acceleration readouts.
+- `projected_damped_pendulum` shades the rod and bob and projects both
+  motion arrows. Export the same frame as the planar sample to compare
+  the arrow geometry and read the identical simulation values.
 
 ## The XHIB exhibit
 

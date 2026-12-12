@@ -77,12 +77,17 @@ public:
     void ball(Point3 center, Gfloat radius, Shades shades)
     {
         const ProjectedPoint point = camera.view(center);
-        objects.push_back({point, point, radius, shades, true});
+        objects.push_back({point, point, radius, shades, Kind::Ball});
     }
 
     void rod(Point3 start, Point3 end, Gfloat radius, Shades shades)
     {
-        objects.push_back({camera.view(start), camera.view(end), radius, shades, false});
+        objects.push_back({camera.view(start), camera.view(end), radius, shades, Kind::Rod});
+    }
+
+    void motionArrow(Point3 start, Point3 end, Gint color)
+    {
+        objects.push_back({camera.view(start), camera.view(end), 0, {color, color, color}, Kind::Arrow});
     }
 
     void draw()
@@ -93,25 +98,25 @@ public:
         });
         for (const Object &object : objects)
         {
-            if (object.sphere)
+            switch (object.kind)
             {
-                drawBall(object);
-            }
-            else
-            {
-                drawRod(object);
+            case Kind::Ball: drawBall(object); break;
+            case Kind::Rod: drawRod(object); break;
+            case Kind::Arrow: example::arrow(object.start.position, object.end.position, object.shades.base); break;
             }
         }
     }
 
 private:
+    enum class Kind { Ball, Rod, Arrow };
+
     struct Object
     {
         ProjectedPoint start;
         ProjectedPoint end;
         Gfloat radius;
         Shades shades;
-        bool sphere;
+        Kind kind;
 
         Gfloat depth() const { return (start.depth + end.depth) / 2.0f; }
     };
