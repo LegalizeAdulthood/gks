@@ -35,6 +35,8 @@ Use `--svg output.svg` to capture a single frame.
   their retained segments to free squares selected with the locator.
 - `roman_clock` tilts its Roman numerals around the dial and uses text
   for the hour and minute hands at 10:08.
+- `stroke_markers` requests pointer strokes and marks the sampled points
+  in a drawing viewport. SVG export shows a predefined nine-point stroke.
 
 ## The XHIB exhibit
 
