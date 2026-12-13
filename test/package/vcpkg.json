@@ -1,0 +1,16 @@
+{
+  "name": "gks-package-test",
+  "version-string": "0",
+  "dependencies": ["gks"],
+  "features": {
+    "win32": {
+      "description": "Verify the Win32 GDI workstation",
+      "supports": "windows",
+      "dependencies": [{ "name": "gks", "features": ["win32"] }]
+    },
+    "x11": {
+      "description": "Verify the X11 Xlib workstation",
+      "dependencies": [{ "name": "gks", "features": ["x11"] }]
+    }
+  }
+}
