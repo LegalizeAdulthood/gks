@@ -1,6 +1,7 @@
 {
   "name": "hershey-fonts",
   "version": "0.1",
+  "port-version": 1,
   "description": "Hershey vector font library and JHF font data",
   "homepage": "https://github.com/LegalizeAdulthood/hershey-fonts",
   "license": null,

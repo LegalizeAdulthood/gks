@@ -169,6 +169,22 @@ endif()
 target_folder(test-gks-outline-fonts "Tests")
 gtest_discover_tests(test-gks-outline-fonts)
 
+if(GKS_ENABLE_HERSHEY_FONTS)
+    add_executable(test-gks-hershey hershey_test.cpp)
+    target_link_libraries(test-gks-hershey PRIVATE gks gks-error)
+    target_folder(test-gks-hershey "Tests")
+
+    foreach(mode embedded geometry extents override)
+        add_test(NAME gks-hershey-${mode}
+            COMMAND ${CMAKE_COMMAND}
+                "-DPROBE=$<TARGET_FILE:test-gks-hershey>"
+                "-DOUTPUT_BASE=${CMAKE_CURRENT_BINARY_DIR}/hershey-${mode}"
+                "-DREFERENCE_DIR=${hershey-fonts_DATA_DIR}"
+                "-DMODE=${mode}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/check_hershey.cmake")
+    endforeach()
+endif()
+
 if(GKS_ENABLE_X11)
     target_compile_definitions(test-gks PRIVATE GKS_HAVE_X11)
 

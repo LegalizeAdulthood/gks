@@ -202,25 +202,26 @@ const Font &gliFilledFont()
 struct HersheyFace
 {
     Gint index;
+    hershey_embedded_font embedded;
     const char *filename;
 };
 
 constexpr std::array<HersheyFace, 15> hersheyFaces{{
-    {GTXF_HERSHEY_FUTURAL, "futural.jhf"},
-    {GTXF_HERSHEY_FUTURAM, "futuram.jhf"},
-    {GTXF_HERSHEY_ROWMANS, "rowmans.jhf"},
-    {GTXF_HERSHEY_ROWMAND, "rowmand.jhf"},
-    {GTXF_HERSHEY_ROWMANT, "rowmant.jhf"},
-    {GTXF_HERSHEY_TIMESR, "timesr.jhf"},
-    {GTXF_HERSHEY_TIMESRB, "timesrb.jhf"},
-    {GTXF_HERSHEY_TIMESI, "timesi.jhf"},
-    {GTXF_HERSHEY_TIMESIB, "timesib.jhf"},
-    {GTXF_HERSHEY_SCRIPTS, "scripts.jhf"},
-    {GTXF_HERSHEY_SCRIPTC, "scriptc.jhf"},
-    {GTXF_HERSHEY_CURSIVE, "cursive.jhf"},
-    {GTXF_HERSHEY_GOTHICENG, "gothiceng.jhf"},
-    {GTXF_HERSHEY_GOTHICGER, "gothicger.jhf"},
-    {GTXF_HERSHEY_GOTHICITA, "gothicita.jhf"},
+    {GTXF_HERSHEY_FUTURAL, HERSHEY_FONT_FUTURAL, "futural.jhf"},
+    {GTXF_HERSHEY_FUTURAM, HERSHEY_FONT_FUTURAM, "futuram.jhf"},
+    {GTXF_HERSHEY_ROWMANS, HERSHEY_FONT_ROWMANS, "rowmans.jhf"},
+    {GTXF_HERSHEY_ROWMAND, HERSHEY_FONT_ROWMAND, "rowmand.jhf"},
+    {GTXF_HERSHEY_ROWMANT, HERSHEY_FONT_ROWMANT, "rowmant.jhf"},
+    {GTXF_HERSHEY_TIMESR, HERSHEY_FONT_TIMESR, "timesr.jhf"},
+    {GTXF_HERSHEY_TIMESRB, HERSHEY_FONT_TIMESRB, "timesrb.jhf"},
+    {GTXF_HERSHEY_TIMESI, HERSHEY_FONT_TIMESI, "timesi.jhf"},
+    {GTXF_HERSHEY_TIMESIB, HERSHEY_FONT_TIMESIB, "timesib.jhf"},
+    {GTXF_HERSHEY_SCRIPTS, HERSHEY_FONT_SCRIPTS, "scripts.jhf"},
+    {GTXF_HERSHEY_SCRIPTC, HERSHEY_FONT_SCRIPTC, "scriptc.jhf"},
+    {GTXF_HERSHEY_CURSIVE, HERSHEY_FONT_CURSIVE, "cursive.jhf"},
+    {GTXF_HERSHEY_GOTHICENG, HERSHEY_FONT_GOTHICENG, "gothiceng.jhf"},
+    {GTXF_HERSHEY_GOTHICGER, HERSHEY_FONT_GOTHICGER, "gothicger.jhf"},
+    {GTXF_HERSHEY_GOTHICITA, HERSHEY_FONT_GOTHICITA, "gothicita.jhf"},
 }};
 
 void normalizeHersheyGlyph(Glyph &glyph, Gfloat baseline, Font &font)
@@ -242,10 +243,12 @@ void normalizeHersheyGlyph(Glyph &glyph, Gfloat baseline, Font &font)
     }
 }
 
-std::optional<Font> loadHersheyFace(const std::filesystem::path &path)
+std::optional<Font> loadHersheyFace(const HersheyFace &face, const std::filesystem::path &overrideDirectory)
 {
     const std::unique_ptr<hershey_font, decltype(&hershey_font_free)> source(
-        hershey_jhf_font_load(path.string().c_str()), &hershey_font_free);
+        overrideDirectory.empty() ? hershey_embedded_font_load(face.embedded)
+            : hershey_jhf_font_load((overrideDirectory / face.filename).string().c_str()),
+        &hershey_font_free);
     if (!source)
     {
         return std::nullopt;
@@ -295,13 +298,12 @@ const HersheyFonts &hersheyFonts()
     static const HersheyFonts fonts = []
     {
         const char *overridePath = std::getenv("HERSHEY_FONTS_DIR");
-        const std::filesystem::path directory = overridePath && *overridePath
-            ? overridePath : GKS_HERSHEY_DATA_DIR;
+        const std::filesystem::path overrideDirectory = overridePath ? overridePath : "";
         HersheyFonts result;
         for (std::size_t i = 0; i < hersheyFaces.size(); ++i)
         {
             const HersheyFace &face = hersheyFaces[i];
-            result.loaded[i] = loadHersheyFace(directory / face.filename);
+            result.loaded[i] = loadHersheyFace(face, overrideDirectory);
             if (result.loaded[i])
             {
                 result.available.push_back({face.index, GP_STROKE});

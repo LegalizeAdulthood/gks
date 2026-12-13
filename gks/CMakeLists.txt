@@ -197,8 +197,6 @@ if(GKS_ENABLE_PDF_FLATE)
 endif()
 
 if(GKS_ENABLE_HERSHEY_FONTS)
-    set_property(SOURCE stroke_text.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-        "GKS_HERSHEY_DATA_DIR=\"${hershey-fonts_DATA_DIR}\"")
     target_link_libraries(gks PRIVATE hershey-fonts::hersheyfont)
 endif()
 

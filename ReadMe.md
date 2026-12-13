@@ -117,13 +117,15 @@ The faces use the printable ASCII positions in the JHF files.
 | -5009 to -5011 | scripts, scriptc, cursive |
 | -5012 to -5014 | gothiceng, gothicger, gothicita |
 
-The port installs the library, header, notices, and JHF files. Its CMake
-package exports `hershey-fonts::hersheyfont` and
-`hershey-fonts_DATA_DIR`. GKS uses that directory for a local build.
-For deployment, copy the JHF files and set `HERSHEY_FONTS_DIR` to their
-directory before the first font inquiry or drawing call. Applications
-calling libhersheyfont directly can use that variable or pass a path to
-`hershey_jhf_font_load`. The library is GPL-2.0-or-later and the font
+GKS uses the faces embedded in libhersheyfont by default, so deployed
+applications can render the standard faces without separate JHF files.
+To use custom JHF files, set `HERSHEY_FONTS_DIR` to their directory before
+the first font inquiry or drawing call. Use the filenames in the table
+with a `.jhf` extension.
+
+The port installs the library, header, notices, and JHF files for
+file-based loaders. It exports `hershey-fonts::hersheyfont` and
+`hershey-fonts_DATA_DIR`. The library is GPL-2.0-or-later and the font
 data has its own notices in `share/hershey-fonts/copyright`.
 
 ## PNG file workstation
