@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [ "master" ]
 
+permissions:
+  contents: read
+  packages: write
+
 jobs:
   build:
     strategy:
@@ -22,8 +26,24 @@ jobs:
     - name: CMake version
       run: cmake --version
 
-    - name: Cache vcpkg binaries
-      uses: G-Research/vcpkg-cache-action@1a3e058ed3da11a2fdce7816ab6a542fe50e4453
+    - name: Set up vcpkg binary cache
+      uses: LegalizeAdulthood/vcpkg-github-cache@v1
+      with:
+        token: ${{ github.token }}
 
     - name: CMake workflow
-      run: cmake --workflow --preset default
+      shell: pwsh
+      run: |
+        cmake --workflow --preset default 2>&1 |
+          Tee-Object -FilePath build.log
+        if ($LASTEXITCODE -ne 0) {
+          exit $LASTEXITCODE
+        }
+
+    - name: Analyze vcpkg binary cache
+      if: always()
+      uses: LegalizeAdulthood/vcpkg-github-cache/analyze@v1
+      with:
+        token: ${{ github.token }}
+        build-log: build.log
+        fail-on: "never"
