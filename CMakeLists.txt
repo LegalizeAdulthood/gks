@@ -9,6 +9,7 @@ include(set_cxx_standard)
 include(target_folder)
 
 include(CTest)
+include(GNUInstallDirs)
 option(GKS_BUILD_EXAMPLES "Build the GKS examples" OFF)
 
 # An explicit list lets package builds select features from preinstalled dependencies.

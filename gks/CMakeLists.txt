@@ -148,7 +148,11 @@ set(GKS_OPENGL ${GKS_ENABLE_OPENGL})
 set(GKS_HERSHEY_FONTS ${GKS_ENABLE_HERSHEY_FONTS})
 set(GKS_OUTLINE_FONTS ${GKS_ENABLE_OUTLINE_FONTS})
 configure_file(include/gks/config.h.in generated/gks/config.h @ONLY NEWLINE_STYLE CRLF)
-target_include_directories(gks PUBLIC include "${CMAKE_CURRENT_BINARY_DIR}/generated"
+target_include_directories(gks
+    PUBLIC
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/generated>"
+        "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
     PRIVATE private)
 target_folder(gks "Libraries")
 
@@ -220,9 +224,18 @@ target_sources(gks PRIVATE cgm.cpp cgm_input.cpp private/gks/cgm.h
         private/gks/cgm_coordinates.h private/gks/cgm_input.h)
 target_link_libraries(gks PRIVATE cgm::cgm tinyxml2::tinyxml2 unofficial::libtess2::libtess2)
 
-install(FILES include/gks/calcomp_provider.h DESTINATION include/gks
-    COMPONENT CalcompProviderSDK)
-
 add_library(gks-error gkserror.cpp)
 target_link_libraries(gks-error PUBLIC gks)
 target_folder(gks-error "Libraries")
+
+install(TARGETS gks gks-error
+    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(DIRECTORY include/gks DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+    FILES_MATCHING PATTERN "*.h")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/generated/gks/config.h"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/gks")
+install(FILES include/gks/calcomp_provider.h
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/gks"
+    COMPONENT CalcompProviderSDK)
