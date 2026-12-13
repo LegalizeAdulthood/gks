@@ -1,0 +1,54 @@
+{
+  "name": "gks",
+  "version": "1.0.0.0",
+  "description": "Graphical Kernel System library with device and file workstations",
+  "homepage": "https://github.com/LegalizeAdulthood/gks",
+  "license": null,
+  "dependencies": [
+    "cgm",
+    "libtess2",
+    "tinyxml2",
+    { "name": "vcpkg-cmake", "host": true },
+    { "name": "vcpkg-cmake-config", "host": true }
+  ],
+  "default-features": ["svg-png", "hershey-fonts"],
+  "features": {
+    "x11": {
+      "description": "Build the X11 Xlib workstation",
+      "dependencies": ["libx11", "libxrender", "libxi"]
+    },
+    "hershey-fonts": {
+      "description": "Render text with Hershey vector fonts",
+      "dependencies": ["hershey-fonts"]
+    },
+    "outline-fonts": {
+      "description": "Load scalable outline fonts with FreeType",
+      "dependencies": [{ "name": "freetype", "default-features": false }]
+    },
+    "svg-png": {
+      "description": "Build the PNG workstation and embed PNG cell images in SVG",
+      "dependencies": [
+        "libpng",
+        { "name": "cairo", "default-features": false },
+        { "name": "pkgconf", "host": true }
+      ]
+    },
+    "win32": {
+      "description": "Build the Win32 GDI workstation",
+      "supports": "windows"
+    },
+    "direct2d": {
+      "description": "Build the Windows Direct2D workstation",
+      "supports": "windows & !uwp"
+    },
+    "opengl": {
+      "description": "Build the GLFW OpenGL workstation",
+      "supports": "(windows & !uwp) | linux",
+      "dependencies": ["glfw3", "opengl-registry"]
+    },
+    "pdf-flate": {
+      "description": "Enable optional Flate compression for PDF output",
+      "dependencies": ["zlib"]
+    }
+  }
+}

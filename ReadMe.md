@@ -28,6 +28,23 @@ target_link_libraries(my_application PRIVATE GKS::gks GKS::gks-error)
 
 Applications that define `gerrorhand` link `GKS::gks` by itself.
 
+## Installing the vcpkg overlay
+
+Set `VCPKG_OVERLAY_PORTS` to this checkout's `ports` directory when
+configuring a vcpkg consumer. The directory supplies the GKS, CGM, and
+Hershey ports. Add `gks` to the consumer's manifest dependencies. The GKS
+port builds static libraries using the selected triplet's CRT and
+dependency linkage. It enables `svg-png` and `hershey-fonts` by default.
+
+To select the Win32 GDI workstation, use this dependency entry.
+
+```json
+{ "name": "gks", "features": ["win32"] }
+```
+
+Use `x11` for the Xlib workstation on Linux. Find and link the package
+as shown above.
+
 ## Optional X11 workstation
 
 With vcpkg, select the `x11` feature to install `libx11`, `libxrender`,
