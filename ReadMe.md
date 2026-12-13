@@ -6,6 +6,14 @@ The default build includes SVG input and output, PNG output, and Hershey
 stroke fonts. To opt out of the default vcpkg features, configure with
 `-DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON`.
 
+## Building against preinstalled dependencies
+
+For a package build with vcpkg manifest mode disabled, set
+`-DGKS_FEATURES="win32;svg-png;hershey-fonts"` to select features
+explicitly. Use the names from the source manifest and ensure the
+corresponding dependencies are installed. An empty list selects only the
+base features. Source presets continue to use the vcpkg manifest settings.
+
 ## Optional X11 workstation
 
 With vcpkg, select the `x11` feature to install `libx11`, `libxrender`,
