@@ -15,12 +15,15 @@ jobs:
     runs-on: ${{matrix.os}}
 
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@v5.1.0
       with:
         submodules: true
 
     - name: CMake version
       run: cmake --version
+
+    - name: Cache vcpkg binaries
+      uses: G-Research/vcpkg-cache-action@1a3e058ed3da11a2fdce7816ab6a542fe50e4453
 
     - name: CMake workflow
       run: cmake --workflow --preset default
