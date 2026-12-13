@@ -69,16 +69,10 @@ if("svg-png" IN_LIST gks_features)
     set(GKS_ENABLE_SVG_PNG ON)
     find_package(PNG REQUIRED)
     find_package(PkgConfig REQUIRED)
-    if(CMAKE_CONFIGURATION_TYPES AND VCPKG_INSTALLED_DIR)
-        function(gks_find_cairo prefix installation)
-            list(PREPEND CMAKE_PREFIX_PATH "${installation}")
-            pkg_check_modules(${prefix} REQUIRED IMPORTED_TARGET GLOBAL cairo)
-        endfunction()
-        set(GKS_CAIRO_ROOT "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}")
-        gks_find_cairo(CAIRO_RELEASE "${GKS_CAIRO_ROOT}")
-        gks_find_cairo(CAIRO_DEBUG "${GKS_CAIRO_ROOT}/debug")
-    else()
-        pkg_check_modules(CAIRO REQUIRED IMPORTED_TARGET cairo)
+    include(GKSFindCairo)
+    gks_find_cairo()
+    if(NOT TARGET GKS::Cairo)
+        message(FATAL_ERROR "The svg-png feature requires Cairo")
     endif()
 endif()
 
@@ -107,6 +101,19 @@ endif()
 if(BUILD_TESTING)
     add_subdirectory(test)
 endif()
+
+include(CMakePackageConfigHelpers)
+set(gks_package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/GKS")
+configure_package_config_file(cmake/GKSConfig.cmake.in GKSConfig.cmake
+    INSTALL_DESTINATION "${gks_package_dir}")
+write_basic_package_version_file(GKSConfigVersion.cmake
+    VERSION "${PROJECT_VERSION}" COMPATIBILITY SameMajorVersion)
+install(EXPORT GKSTargets NAMESPACE GKS:: DESTINATION "${gks_package_dir}")
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/GKSConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/GKSConfigVersion.cmake"
+    cmake/GKSFindCairo.cmake
+    DESTINATION "${gks_package_dir}")
 
 misc_target(FILES
     "CMakePresets.json"

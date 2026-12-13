@@ -212,12 +212,7 @@ if(GKS_ENABLE_SVG_PNG)
     target_sources(gks PRIVATE png_picture.cpp private/gks/png_picture.h)
     set_property(SOURCE gks.cpp png_codec.cpp png_workstation.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         GKS_HAVE_SVG_PNG)
-    target_link_libraries(gks PRIVATE PNG::PNG)
-    if(TARGET PkgConfig::CAIRO_DEBUG)
-        target_link_libraries(gks PRIVATE debug PkgConfig::CAIRO_DEBUG optimized PkgConfig::CAIRO_RELEASE)
-    else()
-        target_link_libraries(gks PRIVATE PkgConfig::CAIRO)
-    endif()
+    target_link_libraries(gks PRIVATE PNG::PNG GKS::Cairo)
 endif()
 
 target_sources(gks PRIVATE cgm.cpp cgm_input.cpp private/gks/cgm.h
@@ -228,7 +223,7 @@ add_library(gks-error gkserror.cpp)
 target_link_libraries(gks-error PUBLIC gks)
 target_folder(gks-error "Libraries")
 
-install(TARGETS gks gks-error
+install(TARGETS gks gks-error EXPORT GKSTargets
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")

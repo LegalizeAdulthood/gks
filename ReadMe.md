@@ -14,6 +14,20 @@ explicitly. Use the names from the source manifest and ensure the
 corresponding dependencies are installed. An empty list selects only the
 base features. Source presets continue to use the vcpkg manifest settings.
 
+## Using an installed GKS package
+
+Point `CMAKE_PREFIX_PATH` at the GKS install prefix and make the dependencies
+available through the same toolchain or search path. Enable C++ in the
+CMake project so it can link the C++ implementation, even when the
+application uses only C sources.
+
+```cmake
+find_package(GKS 1 CONFIG REQUIRED)
+target_link_libraries(my_application PRIVATE GKS::gks GKS::gks-error)
+```
+
+Applications that define `gerrorhand` link `GKS::gks` by itself.
+
 ## Optional X11 workstation
 
 With vcpkg, select the `x11` feature to install `libx11`, `libxrender`,
