@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
 
 #include <gks/x11_dial_devices.h>
+#ifdef GKS_HAVE_XINPUT1
+#include <gks/x11_dial_legacy.h>
+#endif
 
 namespace
 {
@@ -39,6 +42,27 @@ TEST(TestXInputDialDevices, readsValuatorDescriptionsFromXI2)
 #endif
 
 #ifdef GKS_HAVE_XINPUT1
+TEST(TestXInputDialDevices, handlesAnXI1DeviceThatDisappearedBeforeOpen)
+{
+    const std::unique_ptr<Display, decltype(&XCloseDisplay)> display(XOpenDisplay(nullptr), XCloseDisplay);
+    if (!display)
+    {
+        GTEST_SKIP() << "No X11 display";
+    }
+    int opcode = 0;
+    int event = 0;
+    int error = 0;
+    if (!XQueryExtension(display.get(), INAME, &opcode, &event, &error))
+    {
+        GTEST_SKIP() << "XInput extension unavailable";
+    }
+    gks::X11LegacyDialSelection selection(display.get());
+
+    const bool selected = selection.select(DefaultRootWindow(display.get()), {127});
+
+    EXPECT_FALSE(selected);
+}
+
 TEST(TestXInputDialDevices, readsValuatorDescriptionsFromXI1)
 {
     XAxisInfo axes[3]{};

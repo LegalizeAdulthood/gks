@@ -128,7 +128,8 @@ endif()
 gtest_discover_tests(test-gks)
 
 add_executable(test-gks-valuator valuator_test.cpp xinput_dial_test.cpp
-    xinput_mapping_test.cpp xinput_motion_test.cpp TestGKSOpen.cpp error.cpp)
+    xinput_mapping_test.cpp xinput_motion_test.cpp xinput_legacy_motion_test.cpp
+    TestGKSOpen.cpp error.cpp)
 target_include_directories(test-gks-valuator PRIVATE . ../gks/private)
 target_link_libraries(test-gks-valuator PRIVATE gks GTest::gtest_main)
 target_folder(test-gks-valuator "Tests")

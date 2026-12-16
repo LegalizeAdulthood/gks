@@ -167,6 +167,8 @@ if(GKS_ENABLE_X11)
         private/gks/x11_pen_input.h private/gks/xinput_version.h
         private/gks/xinput_dial_mapping.h private/gks/x11_dial_devices.h
         private/gks/xinput_dial_motion.h private/gks/x11_dial_raw.h
+        private/gks/xinput_legacy_motion.h private/gks/x11_dial_legacy.h
+        private/gks/x11_input_errors.h
         private/gks/x11_fill_patterns.inc)
     target_compile_definitions(gks PRIVATE GKS_HAVE_X11
         $<$<BOOL:${GKS_HAVE_XINPUT1}>:GKS_HAVE_XINPUT1>
