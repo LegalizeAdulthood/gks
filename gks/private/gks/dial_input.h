@@ -15,20 +15,31 @@ inline constexpr Gint dialCount = dialsPerRow * dialRowCount;
 // A full valuator range corresponds to this many signed relative counts.
 inline constexpr double dialCountsPerRange = 256;
 
+enum class DialMotionKind { RelativeCounts, NormalizedPosition };
+
 struct DialMotion
 {
     Gint device;
-    double counts;
+    double value;
+    DialMotionKind kind = DialMotionKind::RelativeCounts;
 
     bool operator==(const DialMotion &other) const
     {
-        return device == other.device && counts == other.counts;
+        return device == other.device && value == other.value && kind == other.kind;
     }
 };
 
 inline void PrintTo(const DialMotion &motion, std::ostream *output)
 {
-    *output << "valuator " << motion.device << " moved " << motion.counts << " counts";
+    *output << "valuator " << motion.device;
+    if (motion.kind == DialMotionKind::NormalizedPosition)
+    {
+        *output << " position " << motion.value;
+    }
+    else
+    {
+        *output << " moved " << motion.value << " counts";
+    }
 }
 
 using DialReport = std::vector<DialMotion>;

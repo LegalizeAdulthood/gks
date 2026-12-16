@@ -147,6 +147,20 @@ protected:
     static Gdefval setup(Gfloat initial) { return {1, {0, 20, 0, 20}, initial, 0, 1}; }
 };
 
+TEST_F(TestNumberedValuator, mapsAbsoluteDialPositionToTheConfiguredRange)
+{
+    const Gdefval limits{1, {0, 20, 0, 20}, -10, -20, 60};
+    ASSERT_EQ(GERROR_NONE, ginitval(wsId, 4, &limits));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 4, GSAMPLE, GNOECHO));
+    backend->events.push_back(dialReport({{4, 0.25, gks::DialMotionKind::NormalizedPosition}}));
+    Gfloat actual{};
+
+    const Gint error = gsampleval(wsId, 4, &actual);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_FLOAT_EQ(0, actual);
+}
+
 TEST_F(TestNumberedValuator, keepsAdjacentInitialValuesIndependent)
 {
     const Gdefval first = setup(0.25f);

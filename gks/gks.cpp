@@ -9786,18 +9786,22 @@ static bool updateValuatorMeasure(ValuatorMeasure &current, const Gdefval &setup
     return event.kind == gks::InputEventKind::Trigger;
 }
 
-static bool applyDialMotion(ValuatorMeasure &measure, const Gdefval &setup, double counts)
+static bool applyDialMotion(ValuatorMeasure &measure, const Gdefval &setup,
+    const gks::DialMotion &motion)
 {
-    if (!std::isfinite(counts) || counts == 0)
+    const bool relative = motion.kind == gks::DialMotionKind::RelativeCounts;
+    if (!std::isfinite(motion.value) || (relative && motion.value == 0))
     {
         return false;
     }
     measure.digits.clear();
     const double low = setup.low;
     const double high = setup.high;
-    const double delta = counts * ((high - low) / gks::dialCountsPerRange);
     const double previous = measure.preciseDialValue.value_or(measure.value);
-    measure.preciseDialValue = std::clamp(previous + delta, low, high);
+    const double position = relative
+        ? previous + motion.value * ((high - low) / gks::dialCountsPerRange)
+        : low + std::clamp(motion.value, 0.0, 1.0) * (high - low);
+    measure.preciseDialValue = std::clamp(position, low, high);
     const Gfloat value = static_cast<Gfloat>(*measure.preciseDialValue);
     const bool changed = value != measure.value;
     measure.value = value;
@@ -9873,7 +9877,7 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
                 applyContinuousEvent(state, event);
                 for (const gks::DialMotion &motion : event.dials)
                 {
-                    if (motion.device == device && applyDialMotion(measure, setup, motion.counts))
+                    if (motion.device == device && applyDialMotion(measure, setup, motion))
                     {
                         echoDialValuator(setup, measure.value, *input, device);
                     }
@@ -11012,7 +11016,7 @@ static void applyDialReport(GWSState &state, const gks::DialReport &report)
             device.current = ValuatorMeasure{setup.value, {}};
         }
         const Gfloat previous = device.current->value;
-        if (!applyDialMotion(*device.current, setup, motion.counts))
+        if (!applyDialMotion(*device.current, setup, motion))
         {
             continue;
         }

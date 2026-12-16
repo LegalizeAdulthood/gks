@@ -10,6 +10,7 @@
 #include <gks/xinput_version.h>
 
 #ifdef GKS_HAVE_XINPUT2
+#include <gks/x11_dial_raw.h>
 #include <gks/x11_pen_input.h>
 #endif
 #ifdef GKS_HAVE_XINPUT1
@@ -1659,15 +1660,13 @@ private:
     std::optional<gks::InputEvent> readPenEvent(XGenericEventCookie &cookie)
     {
         if (!pressureAxis || cookie.extension != xiOpcode
-            || (cookie.evtype != XI_Motion && cookie.evtype != XI_ButtonPress)
-            || !XGetEventData(display.get(), &cookie))
+            || (cookie.evtype != XI_Motion && cookie.evtype != XI_ButtonPress))
         {
             return std::nullopt;
         }
-        const XIDeviceEvent &pointer = *static_cast<const XIDeviceEvent *>(cookie.data);
-        const std::optional<gks::InputEvent> result = translatePenEvent(pointer);
-        XFreeEventData(display.get(), &cookie);
-        return result;
+        const gks::X11InputCookie packet(display.get(), cookie);
+        const XIDeviceEvent *pointer = static_cast<const XIDeviceEvent *>(packet.data());
+        return pointer ? translatePenEvent(*pointer) : std::nullopt;
     }
 
     std::optional<gks::InputEvent> translatePenEvent(const XIDeviceEvent &pointer)
