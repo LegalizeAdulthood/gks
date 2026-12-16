@@ -89,7 +89,8 @@ options. With no valid mapping, the workstation still opens with nine
 valuators and keyboard REQUEST input. Open it again to bind a device
 that was removed or disabled. Each dial starts at its initial value.
 Fractional motion carries across samples. At a range limit, turning
-back moves the measure immediately.
+back moves the measure immediately. The [nine-dial example](examples/nine_dials/README.md)
+shows connection strings and REQUEST and EVENT operation.
 
 ## DXF input workstation
 

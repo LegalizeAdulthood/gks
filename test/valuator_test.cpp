@@ -4,9 +4,11 @@
 #include <gks/input_queue.h>
 #include <gks/request_input.h>
 #include <gks/workstation.h>
+#include <gks/xinput_legacy_motion.h>
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <deque>
 #include <map>
 #include <memory>
@@ -146,6 +148,85 @@ protected:
 
     static Gdefval setup(Gfloat initial) { return {1, {0, 20, 0, 20}, initial, 0, 1}; }
 };
+
+enum class ScriptedXInput { XI1, XI2 };
+
+void PrintTo(ScriptedXInput protocol, std::ostream *output)
+{
+    *output << (protocol == ScriptedXInput::XI1 ? "XI1" : "XI2");
+}
+
+class TestScriptedXInputDial : public TestNumberedValuator,
+    public testing::WithParamInterface<ScriptedXInput>
+{
+protected:
+    gks::InputEvent scriptedMotion() const
+    {
+        const gks::DialBindings bindings{{12, {2}, 3, false}, {12, {4}, 5, false}};
+        if (GetParam() == ScriptedXInput::XI1)
+        {
+            const int values[]{-32, 0, 64};
+            return dialReport(gks::decodeXInputLegacyDials(bindings, 12, 2, 3, values));
+        }
+        const unsigned char mask = 0b00010100;
+        const double values[]{-32, 64};
+        return dialReport(gks::decodeXInputRawDials(bindings, 12, &mask, 1, values));
+    }
+};
+
+TEST_P(TestScriptedXInputDial, updatesTheSelectedSampleMeasure)
+{
+    const Gdefval initial = setup(0.5f);
+    ASSERT_EQ(GERROR_NONE, ginitval(wsId, 5, &initial));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 5, GSAMPLE, GNOECHO));
+    backend->events.push_back(scriptedMotion());
+    Gfloat value = 0;
+
+    const Gint status = gsampleval(wsId, 5, &value);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    EXPECT_FLOAT_EQ(0.75f, value);
+}
+
+TEST_P(TestScriptedXInputDial, completesARequestWithTheSelectedMeasure)
+{
+    const Gdefval initial = setup(0.5f);
+    ASSERT_EQ(GERROR_NONE, ginitval(wsId, 3, &initial));
+    backend->events.push_back(scriptedMotion());
+    backend->events.push_back({gks::InputEventKind::Trigger, {}});
+    Gqval value{};
+
+    const Gint status = greqval(wsId, 3, &value);
+
+    ASSERT_EQ(GERROR_NONE, status);
+    ASSERT_EQ(GOK, value.status);
+    EXPECT_FLOAT_EQ(0.375f, value.value);
+}
+
+TEST_P(TestScriptedXInputDial, preservesBothDeviceNumbersInTheEventQueue)
+{
+    const Gdefval initial = setup(0.5f);
+    for (Gint device : {3, 5})
+    {
+        ASSERT_EQ(GERROR_NONE, ginitval(wsId, device, &initial));
+        ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, device, GEVENT, GNOECHO));
+    }
+    backend->events.push_back(scriptedMotion());
+    std::array<Gint, 2> reported{};
+
+    for (Gint &device : reported)
+    {
+        Gevent event{};
+        ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+        ASSERT_EQ(GVALUATOR, event.inputClass);
+        device = event.device;
+    }
+
+    EXPECT_EQ((std::array<Gint, 2>{3, 5}), reported);
+}
+
+INSTANTIATE_TEST_SUITE_P(Protocols, TestScriptedXInputDial,
+    testing::Values(ScriptedXInput::XI1, ScriptedXInput::XI2));
 
 TEST_F(TestNumberedValuator, mapsAbsoluteDialPositionToTheConfiguredRange)
 {
