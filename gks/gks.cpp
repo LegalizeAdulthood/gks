@@ -518,10 +518,14 @@ void describeFill(WorkstationType &type, const gks::FillFacilities &fill)
 }
 
 #ifdef GKS_HAVE_X11
-WorkstationType x11WorkstationType()
+WorkstationType x11WorkstationType(bool numbered)
 {
-    WorkstationType type = polylineWorkstation(GWSTYPE_X11, gks::x11Width,
-        gks::x11Height, gks::openX11);
+    WorkstationType type = polylineWorkstation(numbered ? GWSTYPE_X11_DIALS : GWSTYPE_X11,
+        gks::x11Width, gks::x11Height, numbered ? gks::openX11Dials : gks::openX11);
+    if (numbered)
+    {
+        type.inputDevices.valuator = gks::dialCount;
+    }
     type.description.lineFacilities.types = {numOf(g_standardLineTypes), g_standardLineTypes};
     type.description.lineFacilities.widths = gks::x11MaxLineWidth;
     type.description.lineFacilities.max_width = static_cast<Gfloat>(gks::x11MaxLineWidth);
@@ -1411,7 +1415,8 @@ static const WorkstationType g_workstationTypes[] =
     metafileWorkstationType(GWSTYPE_GKSM_OUTPUT, GMO, gks::openMetafileOutput),
     wissWorkstationType(),
 #ifdef GKS_HAVE_X11
-    x11WorkstationType(),
+    x11WorkstationType(false),
+    x11WorkstationType(true),
 #endif
 #ifdef GKS_HAVE_WIN32
     win32WorkstationType(),
@@ -1707,7 +1712,7 @@ static double displayScale(const GWSState &state)
 static void setBackendDisplayScale(GWSState &state)
 {
 #if defined(GKS_X11)
-    if (state.type == GWSTYPE_X11)
+    if (state.type == GWSTYPE_X11 || state.type == GWSTYPE_X11_DIALS)
     {
         gks::setX11DisplayScale(*state.backend, displayScale(state));
     }
@@ -1989,7 +1994,7 @@ const WorkstationType *findWorkstationType(Gwstype wsType)
 GError missingWorkstationTypeError(Gwstype wsType)
 {
     // These public workstation types can be omitted by the build.
-    return wsType == GWSTYPE_X11 || wsType == GWSTYPE_WIN32 || wsType == GWSTYPE_PNG
+    return wsType == GWSTYPE_X11 || wsType == GWSTYPE_X11_DIALS || wsType == GWSTYPE_WIN32 || wsType == GWSTYPE_PNG
         || wsType == GWSTYPE_DIRECT2D || wsType == GWSTYPE_OPENGL
         ? GERROR_WSTYPE_DOES_NOT_EXIST : GERROR_INVALID_WSTYPE;
 }
@@ -2121,7 +2126,9 @@ static GError findEscapeWorkstation(Gint wsId, GWSState *&workstation,
     {
         return GERROR_WS_NOT_OPEN;
     }
-    return !type || workstation->type == *type ? GERROR_NONE : GERROR_ESCAPE_NOT_SUPPORTED;
+    return !type || workstation->type == *type
+        || (*type == GWSTYPE_X11 && workstation->type == GWSTYPE_X11_DIALS)
+        ? GERROR_NONE : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
 template<typename Record>
@@ -2389,7 +2396,8 @@ static GError findEscapeDisplay(Gint wsId, GWSState *&workstation)
             ? GERROR_NONE : GERROR_ESCAPE_NOT_SUPPORTED;
     }
 #endif
-    return workstation->type == GWSTYPE_X11 || workstation->type == GWSTYPE_WIN32
+    return workstation->type == GWSTYPE_X11 || workstation->type == GWSTYPE_X11_DIALS
+        || workstation->type == GWSTYPE_WIN32
         ? GERROR_NONE : GERROR_ESCAPE_NOT_SUPPORTED;
 }
 
@@ -5145,7 +5153,7 @@ Gint updateWorkstation(GWSState &state, bool perform, GFunction function,
     }
     discardPresentedOutput(state, regenerated, segmentsOnly);
 #if defined(GKS_X11)
-    if (regenerated && state.type == GWSTYPE_X11)
+    if (regenerated && (state.type == GWSTYPE_X11 || state.type == GWSTYPE_X11_DIALS))
     {
         gks::notifyX11Regeneration(*state.backend);
     }

@@ -56,6 +56,24 @@ inline bool validDialAxis(const DialAxis &axis)
                 && std::isfinite(axis.maximum - axis.minimum)));
 }
 
+inline bool retireXInputDialSource(std::vector<int> &sources, int retired)
+{
+    if (retired <= 0)
+    {
+        return false;
+    }
+    bool found = false;
+    for (int &source : sources)
+    {
+        if (source == retired || source == -retired)
+        {
+            source = 0;
+            found = true;
+        }
+    }
+    return found;
+}
+
 // A negative ID reverses its dials. Zero leaves a row available for keyboard input.
 inline std::optional<DialBindings> mapXInputDials(const std::vector<int> &sources,
     const std::vector<DialDevice> &devices)

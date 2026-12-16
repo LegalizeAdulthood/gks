@@ -60,6 +60,19 @@ TEST_F(TestXInputDialMapping, keepsAnIntentionalGapInTheRowLayout)
     EXPECT_EQ(7, (*bindings)[3].valuator);
 }
 
+TEST_F(TestXInputDialMapping, leavesAReusedDeviceIdUnbound)
+{
+    std::vector<int> ids{-12, 16, 23};
+    ASSERT_TRUE(gks::retireXInputDialSource(ids, 12));
+
+    const std::optional<gks::DialBindings> bindings = gks::mapXInputDials(ids, devices);
+
+    ASSERT_TRUE(bindings);
+    ASSERT_EQ(6u, bindings->size());
+    EXPECT_EQ(4, bindings->front().valuator);
+    EXPECT_EQ(16, bindings->front().source);
+}
+
 TEST_F(TestXInputDialMapping, rejectsAnOrdinaryPointerAsANineAxisDevice)
 {
     const std::vector<int> ids{1};

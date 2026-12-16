@@ -79,9 +79,17 @@ cmake --workflow --preset win32
 ## Dial valuator sensitivity
 
 A turn of 256 relative device counts spans the valuator range configured
-with `ginitval`. Each dial starts at its initial value and retains
-fractional motion across samples. At a range limit, turning back moves
-the measure immediately.
+with `ginitval`. Open `GWSTYPE_X11_DIALS` for nine numbered valuators.
+Use `dials=<id>:<display>` for one nine-axis XInput device, or
+`dials=<top>,<middle>,<bottom>:<display>` for three devices. Axes
+are ordered by axis number within each row. Use a negative device ID
+to reverse its direction, or zero for a keyboard-only row in a
+three-row list. The dial prefix follows any `xrender:` and `xinput2:`
+options. With no valid mapping, the workstation still opens with nine
+valuators and keyboard REQUEST input. Open it again to bind a device
+that was removed or disabled. Each dial starts at its initial value.
+Fractional motion carries across samples. At a range limit, turning
+back moves the measure immediately.
 
 ## DXF input workstation
 

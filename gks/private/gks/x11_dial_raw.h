@@ -5,6 +5,8 @@
 #include <X11/Xlib.h>
 #include <X11/extensions/XInput2.h>
 
+#include <array>
+
 namespace gks
 {
 class X11InputCookie
@@ -42,9 +44,9 @@ inline DialReport x11RawDialReport(const XIRawEvent &event, int minor,
 }
 
 inline bool selectX11RawDials(Display *display, Window root,
-    const std::vector<int> &sources, bool enable)
+    const int *sources, std::size_t count, bool enable)
 {
-    if (sources.empty())
+    if (count == 0)
     {
         return true;
     }
@@ -54,11 +56,15 @@ inline bool selectX11RawDials(Display *display, Window root,
     {
         XISetMask(bits, XI_RawMotion);
     }
-    std::vector<XIEventMask> masks;
-    for (int source : sources)
+    std::array<XIEventMask, dialRowCount> masks{};
+    if (count > masks.size())
     {
-        masks.push_back({source, static_cast<int>(sizeof(bits)), bits});
+        return false;
     }
-    return XISelectEvents(display, root, masks.data(), static_cast<int>(masks.size())) == Success;
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        masks[index] = {sources[index], static_cast<int>(sizeof(bits)), bits};
+    }
+    return XISelectEvents(display, root, masks.data(), static_cast<int>(count)) == Success;
 }
 }

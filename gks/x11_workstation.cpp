@@ -7,10 +7,10 @@
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 #include <gks/x11_workstation.h>
+#include <gks/x11_dials.h>
 #include <gks/xinput_version.h>
 
 #ifdef GKS_HAVE_XINPUT2
-#include <gks/x11_dial_raw.h>
 #include <gks/x11_pen_input.h>
 #endif
 #ifdef GKS_HAVE_XINPUT1
@@ -43,6 +43,10 @@ namespace
 using DisplayConnection = std::unique_ptr<Display, decltype(&XCloseDisplay)>;
 
 constexpr int fullArc = 360 * 64;
+constexpr unsigned x11PointerTargets = (1u << (GFN_REQUEST_LOCATOR - GFN_REQUEST_LOCATOR))
+    | (1u << (GFN_REQUEST_STROKE - GFN_REQUEST_LOCATOR))
+    | (1u << (GFN_REQUEST_CHOICE - GFN_REQUEST_LOCATOR))
+    | (1u << (GFN_REQUEST_PICK - GFN_REQUEST_LOCATOR));
 
 std::string_view xgksLineDashes(Gint lineType)
 {
@@ -144,7 +148,8 @@ class X11Workstation : public gks::Workstation, public gks::RequestInput
 public:
     explicit X11Workstation(DisplayConnection connection)
         : display(std::move(connection)), screen(DefaultScreen(display.get())),
-          background(BlackPixel(display.get(), screen)), foreground(WhitePixel(display.get(), screen))
+          background(BlackPixel(display.get(), screen)), foreground(WhitePixel(display.get(), screen)),
+          dialInput(display.get())
     {
     }
 
@@ -230,7 +235,7 @@ public:
         return true;
     }
 
-    bool open(bool useRender, int pen)
+    bool open(bool useRender, int pen, bool numbered, std::vector<int> sources)
     {
         Display *connection = display.get();
         window = XCreateSimpleWindow(connection, RootWindow(connection, screen), 0, 0,
@@ -261,6 +266,11 @@ public:
             initializeRender();
         }
         configurePen(pen);
+        numberedValuators = numbered;
+        if (!sources.empty())
+        {
+            dialInput.configure(inputExtension(), std::move(sources));
+        }
         XStoreName(connection, window, "GKS");
         XSelectInput(connection, window, ExposureMask | StructureNotifyMask);
         clear(GALWAYS);
@@ -728,9 +738,25 @@ public:
     bool supportsInteractiveInput() const override { return window != None; }
     gks::RequestInput *requestInput() override { return this; }
 
-    GError changeMode(GFunction function, [[maybe_unused]] Gint device,
-        Gimode mode, Gesw echo) override
+    Gint valuatorCount(Gint profileCount) const override
     {
+        return numberedValuators ? gks::dialCount : profileCount;
+    }
+
+    GError changeMode(GFunction function, Gint device, Gimode mode, Gesw echo) override
+    {
+        if (function == GFN_SET_VALUATOR_MODE && device > 1 && device <= gks::dialCount)
+        {
+            std::optional<Gesw> &slot = dialModes[device - 2];
+            const std::optional<Gesw> previous = slot;
+            slot = mode == GREQUEST ? std::nullopt : std::optional<Gesw>{echo};
+            if (!syncInputSubscription())
+            {
+                slot = previous;
+                return GERROR_IO_ERROR_WHILE_READING_WS;
+            }
+            return GERROR_NONE;
+        }
         const gks::ContinuousInputModes previous = continuousModes;
         continuousModes.set(function, mode, echo);
         if (!syncInputSubscription())
@@ -748,7 +774,27 @@ public:
 
     void setEcho(GFunction request, std::optional<gks::InputEcho> echo) override
     {
-        if (inputEchoes.set(request, std::move(echo)) && window != None)
+        repaintInputEcho(inputEchoes.set(request, std::move(echo)));
+    }
+
+    void setDeviceEcho(GFunction function, Gint device, std::optional<gks::InputEcho> echo) override
+    {
+        if (function == GFN_REQUEST_VALUATOR && device > 1 && device <= gks::dialCount)
+        {
+            std::optional<gks::InputEcho> &slot = dialEchoes[device - 2];
+            const bool changed = slot || echo;
+            slot = std::move(echo);
+            repaintInputEcho(changed);
+        }
+        else
+        {
+            setEcho(function, std::move(echo));
+        }
+    }
+
+    void repaintInputEcho(bool changed)
+    {
+        if (changed && window != None)
         {
             present();
             XFlush(display.get());
@@ -758,6 +804,11 @@ public:
     void stopContinuousInput() override
     {
         continuousModes = {};
+        dialModes = {};
+        for (Gint device = 2; device <= gks::dialCount; ++device)
+        {
+            setDeviceEcho(GFN_REQUEST_VALUATOR, device, std::nullopt);
+        }
         for (GFunction request : gks::inputRequests)
         {
             setEcho(request, std::nullopt);
@@ -769,6 +820,7 @@ public:
     {
         pollEvents();
         requestingInput = true;
+        requestingDial = numberedValuators && prompt.function == GFN_REQUEST_VALUATOR;
         requestEcho = prompt.echo == GECHO;
         if (!syncInputSubscription())
         {
@@ -781,6 +833,11 @@ public:
         return true;
     }
 
+    void selectPollDevice(std::optional<GFunction> request, Gint device) override
+    {
+        polledDial = numberedValuators && request == GFN_REQUEST_VALUATOR ? device : 0;
+    }
+
     gks::InputEvent read() override { return nextInput(true); }
     gks::InputEvent poll() override { return nextInput(false); }
 
@@ -790,7 +847,16 @@ public:
         if (pendingTrigger)
         {
             pendingTrigger = false;
-            return {InputEventKind::Trigger, {}};
+            gks::InputEvent trigger{InputEventKind::Trigger, {}};
+            if (numberedValuators)
+            {
+                trigger.targets = x11PointerTargets;
+            }
+            if (requestingDial)
+            {
+                trigger.target = GFN_REQUEST_LOCATOR;
+            }
+            return trigger;
         }
         while (window != None)
         {
@@ -800,11 +866,24 @@ public:
             }
             XEvent event{};
             XNextEvent(display.get(), &event);
+#ifdef GKS_HAVE_XINPUT1
+            if (dialInput.isLegacyMotion(event.type))
+            {
+                if (dialFocused)
+                {
+                    if (const std::optional<gks::InputEvent> input = makeDialEvent(dialInput.readLegacy(event)))
+                    {
+                        return *input;
+                    }
+                }
+                continue;
+            }
+#endif
             switch (event.type)
             {
 #ifdef GKS_HAVE_XINPUT2
             case GenericEvent:
-                if (const std::optional<gks::InputEvent> input = readPenEvent(event.xcookie))
+                if (const std::optional<gks::InputEvent> input = readXInputEvent(event.xcookie))
                 {
                     return *input;
                 }
@@ -817,6 +896,10 @@ public:
                 }
                 if (event.xbutton.button != Button1)
                 {
+                    if (requestingDial)
+                    {
+                        break;
+                    }
                     return {InputEventKind::Break, {}};
                 }
                 pendingTrigger = true;
@@ -827,9 +910,16 @@ public:
                     return displayPositionEvent(event.xmotion.x, event.xmotion.y);
                 }
                 break;
-            case FocusOut:
-                if (event.xfocus.mode == NotifyNormal)
+            case FocusIn:
+                if (event.xfocus.mode == NotifyNormal && event.xfocus.window == window)
                 {
+                    dialFocused = true;
+                }
+                break;
+            case FocusOut:
+                if (event.xfocus.mode == NotifyNormal && event.xfocus.window == window)
+                {
+                    dialFocused = false;
                     return {InputEventKind::Break, {}};
                 }
                 break;
@@ -841,14 +931,14 @@ public:
                 switch (key)
                 {
                 case XK_Return:
-                case XK_KP_Enter: return {InputEventKind::Trigger, {}};
+                case XK_KP_Enter: return keyboardEvent(InputEventKind::Trigger);
                 case XK_Escape: return {InputEventKind::Break, {}};
-                case XK_Left: return {InputEventKind::CursorLeft, {}};
-                case XK_Right: return {InputEventKind::CursorRight, {}};
+                case XK_Left: return keyboardEvent(InputEventKind::CursorLeft);
+                case XK_Right: return keyboardEvent(InputEventKind::CursorRight);
                 default:
                     if (length == 1)
                     {
-                        return {InputEventKind::Key, {}, text[0]};
+                        return keyboardEvent(InputEventKind::Key, text[0]);
                     }
                 }
                 break;
@@ -886,6 +976,7 @@ public:
     void end() override
     {
         requestingInput = false;
+        requestingDial = false;
         requestEcho = false;
         restoreInputTitle();
         pendingTrigger = false;
@@ -959,7 +1050,23 @@ private:
     gks::InputEvent displayPositionEvent(double x, double y) const
     {
         const Gpoint position{static_cast<Gfloat>(x), static_cast<Gfloat>(requestedHeight - 1 - y)};
-        return {gks::InputEventKind::Position, gks::scaleDisplayPoint(position, 1 / deviceScale)};
+        gks::InputEvent event{gks::InputEventKind::Position, gks::scaleDisplayPoint(position, 1 / deviceScale)};
+        if (numberedValuators)
+        {
+            event.targets = x11PointerTargets;
+        }
+        return event;
+    }
+
+    gks::InputEvent keyboardEvent(gks::InputEventKind kind, Gchar key = {}) const
+    {
+        gks::InputEvent event{kind, {}, key};
+        if (!requestingInput && polledDial > 0)
+        {
+            event.target = GFN_REQUEST_VALUATOR;
+            event.valuatorDevice = polledDial;
+        }
+        return event;
     }
 
     void paintInputEcho(const gks::InputEcho &echo) const
@@ -1042,13 +1149,20 @@ private:
     void present()
     {
         XCopyArea(display.get(), backing, window, presentation, 0, 0, width, height, 0, 0);
-        for (const std::optional<gks::InputEcho> &echo : inputEchoes.values())
-        {
+        const auto paint = [this](const std::optional<gks::InputEcho> &echo) {
             if (echo)
             {
                 gks::paintDisplayEcho(*echo, deviceScale,
-                    [&](const gks::InputEcho &projected) { paintInputEcho(projected); });
+                    [this](const gks::InputEcho &projected) { paintInputEcho(projected); });
             }
+        };
+        for (const std::optional<gks::InputEcho> &echo : inputEchoes.values())
+        {
+            paint(echo);
+        }
+        for (const std::optional<gks::InputEcho> &echo : dialEchoes)
+        {
+            paint(echo);
         }
         dirty = false;
     }
@@ -1606,7 +1720,7 @@ private:
     bool penControlsPointer() const
     {
 #ifdef GKS_HAVE_XINPUT2
-        return pressureAxis.has_value();
+        return xiPointerSelected;
 #else
         return false;
 #endif
@@ -1615,11 +1729,11 @@ private:
     bool selectPen(bool enable)
     {
 #ifdef GKS_HAVE_XINPUT2
-        if (!xiDevice || window == None)
+        if ((!xiDevice && !dialInput.usesModernPointer()) || window == None)
         {
             return false;
         }
-        if (enable)
+        if (enable && xiDevice)
         {
             const Atom pressure = XInternAtom(display.get(), "Abs Pressure", True);
             int count = 0;
@@ -1627,12 +1741,12 @@ private:
                 XIQueryDevice(display.get(), XIAllDevices, &count), XIFreeDeviceInfo);
             pressureAxis = devices ? gks::x11PressureAxis(devices.get(), count, pressure, *xiDevice)
                 : std::nullopt;
-            if (!pressureAxis)
+            if (!pressureAxis && !dialInput.usesModernPointer())
             {
                 return false;
             }
         }
-        else if (!pressureAxis)
+        else if (!enable && !xiPointerSelected)
         {
             return false;
         }
@@ -1644,7 +1758,8 @@ private:
         }
         XIEventMask mask{XIAllMasterDevices, static_cast<int>(sizeof(bits)), bits};
         const bool selected = XISelectEvents(display.get(), window, &mask, 1) == Success;
-        if (!enable || !selected)
+        xiPointerSelected = enable && selected;
+        if (!xiPointerSelected)
         {
             pressureAxis.reset();
             lastPenPressure.reset();
@@ -1656,34 +1771,74 @@ private:
 #endif
     }
 
-#ifdef GKS_HAVE_XINPUT2
-    std::optional<gks::InputEvent> readPenEvent(XGenericEventCookie &cookie)
+    static std::optional<gks::InputEvent> makeDialEvent(gks::DialReport report)
     {
-        if (!pressureAxis || cookie.extension != xiOpcode
-            || (cookie.evtype != XI_Motion && cookie.evtype != XI_ButtonPress))
+        if (report.empty())
+        {
+            return std::nullopt;
+        }
+        gks::InputEvent event{gks::InputEventKind::DialMotion, {}};
+        event.dials = std::move(report);
+        return event;
+    }
+
+#ifdef GKS_HAVE_XINPUT2
+    std::optional<gks::InputEvent> readXInputEvent(XGenericEventCookie &cookie)
+    {
+        if (cookie.extension != xiOpcode)
         {
             return std::nullopt;
         }
         const gks::X11InputCookie packet(display.get(), cookie);
-        const XIDeviceEvent *pointer = static_cast<const XIDeviceEvent *>(packet.data());
-        return pointer ? translatePenEvent(*pointer) : std::nullopt;
+        if (!packet.data())
+        {
+            return std::nullopt;
+        }
+        switch (cookie.evtype)
+        {
+        case XI_RawMotion:
+            if (dialFocused)
+            {
+                return makeDialEvent(dialInput.readRaw(*static_cast<const XIRawEvent *>(packet.data())));
+            }
+            break;
+        case XI_HierarchyChanged:
+            dialInput.hierarchyChanged(*static_cast<const XIHierarchyEvent *>(packet.data()));
+            break;
+        case XI_DeviceChanged:
+            dialInput.deviceChanged(*static_cast<const XIDeviceChangedEvent *>(packet.data()));
+            break;
+        case XI_Motion:
+        case XI_ButtonPress:
+            if (xiPointerSelected)
+            {
+                return translatePenEvent(*static_cast<const XIDeviceEvent *>(packet.data()));
+            }
+            break;
+        }
+        return std::nullopt;
     }
 
     std::optional<gks::InputEvent> translatePenEvent(const XIDeviceEvent &pointer)
     {
         using gks::InputEventKind;
-        if (pointer.event != window || !gks::x11AcceptPointer(pointer, *pressureAxis))
+        if (pointer.event != window || dialInput.bindsSource(pointer.sourceid)
+            || (pressureAxis && !gks::x11AcceptPointer(pointer, *pressureAxis)))
         {
             return std::nullopt;
         }
         if (pointer.evtype == XI_ButtonPress && pointer.detail != Button1)
         {
             lastPenPressure.reset();
+            if (requestingDial)
+            {
+                return std::nullopt;
+            }
             return gks::InputEvent{InputEventKind::Break, {}};
         }
         pendingTrigger = pointer.evtype == XI_ButtonPress;
         gks::InputEvent event = displayPositionEvent(pointer.event_x, pointer.event_y);
-        if (pointer.sourceid == pressureAxis->device)
+        if (pressureAxis && pointer.sourceid == pressureAxis->device)
         {
             if (const std::optional<Gfloat> pressure = gks::x11PointerPressure(pointer, *pressureAxis))
             {
@@ -1711,6 +1866,8 @@ private:
         switch (event.type)
         {
         case DestroyNotify:
+            dialInput.activate(false);
+            dialFocused = false;
             window = None;
             break;
         case Expose:
@@ -1735,8 +1892,11 @@ private:
 
     bool syncInputSubscription()
     {
-        const bool active = requestingInput || continuousModes.active();
-        const bool echo = requestEcho || continuousModes.echoed();
+        const bool dialActive = std::any_of(dialModes.begin(), dialModes.end(),
+            [](const std::optional<Gesw> &mode) { return mode.has_value(); });
+        const bool active = requestingInput || continuousModes.active() || dialActive;
+        const bool echo = requestEcho || continuousModes.echoed()
+            || std::find(dialModes.begin(), dialModes.end(), GECHO) != dialModes.end();
         if (window != None)
         {
             if (active && !requestEventMask)
@@ -1750,9 +1910,25 @@ private:
                 const long pointerMask = selectPen(true) ? 0 : ButtonPressMask | PointerMotionMask;
                 XSelectInput(display.get(), window, *requestEventMask
                     | pointerMask | KeyPressMask | FocusChangeMask);
+                if (numberedValuators)
+                {
+                    Window focused = None;
+                    int revert = 0;
+                    XGetInputFocus(display.get(), &focused, &revert);
+                    dialFocused = focused == window;
+                    dialInput.activate(true);
+                }
             }
             else if (!active && requestEventMask)
             {
+                dialInput.activate(false);
+#ifdef GKS_HAVE_XINPUT2
+                if (numberedValuators)
+                {
+                    dialInput.drainRawEvents(xiOpcode);
+                }
+#endif
+                dialFocused = false;
                 selectPen(false);
                 XSelectInput(display.get(), window, *requestEventMask);
                 requestEventMask.reset();
@@ -1784,6 +1960,12 @@ private:
     gks::InputEchoes inputEchoes;
     gks::ContinuousInputModes continuousModes;
     bool requestingInput = false;
+    bool requestingDial = false;
+    bool numberedValuators = false;
+    bool dialFocused = false;
+    Gint polledDial = 0;
+    std::array<std::optional<Gesw>, gks::dialCount - 1> dialModes{};
+    std::array<std::optional<gks::InputEcho>, gks::dialCount - 1> dialEchoes;
     bool requestEcho = false;
     std::optional<long> requestEventMask;
     std::optional<std::string> savedTitle;
@@ -1792,6 +1974,7 @@ private:
     int xiOpcode = 0;
     std::optional<gks::XInputVersion> xiVersion;
 #ifdef GKS_HAVE_XINPUT2
+    bool xiPointerSelected = false;
     std::optional<int> xiDevice;
     std::optional<gks::X11PressureAxis> pressureAxis;
     std::optional<Gfloat> lastPenPressure;
@@ -1800,6 +1983,7 @@ private:
     int screen;
     unsigned long background;
     unsigned long foreground;
+    gks::X11Dials dialInput;
     Window window = None;
     Pixmap backing = None;
     XRenderPictFormat *renderFormat = nullptr;
@@ -1916,7 +2100,50 @@ unsigned gks::x11GcChangesForTest(const Workstation &workstation)
     return target ? target->changesForTest() : 0;
 }
 
-std::unique_ptr<gks::Workstation> gks::openX11(const Gconn *connection)
+static std::optional<std::vector<int>> x11DialSources(std::string_view &name)
+{
+    constexpr std::string_view prefix = "dials=";
+    if (name.substr(0, prefix.size()) != prefix)
+    {
+        return std::vector<int>{};
+    }
+    name.remove_prefix(prefix.size());
+    const std::size_t separator = name.find(':');
+    if (separator == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+
+    std::string_view list = name.substr(0, separator);
+    name.remove_prefix(separator + 1);
+    std::vector<int> sources;
+    while (true)
+    {
+        const std::size_t comma = list.find(',');
+        const std::string_view field = list.substr(0, comma);
+        const char *end = field.data() + field.size();
+        int id = 0;
+        const std::from_chars_result parsed = std::from_chars(field.data(), end, id);
+        if (parsed.ec != std::errc{} || parsed.ptr != end
+            || id == std::numeric_limits<int>::min() || sources.size() >= gks::dialRowCount)
+        {
+            return std::nullopt;
+        }
+        sources.push_back(id);
+        if (comma == std::string_view::npos)
+        {
+            break;
+        }
+        list.remove_prefix(comma + 1);
+    }
+    if (sources.size() != gks::dialRowCount && (sources.size() != 1 || sources.front() == 0))
+    {
+        return std::nullopt;
+    }
+    return sources;
+}
+
+static std::unique_ptr<gks::Workstation> openX11Display(const Gconn *connection, bool numbered)
 {
     std::string_view name = connection ? connection : "";
     constexpr std::string_view renderPrefix = "xrender:";
@@ -1947,6 +2174,11 @@ std::unique_ptr<gks::Workstation> gks::openX11(const Gconn *connection)
         }
         name.remove_prefix(separator + 1);
     }
+    std::optional<std::vector<int>> sources = numbered ? x11DialSources(name) : std::vector<int>{};
+    if (!sources)
+    {
+        return nullptr;
+    }
     DisplayConnection display{
         XOpenDisplay(name.empty() ? nullptr : name.data()), XCloseDisplay
     };
@@ -1956,9 +2188,19 @@ std::unique_ptr<gks::Workstation> gks::openX11(const Gconn *connection)
     }
 
     std::unique_ptr<X11Workstation> workstation = std::make_unique<X11Workstation>(std::move(display));
-    if (!workstation->open(render, pen))
+    if (!workstation->open(render, pen, numbered, std::move(*sources)))
     {
         return nullptr;
     }
     return workstation;
+}
+
+std::unique_ptr<gks::Workstation> gks::openX11(const Gconn *connection)
+{
+    return openX11Display(connection, false);
+}
+
+std::unique_ptr<gks::Workstation> gks::openX11Dials(const Gconn *connection)
+{
+    return openX11Display(connection, true);
 }

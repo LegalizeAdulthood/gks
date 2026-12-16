@@ -197,7 +197,8 @@ endif()
 if(GKS_ENABLE_X11)
     target_compile_definitions(test-gks PRIVATE GKS_HAVE_X11)
 
-    add_executable(test-gks-x11 x11_test.cpp x11_dial_devices_test.cpp TestGKSOpen.cpp error.cpp)
+    add_executable(test-gks-x11 x11_test.cpp x11_dial_devices_test.cpp x11_dials_test.cpp
+        TestGKSOpen.cpp error.cpp)
     target_include_directories(test-gks-x11 PRIVATE . ../gks/private)
     target_compile_definitions(test-gks-x11 PRIVATE
         $<$<BOOL:${GKS_HAVE_XINPUT1}>:GKS_HAVE_XINPUT1>
