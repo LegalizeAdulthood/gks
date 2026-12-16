@@ -1511,13 +1511,19 @@ constexpr Gint Gnumdev::*inputCounts[]{
     &Gnumdev::string
 };
 
+struct ValuatorDevice
+{
+    std::optional<InputDevice<Gdefval, Gfloat>> setup;
+    std::optional<ValuatorMeasure> current;
+    InputControl control;
+};
+
 struct LogicalInput
 {
     std::array<InputControl, std::size(inputCounts)> controls{};
     std::optional<InputDevice<Gdefloc, Gloc>> locator;
     std::optional<Gpoint> currentLocatorPosition;
-    std::optional<InputDevice<Gdefval, Gfloat>> valuator;
-    std::optional<ValuatorMeasure> currentValuator;
+    std::vector<ValuatorDevice> valuators;
     std::optional<InputDevice<Gdefchoice, Gint>> choice;
     std::optional<ChoiceMeasure> currentChoice;
     std::optional<InputDevice<Gdefpick, Gpick>> pick;
@@ -4500,6 +4506,16 @@ static Gint openWorkstation(Gint wsId, const Gconn *connId, Gwstype wsType,
         return GERROR_WS_CANT_OPEN;
     }
 
+    const Gint valuators = state.backend->valuatorCount(type->inputDevices.valuator);
+    try
+    {
+        state.input.valuators.resize(std::max<Gint>(0, valuators));
+    }
+    catch (const std::bad_alloc &)
+    {
+        state = {};
+        return reportError(GERROR_GKS_STORAGE_OVERFLOW, function, g_errFile);
+    }
     state.colorCount = state.backend->realizableColorCount().value_or(type->description.colorFacilities.colors);
     state.colorTable = gks::makeWorkstationColorTable(state.colorCount,
         type->defaultColors, type->description.colorFacilities.predefined);
@@ -6034,7 +6050,9 @@ static GError checkInputDevice(const GWSState *state, Gint wsId, Gint device,
     {
         return GERROR_WS_NOT_INPUT_OUTIN;
     }
-    return device < 1 || device > type.inputDevices.*count
+    const Gint available = count == &Gnumdev::valuator
+        ? static_cast<Gint>(state->input.valuators.size()) : type.inputDevices.*count;
+    return device < 1 || device > available
         ? GERROR_INPUT_DEVICE_ID_NOT_PRESENT_ON_WS : GERROR_NONE;
 }
 
@@ -6044,7 +6062,30 @@ static std::size_t inputClassIndex(Gint Gnumdev::*count)
         - std::begin(inputCounts));
 }
 
-static void primeContinuousEcho(GWSState &state, GFunction request);
+template<typename Input>
+static decltype(auto) inputControl(Input &input, Gint Gnumdev::*count, Gint device)
+{
+    if (count == &Gnumdev::valuator)
+    {
+        return (input.valuators[device - 1].control);
+    }
+    return (input.controls[inputClassIndex(count)]);
+}
+
+template<typename Input, typename Slot>
+static decltype(auto) inputSetup(Input &input, Slot LogicalInput::*slot, Gint device)
+{
+    if constexpr (std::is_same_v<Slot, std::vector<ValuatorDevice>>)
+    {
+        return (input.valuators[device - 1].setup);
+    }
+    else
+    {
+        return (input.*slot);
+    }
+}
+
+static void primeContinuousEcho(GWSState &state, GFunction request, Gint device);
 static Gpoint locatorDevicePosition(const GWSState &state, const Gloc &locator);
 
 static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
@@ -6064,7 +6105,7 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
     {
         return reportError(GERROR_INVALID_ENUM, function, g_errFile);
     }
-    InputControl &control = state->input.controls[inputClassIndex(count)];
+    InputControl &control = inputControl(state->input, count, device);
     if (mode != GREQUEST || control.mode != GREQUEST)
     {
         gks::RequestInput *input = state->backend->requestInput();
@@ -6093,7 +6134,7 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
         }
         if (count == &Gnumdev::valuator)
         {
-            state->input.currentValuator.reset();
+            state->input.valuators[device - 1].current.reset();
         }
         if (count == &Gnumdev::choice)
         {
@@ -6116,7 +6157,7 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
     control = {mode, echo};
     if (mode != GREQUEST && echo == GECHO)
     {
-        primeContinuousEcho(*state, gks::inputRequests[inputClassIndex(count)]);
+        primeContinuousEcho(*state, gks::inputRequests[inputClassIndex(count)], device);
     }
     return GERROR_NONE;
 }
@@ -6424,9 +6465,9 @@ static GError prepareChoiceEcho(const GWSState &state, InputDevice<Gdefchoice, G
     return GERROR_NONE;
 }
 
-template<typename Setup, typename Measure, typename Initial>
+template<typename Setup, typename Slot, typename Initial>
 static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
-    Gint Gnumdev::*count, std::optional<InputDevice<Setup, Measure>> LogicalInput::*slot,
+    Gint Gnumdev::*count, Slot LogicalInput::*slot,
     GFunction function, const Initial &initial)
 {
     if (g_inErrorHandler)
@@ -6442,7 +6483,7 @@ static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
     {
         return reportError(GERROR_C_NULLPTR, function, g_errFile);
     }
-    if (state->input.controls[inputClassIndex(count)].mode != GREQUEST)
+    if (inputControl(state->input, count, device).mode != GREQUEST)
     {
         return reportError(GERROR_INPUT_DEVICE_NOT_REQUEST_MODE, function, g_errFile);
     }
@@ -6459,7 +6500,8 @@ static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
     }
     try
     {
-        InputDevice<Setup, Measure> staged{*setup, {}};
+        using Device = typename std::decay_t<decltype(inputSetup(state->input, slot, device))>::value_type;
+        Device staged{*setup, {}};
         if (const GError error = initial(staged.initial))
         {
             return reportError(error, function, g_errFile);
@@ -6485,7 +6527,7 @@ static Gint initializeInput(Gint wsId, Gint device, const Setup *setup,
                 return reportError(error, function, g_errFile);
             }
         }
-        state->input.*slot = std::move(staged);
+        inputSetup(state->input, slot, device) = std::move(staged);
     }
     catch (const std::bad_alloc &)
     {
@@ -6500,9 +6542,9 @@ constexpr bool hasPromptEchoTypes = false;
 template<typename Setup>
 constexpr bool hasPromptEchoTypes<Setup, std::void_t<decltype(Setup::supportedPromptEchoTypes)>> = true;
 
-template<typename Setup, typename Measure, typename Defaults, typename Copy>
+template<typename Setup, typename Slot, typename Defaults, typename Copy>
 static Gint inquireInput(Gint wsId, Gint device, Setup *setup, Gint Gnumdev::*count,
-    std::optional<InputDevice<Setup, Measure>> LogicalInput::*slot,
+    Slot LogicalInput::*slot,
     const Defaults &defaults, const Copy &copy)
 {
     const GWSState *state = findWorkstation(wsId);
@@ -6514,15 +6556,17 @@ static Gint inquireInput(Gint wsId, Gint device, Setup *setup, Gint Gnumdev::*co
     {
         return GERROR_C_NULLPTR;
     }
-    const std::optional<InputDevice<Setup, Measure>> &stored = state->input.*slot;
-    const InputDevice<Setup, Measure> deviceDefault = defaults(state->deviceViewport);
-    const InputDevice<Setup, Measure> &input = stored ? *stored : deviceDefault;
+    using Stored = std::decay_t<decltype(inputSetup(state->input, slot, device))>;
+    using Device = typename Stored::value_type;
+    const Stored &stored = inputSetup(state->input, slot, device);
+    const Device deviceDefault = defaults(state->deviceViewport);
+    const Device &input = stored ? *stored : deviceDefault;
     if (const GError error = copy(input.initial))
     {
         return error;
     }
     *setup = input.setup;
-    const InputControl &control = state->input.controls[inputClassIndex(count)];
+    const InputControl &control = inputControl(state->input, count, device);
     setup->mode = control.mode;
     setup->echo = control.echo;
     if constexpr (hasPromptEchoTypes<Setup>)
@@ -6566,7 +6610,7 @@ Gint ginqlocst(Gint wsId, Gint device, Gloc *initial, Gdefloc *setup)
 
 Gint ginitval(Gint wsId, Gint device, const Gdefval *setup)
 {
-    return initializeInput(wsId, device, setup, &Gnumdev::valuator, &LogicalInput::valuator,
+    return initializeInput(wsId, device, setup, &Gnumdev::valuator, &LogicalInput::valuators,
         GFN_INITIALIZE_VALUATOR, [&](Gfloat &measure) -> GError {
             if (!(std::isfinite(setup->value) && std::isfinite(setup->low)
         && std::isfinite(setup->high) && setup->low < setup->high
@@ -6581,7 +6625,7 @@ Gint ginitval(Gint wsId, Gint device, const Gdefval *setup)
 
 Gint ginqvalst(Gint wsId, Gint device, Gdefval *setup)
 {
-    return inquireInput(wsId, device, setup, &Gnumdev::valuator, &LogicalInput::valuator,
+    return inquireInput(wsId, device, setup, &Gnumdev::valuator, &LogicalInput::valuators,
         [](const Glimit &area) -> InputDevice<Gdefval, Gfloat> { return {{1, area, 0.0f, 0.0f, 1.0f}, 0.0f}; },
         []([[maybe_unused]] Gfloat measure) { return GERROR_NONE; });
 }
@@ -9128,6 +9172,11 @@ static Gint pollContinuousInput(GWSState &state, GFunction function)
         case gks::InputEventKind::Failed:
             input->stopContinuousInput();
             state.input.controls = {};
+            for (ValuatorDevice &device : state.input.valuators)
+            {
+                device.control = {};
+                device.current.reset();
+            }
             return reportError(GERROR_IO_ERROR_WHILE_READING_WS, function, g_errFile);
         default:
             try
@@ -9161,7 +9210,9 @@ static Giclass reportInputClass(GFunction function)
 static bool hasContinuousInput(const GWSState &state)
 {
     return std::any_of(state.input.controls.begin(), state.input.controls.end(),
-        [](const InputControl &control) { return control.mode != GREQUEST; });
+        [](const InputControl &control) { return control.mode != GREQUEST; })
+        || std::any_of(state.input.valuators.begin(), state.input.valuators.end(),
+            [](const ValuatorDevice &device) { return device.control.mode != GREQUEST; });
 }
 
 static Gint pollOpenWorkstations(GFunction function)
@@ -9391,7 +9442,7 @@ static Gint sampleDevice(Gint wsId, Gint device, Gint Gnumdev::*count,
     {
         return reportError(error, function, g_errFile);
     }
-    if (state->input.controls[inputClassIndex(count)].mode != GSAMPLE)
+    if (inputControl(state->input, count, device).mode != GSAMPLE)
     {
         return reportError(GERROR_INPUT_DEVICE_NOT_SAMPLE_MODE, function, g_errFile);
     }
@@ -9734,7 +9785,7 @@ Gint gsampleval(Gint wsId, Gint device, Gfloat *value)
     {
         return error;
     }
-    const std::optional<ValuatorMeasure> &current = findWorkstation(wsId)->input.currentValuator;
+    const std::optional<ValuatorMeasure> &current = findWorkstation(wsId)->input.valuators[device - 1].current;
     if (current)
     {
         *value = current->value;
@@ -10753,7 +10804,7 @@ Gint greqpick(Gint wsId, Gint device, Gqpick *value)
     return error;
 }
 
-static void primeContinuousEcho(GWSState &state, GFunction request)
+static void primeContinuousEcho(GWSState &state, GFunction request, Gint device)
 {
     LogicalInput &input = state.input;
     gks::RequestInput &backend = *state.backend->requestInput();
@@ -10775,14 +10826,17 @@ static void primeContinuousEcho(GWSState &state, GFunction request)
         }
         break;
     case GFN_REQUEST_VALUATOR:
-        if (input.valuator && input.valuator->setup.promptEchoType != 1)
+    {
+        ValuatorDevice &valuator = input.valuators[device - 1];
+        if (valuator.setup && valuator.setup->setup.promptEchoType != 1)
         {
-            Gdefval setup = input.valuator->setup;
+            Gdefval setup = valuator.setup->setup;
             setup.echo = GECHO;
-            input.currentValuator = ValuatorMeasure{setup.value, {}};
+            valuator.current = ValuatorMeasure{setup.value, {}};
             echoValuator(setup, setup.value, backend);
         }
         break;
+    }
     case GFN_REQUEST_CHOICE:
         if (input.choice && input.choice->setup.promptEchoType != 1)
         {
@@ -10800,8 +10854,12 @@ static void primeContinuousEcho(GWSState &state, GFunction request)
 static bool receivesInput(const LogicalInput &input, Gint Gnumdev::*count,
     const gks::InputEvent &event)
 {
+    if (count == &Gnumdev::valuator && input.valuators.empty())
+    {
+        return false;
+    }
     const std::size_t index = inputClassIndex(count);
-    return input.controls[index].mode != GREQUEST
+    return inputControl(input, count, 1).mode != GREQUEST
         && (event.targets ? (event.targets & (1u << index)) != 0
             : !event.target || event.target == gks::inputRequests[index]);
 }
@@ -10812,7 +10870,7 @@ static void queueTriggerReports(GWSState &state, const gks::InputEvent &event, b
     std::vector<gks::InputReport> reports;
     const auto enabled = [&](Gint Gnumdev::*count) {
         return receivesInput(input, count, event)
-            && input.controls[inputClassIndex(count)].mode == GEVENT;
+            && inputControl(input, count, 1).mode == GEVENT;
     };
     if (enabled(&Gnumdev::locator))
     {
@@ -10835,8 +10893,8 @@ static void queueTriggerReports(GWSState &state, const gks::InputEvent &event, b
     }
     if (enabled(&Gnumdev::valuator) && valuatorReady)
     {
-        reports.push_back({state.id, 1, GFN_REQUEST_VALUATOR, input.currentValuator->value});
-        input.currentValuator->digits.clear();
+        reports.push_back({state.id, 1, GFN_REQUEST_VALUATOR, input.valuators.front().current->value});
+        input.valuators.front().current->digits.clear();
     }
     if (enabled(&Gnumdev::choice))
     {
@@ -10883,17 +10941,18 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
         }
     }
     bool valuatorReady = false;
-    const Gimode valuatorMode = input.controls[inputClassIndex(&Gnumdev::valuator)].mode;
     if (receivesInput(input, &Gnumdev::valuator, event))
     {
         Gdefval setup{};
         ginqvalst(state.id, 1, &setup);
-        if (!input.currentValuator)
+        ValuatorDevice &valuator = input.valuators.front();
+        const Gimode valuatorMode = valuator.control.mode;
+        if (!valuator.current)
         {
-            input.currentValuator = ValuatorMeasure{setup.value, {}};
+            valuator.current = ValuatorMeasure{setup.value, {}};
             echoValuator(setup, setup.value, *state.backend->requestInput());
         }
-        ValuatorMeasure &measure = *input.currentValuator;
+        ValuatorMeasure &measure = *valuator.current;
         valuatorReady = updateValuatorMeasure(measure.value, measure.digits, setup,
             *state.backend->requestInput(), event, valuatorMode);
     }
