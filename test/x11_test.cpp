@@ -1,8 +1,11 @@
 #include <TestGKSOpen.h>
 #include <error.h>
 #include <gks/gdp.h>
+#include <gks/request_input.h>
 #include <gks/x11_workstation.h>
+#ifdef GKS_HAVE_XINPUT2
 #include <gks/x11_pen_input.h>
+#endif
 
 #include <X11/Xlib.h>
 #include <X11/keysym.h>
@@ -182,6 +185,7 @@ protected:
     }
 };
 
+#ifdef GKS_HAVE_XINPUT2
 class TestX11Pen : public testing::Test
 {
 protected:
@@ -256,7 +260,9 @@ TEST_F(TestX11Pen, ignoresTheEmulatedCopyFromTheSelectedPen)
     EXPECT_FALSE(accepted);
 }
 
-TEST_F(TestX11Pen, fallsBackToCoreInputForAnUnavailableDevice)
+#endif
+
+TEST(TestX11PenFallback, fallsBackToCoreInputForAnUnavailableDevice)
 {
     if (!std::getenv("DISPLAY"))
     {

@@ -127,7 +127,7 @@ endif()
 
 gtest_discover_tests(test-gks)
 
-add_executable(test-gks-valuator valuator_test.cpp TestGKSOpen.cpp error.cpp)
+add_executable(test-gks-valuator valuator_test.cpp xinput_dial_test.cpp TestGKSOpen.cpp error.cpp)
 target_include_directories(test-gks-valuator PRIVATE . ../gks/private)
 target_link_libraries(test-gks-valuator PRIVATE gks GTest::gtest_main)
 target_folder(test-gks-valuator "Tests")
@@ -197,6 +197,8 @@ if(GKS_ENABLE_X11)
 
     add_executable(test-gks-x11 x11_test.cpp TestGKSOpen.cpp error.cpp)
     target_include_directories(test-gks-x11 PRIVATE . ../gks/private)
+    target_compile_definitions(test-gks-x11 PRIVATE
+        $<$<BOOL:${GKS_HAVE_XINPUT2}>:GKS_HAVE_XINPUT2>)
     target_link_libraries(test-gks-x11 PRIVATE gks GTest::gtest_main X11::X11 X11::Xi)
     target_folder(test-gks-x11 "Tests")
     add_test(NAME gks-x11 COMMAND test-gks-x11)

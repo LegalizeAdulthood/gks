@@ -164,9 +164,11 @@ endif()
 
 if(GKS_ENABLE_X11)
     target_sources(gks PRIVATE x11_workstation.cpp private/gks/x11_workstation.h
-        private/gks/x11_pen_input.h
+        private/gks/x11_pen_input.h private/gks/xinput_version.h
         private/gks/x11_fill_patterns.inc)
-    target_compile_definitions(gks PRIVATE GKS_HAVE_X11)
+    target_compile_definitions(gks PRIVATE GKS_HAVE_X11
+        $<$<BOOL:${GKS_HAVE_XINPUT1}>:GKS_HAVE_XINPUT1>
+        $<$<BOOL:${GKS_HAVE_XINPUT2}>:GKS_HAVE_XINPUT2>)
     target_link_libraries(gks PRIVATE X11::X11 X11::Xrender X11::Xi)
 endif()
 

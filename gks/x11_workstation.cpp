@@ -7,7 +7,14 @@
 #include <gks/raster_pattern.h>
 #include <gks/stroke_text.h>
 #include <gks/x11_workstation.h>
+#include <gks/xinput_version.h>
+
+#ifdef GKS_HAVE_XINPUT2
 #include <gks/x11_pen_input.h>
+#endif
+#ifdef GKS_HAVE_XINPUT1
+#include <X11/extensions/XInput.h>
+#endif
 
 #include <X11/Xlib.h>
 #include <X11/cursorfont.h>
@@ -794,14 +801,16 @@ public:
             XNextEvent(display.get(), &event);
             switch (event.type)
             {
+#ifdef GKS_HAVE_XINPUT2
             case GenericEvent:
                 if (const std::optional<gks::InputEvent> input = readPenEvent(event.xcookie))
                 {
                     return *input;
                 }
                 break;
+#endif
             case ButtonPress:
-                if (pressureAxis && !event.xbutton.send_event)
+                if (penControlsPointer() && !event.xbutton.send_event)
                 {
                     break;
                 }
@@ -812,7 +821,7 @@ public:
                 pendingTrigger = true;
                 return displayPositionEvent(event.xbutton.x, event.xbutton.y);
             case MotionNotify:
-                if (!pressureAxis || event.xmotion.send_event)
+                if (!penControlsPointer() || event.xmotion.send_event)
                 {
                     return displayPositionEvent(event.xmotion.x, event.xmotion.y);
                 }
@@ -1539,25 +1548,72 @@ private:
             && coordinate <= std::numeric_limits<short>::max();
     }
 
+    gks::XInputVersion inputExtension()
+    {
+        if (!xiVersion)
+        {
+            int event = 0;
+            int error = 0;
+            const bool available = XQueryExtension(display.get(), "XInputExtension", &xiOpcode, &event, &error);
+            xiVersion = gks::negotiateXInput(available, [this] { return queryModernInput(); },
+                [this] { return queryLegacyInput(); });
+        }
+        return *xiVersion;
+    }
+
+    std::optional<gks::XInputVersion> queryModernInput()
+    {
+#ifdef GKS_HAVE_XINPUT2
+        int major = 2;
+        int minor = 1;
+        const Status status = XIQueryVersion(display.get(), &major, &minor);
+        if (status == Success && major >= 2)
+        {
+            return gks::XInputVersion{gks::XInputProtocol::Modern, minor};
+        }
+        if (status != BadRequest || major != 1)
+        {
+            return gks::XInputVersion{gks::XInputProtocol::Unavailable, 0, true};
+        }
+#endif
+        return std::nullopt;
+    }
+
+    bool queryLegacyInput()
+    {
+#ifdef GKS_HAVE_XINPUT1
+        const std::unique_ptr<XExtensionVersion, decltype(&XFree)> version(
+            XGetExtensionVersion(display.get(), INAME), XFree);
+        return version && version->present && version->major_version >= 1;
+#else
+        return false;
+#endif
+    }
+
     void configurePen(int requested)
     {
-        if (requested < 0)
-        {
-            return;
-        }
-        int event = 0;
-        int error = 0;
-        int major = 2;
-        int minor = 0;
-        if (XQueryExtension(display.get(), "XInputExtension", &xiOpcode, &event, &error)
-            && XIQueryVersion(display.get(), &major, &minor) == Success && major >= 2)
+#ifdef GKS_HAVE_XINPUT2
+        if (requested >= 0 && inputExtension().protocol == gks::XInputProtocol::Modern)
         {
             xiDevice = requested;
         }
+#else
+        static_cast<void>(requested);
+#endif
+    }
+
+    bool penControlsPointer() const
+    {
+#ifdef GKS_HAVE_XINPUT2
+        return pressureAxis.has_value();
+#else
+        return false;
+#endif
     }
 
     bool selectPen(bool enable)
     {
+#ifdef GKS_HAVE_XINPUT2
         if (!xiDevice || window == None)
         {
             return false;
@@ -1593,8 +1649,13 @@ private:
             lastPenPressure.reset();
         }
         return selected;
+#else
+        static_cast<void>(enable);
+        return false;
+#endif
     }
 
+#ifdef GKS_HAVE_XINPUT2
     std::optional<gks::InputEvent> readPenEvent(XGenericEventCookie &cookie)
     {
         if (!pressureAxis || cookie.extension != xiOpcode
@@ -1633,6 +1694,8 @@ private:
         }
         return event;
     }
+
+#endif
 
     void pollEvents()
     {
@@ -1728,9 +1791,12 @@ private:
     Cursor inputCursor = None;
     bool pendingTrigger = false;
     int xiOpcode = 0;
+    std::optional<gks::XInputVersion> xiVersion;
+#ifdef GKS_HAVE_XINPUT2
     std::optional<int> xiDevice;
     std::optional<gks::X11PressureAxis> pressureAxis;
     std::optional<Gfloat> lastPenPressure;
+#endif
     DisplayConnection display;
     int screen;
     unsigned long background;
