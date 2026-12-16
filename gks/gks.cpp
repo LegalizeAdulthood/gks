@@ -1494,6 +1494,7 @@ struct ValuatorMeasure
 {
     Gfloat value;
     std::string digits;
+    std::optional<double> preciseDialValue;
 };
 
 struct InputControl
@@ -9720,10 +9721,11 @@ static void echoValuator(const Gdefval &setup, Gfloat measure, gks::RequestInput
     input.setDeviceEcho(GFN_REQUEST_VALUATOR, device, std::move(frame));
 }
 
-static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
-    const Gdefval &setup, gks::RequestInput &input, const gks::InputEvent &event,
-    Gimode mode, Gint device)
+static bool updateValuatorMeasure(ValuatorMeasure &current, const Gdefval &setup,
+    gks::RequestInput &input, const gks::InputEvent &event, Gimode mode, Gint device)
 {
+    Gfloat &measure = current.value;
+    std::string &digits = current.digits;
     const Gfloat previous = measure;
     if (event.kind == gks::InputEventKind::Key)
     {
@@ -9754,6 +9756,7 @@ static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
             return false;
         }
         measure = entered;
+        current.preciseDialValue.reset();
     }
     if (event.kind == gks::InputEventKind::Position && validInputPoint(event.position))
     {
@@ -9761,11 +9764,13 @@ static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
         const Gfloat fraction = std::clamp(event.pressure.value_or(
             (event.position.x - setup.echoArea.xmin) / width), 0.0f, 1.0f);
         measure = static_cast<Gfloat>((1.0 - fraction) * setup.low + fraction * setup.high);
+        current.preciseDialValue.reset();
     }
     if (event.kind == gks::InputEventKind::Valuator && std::isfinite(event.fraction))
     {
         const Gfloat fraction = std::clamp(event.fraction, 0.0f, 1.0f);
         measure = (1.0f - fraction) * setup.low + fraction * setup.high;
+        current.preciseDialValue.reset();
     }
 
     if (event.kind == gks::InputEventKind::Break && setup.promptEchoType != 1)
@@ -9777,6 +9782,32 @@ static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
         echoValuator(setup, measure, input, device);
     }
     return event.kind == gks::InputEventKind::Trigger;
+}
+
+static bool applyDialMotion(ValuatorMeasure &measure, const Gdefval &setup, double counts)
+{
+    if (!std::isfinite(counts) || counts == 0)
+    {
+        return false;
+    }
+    const double low = setup.low;
+    const double high = setup.high;
+    const double delta = counts * ((high - low) / gks::dialCountsPerRange);
+    const double previous = measure.preciseDialValue.value_or(measure.value);
+    measure.preciseDialValue = std::clamp(previous + delta, low, high);
+    const Gfloat value = static_cast<Gfloat>(*measure.preciseDialValue);
+    const bool changed = value != measure.value;
+    measure.value = value;
+    return changed;
+}
+
+static void echoDialValuator(Gdefval setup, Gfloat measure, gks::RequestInput &input, Gint device)
+{
+    if (setup.promptEchoType == 1)
+    {
+        setup.promptEchoType = 3;
+    }
+    echoValuator(setup, measure, input, device);
 }
 
 Gint gsampleval(Gint wsId, Gint device, Gfloat *value)
@@ -9817,15 +9848,14 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
     {
         return reportError(GERROR_C_NULLPTR, function, g_errFile);
     }
-    Gfloat measure = 0;
-    std::string digits;
+    ValuatorMeasure measure{setup.value, {}};
     GWSState &state = *findWorkstation(wsId);
     gks::RequestInput *input = state.backend->requestInput();
     Gistat status = GNONE;
     const Gint error = runDeviceRequest(wsId, setup, function, status,
         [&] {
-            measure = setup.value;
-            echoValuator(setup, measure, *input, device);
+            measure = ValuatorMeasure{setup.value, {}};
+            echoValuator(setup, measure.value, *input, device);
         }, [&](const gks::InputEvent &event) {
             if ((event.target && event.target != function)
                 || (event.kind == gks::InputEventKind::Valuator && event.valuatorDevice != device))
@@ -9833,14 +9863,14 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
                 applyContinuousEvent(state, event);
                 return false;
             }
-            return updateValuatorMeasure(measure, digits, setup, *input, event, GREQUEST, device);
+            return updateValuatorMeasure(measure, setup, *input, event, GREQUEST, device);
         }, {}, std::nullopt, 0, device);
     if (error == GERROR_NONE)
     {
         value->status = status;
         if (status == GOK)
         {
-            value->value = measure;
+            value->value = measure.value;
         }
     }
     return error;
@@ -10932,8 +10962,39 @@ static void queueTriggerReports(GWSState &state, const gks::InputEvent &event, b
     g_gksState.inputQueue.push(std::move(reports));
 }
 
+static void applyDialReport(GWSState &state, const gks::DialReport &report)
+{
+    for (const gks::DialMotion &motion : report)
+    {
+        if (motion.device < 1 || static_cast<std::size_t>(motion.device) > state.input.valuators.size())
+        {
+            continue;
+        }
+        ValuatorDevice &device = state.input.valuators[motion.device - 1];
+        if (device.control.mode != GSAMPLE)
+        {
+            continue;
+        }
+        Gdefval setup{};
+        ginqvalst(state.id, motion.device, &setup);
+        if (!device.current)
+        {
+            device.current = ValuatorMeasure{setup.value, {}};
+        }
+        if (applyDialMotion(*device.current, setup, motion.counts))
+        {
+            echoDialValuator(setup, device.current->value, *state.backend->requestInput(), motion.device);
+        }
+    }
+}
+
 static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
 {
+    if (event.kind == gks::InputEventKind::DialMotion)
+    {
+        applyDialReport(state, event.dials);
+        return;
+    }
     LogicalInput &input = state.input;
     if (receivesInput(input, &Gnumdev::locator, event))
     {
@@ -10971,7 +11032,7 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
             echoValuator(setup, setup.value, *state.backend->requestInput(), device);
         }
         ValuatorMeasure &measure = *valuator.current;
-        valuatorReady = updateValuatorMeasure(measure.value, measure.digits, setup,
+        valuatorReady = updateValuatorMeasure(measure, setup,
             *state.backend->requestInput(), event, valuatorMode, device);
     }
     if (receivesInput(input, &Gnumdev::choice, event))

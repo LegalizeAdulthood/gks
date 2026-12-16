@@ -76,6 +76,13 @@ directory, configure, build, and test:
 cmake --workflow --preset win32
 ```
 
+## Dial valuator sensitivity
+
+A turn of 256 relative device counts spans the valuator range configured
+with `ginitval`. Each dial starts at its initial value and retains
+fractional motion across samples. At a range limit, turning back moves
+the measure immediately.
+
 ## DXF input workstation
 
 Open `GWSTYPE_DXF_INPUT` with an ASCII DXF path and replay its items

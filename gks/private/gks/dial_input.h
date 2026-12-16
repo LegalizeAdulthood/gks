@@ -12,6 +12,8 @@ namespace gks
 inline constexpr Gint dialsPerRow = 3;
 inline constexpr Gint dialRowCount = 3;
 inline constexpr Gint dialCount = dialsPerRow * dialRowCount;
+// A full valuator range corresponds to this many signed relative counts.
+inline constexpr double dialCountsPerRange = 256;
 
 struct DialMotion
 {

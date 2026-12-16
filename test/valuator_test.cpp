@@ -32,6 +32,13 @@ gks::InputEvent valuatorEvent(gks::InputEventKind kind, Gint device, Gfloat frac
     return event;
 }
 
+gks::InputEvent dialReport(gks::DialReport motions)
+{
+    gks::InputEvent event{gks::InputEventKind::DialMotion, {}};
+    event.dials = std::move(motions);
+    return event;
+}
+
 class DialWorkstation : public gks::Workstation, public gks::RequestInput
 {
 public:
@@ -287,6 +294,87 @@ TEST_F(TestNumberedValuator, removesOnlyTheSelectedEcho)
     EXPECT_EQ(1u, backend->echoes.count(2));
 }
 #endif
+
+TEST_F(TestNumberedValuator, scalesRelativeCountsToTheConfiguredRange)
+{
+    Gdefval custom = setup(12);
+    custom.low = 10;
+    custom.high = 18;
+    ASSERT_EQ(GERROR_NONE, ginitval(wsId, 2, &custom));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 2, GSAMPLE, GNOECHO));
+    backend->events.push_back(dialReport({{2, 64}}));
+    Gfloat value{};
+
+    const Gint error = gsampleval(wsId, 2, &value);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_FLOAT_EQ(14, value);
+}
+
+TEST_F(TestNumberedValuator, preservesSubFloatStepsUntilTheyChangeTheMeasure)
+{
+    const Gdefval initial = setup(0.5f);
+    ASSERT_EQ(GERROR_NONE, ginitval(wsId, 2, &initial));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 2, GSAMPLE, GNOECHO));
+    for (int i = 0; i < 16; ++i)
+    {
+        backend->events.push_back(dialReport({{2, 0.000002}}));
+    }
+    Gfloat value{};
+
+    const Gint error = gsampleval(wsId, 2, &value);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_GT(value, initial.value);
+}
+
+class TestDialLimit : public TestNumberedValuator, public testing::WithParamInterface<int> {};
+
+TEST_P(TestDialLimit, reversesImmediatelyAfterAClampedTurn)
+{
+    const Gdefval initial = setup(0.5f);
+    ASSERT_EQ(GERROR_NONE, ginitval(wsId, 2, &initial));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 2, GSAMPLE, GNOECHO));
+    backend->events.push_back(dialReport({{2, GetParam() * 1e12}}));
+    backend->events.push_back(dialReport({{2, GetParam() * -1.0}}));
+    Gfloat value{};
+
+    const Gint error = gsampleval(wsId, 2, &value);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_FLOAT_EQ(GetParam() == 1 ? 255.0f / 256.0f : 1.0f / 256.0f, value);
+}
+
+INSTANTIATE_TEST_SUITE_P(BothDirections, TestDialLimit, testing::Values(-1, 1));
+
+TEST_F(TestNumberedValuator, keepsTheMeasureWhenSampledWithoutFurtherMotion)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 3, GSAMPLE, GNOECHO));
+    backend->events.push_back(dialReport({{3, 64}}));
+    Gfloat first{};
+    ASSERT_EQ(GERROR_NONE, gsampleval(wsId, 3, &first));
+    Gfloat second{};
+
+    const Gint error = gsampleval(wsId, 3, &second);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_FLOAT_EQ(first, second);
+}
+
+TEST_F(TestNumberedValuator, keepsAnotherDevicesMotionFromTheSameReport)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 1, GSAMPLE, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 9, GSAMPLE, GNOECHO));
+    backend->events.push_back(dialReport({{1, 64}, {9, 128}}));
+    Gfloat first{};
+    ASSERT_EQ(GERROR_NONE, gsampleval(wsId, 1, &first));
+    Gfloat last{};
+
+    const Gint error = gsampleval(wsId, 9, &last);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_FLOAT_EQ(0.5f, last);
+}
 
 class TestInvalidValuatorNumber : public TestNumberedValuator, public testing::WithParamInterface<Gint> {};
 

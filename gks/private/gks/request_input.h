@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gks/dial_input.h>
 #include <gks/gks.h>
 #include <gks/gkserror.h>
 
@@ -16,7 +17,7 @@ namespace gks
 {
 enum class InputEventKind
 {
-    Position, Key, Choice, Valuator, CursorLeft, CursorRight, Trigger, Break, Closed, Failed, Idle
+    Position, Key, Choice, Valuator, CursorLeft, CursorRight, Trigger, Break, Closed, Failed, Idle, DialMotion
 };
 enum class RequestResult { Completed, Break, Closed, Failed };
 
@@ -56,6 +57,7 @@ struct InputEvent
     std::optional<Gfloat> pressure;
     char32_t unicode = 0;
     Gint valuatorDevice = 1;
+    DialReport dials;
 };
 
 class StringMeasure
