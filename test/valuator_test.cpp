@@ -1,6 +1,7 @@
 #include <TestGKSOpen.h>
 
 #include <gks/dial_input.h>
+#include <gks/input_queue.h>
 #include <gks/request_input.h>
 #include <gks/workstation.h>
 
@@ -460,6 +461,143 @@ TEST_F(TestNumberedValuator, removesTheEchoAfterFailingToBeginARequest)
     ASSERT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, error);
     ASSERT_GT(backend->echoUpdates, 0u);
     EXPECT_TRUE(backend->echoes.empty());
+}
+
+TEST_F(TestNumberedValuator, groupsChangedDevicesFromOneReport)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 2, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 9, GEVENT, GNOECHO));
+    backend->events.push_back(dialReport({{2, 64}, {9, 128}}));
+    Gevent first{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &first));
+    ASSERT_EQ(2, first.device);
+    Gsimultev more{};
+
+    const Gint error = ginqmoreevents(&more);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_EQ(GMORE, more);
+}
+
+TEST_F(TestNumberedValuator, snapshotsTheFinalMeasureOncePerDevice)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 2, GEVENT, GNOECHO));
+    backend->events.push_back(dialReport({{2, 64}, {2, 64}}));
+    backend->events.push_back(dialReport({{2, 32}}));
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+    ASSERT_EQ(GVALUATOR, event.inputClass);
+    Gfloat value{};
+
+    const Gint error = ggetval(&value);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_FLOAT_EQ(0.5f, value);
+}
+
+TEST_F(TestNumberedValuator, preservesFIFOAcrossDistinctReports)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 2, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 3, GEVENT, GNOECHO));
+    backend->events.push_back(dialReport({{3, 64}}));
+    backend->events.push_back(dialReport({{2, 64}}));
+    Gevent first{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &first));
+    ASSERT_EQ(3, first.device);
+    Gevent second{};
+
+    const Gint error = gawaitevent(0, &second);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_EQ(2, second.device);
+}
+
+TEST_F(TestNumberedValuator, ignoresMotionThatLeavesTheMeasureAtItsLimit)
+{
+    const Gdefval upperLimit = setup(1);
+    ASSERT_EQ(GERROR_NONE, ginitval(wsId, 2, &upperLimit));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 2, GEVENT, GNOECHO));
+    backend->events.push_back(dialReport({{2, 64}}));
+    Gevent event{};
+
+    const Gint error = gawaitevent(0, &event);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_EQ(GNCLASS, event.inputClass);
+}
+
+TEST_F(TestNumberedValuator, flushesOnlyTheSelectedDevicesReport)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 2, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 9, GEVENT, GNOECHO));
+    backend->events.push_back(dialReport({{2, 64}, {9, 128}}));
+    ASSERT_EQ(GERROR_NONE, gflushevents(wsId, GVALUATOR, 2));
+    Gevent event{};
+
+    const Gint error = gawaitevent(0, &event);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_EQ(9, event.device);
+}
+
+TEST_F(TestNumberedValuator, rejectsAWholeGroupOnOverflow)
+{
+    for (Gint device : {1, 2, 3})
+    {
+        ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, device, GEVENT, GNOECHO));
+    }
+    for (std::size_t i = 0; i < gks::InputQueue::capacity - 1; ++i)
+    {
+        backend->events.push_back(dialReport({{1, 1}}));
+    }
+    backend->events.push_back(dialReport({{2, 32}, {3, 32}}));
+    Gevent event{};
+
+    const Gint error = gawaitevent(0, &event);
+
+    ASSERT_EQ(GERROR_INPUT_QUEUE_OVERFLOW, error);
+    EXPECT_EQ(1, event.device);
+    for (std::size_t i = 1; i < gks::InputQueue::capacity - 1; ++i)
+    {
+        ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+        EXPECT_EQ(1, event.device);
+    }
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+    EXPECT_EQ(GNCLASS, event.inputClass);
+}
+
+TEST_F(TestNumberedValuator, preservesAQueuedSnapshotAfterChangingMode)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 2, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 9, GEVENT, GNOECHO));
+    backend->events.push_back(dialReport({{2, 64}, {9, 128}}));
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+    ASSERT_EQ(2, event.device);
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 9, GSAMPLE, GNOECHO));
+
+    const Gint error = gawaitevent(0, &event);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_EQ(9, event.device);
+}
+
+TEST_F(TestNumberedValuator, discardsQueuedDialReportsForAClosedWorkstation)
+{
+    open(wsId + 1, gks::dialCount);
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 2, GEVENT, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 9, GEVENT, GNOECHO));
+    backend->events.push_back(dialReport({{2, 64}, {9, 128}}));
+    Gevent event{};
+    ASSERT_EQ(GERROR_NONE, gawaitevent(0, &event));
+    ASSERT_EQ(2, event.device);
+    ASSERT_EQ(GERROR_NONE, gclosews(wsId));
+    opened.erase(opened.begin());
+
+    const Gint error = gawaitevent(0, &event);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_EQ(GNCLASS, event.inputClass);
 }
 
 class TestInvalidValuatorNumber : public TestNumberedValuator, public testing::WithParamInterface<Gint> {};

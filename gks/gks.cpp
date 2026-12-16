@@ -10988,6 +10988,12 @@ static void queueTriggerReports(GWSState &state, const gks::InputEvent &event, b
 
 static void applyDialReport(GWSState &state, const gks::DialReport &report)
 {
+    struct PreviousMeasure
+    {
+        Gint device;
+        Gfloat value;
+    };
+    std::vector<PreviousMeasure> changedEvents;
     for (const gks::DialMotion &motion : report)
     {
         if (motion.device < 1 || static_cast<std::size_t>(motion.device) > state.input.valuators.size())
@@ -10995,7 +11001,7 @@ static void applyDialReport(GWSState &state, const gks::DialReport &report)
             continue;
         }
         ValuatorDevice &device = state.input.valuators[motion.device - 1];
-        if (device.control.mode != GSAMPLE)
+        if (device.control.mode == GREQUEST)
         {
             continue;
         }
@@ -11005,11 +11011,31 @@ static void applyDialReport(GWSState &state, const gks::DialReport &report)
         {
             device.current = ValuatorMeasure{setup.value, {}};
         }
-        if (applyDialMotion(*device.current, setup, motion.counts))
+        const Gfloat previous = device.current->value;
+        if (!applyDialMotion(*device.current, setup, motion.counts))
         {
-            echoDialValuator(setup, device.current->value, *state.backend->requestInput(), motion.device);
+            continue;
+        }
+        echoDialValuator(setup, device.current->value, *state.backend->requestInput(), motion.device);
+        if (device.control.mode == GEVENT
+            && std::none_of(changedEvents.begin(), changedEvents.end(), [&](const PreviousMeasure &entry) {
+                return entry.device == motion.device;
+            }))
+        {
+            changedEvents.push_back({motion.device, previous});
         }
     }
+
+    std::vector<gks::InputReport> reports;
+    for (const PreviousMeasure &entry : changedEvents)
+    {
+        const Gfloat value = state.input.valuators[entry.device - 1].current->value;
+        if (value != entry.value)
+        {
+            reports.push_back({state.id, entry.device, GFN_REQUEST_VALUATOR, value});
+        }
+    }
+    g_gksState.inputQueue.push(std::move(reports));
 }
 
 static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
