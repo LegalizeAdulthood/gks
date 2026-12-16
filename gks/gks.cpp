@@ -6152,7 +6152,7 @@ static Gint setInputMode(Gint wsId, Gint device, Gimode mode, Gesw echo,
     }
     if (gks::RequestInput *input = state->backend->requestInput())
     {
-        input->setEcho(gks::inputRequests[inputClassIndex(count)], std::nullopt);
+        input->setDeviceEcho(gks::inputRequests[inputClassIndex(count)], device, std::nullopt);
     }
     control = {mode, echo};
     if (mode != GREQUEST && echo == GECHO)
@@ -9075,7 +9075,7 @@ static Gint nativeStrokeDistance(const Gdefstroke &setup, Gint wsId, Gint transf
 template<typename Setup, typename Reset, typename Accept>
 static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
     Gistat &status, const Reset &reset, const Accept &accept, std::string_view initialText = {},
-    std::optional<Gloc> initialPosition = std::nullopt, Gint strokeTransform = 0)
+    std::optional<Gloc> initialPosition = std::nullopt, Gint strokeTransform = 0, Gint device = 1)
 {
     if (setup.mode != GREQUEST)
     {
@@ -9093,6 +9093,7 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
     }
     gks::InputPrompt prompt{setup.echo, setup.echoArea, initialText, function};
     prompt.promptEchoType = setup.promptEchoType;
+    prompt.device = device;
     if constexpr (std::is_same_v<Setup, Gdefstroke>)
     {
         prompt.pointLimit = setup.maxPoints;
@@ -9118,7 +9119,7 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
     const gks::RequestResult result = gks::runInputRequest(*input, prompt, reset, accept);
     if (function != GFN_REQUEST_PICK && setup.promptEchoType != 1 && setup.echo == GECHO)
     {
-        input->setEcho(function, std::nullopt);
+        input->setDeviceEcho(function, device, std::nullopt);
     }
     if (result == gks::RequestResult::Failed)
     {
@@ -9138,7 +9139,7 @@ static void updateLocatorMeasure(Gloc &measure, Gint wsId, const gks::InputEvent
 
 static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event);
 
-static Gint pollContinuousInput(GWSState &state, GFunction function)
+static Gint pollContinuousInput(GWSState &state, GFunction function, Gint device = 1)
 {
     gks::RequestInput *input = state.backend->requestInput();
     if (!input)
@@ -9159,7 +9160,7 @@ static Gint pollContinuousInput(GWSState &state, GFunction function)
         input->setContinuousPrompt(prompt);
     }
     input->selectPollDevice(function >= GFN_SAMPLE_LOCATOR && function <= GFN_SAMPLE_STRING
-        ? std::optional<GFunction>{gks::inputRequests[function - GFN_SAMPLE_LOCATOR]} : std::nullopt);
+        ? std::optional<GFunction>{gks::inputRequests[function - GFN_SAMPLE_LOCATOR]} : std::nullopt, device);
     constexpr int pollBudget = 64;
     for (int i = 0; i < pollBudget; ++i)
     {
@@ -9450,7 +9451,7 @@ static Gint sampleDevice(Gint wsId, Gint device, Gint Gnumdev::*count,
     {
         return reportError(GERROR_C_NULLPTR, function, g_errFile);
     }
-    return pollContinuousInput(*state, function);
+    return pollContinuousInput(*state, function, device);
 }
 
 Gint gsampleloc(Gint wsId, Gint device, Gloc *value)
@@ -9691,7 +9692,7 @@ Gint greqstroke(Gint wsId, Gint device, Gpoint *points, size_t capacity, Gqstrok
     return GERROR_NONE;
 }
 
-static void echoValuator(const Gdefval &setup, Gfloat measure, gks::RequestInput &input)
+static void echoValuator(const Gdefval &setup, Gfloat measure, gks::RequestInput &input, Gint device)
 {
     if (setup.echo != GECHO || setup.promptEchoType == 1)
     {
@@ -9716,12 +9717,12 @@ static void echoValuator(const Gdefval &setup, Gfloat measure, gks::RequestInput
         value << measure;
         frame.labels.push_back({echoLabelAnchor(area), value.str()});
     }
-    input.setEcho(GFN_REQUEST_VALUATOR, std::move(frame));
+    input.setDeviceEcho(GFN_REQUEST_VALUATOR, device, std::move(frame));
 }
 
 static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
     const Gdefval &setup, gks::RequestInput &input, const gks::InputEvent &event,
-    Gimode mode)
+    Gimode mode, Gint device)
 {
     const Gfloat previous = measure;
     if (event.kind == gks::InputEventKind::Key)
@@ -9769,11 +9770,11 @@ static bool updateValuatorMeasure(Gfloat &measure, std::string &digits,
 
     if (event.kind == gks::InputEventKind::Break && setup.promptEchoType != 1)
     {
-        input.setEcho(GFN_REQUEST_VALUATOR, std::nullopt);
+        input.setDeviceEcho(GFN_REQUEST_VALUATOR, device, std::nullopt);
     }
     else if (measure != previous)
     {
-        echoValuator(setup, measure, input);
+        echoValuator(setup, measure, input, device);
     }
     return event.kind == gks::InputEventKind::Trigger;
 }
@@ -9818,15 +9819,22 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
     }
     Gfloat measure = 0;
     std::string digits;
-    gks::RequestInput *input = findWorkstation(wsId)->backend->requestInput();
+    GWSState &state = *findWorkstation(wsId);
+    gks::RequestInput *input = state.backend->requestInput();
     Gistat status = GNONE;
     const Gint error = runDeviceRequest(wsId, setup, function, status,
         [&] {
             measure = setup.value;
-            echoValuator(setup, measure, *input);
+            echoValuator(setup, measure, *input, device);
         }, [&](const gks::InputEvent &event) {
-            return updateValuatorMeasure(measure, digits, setup, *input, event, GREQUEST);
-        });
+            if ((event.target && event.target != function)
+                || (event.kind == gks::InputEventKind::Valuator && event.valuatorDevice != device))
+            {
+                applyContinuousEvent(state, event);
+                return false;
+            }
+            return updateValuatorMeasure(measure, digits, setup, *input, event, GREQUEST, device);
+        }, {}, std::nullopt, 0, device);
     if (error == GERROR_NONE)
     {
         value->status = status;
@@ -10833,7 +10841,7 @@ static void primeContinuousEcho(GWSState &state, GFunction request, Gint device)
             Gdefval setup = valuator.setup->setup;
             setup.echo = GECHO;
             valuator.current = ValuatorMeasure{setup.value, {}};
-            echoValuator(setup, setup.value, backend);
+            echoValuator(setup, setup.value, backend, device);
         }
         break;
     }
@@ -10854,12 +10862,20 @@ static void primeContinuousEcho(GWSState &state, GFunction request, Gint device)
 static bool receivesInput(const LogicalInput &input, Gint Gnumdev::*count,
     const gks::InputEvent &event)
 {
-    if (count == &Gnumdev::valuator && input.valuators.empty())
+    const bool valuator = count == &Gnumdev::valuator;
+    if (valuator)
+    {
+        if (event.valuatorDevice < 1 || static_cast<std::size_t>(event.valuatorDevice) > input.valuators.size())
+        {
+            return false;
+        }
+    }
+    else if (event.valuatorDevice != 1)
     {
         return false;
     }
     const std::size_t index = inputClassIndex(count);
-    return inputControl(input, count, 1).mode != GREQUEST
+    return inputControl(input, count, valuator ? event.valuatorDevice : 1).mode != GREQUEST
         && (event.targets ? (event.targets & (1u << index)) != 0
             : !event.target || event.target == gks::inputRequests[index]);
 }
@@ -10870,7 +10886,7 @@ static void queueTriggerReports(GWSState &state, const gks::InputEvent &event, b
     std::vector<gks::InputReport> reports;
     const auto enabled = [&](Gint Gnumdev::*count) {
         return receivesInput(input, count, event)
-            && inputControl(input, count, 1).mode == GEVENT;
+            && inputControl(input, count, count == &Gnumdev::valuator ? event.valuatorDevice : 1).mode == GEVENT;
     };
     if (enabled(&Gnumdev::locator))
     {
@@ -10893,8 +10909,9 @@ static void queueTriggerReports(GWSState &state, const gks::InputEvent &event, b
     }
     if (enabled(&Gnumdev::valuator) && valuatorReady)
     {
-        reports.push_back({state.id, 1, GFN_REQUEST_VALUATOR, input.valuators.front().current->value});
-        input.valuators.front().current->digits.clear();
+        ValuatorMeasure &measure = *input.valuators[event.valuatorDevice - 1].current;
+        reports.push_back({state.id, event.valuatorDevice, GFN_REQUEST_VALUATOR, measure.value});
+        measure.digits.clear();
     }
     if (enabled(&Gnumdev::choice))
     {
@@ -10944,17 +10961,18 @@ static void applyContinuousEvent(GWSState &state, const gks::InputEvent &event)
     if (receivesInput(input, &Gnumdev::valuator, event))
     {
         Gdefval setup{};
-        ginqvalst(state.id, 1, &setup);
-        ValuatorDevice &valuator = input.valuators.front();
+        const Gint device = event.valuatorDevice;
+        ginqvalst(state.id, device, &setup);
+        ValuatorDevice &valuator = input.valuators[device - 1];
         const Gimode valuatorMode = valuator.control.mode;
         if (!valuator.current)
         {
             valuator.current = ValuatorMeasure{setup.value, {}};
-            echoValuator(setup, setup.value, *state.backend->requestInput());
+            echoValuator(setup, setup.value, *state.backend->requestInput(), device);
         }
         ValuatorMeasure &measure = *valuator.current;
         valuatorReady = updateValuatorMeasure(measure.value, measure.digits, setup,
-            *state.backend->requestInput(), event, valuatorMode);
+            *state.backend->requestInput(), event, valuatorMode, device);
     }
     if (receivesInput(input, &Gnumdev::choice, event))
     {

@@ -1078,9 +1078,14 @@ public:
         return GERROR_NONE;
     }
 
-    void selectPollDevice(std::optional<GFunction> request) override
+    void selectPollDevice(std::optional<GFunction> request, Gint device) override
     {
         pollRequested = true;
+        if (request == GFN_REQUEST_VALUATOR && device != 1)
+        {
+            preferredDevice.reset();
+            return;
+        }
         const auto found = std::find(gks::inputRequests.begin(), gks::inputRequests.end(), request);
         preferredDevice = found == gks::inputRequests.end() ? std::nullopt
             : std::optional<std::size_t>(found - gks::inputRequests.begin());

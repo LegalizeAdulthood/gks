@@ -6,11 +6,32 @@
 
 #include <gtest/gtest.h>
 
+#include <deque>
+#include <map>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace
 {
+#if defined(GKS_WIN32)
+constexpr Gwstype dialTestType = GWSTYPE_WIN32;
+#elif defined(GKS_X11)
+constexpr Gwstype dialTestType = GWSTYPE_X11;
+#else
+constexpr Gwstype dialTestType = GWSTYPE_TEK4105;
+#endif
+
+gks::InputEvent valuatorEvent(gks::InputEventKind kind, Gint device, Gfloat fraction = 0)
+{
+    gks::InputEvent event{kind, {}};
+    event.target = GFN_REQUEST_VALUATOR;
+    event.valuatorDevice = device;
+    event.fraction = fraction;
+    return event;
+}
+
 class DialWorkstation : public gks::Workstation, public gks::RequestInput
 {
 public:
@@ -27,11 +48,51 @@ public:
     {
         return GERROR_NONE;
     }
-    bool begin([[maybe_unused]] const gks::InputPrompt &prompt) override { return true; }
-    gks::InputEvent read() override { return {gks::InputEventKind::Break, {}}; }
+    bool begin(const gks::InputPrompt &prompt) override
+    {
+        promptedDevice = prompt.device;
+        return true;
+    }
+    gks::InputEvent read() override { return next(gks::InputEventKind::Break); }
+    gks::InputEvent poll() override { return next(gks::InputEventKind::Idle); }
+    void selectPollDevice(std::optional<GFunction> request, Gint device) override
+    {
+        polledDevice = request == GFN_REQUEST_VALUATOR ? device : 0;
+    }
+    void setDeviceEcho(GFunction request, Gint device, std::optional<gks::InputEcho> echo) override
+    {
+        if (request != GFN_REQUEST_VALUATOR)
+        {
+            return;
+        }
+        if (echo)
+        {
+            echoes.insert_or_assign(device, std::move(*echo));
+        }
+        else
+        {
+            echoes.erase(device);
+        }
+    }
     void end() override {}
 
+    std::deque<gks::InputEvent> events;
+    std::map<Gint, gks::InputEcho> echoes;
+    Gint promptedDevice = 0;
+    Gint polledDevice = 0;
+
 private:
+    gks::InputEvent next(gks::InputEventKind empty)
+    {
+        if (events.empty())
+        {
+            return {empty, {}};
+        }
+        gks::InputEvent event = std::move(events.front());
+        events.pop_front();
+        return event;
+    }
+
     Gint count;
 };
 
@@ -40,6 +101,7 @@ class TestNumberedValuator : public TestGKSOpen
 protected:
     static constexpr Gint wsId = 17;
     std::vector<Gint> opened;
+    DialWorkstation *backend = nullptr;
 
     void SetUp() override
     {
@@ -59,10 +121,15 @@ protected:
 
     void open(Gint workstation, Gint count)
     {
-        gks::setWorkstationFactoryForTest([count]([[maybe_unused]] const Gconn *connection) {
-            return std::make_unique<DialWorkstation>(count);
+        gks::setWorkstationFactoryForTest([this, workstation, count]([[maybe_unused]] const Gconn *connection) {
+            std::unique_ptr<DialWorkstation> created = std::make_unique<DialWorkstation>(count);
+            if (workstation == wsId)
+            {
+                backend = created.get();
+            }
+            return created;
         });
-        ASSERT_EQ(GERROR_NONE, gopenws(workstation, "dials", GWSTYPE_TEK4105));
+        ASSERT_EQ(GERROR_NONE, gopenws(workstation, "dials", dialTestType));
         opened.push_back(workstation);
     }
 
@@ -150,6 +217,76 @@ TEST_F(TestNumberedValuator, keepsTheSameDeviceIndependentAcrossWorkstations)
     ASSERT_EQ(GERROR_NONE, error);
     EXPECT_FLOAT_EQ(first.value, actual.value);
 }
+
+TEST_F(TestNumberedValuator, routesAReportForOneDeviceWhilePollingAnother)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 1, GSAMPLE, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 2, GSAMPLE, GNOECHO));
+    backend->events.push_back(valuatorEvent(gks::InputEventKind::Valuator, 2, 0.75f));
+    Gfloat first{};
+    Gfloat second{};
+
+    ASSERT_EQ(GERROR_NONE, gsampleval(wsId, 1, &first));
+    ASSERT_EQ(GERROR_NONE, gsampleval(wsId, 2, &second));
+
+    EXPECT_FLOAT_EQ(0.0f, first);
+    EXPECT_FLOAT_EQ(0.75f, second);
+}
+
+TEST_F(TestNumberedValuator, selectsTheRequestedDeviceWhenPolling)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 9, GSAMPLE, GNOECHO));
+    Gfloat value{};
+
+    const Gint error = gsampleval(wsId, 9, &value);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_EQ(9, backend->polledDevice);
+}
+
+TEST_F(TestNumberedValuator, identifiesTheDeviceInTheRequestPrompt)
+{
+    Gqval result{};
+
+    const Gint error = greqval(wsId, 3, &result);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_EQ(3, backend->promptedDevice);
+}
+
+TEST_F(TestNumberedValuator, givesAnEventReportTheDevicesNumber)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 1, GSAMPLE, GNOECHO));
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 2, GEVENT, GNOECHO));
+    backend->events.push_back(valuatorEvent(gks::InputEventKind::Valuator, 2, 0.75f));
+    backend->events.push_back(valuatorEvent(gks::InputEventKind::Trigger, 2));
+    Gevent event{};
+
+    const Gint error = gawaitevent(0, &event);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_EQ(2, event.device);
+}
+
+#if defined(GKS_WIN32) || defined(GKS_X11)
+TEST_F(TestNumberedValuator, removesOnlyTheSelectedEcho)
+{
+    Gdefval graphical = setup(0.25f);
+    graphical.promptEchoType = 2;
+    for (Gint device : {1, 2})
+    {
+        ASSERT_EQ(GERROR_NONE, ginitval(wsId, device, &graphical));
+        ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, device, GSAMPLE, GECHO));
+    }
+    ASSERT_EQ(2u, backend->echoes.size());
+
+    const Gint error = gsetvalmode(wsId, 1, GREQUEST, GNOECHO);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_EQ(1u, backend->echoes.size());
+    EXPECT_EQ(1u, backend->echoes.count(2));
+}
+#endif
 
 class TestInvalidValuatorNumber : public TestNumberedValuator, public testing::WithParamInterface<Gint> {};
 

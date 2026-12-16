@@ -34,6 +34,7 @@ struct InputPrompt
     std::optional<Glnbundl> locatorEchoLine;
     Gint nativeStrokeDistance = 0;
     bool residentPick = false;
+    Gint device = 1;
 };
 
 struct ResidentPick
@@ -54,6 +55,7 @@ struct InputEvent
     std::optional<ResidentPick> residentPick;
     std::optional<Gfloat> pressure;
     char32_t unicode = 0;
+    Gint valuatorDevice = 1;
 };
 
 class StringMeasure
@@ -194,7 +196,8 @@ public:
     virtual InputEvent poll() { return {InputEventKind::Idle, {}}; }
     virtual void setContinuousPrompt([[maybe_unused]] const InputPrompt &prompt) {}
     virtual void stopContinuousInput() {}
-    virtual void selectPollDevice([[maybe_unused]] std::optional<GFunction> request) {}
+    virtual void selectPollDevice([[maybe_unused]] std::optional<GFunction> request,
+        [[maybe_unused]] Gint device) {}
     virtual GError changeMode([[maybe_unused]] GFunction function,
         [[maybe_unused]] Gint device, [[maybe_unused]] Gimode mode,
         [[maybe_unused]] Gesw echo)
@@ -203,6 +206,13 @@ public:
     }
     virtual void setEcho([[maybe_unused]] GFunction request,
         [[maybe_unused]] std::optional<InputEcho> echo) {}
+    virtual void setDeviceEcho(GFunction request, Gint device, std::optional<InputEcho> echo)
+    {
+        if (device == 1)
+        {
+            setEcho(request, std::move(echo));
+        }
+    }
     void flashEcho(GFunction request, InputEcho echo)
     {
         setEcho(request, std::move(echo));
