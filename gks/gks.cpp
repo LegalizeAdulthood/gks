@@ -9076,7 +9076,8 @@ static Gint nativeStrokeDistance(const Gdefstroke &setup, Gint wsId, Gint transf
 template<typename Setup, typename Reset, typename Accept>
 static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
     Gistat &status, const Reset &reset, const Accept &accept, std::string_view initialText = {},
-    std::optional<Gloc> initialPosition = std::nullopt, Gint strokeTransform = 0, Gint device = 1)
+    std::optional<Gloc> initialPosition = std::nullopt, Gint strokeTransform = 0,
+    Gint device = 1, bool clearDefaultEcho = false)
 {
     if (setup.mode != GREQUEST)
     {
@@ -9118,7 +9119,8 @@ static Gint runDeviceRequest(Gint wsId, const Setup &setup, GFunction function,
         }
     }
     const gks::RequestResult result = gks::runInputRequest(*input, prompt, reset, accept);
-    if (function != GFN_REQUEST_PICK && setup.promptEchoType != 1 && setup.echo == GECHO)
+    if (function != GFN_REQUEST_PICK && (setup.promptEchoType != 1 || clearDefaultEcho)
+        && setup.echo == GECHO)
     {
         input->setDeviceEcho(function, device, std::nullopt);
     }
@@ -9790,6 +9792,7 @@ static bool applyDialMotion(ValuatorMeasure &measure, const Gdefval &setup, doub
     {
         return false;
     }
+    measure.digits.clear();
     const double low = setup.low;
     const double high = setup.high;
     const double delta = counts * ((high - low) / gks::dialCountsPerRange);
@@ -9851,20 +9854,41 @@ Gint greqval(Gint wsId, Gint device, Gqval *value)
     ValuatorMeasure measure{setup.value, {}};
     GWSState &state = *findWorkstation(wsId);
     gks::RequestInput *input = state.backend->requestInput();
+    const bool dialRequest = state.input.valuators.size() > 1;
     Gistat status = GNONE;
     const Gint error = runDeviceRequest(wsId, setup, function, status,
         [&] {
             measure = ValuatorMeasure{setup.value, {}};
-            echoValuator(setup, measure.value, *input, device);
+            if (dialRequest)
+            {
+                echoDialValuator(setup, measure.value, *input, device);
+            }
+            else
+            {
+                echoValuator(setup, measure.value, *input, device);
+            }
         }, [&](const gks::InputEvent &event) {
-            if ((event.target && event.target != function)
+            if (event.kind == gks::InputEventKind::DialMotion)
+            {
+                applyContinuousEvent(state, event);
+                for (const gks::DialMotion &motion : event.dials)
+                {
+                    if (motion.device == device && applyDialMotion(measure, setup, motion.counts))
+                    {
+                        echoDialValuator(setup, measure.value, *input, device);
+                    }
+                }
+                return false;
+            }
+            if ((dialRequest && event.kind == gks::InputEventKind::Position)
+                || (event.target && event.target != function)
                 || (event.kind == gks::InputEventKind::Valuator && event.valuatorDevice != device))
             {
                 applyContinuousEvent(state, event);
                 return false;
             }
             return updateValuatorMeasure(measure, setup, *input, event, GREQUEST, device);
-        }, {}, std::nullopt, 0, device);
+        }, {}, std::nullopt, 0, device, dialRequest);
     if (error == GERROR_NONE)
     {
         value->status = status;

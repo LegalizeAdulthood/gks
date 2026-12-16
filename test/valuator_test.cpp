@@ -58,7 +58,7 @@ public:
     bool begin(const gks::InputPrompt &prompt) override
     {
         promptedDevice = prompt.device;
-        return true;
+        return canBegin;
     }
     gks::InputEvent read() override { return next(gks::InputEventKind::Break); }
     gks::InputEvent poll() override { return next(gks::InputEventKind::Idle); }
@@ -74,6 +74,7 @@ public:
         }
         if (echo)
         {
+            ++echoUpdates;
             echoes.insert_or_assign(device, std::move(*echo));
         }
         else
@@ -85,6 +86,8 @@ public:
 
     std::deque<gks::InputEvent> events;
     std::map<Gint, gks::InputEcho> echoes;
+    bool canBegin = true;
+    unsigned echoUpdates = 0;
     Gint promptedDevice = 0;
     Gint polledDevice = 0;
 
@@ -374,6 +377,89 @@ TEST_F(TestNumberedValuator, keepsAnotherDevicesMotionFromTheSameReport)
 
     ASSERT_EQ(GERROR_NONE, error);
     EXPECT_FLOAT_EQ(0.5f, last);
+}
+
+TEST_F(TestNumberedValuator, acceptsRelativeMotionFromTheKeyboard)
+{
+    const Gdefval initial = setup(0.25f);
+    ASSERT_EQ(GERROR_NONE, ginitval(wsId, 2, &initial));
+    backend->events.push_back(dialReport({{2, 64}}));
+    backend->events.push_back({gks::InputEventKind::Trigger, {}});
+    Gqval result{};
+
+    const Gint error = greqval(wsId, 2, &result);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.5f, result.value);
+}
+
+TEST_F(TestNumberedValuator, cancelsTheDialRequestOnBreak)
+{
+    backend->events.push_back(dialReport({{2, 64}}));
+    backend->events.push_back({gks::InputEventKind::Break, {}});
+    Gqval result{};
+
+    const Gint error = greqval(wsId, 2, &result);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_EQ(GNONE, result.status);
+}
+
+TEST_F(TestNumberedValuator, servicesAContinuousDialDuringAnotherDialsRequest)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 1, GSAMPLE, GNOECHO));
+    backend->events.push_back(dialReport({{1, 128}, {2, 64}}));
+    backend->events.push_back({gks::InputEventKind::Trigger, {}});
+    Gqval requested{};
+    ASSERT_EQ(GERROR_NONE, greqval(wsId, 2, &requested));
+    Gfloat sampled{};
+
+    const Gint error = gsampleval(wsId, 1, &sampled);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_FLOAT_EQ(0.5f, sampled);
+}
+
+TEST_F(TestNumberedValuator, keepsNumericEntryAvailableWithoutDialReports)
+{
+    for (Gchar digit : {'0', '.', '5'})
+    {
+        backend->events.push_back({gks::InputEventKind::Key, {}, digit});
+    }
+    backend->events.push_back({gks::InputEventKind::Trigger, {}});
+    Gqval result{};
+
+    const Gint error = greqval(wsId, 2, &result);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    ASSERT_EQ(GOK, result.status);
+    EXPECT_FLOAT_EQ(0.5f, result.value);
+}
+
+TEST_F(TestNumberedValuator, doesNotEchoMotionWhenEchoIsDisabled)
+{
+    ASSERT_EQ(GERROR_NONE, gsetvalmode(wsId, 2, GREQUEST, GNOECHO));
+    backend->events.push_back(dialReport({{2, 64}}));
+    backend->events.push_back({gks::InputEventKind::Trigger, {}});
+    Gqval result{};
+
+    const Gint error = greqval(wsId, 2, &result);
+
+    ASSERT_EQ(GERROR_NONE, error);
+    EXPECT_EQ(0u, backend->echoUpdates);
+}
+
+TEST_F(TestNumberedValuator, removesTheEchoAfterFailingToBeginARequest)
+{
+    backend->canBegin = false;
+    Gqval result{};
+
+    const Gint error = greqval(wsId, 2, &result);
+
+    ASSERT_EQ(GERROR_IO_ERROR_WHILE_READING_WS, error);
+    ASSERT_GT(backend->echoUpdates, 0u);
+    EXPECT_TRUE(backend->echoes.empty());
 }
 
 class TestInvalidValuatorNumber : public TestNumberedValuator, public testing::WithParamInterface<Gint> {};
