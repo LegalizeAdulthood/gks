@@ -10,6 +10,7 @@ add_library(gks
     aed512.cpp
     private/gks/aed512.h
     character_terminal.cpp
+    private/gks/dial_input.h
     hp1350a.cpp
     hp1350a_serial.cpp
     private/gks/hp1350a.h
